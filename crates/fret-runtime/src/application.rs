@@ -30,7 +30,7 @@ use crate::platform_completion::{
 };
 use crate::resource::{
     RemovedResource, ResourceDependency, ResourceDependencyConsumer, ResourceDependencyGraph,
-    ResourceError, ResourceObservationState, ResourceStore, ScopeArena, ScopeId,
+    ResourceError, ResourceObservationState, ResourceStore, ScopeArena, ScopeClosePlan, ScopeId,
 };
 use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
 use crate::subscription::{
@@ -60,6 +60,19 @@ struct RemovedOwnerEntries {
 struct PendingOwnerClose {
     owner: OwnerId,
     entities: Vec<RemovedEntity>,
+}
+
+pub(crate) struct PendingUiWindowShutdownTarget {
+    pub(crate) window: ScopeId,
+    pub(crate) close: ScopeClosePlan,
+    pub(crate) scope_owner: OwnerId,
+    pub(crate) teardown_owners: Vec<OwnerId>,
+    pub(crate) placement_owners: Vec<OwnerId>,
+}
+
+pub(crate) struct PendingUiWindowShutdown {
+    pub(crate) windows: Vec<ScopeId>,
+    pub(crate) targets: Vec<PendingUiWindowShutdownTarget>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -102,6 +115,7 @@ pub struct Application {
     drag_registry: ui_services::DragRegistry,
     commands: CommandRegistry,
     ui_clock: ui_services::UiClock,
+    pub(crate) pending_ui_window_shutdown: Option<PendingUiWindowShutdown>,
     inner: Rc<RuntimeInner>,
 }
 
@@ -234,6 +248,7 @@ impl Application {
             drag_registry: ui_services::DragRegistry::default(),
             commands: CommandRegistry::default(),
             ui_clock: ui_services::UiClock::default(),
+            pending_ui_window_shutdown: None,
             inner: Rc::new_cyclic(|self_weak| RuntimeInner {
                 self_weak: self_weak.clone(),
                 epoch: Cell::new(epoch),
@@ -1333,9 +1348,16 @@ impl RuntimeInner {
     }
 
     pub(crate) fn request_restart(&self, reason: impl Into<RuntimeRestartReason>) {
+        let mut reason = reason.into();
+        if reason
+            .owner()
+            .is_some_and(|owner| self.owners.borrow().kind(owner) == Ok(OwnerKind::ViewPlacement))
+        {
+            reason = RuntimeRestartReason::UiPlacementWorkFailed;
+        }
         let mut gate = self.runtime_gate.borrow_mut();
         if !matches!(*gate, RuntimeGate::RestartPending(_)) {
-            *gate = RuntimeGate::RestartPending(reason.into());
+            *gate = RuntimeGate::RestartPending(reason);
         }
     }
 
@@ -1383,14 +1405,24 @@ impl RuntimeInner {
 
     fn begin_owner_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
         let owners = self.owners.borrow_mut().begin_close_subtree(owner)?;
+        self.begin_async_owner_close(&owners);
+        Ok(())
+    }
+
+    fn begin_async_owner_close(&self, owners: &[OwnerId]) {
         let tasks = self.tasks.borrow();
         let subscriptions = self.subscriptions.borrow();
         self.task_groups.borrow_mut().begin_close(
-            &owners,
+            owners,
             self.quiescence_timeout.get(),
             &tasks,
             &subscriptions,
         );
+    }
+
+    fn begin_async_owner_subtree_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
+        let owners = self.owners.borrow().subtree_postorder(owner)?;
+        self.begin_async_owner_close(&owners);
         Ok(())
     }
 
@@ -1735,8 +1767,71 @@ impl RuntimeInner {
         self.reap_pending_owner_closures();
     }
 
+    pub(crate) fn queue_owner_close(&self, owner: OwnerId) {
+        self.queue_owner_closes(std::iter::once(owner));
+    }
+
+    pub(crate) fn fence_owner_closes(&self, owners: impl IntoIterator<Item = OwnerId>) {
+        let mut closable = Vec::new();
+        let mut seen = HashSet::new();
+        for owner in owners {
+            if !seen.insert(owner) {
+                continue;
+            }
+            let state = self.owners.borrow().state(owner);
+            match state {
+                Ok(OwnerState::Open) => {
+                    if self.begin_owner_close(owner).is_err() {
+                        let _ = self.begin_async_owner_subtree_close(owner);
+                        self.owners.borrow_mut().poison(owner);
+                        self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                        closable.push(owner);
+                        continue;
+                    }
+                }
+                Ok(OwnerState::Closing) => {}
+                Ok(OwnerState::Poisoned) => {
+                    let _ = self.begin_async_owner_subtree_close(owner);
+                    self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                }
+                Err(OwnerError::Stale { .. }) => continue,
+                Err(_) => {
+                    self.owners.borrow_mut().poison(owner);
+                    self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
+                    continue;
+                }
+            }
+            closable.push(owner);
+        }
+
+        let mut pending = self.pending_owner_reaps.borrow_mut();
+        for owner in closable {
+            if !pending.iter().any(|close| close.owner == owner) {
+                pending.push(PendingOwnerClose {
+                    owner,
+                    entities: Vec::new(),
+                });
+            }
+        }
+    }
+
+    pub(crate) fn queue_owner_closes(&self, owners: impl IntoIterator<Item = OwnerId>) {
+        self.fence_owner_closes(owners);
+        self.reap_pending_owner_closures();
+    }
+
     pub(crate) fn reap_pending_owner_closures(&self) {
         self.reap_pending_owner_closures_inner(false);
+    }
+
+    pub(crate) fn owner_async_work_is_empty(&self, owner: OwnerId) -> Result<bool, OwnerError> {
+        let owners = self.owners.borrow().subtree_postorder(owner)?;
+        Ok(self.tasks.borrow().ids_for_owners(&owners).is_empty()
+            && self
+                .subscriptions
+                .borrow()
+                .ids_for_owners(&owners)
+                .is_empty())
     }
 
     fn reap_pending_owner_closures_after_async_reap(&self) {
@@ -1775,6 +1870,14 @@ impl RuntimeInner {
                 let order = match self.owners.borrow().closing_subtree_postorder(owner) {
                     Ok(order) => order,
                     Err(OwnerError::Stale { .. }) if close.entities.is_empty() => continue,
+                    Err(OwnerError::Poisoned { .. }) if close.entities.is_empty() => {
+                        match self.owner_async_work_is_empty(owner) {
+                            Ok(true) => continue,
+                            Ok(false) => blocked.push(close),
+                            Err(_) => std::mem::forget(close),
+                        }
+                        continue;
+                    }
                     Err(OwnerError::Stale { .. } | OwnerError::Poisoned { .. }) => {
                         std::mem::forget(close);
                         continue;

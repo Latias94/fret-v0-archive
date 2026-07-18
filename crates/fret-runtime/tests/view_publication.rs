@@ -3,7 +3,7 @@ use fret_runtime::application::Application;
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, ScopeKey};
 use fret_runtime::window_publication::{
     InvalidatedViewPlacement, PreparedWindowPublication, RenderAttemptId, ViewPlacementId,
-    WindowPublicationDraft, WindowPublicationError, WindowPublicationId,
+    WindowPublicationDraft, WindowPublicationError, WindowPublicationId, WindowUiAuthority,
 };
 use slotmap::KeyData;
 use std::cell::Cell;
@@ -180,11 +180,11 @@ fn closing_a_window_scope_releases_its_platform_window_binding() {
 
 fn publish_new_placements(
     app: &mut Application,
+    authority: &WindowUiAuthority,
     window: ScopeId,
     entities: &[fret_runtime::entity::EntityId],
 ) -> (WindowPublicationId, Vec<ViewPlacementId>) {
-    let authority = app.acquire_window_ui_authority().unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(authority, window).unwrap();
     let publication = draft.id();
     let placements: Vec<_> = entities
         .iter()
@@ -197,7 +197,7 @@ fn publish_new_placements(
         .map(|placement| app.begin_view_render(&draft, placement).unwrap().seal())
         .collect();
     let prepared = app
-        .prepare_window_publication(&authority, draft, attempts)
+        .prepare_window_publication(authority, draft, attempts)
         .unwrap();
     drop(prepared.publish());
     (publication, placements)
@@ -211,8 +211,11 @@ fn an_authority_from_another_application_is_rejected_before_prepare() {
     let window = foreign
         .create_window_scope(window_key(25), "foreign window", None)
         .unwrap();
+    let foreign_authority = foreign.acquire_window_ui_authority().unwrap();
     let entity = foreign.new_entity(0_u64).unwrap();
-    let draft = foreign.begin_window_publication(window).unwrap();
+    let draft = foreign
+        .begin_window_publication(&foreign_authority, window)
+        .unwrap();
     let placement = foreign.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = foreign.begin_view_render(&draft, placement).unwrap().seal();
 
@@ -231,7 +234,7 @@ fn prepare_rejects_duplicate_attempts_for_one_placement_without_publishing() {
         .create_window_scope(window_key(26), "duplicate placement window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let first = app.begin_view_render(&draft, placement).unwrap().seal();
     let second = app.begin_view_render(&draft, placement).unwrap().seal();
@@ -250,11 +253,12 @@ fn prepare_rejects_duplicate_attempts_for_one_placement_without_publishing() {
 #[test]
 fn render_attempt_rejects_self_dependency_without_publishing() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(27), "self dependency window", None)
         .unwrap();
     let entity = app.new_entity(41_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
 
@@ -268,11 +272,11 @@ fn render_attempt_rejects_self_dependency_without_publishing() {
 
 fn publish_new_placements_reading_counter(
     app: &mut Application,
+    authority: &WindowUiAuthority,
     window: ScopeId,
     entities: &[fret_runtime::entity::EntityId],
 ) -> (WindowPublicationId, Vec<ViewPlacementId>, Vec<u64>) {
-    let authority = app.acquire_window_ui_authority().unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(authority, window).unwrap();
     let publication = draft.id();
     let placements: Vec<_> = entities
         .iter()
@@ -287,7 +291,7 @@ fn publish_new_placements_reading_counter(
         attempts.push(attempt.seal());
     }
     let prepared = app
-        .prepare_window_publication(&authority, draft, attempts)
+        .prepare_window_publication(authority, draft, attempts)
         .unwrap();
     drop(prepared.publish());
     (publication, placements, values)
@@ -295,11 +299,11 @@ fn publish_new_placements_reading_counter(
 
 fn publish_reading_counter(
     app: &mut Application,
+    authority: &WindowUiAuthority,
     window: ScopeId,
     placements: &[ViewPlacementId],
 ) -> (WindowPublicationId, Vec<u64>) {
-    let authority = app.acquire_window_ui_authority().unwrap();
-    let draft: WindowPublicationDraft = app.begin_window_publication(window).unwrap();
+    let draft: WindowPublicationDraft = app.begin_window_publication(authority, window).unwrap();
     let publication = draft.id();
     let mut values = Vec::with_capacity(placements.len());
     let mut sealed_attempts = Vec::with_capacity(placements.len());
@@ -309,7 +313,7 @@ fn publish_reading_counter(
         sealed_attempts.push(attempt.seal());
     }
     let prepared: PreparedWindowPublication<'_, '_> = app
-        .prepare_window_publication(&authority, draft, sealed_attempts)
+        .prepare_window_publication(authority, draft, sealed_attempts)
         .unwrap();
     assert_eq!(prepared.id(), publication);
     let swap = prepared.publish();
@@ -331,7 +335,8 @@ fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_hea
     let entity = app.new_entity(0_u64).unwrap();
     let initial_head = app.window_publication_head(window).unwrap();
 
-    let first_draft: WindowPublicationDraft = app.begin_window_publication(window).unwrap();
+    let first_draft: WindowPublicationDraft =
+        app.begin_window_publication(&authority, window).unwrap();
     let placement: ViewPlacementId = app
         .create_view_placement(&first_draft, entity.id())
         .unwrap();
@@ -351,7 +356,8 @@ fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_hea
         Some(first_publication)
     );
 
-    let second_draft: WindowPublicationDraft = app.begin_window_publication(window).unwrap();
+    let second_draft: WindowPublicationDraft =
+        app.begin_window_publication(&authority, window).unwrap();
     let second_publication: WindowPublicationId = second_draft.id();
     assert_ne!(second_publication, first_publication);
     assert_eq!(
@@ -359,6 +365,7 @@ fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_hea
         Some(first_publication)
     );
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
+    assert!(app.view_placement_rank(placement).is_ok());
     let second_attempt_id: RenderAttemptId = second_attempt.id();
     assert!(second_attempt_id.sequence() > first_attempt_id.sequence());
     let second_prepared: PreparedWindowPublication<'_, '_> = app
@@ -381,7 +388,7 @@ fn a_third_publication_can_prepare_while_first_retirement_is_deferred() {
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
 
-    let first_draft = app.begin_window_publication(window).unwrap();
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app
         .create_view_placement(&first_draft, entity.id())
         .unwrap();
@@ -392,14 +399,14 @@ fn a_third_publication_can_prepare_while_first_retirement_is_deferred() {
         .publish();
     drop(first_swap);
 
-    let second_draft = app.begin_window_publication(window).unwrap();
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
     let second_swap = app
         .prepare_window_publication(&authority, second_draft, vec![second_attempt.seal()])
         .unwrap()
         .publish();
 
-    let third_draft = app.begin_window_publication(window).unwrap();
+    let third_draft = app.begin_window_publication(&authority, window).unwrap();
     let third_attempt = app.begin_view_render(&third_draft, placement).unwrap();
     let third_prepared = app
         .prepare_window_publication(&authority, third_draft, vec![third_attempt.seal()])
@@ -412,18 +419,19 @@ fn a_third_publication_can_prepare_while_first_retirement_is_deferred() {
 #[test]
 fn aborted_draft_reclaims_new_placements_without_reusing_their_rank() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(2), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let aborted_draft = app.begin_window_publication(window).unwrap();
+    let aborted_draft = app.begin_window_publication(&authority, window).unwrap();
     let aborted = app
         .create_view_placement(&aborted_draft, entity.id())
         .unwrap();
     let aborted_rank = app.view_placement_rank(aborted).unwrap();
     drop(aborted_draft);
 
-    let replacement_draft = app.begin_window_publication(window).unwrap();
+    let replacement_draft = app.begin_window_publication(&authority, window).unwrap();
     let replacement = app
         .create_view_placement(&replacement_draft, entity.id())
         .unwrap();
@@ -440,8 +448,40 @@ fn aborted_draft_reclaims_new_placements_without_reusing_their_rank() {
 }
 
 #[test]
+fn prepare_reclaims_unretained_candidate_without_closing_the_published_placement() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(window_key(36), "window", None)
+        .unwrap();
+    let retained_entity = app.new_entity(0_u64).unwrap();
+    let omitted_entity = app.new_entity(1_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let retained = app
+        .create_view_placement(&draft, retained_entity.id())
+        .unwrap();
+    let omitted = app
+        .create_view_placement(&draft, omitted_entity.id())
+        .unwrap();
+    let attempt = app.begin_view_render(&draft, retained).unwrap().seal();
+
+    let prepared = app
+        .prepare_window_publication(&authority, draft, vec![attempt])
+        .unwrap();
+    let swap = prepared.publish();
+
+    assert!(matches!(
+        app.view_placement_rank(omitted),
+        Err(WindowPublicationError::StalePlacement { placement }) if placement == omitted
+    ));
+    drop(swap);
+    assert!(app.view_placement_rank(retained).is_ok());
+}
+
+#[test]
 fn one_entity_has_independent_same_window_and_cross_window_placements() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let first_window = app
         .create_window_scope(window_key(3), "first", None)
         .unwrap();
@@ -453,12 +493,16 @@ fn one_entity_has_independent_same_window_and_cross_window_placements() {
     app.provide_resource(second_window, COUNTER, Counter(20))
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let (first_publication, first_placements, first_slots) =
-        publish_new_placements_reading_counter(&mut app, first_window, &[entity.id(), entity.id()]);
+    let (first_publication, first_placements, first_slots) = publish_new_placements_reading_counter(
+        &mut app,
+        &authority,
+        first_window,
+        &[entity.id(), entity.id()],
+    );
     let first = first_placements[0];
     let second = first_placements[1];
     let (second_publication, second_placements, second_slots) =
-        publish_new_placements_reading_counter(&mut app, second_window, &[entity.id()]);
+        publish_new_placements_reading_counter(&mut app, &authority, second_window, &[entity.id()]);
     let third = second_placements[0];
     assert_ne!(first, second);
     assert_ne!(first, third);
@@ -477,8 +521,9 @@ fn one_entity_has_independent_same_window_and_cross_window_placements() {
     );
 
     let (fresh_first_publication, _) =
-        publish_reading_counter(&mut app, first_window, &[first, second]);
-    let (fresh_second_publication, _) = publish_reading_counter(&mut app, second_window, &[third]);
+        publish_reading_counter(&mut app, &authority, first_window, &[first, second]);
+    let (fresh_second_publication, _) =
+        publish_reading_counter(&mut app, &authority, second_window, &[third]);
 
     app.update_resource(first_window, COUNTER, |counter, _| counter.0 += 1)
         .unwrap();
@@ -540,7 +585,9 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
     assert_eq!(tearout_weak.id(), tearout_id);
     assert_eq!(tearout_survivor.id(), tearout_id);
 
-    let source_draft = app.begin_window_publication(source_window).unwrap();
+    let source_draft = app
+        .begin_window_publication(&authority, source_window)
+        .unwrap();
     let source_publication = source_draft.id();
     let source_parent_placement = app.create_view_placement(&source_draft, parent_id).unwrap();
     let source_stationary_placement = app
@@ -591,11 +638,14 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
         )],
     );
 
-    let target_draft = app.begin_window_publication(target_window).unwrap();
+    let target_draft = app
+        .begin_window_publication(&authority, target_window)
+        .unwrap();
     let target_publication = target_draft.id();
     let target_tearout_placement = app
         .create_view_placement(&target_draft, tearout_id)
         .unwrap();
+    assert_ne!(source_tearout_placement, target_tearout_placement);
     let mut target_tearout_attempt = app
         .begin_view_render(&target_draft, target_tearout_placement)
         .unwrap();
@@ -614,7 +664,9 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
         .unwrap();
     drop(target_prepared.publish());
 
-    let source_replacement_draft = app.begin_window_publication(source_window).unwrap();
+    let source_replacement_draft = app
+        .begin_window_publication(&authority, source_window)
+        .unwrap();
     let source_replacement_publication = source_replacement_draft.id();
     let source_parent_attempt = app
         .begin_view_render(&source_replacement_draft, source_parent_placement)
@@ -642,6 +694,7 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
         app.view_placement_rank(source_tearout_placement),
         Err(WindowPublicationError::StalePlacement { .. })
     ));
+    assert!(app.view_placement_rank(target_tearout_placement).is_ok());
     assert_invalidations(&mut app, &[]);
 
     stationary_weak
@@ -708,6 +761,11 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
     drop(tearout_survivor);
 
     assert!(tearout_weak.upgrade().is_none());
+    assert!(matches!(
+        app.view_placement_rank(target_tearout_placement),
+        Err(WindowPublicationError::StalePlacement { placement })
+            if placement == target_tearout_placement
+    ));
     assert_invalidations(
         &mut app,
         &[(target_window, target_tearout_placement, target_publication)],
@@ -717,6 +775,7 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
 #[test]
 fn candidate_and_retired_dependencies_never_invalidate_outside_the_current_head() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(5), "window", None)
         .unwrap();
@@ -724,10 +783,10 @@ fn candidate_and_retired_dependencies_never_invalidate_outside_the_current_head(
     let current_owner = app.new_entity(0_u64).unwrap();
     let candidate_owner = app.new_entity(0_u64).unwrap();
     let (current_publication, current_placements, _) =
-        publish_new_placements_reading_counter(&mut app, window, &[current_owner.id()]);
+        publish_new_placements_reading_counter(&mut app, &authority, window, &[current_owner.id()]);
     let current = current_placements[0];
 
-    let candidate_draft = app.begin_window_publication(window).unwrap();
+    let candidate_draft = app.begin_window_publication(&authority, window).unwrap();
     let candidate = app
         .create_view_placement(&candidate_draft, candidate_owner.id())
         .unwrap();
@@ -742,7 +801,7 @@ fn candidate_and_retired_dependencies_never_invalidate_outside_the_current_head(
     drop(candidate_attempt);
     drop(candidate_draft);
 
-    let survivor_draft = app.begin_window_publication(window).unwrap();
+    let survivor_draft = app.begin_window_publication(&authority, window).unwrap();
     assert!(matches!(
         app.view_placement_rank(candidate),
         Err(WindowPublicationError::StalePlacement { .. })
@@ -750,8 +809,12 @@ fn candidate_and_retired_dependencies_never_invalidate_outside_the_current_head(
     assert!(app.begin_view_render(&survivor_draft, current).is_ok());
     drop(survivor_draft);
 
-    let (candidate_publication, replacements, _) =
-        publish_new_placements_reading_counter(&mut app, window, &[candidate_owner.id()]);
+    let (candidate_publication, replacements, _) = publish_new_placements_reading_counter(
+        &mut app,
+        &authority,
+        window,
+        &[candidate_owner.id()],
+    );
     let replacement = replacements[0];
     app.update_resource(window, COUNTER, |counter, _| counter.0 += 1)
         .unwrap();
@@ -761,17 +824,18 @@ fn candidate_and_retired_dependencies_never_invalidate_outside_the_current_head(
 #[test]
 fn invalidation_drain_discards_a_coordinate_superseded_before_drain() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(34), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let (first_publication, placements) = publish_new_placements(&mut app, window, &[entity.id()]);
+    let (first_publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[entity.id()]);
     let placement = placements[0];
 
     entity.update(&mut app, |value, _| *value += 1).unwrap();
 
-    let authority = app.acquire_window_ui_authority().unwrap();
-    let replacement_draft = app.begin_window_publication(window).unwrap();
+    let replacement_draft = app.begin_window_publication(&authority, window).unwrap();
     let replacement_publication = replacement_draft.id();
     let replacement_attempt = app
         .begin_view_render(&replacement_draft, placement)
@@ -792,14 +856,16 @@ fn invalidation_drain_discards_a_coordinate_superseded_before_drain() {
 #[test]
 fn invalidation_drain_discards_a_coordinate_from_a_closed_window() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(35), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    publish_new_placements(&mut app, window, &[entity.id()]);
+    publish_new_placements(&mut app, &authority, window, &[entity.id()]);
 
     entity.update(&mut app, |value, _| *value += 1).unwrap();
-    app.close_window_scope(window).unwrap();
+    app.close_ui_managed_window_scope(&authority, window)
+        .unwrap();
 
     assert_invalidations(&mut app, &[]);
 }
@@ -807,19 +873,21 @@ fn invalidation_drain_discards_a_coordinate_from_a_closed_window() {
 #[test]
 fn a_published_placement_keeps_only_a_weak_owner_reference() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(7), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
     let weak = entity.downgrade();
-    let (publication, placements) = publish_new_placements(&mut app, window, &[entity.id()]);
+    let (publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[entity.id()]);
     let placement = placements[0];
 
     drop(entity);
 
     assert!(weak.upgrade().is_none());
     assert_invalidations(&mut app, &[(window, placement, publication)]);
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     assert!(app.begin_view_render(&draft, placement).is_err());
 }
 
@@ -827,12 +895,13 @@ fn a_published_placement_keeps_only_a_weak_owner_reference() {
 fn a_render_attempt_pins_its_owner_only_until_the_attempt_is_discarded() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(8), "window", None)
         .unwrap();
     let entity = app.new_entity(DropProbe(drops.clone())).unwrap();
     let weak = entity.downgrade();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
 
@@ -857,11 +926,12 @@ fn a_render_attempt_pins_its_owner_only_until_the_attempt_is_discarded() {
 fn discarding_a_raw_render_attempt_isolates_a_last_owner_destructor_panic() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(36), "window", None)
         .unwrap();
     let entity = app.new_entity(PanickingDropProbe(drops.clone())).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     drop(entity);
@@ -881,11 +951,12 @@ fn discarding_a_raw_render_attempt_isolates_a_last_owner_destructor_panic() {
 fn sealed_attempt_pin_cleanup_preserves_an_outer_render_panic() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(37), "window", None)
         .unwrap();
     let entity = app.new_entity(PanickingDropProbe(drops.clone())).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let sealed = app.begin_view_render(&draft, placement).unwrap().seal();
     drop(entity);
@@ -914,7 +985,7 @@ fn a_prepared_publication_pins_its_owner_until_candidate_abort() {
         .unwrap();
     let entity = app.new_entity(DropProbe(drops.clone())).unwrap();
     let weak = entity.downgrade();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let prepared = app
@@ -943,7 +1014,7 @@ fn prepared_abort_isolates_a_last_owner_destructor_panic() {
         .create_window_scope(window_key(29), "window", None)
         .unwrap();
     let entity = app.new_entity(PanickingDropProbe(drops.clone())).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap().seal();
     let prepared = app
@@ -979,7 +1050,7 @@ fn prepared_abort_releases_every_pin_when_multiple_destructors_panic() {
         .new_entity(PanickingDropProbe(source_drops.clone()))
         .unwrap();
     let survivor = app.new_entity(DropProbe(survivor_drops.clone())).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, owner.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
     attempt.read_entity(&source, |_| ()).unwrap();
@@ -1015,7 +1086,7 @@ fn a_published_swap_pins_a_source_until_retirement_finishes() {
     let owner = app.new_entity(0_u64).unwrap();
     let source = app.new_entity(DropProbe(drops.clone())).unwrap();
     let weak = source.downgrade();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let placement = app.create_view_placement(&draft, owner.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
@@ -1054,7 +1125,7 @@ fn published_swap_retirement_isolates_a_last_owner_destructor_panic() {
         .create_window_scope(window_key(30), "window", None)
         .unwrap();
     let entity = app.new_entity(PanickingDropProbe(drops.clone())).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap().seal();
@@ -1087,7 +1158,7 @@ fn source_entity_dependencies_invalidate_every_current_reader_placement() {
         .unwrap();
     let owner = app.new_entity(0_u64).unwrap();
     let source = app.new_entity(41_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, owner.id()).unwrap();
     let publication = draft.id();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
@@ -1106,12 +1177,13 @@ fn source_entity_dependencies_invalidate_every_current_reader_placement() {
 fn render_attempt_rejects_an_entity_from_another_application() {
     let mut app = Application::new();
     let mut other = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(17), "window", None)
         .unwrap();
     let owner = app.new_entity(0_u64).unwrap();
     let foreign = other.new_entity(41_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, owner.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
 
@@ -1126,19 +1198,19 @@ fn render_attempt_rejects_an_entity_from_another_application() {
 #[test]
 fn a_newer_attempt_makes_an_older_attempt_unpreparable() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(10), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let (_, placements) = publish_new_placements(&mut app, window, &[entity.id()]);
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let (_, placements) = publish_new_placements(&mut app, &authority, window, &[entity.id()]);
     let placement = placements[0];
-    let older_draft = app.begin_window_publication(window).unwrap();
+    let older_draft = app.begin_window_publication(&authority, window).unwrap();
     let older = app
         .begin_view_render(&older_draft, placement)
         .unwrap()
         .seal();
-    let newer_draft = app.begin_window_publication(window).unwrap();
+    let newer_draft = app.begin_window_publication(&authority, window).unwrap();
     let newer = app
         .begin_view_render(&newer_draft, placement)
         .unwrap()
@@ -1161,14 +1233,15 @@ fn a_newer_attempt_makes_an_older_attempt_unpreparable() {
 #[test]
 fn owner_entity_change_after_seal_rejects_and_reclaims_the_candidate() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(35), "owner freshness window", None)
         .unwrap();
     let current_owner = app.new_entity(0_u64).unwrap();
-    let (current_publication, _) = publish_new_placements(&mut app, window, &[current_owner.id()]);
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let (current_publication, _) =
+        publish_new_placements(&mut app, &authority, window, &[current_owner.id()]);
     let candidate_owner = app.new_entity(0_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let candidate = app
         .create_view_placement(&draft, candidate_owner.id())
         .unwrap();
@@ -1200,15 +1273,16 @@ fn owner_entity_change_after_seal_rejects_and_reclaims_the_candidate() {
 #[test]
 fn source_entity_change_after_seal_rejects_and_reclaims_the_candidate() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(36), "source freshness window", None)
         .unwrap();
     let current_owner = app.new_entity(0_u64).unwrap();
-    let (current_publication, _) = publish_new_placements(&mut app, window, &[current_owner.id()]);
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let (current_publication, _) =
+        publish_new_placements(&mut app, &authority, window, &[current_owner.id()]);
     let candidate_owner = app.new_entity(0_u64).unwrap();
     let source = app.new_entity(41_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let candidate = app
         .create_view_placement(&draft, candidate_owner.id())
         .unwrap();
@@ -1250,7 +1324,7 @@ fn scope_rebinding_rejects_an_attempt_even_when_the_resource_slot_is_unchanged()
     app.provide_resource(app.app_scope(), COUNTER, Counter(0))
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
     let value = attempt.read_resource(COUNTER, |counter| counter.0).unwrap();
@@ -1274,11 +1348,13 @@ fn scope_rebinding_rejects_an_attempt_even_when_the_resource_slot_is_unchanged()
 #[test]
 fn panicking_entity_update_keeps_the_current_head_and_invalidates_the_mutated_owner() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(12), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let (publication, placements) = publish_new_placements(&mut app, window, &[entity.id()]);
+    let (publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[entity.id()]);
     let placement = placements[0];
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
@@ -1303,6 +1379,7 @@ fn panicking_entity_update_keeps_the_current_head_and_invalidates_the_mutated_ow
 #[test]
 fn detaching_windows_during_workspace_close_does_not_invalidate_unobserving_placements() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let workspace = app
         .create_workspace_scope(workspace_key(4), "workspace")
         .unwrap();
@@ -1310,7 +1387,7 @@ fn detaching_windows_during_workspace_close_does_not_invalidate_unobserving_plac
         .create_window_scope(window_key(13), "window", Some(workspace))
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    publish_new_placements(&mut app, window, &[entity.id()]);
+    publish_new_placements(&mut app, &authority, window, &[entity.id()]);
 
     app.close_workspace_scope(
         workspace,
@@ -1345,7 +1422,7 @@ fn reattaching_a_window_invalidates_only_readers_whose_resolved_slot_changes() {
     let reader = app.new_entity(0_u64).unwrap();
     let non_reader = app.new_entity(0_u64).unwrap();
     let authority = app.acquire_window_ui_authority().unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let reader_placement = app.create_view_placement(&draft, reader.id()).unwrap();
     let non_reader_placement = app.create_view_placement(&draft, non_reader.id()).unwrap();
@@ -1387,6 +1464,7 @@ fn reattaching_a_window_invalidates_only_readers_whose_resolved_slot_changes() {
 #[test]
 fn reattaching_a_window_does_not_invalidate_a_reader_when_resolution_is_unchanged() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let workspace = app
         .create_workspace_scope(workspace_key(7), "workspace")
         .unwrap();
@@ -1399,7 +1477,7 @@ fn reattaching_a_window_does_not_invalidate_a_reader_when_resolution_is_unchange
         .id();
     let entity = app.new_entity(0_u64).unwrap();
     let (publication, placements, values) =
-        publish_new_placements_reading_counter(&mut app, window, &[entity.id()]);
+        publish_new_placements_reading_counter(&mut app, &authority, window, &[entity.id()]);
     assert_eq!(values, vec![1]);
     assert_eq!(
         app.observe_resource(window, COUNTER)
@@ -1427,14 +1505,16 @@ fn reattaching_a_window_does_not_invalidate_a_reader_when_resolution_is_unchange
 #[test]
 fn closing_a_window_removes_its_publication_and_placement_state() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(14), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let (_, placements) = publish_new_placements(&mut app, window, &[entity.id()]);
+    let (_, placements) = publish_new_placements(&mut app, &authority, window, &[entity.id()]);
     let placement = placements[0];
 
-    app.close_window_scope(window).unwrap();
+    app.close_ui_managed_window_scope(&authority, window)
+        .unwrap();
 
     assert!(matches!(
         app.view_placement_rank(placement),
@@ -1450,7 +1530,7 @@ fn optional_resource_absence_participates_in_prepare_freshness() {
         .create_window_scope(window_key(15), "window", None)
         .unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
 
@@ -1480,7 +1560,7 @@ fn optional_resource_presence_is_read_and_published_as_a_dependency() {
         .unwrap();
     app.provide_resource(window, COUNTER, Counter(7)).unwrap();
     let entity = app.new_entity(0_u64).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
@@ -1504,17 +1584,18 @@ fn optional_resource_presence_is_read_and_published_as_a_dependency() {
 #[test]
 fn omitted_current_placement_is_reclaimed_only_after_swap_retirement() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
         .create_window_scope(window_key(16), "window", None)
         .unwrap();
     let old_owner = app.new_entity(0_u64).unwrap();
     let replacement_owner = app.new_entity(1_u64).unwrap();
-    let (old_publication, placements) = publish_new_placements(&mut app, window, &[old_owner.id()]);
-    let authority = app.acquire_window_ui_authority().unwrap();
+    let (old_publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[old_owner.id()]);
     let old = placements[0];
     let old_rank = app.view_placement_rank(old).unwrap();
 
-    let replacement_draft = app.begin_window_publication(window).unwrap();
+    let replacement_draft = app.begin_window_publication(&authority, window).unwrap();
     let replacement = app
         .create_view_placement(&replacement_draft, replacement_owner.id())
         .unwrap();
@@ -1538,7 +1619,7 @@ fn omitted_current_placement_is_reclaimed_only_after_swap_retirement() {
         Some(replacement_publication)
     );
     assert_eq!(app.view_placement_rank(old).unwrap(), old_rank);
-    let probe = app.begin_window_publication(window).unwrap();
+    let probe = app.begin_window_publication(&authority, window).unwrap();
     assert!(app.begin_view_render(&probe, old).is_err());
     assert!(app.begin_view_render(&probe, replacement).is_ok());
     drop(probe);

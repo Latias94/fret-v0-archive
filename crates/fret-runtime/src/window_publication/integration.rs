@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use fret_core::AppWindowId;
@@ -7,7 +8,9 @@ use crate::application::{Application, RuntimeInner};
 use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
 use crate::handler::HandlerError;
+use crate::owner::{OwnerId, OwnerKind};
 use crate::resource::{ScopeError, ScopeId, ScopeKind};
+use crate::task::dispose_panic_payload;
 
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{WindowUiAuthority, WindowUiAuthorityLease};
@@ -110,10 +113,19 @@ impl Application {
             });
         }
         self.runtime().entity_revision(entity)?;
-        self.runtime()
+        let entity_owner = self.runtime().entity_origin(entity)?.owner();
+        let placement_owner = self
+            .create_owner_internal(OwnerKind::ViewPlacement, Some(entity_owner))
+            .map_err(|_| WindowPublicationError::PlacementLifetimeUnavailable { entity })?;
+        let placement = self
+            .runtime()
             .window_publications
             .borrow_mut()
-            .create_placement(draft.id, entity)
+            .create_placement(draft.id, entity, placement_owner);
+        if placement.is_err() {
+            self.runtime().queue_owner_close(placement_owner);
+        }
+        placement
     }
 
     #[doc(hidden)]
@@ -131,9 +143,11 @@ impl Application {
     #[doc(hidden)]
     pub fn begin_window_publication(
         &mut self,
+        authority: &WindowUiAuthority,
         window: ScopeId,
     ) -> Result<WindowPublicationDraft, WindowPublicationError> {
         self.require_user_dispatch_open()?;
+        authority.validate(self)?;
         if self.scope_kind(window)? != ScopeKind::Window {
             return Err(ScopeError::KindMismatch {
                 scope: window,
@@ -142,11 +156,12 @@ impl Application {
             }
             .into());
         }
-        let id = self
-            .runtime()
-            .window_publications
-            .borrow_mut()
-            .begin_publication(window);
+        self.ensure_scope_open(window)?;
+        let id = {
+            let mut publications = self.runtime().window_publications.borrow_mut();
+            publications.manage_window(window)?;
+            publications.begin_publication(window)
+        };
         Ok(WindowPublicationDraft {
             runtime: Rc::downgrade(self.runtime()),
             id,
@@ -295,7 +310,7 @@ impl Application {
             pending_handlers,
         )?;
         let handler_bindings = handler_batch.bindings();
-        let resource_dependencies = self
+        let products = self
             .runtime()
             .window_publications
             .borrow_mut()
@@ -305,9 +320,11 @@ impl Application {
                 handler_batch.products().to_vec(),
             )?;
         handler_batch.disarm();
+        self.runtime()
+            .queue_owner_closes(products.removed_placement_owners);
         {
             let mut graph = self.runtime().resource_dependencies.borrow_mut();
-            for (placement, dependencies) in resource_dependencies {
+            for (placement, dependencies) in products.resource_dependencies {
                 graph.replace_view_placement(preparation.id(), placement, dependencies);
             }
         }
@@ -382,6 +399,15 @@ impl Application {
 }
 
 impl RuntimeInner {
+    pub(crate) fn ui_window_scope_for_platform_window_cleanup(
+        &self,
+        platform_window: AppWindowId,
+    ) -> Result<ScopeId, WindowPublicationError> {
+        self.window_publications
+            .borrow()
+            .scope_for_platform_window(platform_window)
+    }
+
     pub(super) fn release_or_abandon_window_ui_authority(&self) {
         let abandoned = {
             let mut publications = self.window_publications.borrow_mut();
@@ -408,15 +434,20 @@ impl RuntimeInner {
 
     pub(super) fn abort_window_publication(&self, publication: WindowPublicationId) {
         let aborted = self.window_publications.borrow_mut().abort(publication);
-        if let Some((window, bindings)) = aborted {
+        if let Some(aborted) = aborted {
             self.resource_dependencies
                 .borrow_mut()
                 .remove_publication(publication);
+            self.fence_owner_closes(aborted.placement_owners);
             self.cleanup_window_handlers(
-                window,
+                aborted.window,
                 publication,
-                bindings.into_iter().map(WindowHandlerBinding::handler_id),
+                aborted
+                    .handlers
+                    .into_iter()
+                    .map(WindowHandlerBinding::handler_id),
             );
+            self.reap_window_publication_owner_closures(aborted.window, publication);
         }
     }
 
@@ -434,20 +465,25 @@ impl RuntimeInner {
         _publication: WindowPublicationId,
         retired: Option<WindowPublicationId>,
     ) {
-        if let Some(retired) = retired {
+        if let Some(retired_id) = retired {
             self.resource_dependencies
                 .borrow_mut()
-                .remove_publication(retired);
-            if let Some((window, bindings)) = self
+                .remove_publication(retired_id);
+            if let Some(retired_products) = self
                 .window_publications
                 .borrow_mut()
-                .remove_retired(retired)
+                .remove_retired(retired_id)
             {
+                self.fence_owner_closes(retired_products.placement_owners);
                 self.cleanup_window_handlers(
-                    window,
-                    retired,
-                    bindings.into_iter().map(WindowHandlerBinding::handler_id),
+                    retired_products.window,
+                    retired_id,
+                    retired_products
+                        .handlers
+                        .into_iter()
+                        .map(WindowHandlerBinding::handler_id),
                 );
+                self.reap_window_publication_owner_closures(retired_products.window, retired_id);
             }
         }
     }
@@ -462,19 +498,85 @@ impl RuntimeInner {
         self.window_publications.borrow_mut().detach_entity(entity);
     }
 
-    pub(crate) fn close_window_publication_state(&self, window: ScopeId) {
-        let publications = self.window_publications.borrow_mut().remove_window(window);
+    pub(crate) fn begin_window_publication_retirements(
+        &self,
+        windows: &[ScopeId],
+    ) -> Vec<(ScopeId, Vec<OwnerId>)> {
+        let removed = windows
+            .iter()
+            .copied()
+            .map(|window| {
+                (
+                    window,
+                    self.window_publications
+                        .borrow_mut()
+                        .begin_window_retirement(window),
+                )
+            })
+            .collect::<Vec<_>>();
+
         {
             let mut dependencies = self.resource_dependencies.borrow_mut();
-            for (publication, _) in &publications {
-                dependencies.remove_publication(*publication);
+            for (_, products) in &removed {
+                for (publication, _) in &products.publications {
+                    dependencies.remove_publication(*publication);
+                }
             }
         }
-        for (publication, bindings) in publications {
-            self.cleanup_window_handlers(
-                window,
-                publication,
-                bindings.into_iter().map(WindowHandlerBinding::handler_id),
+        self.fence_owner_closes(
+            removed
+                .iter()
+                .flat_map(|(_, products)| products.placement_owners.iter().copied()),
+        );
+        for (window, products) in &removed {
+            for (publication, bindings) in &products.publications {
+                self.cleanup_window_handlers(
+                    *window,
+                    *publication,
+                    bindings.iter().map(|binding| binding.handler_id()),
+                );
+            }
+        }
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
+            let _ = dispose_panic_payload(panic);
+            if let Some((window, _)) = removed.first() {
+                self.request_restart(
+                    crate::restart::RuntimeRestartReason::UiWindowShutdownPanicked {
+                        window: *window,
+                    },
+                );
+            }
+        }
+
+        removed
+            .into_iter()
+            .map(|(window, products)| (window, products.placement_owners))
+            .collect()
+    }
+
+    pub(crate) fn finish_window_publication_retirement(&self, window: ScopeId) {
+        self.window_publications
+            .borrow_mut()
+            .finish_window_retirement(window);
+    }
+
+    pub(crate) fn close_window_publication_state(&self, window: ScopeId) {
+        let _ = self.begin_window_publication_retirements(std::slice::from_ref(&window));
+        self.finish_window_publication_retirement(window);
+    }
+
+    fn reap_window_publication_owner_closures(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
+            let _ = dispose_panic_payload(panic);
+            self.request_restart(
+                crate::restart::RuntimeRestartReason::UiPublicationRetirementPanicked {
+                    window,
+                    publication,
+                },
             );
         }
     }

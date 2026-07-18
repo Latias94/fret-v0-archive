@@ -43,6 +43,7 @@ pub enum RuntimeRestartReason {
     AsyncWorkAccounting {
         owner: OwnerId,
     },
+    UiPlacementWorkFailed,
     UiPublicationRetirementPanicked {
         window: ScopeId,
         publication: WindowPublicationId,
@@ -59,6 +60,27 @@ pub enum RuntimeRestartReason {
         window: ScopeId,
     },
     UiRuntimeAbandoned,
+}
+
+impl RuntimeRestartReason {
+    pub(crate) fn owner(&self) -> Option<OwnerId> {
+        match self {
+            Self::Quiescence(reason) => Some(reason.owner()),
+            Self::TaskPanicked { owner, .. }
+            | Self::TaskDispatchPanicked { owner, .. }
+            | Self::SubscriptionCallbackPanicked { owner, .. }
+            | Self::SubscriptionDriverFailed { owner, .. }
+            | Self::PlatformCompletionDispatchPanicked { owner }
+            | Self::AsyncWorkAccounting { owner } => Some(*owner),
+            Self::Extension(_)
+            | Self::UiPlacementWorkFailed
+            | Self::UiPublicationRetirementPanicked { .. }
+            | Self::UiPublicationPinReleasePanicked { .. }
+            | Self::UiPublicationHandlerCleanupPanicked { .. }
+            | Self::UiWindowShutdownPanicked { .. }
+            | Self::UiRuntimeAbandoned => None,
+        }
+    }
 }
 
 impl From<ExtensionRestartReason> for RuntimeRestartReason {

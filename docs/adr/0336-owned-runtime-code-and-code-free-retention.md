@@ -122,6 +122,14 @@ poisons the owner/epoch; it does not decrement the census optimistically.
 `OwnerId` is a kernel-allocated generational identity for runtime, Extension, Entity/View, scope,
 and other lifecycle owners. An ID slot cannot be silently reused while a stale reference exists.
 
+Every live View placement has an internal `ViewPlacement` child owner under its Entity owner. The
+child survives ordinary same-placement Window republication, but a new candidate-owned placement
+abort, placement retirement, Window close, or ancestor Entity close fences it and enters the
+normal quiescence engine. Overlapping parent/child close requests merge and preserve the earliest
+quiescence deadline. This gives placement-local work one actual owner rather than a second
+attachment-only lifetime. The Window publication keeps code-free membership coordinates; it does
+not become an alternative owner registry.
+
 `CodeEpoch` is a process-local, monotonically increasing code generation. It never wraps or reuses a
 value in one process. Overflow is restart-required.
 
@@ -236,6 +244,18 @@ No retained cache may keep the carrier alive under a code-free wrapper.
 
 `Task<T>` represents bounded asynchronous work with one owner and epoch. `Subscription` represents a
 longer-lived source whose registration and callback lifecycle are also owner/epoch bound.
+
+An imperative Subscription started by `UpdateCx<T>` uses the current Entity owner. A declarative
+Window Subscription uses the current placement child owner and stable key. Its external source is
+not installed during render or prepare: prepare reserves inactive membership, the committed head
+makes the binding reachable, and explicit post-commit activation starts the registration. On
+replacement, current-head membership rejects old ingress before cancellation, unregister, active
+callback drain, and terminal acknowledgement finish. Window scope teardown cannot overtake that
+proof; it polls the placement retirement group or escalates through the declared restart policy.
+The stable key is identity, not source equivalence: reuse additionally requires an equal code-free
+source-descriptor fingerprint. Post-commit activation failure leaves the new head committed, marks
+the binding failed and unreachable, closes any partial registration, and requests sticky restart;
+an ambiguous activation is never retried.
 
 Both must provide:
 
@@ -496,19 +516,32 @@ Those belong to ADRs 0335, 0337, and 0338.
 
 The contract is `Partially aligned`. U3 implements the shared ownership kernel, U4 extends that
 kernel through scoped typed Resources, U5 integrates transactional Extension ownership, U6
-implements owner-bound asynchronous lifecycles, and U8 adds the first Window publication and
-deferred-retirement spine. These units still do not claim a patch coordinator or a complete
+implements owner-bound asynchronous lifecycles, and U8 adds the first Window publication,
+per-placement child owners, and deferred-retirement spine. These units still do not claim a patch
+coordinator or a complete
 retained-product proof:
 
 `crates/fret-runtime/src/window_publication.rs` now owns placement/publication identity, render-pin
-lifetime, one Window head, candidate abort, and deferred retirement. `crates/fret-ui/src/publication.rs`
-owns an inactive UI product arena and panic-isolated Window retirement/shutdown. Those products are
-not yet fully code-free: retained callbacks and legacy tree/frame/state carriers remain outside the
-complete owner/epoch classification and single-head transaction. ADR 0344 is only partially
-aligned, and U9 still owns the exhaustive retained-zone proof and deletion.
+lifetime, one Window head, new-candidate abort, deferred retirement, and a persisted UI-managed
+Window shutdown transaction that keeps exact placement roots until unregister/callback
+acknowledgement permits Resource teardown. Publication creation enrolls the Window under the
+validated UI authority, so ordinary scope or workspace shutdown cannot bypass that transaction.
+There is no separate manual enrollment capability that can add a Window after restart admission
+closes.
+Poisoned placement owners still fence asynchronous ingress and request cancellation; the exact
+pending platform-Window retirement remains resumable after restart fencing. Candidate and retired
+head reaper panics are isolated. Public retirement errors expose only Window identity, and any
+owner-bearing restart reason from placement-local work is normalized to the opaque
+`UiPlacementWorkFailed` variant before entering the public restart gate.
+`crates/fret-ui/src/publication.rs` owns an inactive UI product arena and panic-isolated Window
+retirement/shutdown. Those products are not yet fully
+code-free: retained callbacks and legacy tree/frame/state carriers remain outside the complete
+owner/epoch classification and single-head transaction. ADR 0344 is only partially aligned, and U9
+still owns the exhaustive retained-zone proof and deletion.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
-  atomic descendant fencing, and descendants-first owner teardown in
+  atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime
+  owners, and descendants-first owner teardown in
   `crates/fret-runtime/src/{owner.rs,code_epoch.rs,application.rs}`;
 - a generational owner/epoch handler registry plus origin-bearing command/effect queues that reject
   stale or closing origins before dispatch in
@@ -534,7 +567,8 @@ aligned, and U9 still owns the exhaustive retained-zone proof and deletion.
 - unwind-safe Entity/handler/Resource execution and panic-aware reverse teardown that finishes
   independent cleanup before resuming the first panic; a failed destructor retains its census
   blocker, and a secondary panic payload cannot interrupt later teardown;
-- focused proof in `crates/fret-runtime/tests/{application_lifecycle,code_epoch_ownership,
+- focused proof in crate-internal `crates/fret-runtime/src/window_publication.rs` tests plus
+  `crates/fret-runtime/tests/{application_lifecycle,code_epoch_ownership,
   entity_lifecycle,handler_registry,resource_scopes,resource_observation,
   resource_epoch_migration,task_lifecycle,subscription_lifecycle,stale_completion}.rs`, including
   stale-generation, false-zero, parent-subtree, cancellation/close races, unregister/callback
@@ -554,6 +588,8 @@ Full alignment still requires all of these to pass:
 - Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
   phases;
 - host-specific external registration fencing and target-runner join tests;
+- stable-key Window Subscription reconciliation, source fingerprints, current-head ingress
+  membership, and post-commit activation;
 - reverse-topology teardown, drop panic, ledger underflow, duplicate unregister, and false-zero
   failure injection;
 - safe-point tests proving zero dispatch depth, zero frame leases, no active borrow, and settled

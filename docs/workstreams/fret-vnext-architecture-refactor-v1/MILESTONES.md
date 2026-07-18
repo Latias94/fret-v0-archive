@@ -65,13 +65,20 @@ advanced parent namespace, Entity-backed View lowering, capability-scoped ViewCx
 ComponentCx reads, explicit Fragment roots, detached tree/frame/state/scroll products, and shared
 fail-closed single-/multi-Window shutdown. A composed parent/two-child UI journey now proves
 cross-Window Entity identity, exact source occurrence retirement, Window Resource rebinding, and
-last-strong release. Owner-bound View listeners install into an inactive runtime segment, become
+last-strong release. Every placement now owns a generational child lifetime owner under its Entity;
+the owner survives same-placement republication and closes on new candidate-owned placement abort,
+omission/retirement, Window close, or final Entity release without affecting another Window
+placement. Overlapping parent/child close roots merge, and the persisted UI-managed Window shutdown
+transaction waits for exact placement retirement before Resource teardown. Owner-bound View
+listeners install into an inactive runtime segment, become
 reachable through immutable current-publication membership, derive their Window Resource scope
 from runtime state, and retain only sealed binding metadata in the new UI activation map.
 Production-backed downstream fixtures lock the direct child, advanced parent, listener, facade
 error/import, and composition surfaces. This does not close U8 or M2: complete
-production event ingress, Window Subscription and epoch semantics, complete publication products,
-consumer/facade deletion, U9 retention proof, U25 manifests, and U10 coordination remain open.
+production event ingress, stable-key Window Subscription declaration/source-fingerprint
+reconciliation/current-head membership/post-commit activation, complete publication products,
+consumer/facade deletion, U9 retention proof, U25 manifests, and U10 structural epoch coordination
+remain open.
 
 ## M3 - Renderers, hosts, and live adapter
 

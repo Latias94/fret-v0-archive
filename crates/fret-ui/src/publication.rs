@@ -116,7 +116,6 @@ impl WindowUiRuntime {
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
         authority.validate(app)?;
         let window_scope = app.window_scope_for_platform_window(window)?;
-        authority.manage_window(app, window_scope)?;
         let current_placements = match app.window_publication_head(window_scope)? {
             Some(current) => self
                 .publications
@@ -129,7 +128,7 @@ impl WindowUiRuntime {
             None => HashMap::new(),
         };
 
-        let draft = app.begin_window_publication(window_scope)?;
+        let draft = app.begin_window_publication(authority, window_scope)?;
         let publication = draft.id();
         let frame_id = app.frame_id();
         let theme = Theme::global(app).snapshot();
@@ -302,7 +301,7 @@ impl WindowUiRuntime {
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
         authority.validate(app)?;
-        let window_scope = app.window_scope_for_platform_window(window)?;
+        let window_scope = app.close_ui_managed_platform_window(authority, window)?;
         let publications = self
             .publications
             .iter()
@@ -310,8 +309,6 @@ impl WindowUiRuntime {
                 (product.window_scope == window_scope).then_some(*publication)
             })
             .collect::<Vec<_>>();
-
-        app.close_ui_managed_window_scope(authority, window_scope)?;
 
         for publication in &publications {
             let product = self

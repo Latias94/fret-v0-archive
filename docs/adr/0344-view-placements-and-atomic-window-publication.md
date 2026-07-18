@@ -99,6 +99,12 @@ A retained placement holds only a weak Entity reference. It cannot extend applic
 the last explicit strong `Entity<V>` handle is dropped. A render attempt temporarily pins its owner
 Entity and every source Entity it reads until the attempt is published or discarded.
 
+Each placement also owns one internal generational lifetime owner beneath the Entity owner. The
+owner is reused when the same placement survives a new Window publication and is closed when a
+new candidate-owned placement aborts, the current placement is omitted and retired, the Window
+closes, or the parent Entity closes. This owner is not an author-facing identity and does not replace
+`ViewPlacementId`; it is the quiescence root for placement-local Tasks and Subscriptions.
+
 ### 2. Render Views immutably and make successful updates the only state-change signal
 
 The View contract is:
@@ -311,7 +317,35 @@ Entity destruction and placement detach are distinct:
 - dropping the last strong Entity owner invalidates every current placement of that Entity;
 - neither a placement nor an old dependency product can resurrect the Entity.
 
-### 11. Keep Query and virtualization subscriptions placement-local
+### 11. Reconcile Window subscriptions by placement and stable key
+
+A Window-scoped Subscription is desired render state, not an external side effect performed by
+`View::render`. `ViewCx` records an inactive declaration addressed by `(placement, stable key)`.
+Prepare validates and reserves its code/owner/membership products without installing the external
+source. After the single Window head swap, an explicit post-commit phase activates new bindings.
+
+The stable key identifies one logical declaration within a placement. Reuse compatibility also
+includes a code-free source-descriptor fingerprint containing every parameter that changes which
+external source is registered. The same placement, key, and fingerprint reuse exactly one external
+registration while the next publication atomically replaces its callback binding. The same key
+with a changed fingerprint retires the old registration and activates a replacement. A new
+placement creates a distinct binding even when both placements render the same Entity. Duplicate
+keys in one placement fail prepare.
+
+A removed or changed declaration becomes unreachable at the head swap; physical cancellation,
+external unregister, callback-lease drain, and owner quiescence continue in retirement without
+rolling back the new head. Ingress validates current membership before payload interpretation.
+Post-commit activation failure or panic also does not roll back the head: the affected binding
+enters a failed, unreachable state, any possibly partial registration is fenced and closed, and the
+first failure requests sticky supervised restart. Retrying an ambiguous activation is forbidden
+because it could duplicate an external registration. There is no `move_subscription_to_window`,
+render-cadence registration, or caller-supplied placement/scope/origin.
+
+Window close first fences and quiesces all placement owners, then tears down Window Resources. A
+non-cooperative unregister or callback timeout requests the declared restart outcome rather than
+pretending cancellation is completion.
+
+### 12. Keep Query and virtualization subscriptions placement-local
 
 Query cache/fetch liveness and render invalidation are separate responsibilities. A declarative
 query binding belongs to the current placement and resolves `QueryClient` through that placement's
@@ -327,7 +361,7 @@ Likewise, virtual-list prepaint invalidates the exact placement that owns the vi
 Entity state updates may invalidate all placements, while scrolling one occurrence cannot dirty
 another occurrence merely because both render the same Entity.
 
-### 12. Retire after commit without rollback claims
+### 13. Retire after commit without rollback claims
 
 Commit appends the superseded publication to a pre-reserved retirement queue. Retirement runs only
 outside the head-swap critical section and may:
@@ -347,7 +381,7 @@ Window close uses the same discipline: close the entry gate, publish or install 
 defined by the Window lifecycle, drain outstanding work, retire products, and close the Window
 Resource scope in deterministic order.
 
-### 13. Coordinate multi-Window live-code rebuilds at the safe point
+### 14. Coordinate multi-Window live-code rebuilds at the safe point
 
 Window is the smallest UI artifact and visibility unit. A live-code epoch transaction may prepare
 multiple Window publications, but user dispatch and presentation remain closed while it swaps their
@@ -488,27 +522,39 @@ The contract is now partially aligned:
   generational placement, publication, and render-attempt coordinates; one runtime Window head;
   detached draft/prepare/publish type states; inactive handler installation; immutable handler
   membership; exact current-head invocation/invalidation; candidate abort; deferred retirement;
-  render-pin ownership; and fail-closed Window/UI authority;
+  render-pin ownership; per-placement child lifetime owners reused across publication and closed on
+  new candidate-owned placement abort, retirement, Window teardown, or ancestor Entity teardown;
+  pollable UI-managed Window retirement that waits for exact placement roots before Resource
+  teardown; authority-managed publication by construction with no manual enrollment bypass;
+  poisoned-owner asynchronous fencing; exact pending platform-Window continuation after restart
+  admission closes; opaque Window-level retirement errors and placement-level restart diagnostics;
+  candidate/retired-head reaper panic isolation; and fail-closed Window/UI authority;
 - `crates/fret-runtime/src/resource/{application,dependency}.rs` records Resource observations as
   placement/publication consumers and filters invalidation through current-head reachability;
 - `crates/fret-ui/src/{authoring,view,component,publication}.rs` lowers Entity-backed Views,
   stateless components, and typed activation listeners into detached tree/frame/state/scroll and
   code-free binding products, installs them while inactive, and makes them reachable through the
   runtime head swap;
-- `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` and
+- crate-internal tests in `crates/fret-runtime/src/window_publication.rs`,
+  `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs`, and
   `crates/fret-ui/tests/{window_ui_publication,view_listener_publication,view_tearout}.rs` cover
   candidate preservation, exact invalidation, owner/source Entity freshness rejection,
-  current-membership dispatch, Window Resource scope derivation, composed cross-Window Entity
-  tear-out, stale and generic-bypass rejection, retirement, authority serialization, single- and
-  multi-Window close/shutdown, and panic isolation.
+  placement-owner Subscription quiescence after physical retirement, parent/child close merging,
+  poisoned-owner cancellation and exact retry while another managed Window remains untouched,
+  Window Resource teardown after unregister acknowledgement, current-membership dispatch, Window
+  Resource scope derivation, composed cross-Window Entity tear-out, stale and generic-bypass
+  rejection, retirement, authority serialization, single- and multi-Window close/shutdown, opaque
+  restart diagnostics, and panic isolation.
 
 The new View activation-listener bridge has an inactive handler segment and immutable membership;
 its retained UI map stores only sealed `WindowHandlerBinding` values, while executable code remains
 in the runtime registry. Important products still remain outside the publication transaction.
 Legacy callback-bearing hooks, semantics, accessibility, focus, input dispatch, cache,
 virtual-list, Query-observer, and complete interaction-state products are not yet sealed under the
-same head. Multi-Window epoch rebuild is not one transaction, Window-scoped Subscription
-migration/cancellation is absent, and full code-free retention/source deletion remains U9 work.
+same head. Multi-Window epoch rebuild is not one transaction; stable-key Window Subscription
+declaration, source-fingerprint reconciliation, current-head membership, and post-commit activation
+are still absent above the placement-owner and pollable-retirement substrate; and full code-free
+retention/source deletion remains U9 work.
 `UiTree::publish_window_runtime_snapshots` therefore remains a legacy local snapshot commit, not a
 second Window head.
 

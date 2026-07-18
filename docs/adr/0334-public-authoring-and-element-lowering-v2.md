@@ -154,14 +154,18 @@ The exact lifetime spelling may evolve while preserving these requirements:
 - `ViewCx::listener` binds the current Entity owner and lowers the ordinary
   `|view, event, cx|` form, so authors do not capture their own Entity or WeakEntity and manually
   reopen it;
+- a stable-keyed Window subscription is declared through `ViewCx` and reconciled against the
+  current placement; rendering records desired work but never registers an external source;
 - identity-local persistent state lives in `V`, not in element-local `Any` or a hidden hook store;
 - independently owned stateful children are explicit `Entity<ChildView>` fields or values.
 
 One Entity-backed View may be mounted simultaneously in multiple placements, including different
 Windows. Each placement resolves and records Window-scoped Resource dependencies independently
 while sharing the Entity's normal state identity. Moving or removing one placement does not mutate
-the Entity or another placement. An epoch rebuild is different: the old typed Entity is destroyed
-and a new epoch reconstructs the View.
+the Entity or another placement. Each placement has an internal child lifetime owner so retirement
+can close placement-local work without closing the Entity or another Window occurrence. An epoch
+rebuild is different: the old typed Entity and every placement owner are destroyed and a new epoch
+reconstructs the View.
 
 ### 4. Make `RenderOnce` the stateless component contract
 
@@ -266,6 +270,7 @@ factory owned by a stateless component.
 - read scoped Resources while recording the resolved slot and revision;
 - compose child Entities and elements;
 - create pending owner/epoch handler reservations for the current Window candidate;
+- declare stable-keyed placement-local Window subscriptions for publication reconciliation;
 - expose read-only environment and frame inputs required for authoring.
 
 It does not provide unstructured mutable application access. Mutation happens later through
@@ -282,6 +287,13 @@ adapter.
 - start owner-bound `Task` or `Subscription` work;
 - request runtime/window effects through portable ports;
 - create or update explicitly owned child Entities where the owning API permits it.
+
+Task or Subscription work started imperatively from `UpdateCx<T>` is Entity-owned by default. It
+survives ordinary placement movement and must be retained explicitly by the Entity until completion
+or cancellation; there is no detach operation. This is distinct from a `ViewCx` Window subscription
+declaration. The latter is framework-owned, keyed within one placement, activated only after its
+Window head commits, and closed when that placement/key leaves current publication membership.
+Neither API accepts an author-supplied owner, scope, placement, or publication ID.
 
 `ComponentCx` is intentionally smaller. It may:
 
@@ -448,10 +460,12 @@ The contract is `Partially aligned`. Current evidence is:
   Window publication head integration);
 - `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
   component_resource_observation,window_ui_publication,view_listener_publication,view_tearout}.rs` and
+  crate-internal `crates/fret-runtime/src/window_publication.rs` tests plus
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` (direct child
-  lowering, independent placements, Fragment behavior, nested observations, invalidation,
-  runtime and composed-UI tear-out, listener reachability, scope derivation, stale rejection, and
-  publication failure/retirement behavior);
+  lowering, independent placements, Fragment behavior, nested observations, invalidation, runtime
+  and composed-UI tear-out, placement lifetime owners, mergeable parent/child closure, pollable
+  Window retirement, listener reachability, scope derivation, stale rejection, and publication
+  failure/retirement behavior);
 - `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
   listener invocation and compile-fail capability, overlap, multiple-root, move-only listener, and
   transaction-serialization contracts);
@@ -463,8 +477,9 @@ Full alignment still requires:
 
 - migration of pointer, keyboard, accessibility, and other production event ingress onto the
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
-- Window-scoped Subscription cancellation/migration and structural epoch rebuild that recreates
-  typed Entities from only explicit code-free state;
+- stable-key Window Subscription declaration, source-fingerprint reconciliation, publication
+  membership, and post-commit activation;
+- U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;
 - migration and deletion of the superseded authoring, state, host, and facade documentation rather

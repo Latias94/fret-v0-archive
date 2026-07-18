@@ -1,7 +1,7 @@
 use std::rc::{Rc, Weak};
 
 use crate::application::{Application, RuntimeInner};
-use crate::resource::{ScopeError, ScopeId, ScopeKind};
+use crate::resource::ScopeId;
 
 use super::{WindowPublicationError, WindowPublicationId};
 
@@ -33,26 +33,6 @@ impl WindowUiAuthority {
             return Err(WindowPublicationError::InvalidUiAuthority);
         }
         Ok(())
-    }
-
-    pub fn manage_window(
-        &self,
-        app: &mut Application,
-        window: ScopeId,
-    ) -> Result<(), WindowPublicationError> {
-        self.validate(app)?;
-        if app.scope_kind(window)? != ScopeKind::Window {
-            return Err(ScopeError::KindMismatch {
-                scope: window,
-                expected: ScopeKind::Window,
-                actual: app.scope_kind(window)?,
-            }
-            .into());
-        }
-        app.runtime()
-            .window_publications
-            .borrow_mut()
-            .manage_window(window)
     }
 
     pub fn managed_window_scopes(

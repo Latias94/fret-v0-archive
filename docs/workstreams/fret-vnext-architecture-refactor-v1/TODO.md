@@ -55,10 +55,16 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   direct Entity child lowering, explicit Fragment roots, placement-local observations, one runtime
   Window head, detached UI publication, exact current-head invalidation, a composed parent/two-child
   cross-Window tear-out journey, owner-bound listener lowering, inactive handler installation,
-  immutable membership, and shared panic-isolated single-/multi-Window retirement are live behind
-  production-backed downstream gates.
-- U8 remains open. Complete production event ingress, Window-scoped Subscription migration,
-  structural epoch rebuild, complete publication products, final facade/consumer migration, and
-  the R29 author-journey scorecard are not complete. U9 still owns the exhaustive code-free
+  immutable membership, per-placement child lifetime owners, and shared panic-isolated
+  single-/multi-Window retirement are live behind production-backed downstream gates. Placement
+  owners persist across same-placement republication and close exactly on new candidate-owned
+  placement abort/omission, head retirement, Window close, or ancestor Entity close. Overlapping
+  parent/child close roots merge, and UI-managed Window shutdown waits for placement
+  unregister/callback acknowledgement before Resource teardown.
+- U8 remains open. Complete production event ingress and stable-key Window Subscription
+  declaration/source-fingerprint reconciliation/current-head membership/post-commit activation are
+  not complete. Structural epoch rebuild is explicitly U10 acceptance rather than an overloaded U8
+  API. Complete publication products, final facade/consumer migration, and the R29 author-journey
+  scorecard also remain. U9 still owns the exhaustive code-free
   retained-product and scan-free proof; later units still own renderers, hosts, and the live-code
   coordinator.

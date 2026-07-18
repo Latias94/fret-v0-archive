@@ -71,11 +71,10 @@ fn published_handler_uses_window_scope_and_merges_entity_and_resource_invalidati
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app, 1);
-    authority.manage_window(&mut app, window).unwrap();
     app.provide_resource(window, COUNTER, 10).unwrap();
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
@@ -132,7 +131,7 @@ fn generic_handler_apis_cannot_bypass_window_publication_membership() {
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app, 2);
     let entity = app.new_entity(ViewState::default()).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let pending = attempt
@@ -189,7 +188,7 @@ fn aborted_candidate_binding_is_stale_and_releases_its_handler() {
     let window = window(&mut app, 3);
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let pending = attempt.listener::<ViewState, (), ()>(|_, (), _| {}).bind(
@@ -225,7 +224,7 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
 
-    let first_draft = app.begin_window_publication(window).unwrap();
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app
         .create_view_placement(&first_draft, entity.id())
         .unwrap();
@@ -247,7 +246,7 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
     let first_binding = first_prepared.handler_bindings()[0];
     drop(first_prepared.publish());
 
-    let second_draft = app.begin_window_publication(window).unwrap();
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
     let second_pending = second_attempt
         .listener::<ViewState, u64, u64>(|view, value, _| {
@@ -295,8 +294,6 @@ fn one_entity_handler_resolves_resources_from_each_current_window() {
     let authority = app.acquire_window_ui_authority().unwrap();
     let first_window = window(&mut app, 5);
     let second_window = window(&mut app, 6);
-    authority.manage_window(&mut app, first_window).unwrap();
-    authority.manage_window(&mut app, second_window).unwrap();
     app.provide_resource(first_window, COUNTER, 10).unwrap();
     app.provide_resource(second_window, COUNTER, 20).unwrap();
     let entity = app.new_entity(ViewState::default()).unwrap();
@@ -304,7 +301,7 @@ fn one_entity_handler_resolves_resources_from_each_current_window() {
 
     let mut bindings = Vec::new();
     for window in [first_window, second_window] {
-        let draft = app.begin_window_publication(window).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
         let placement = app.create_view_placement(&draft, entity.id()).unwrap();
         let attempt = app.begin_view_render(&draft, placement).unwrap();
         let pending = attempt
@@ -349,7 +346,7 @@ fn listener_panic_restores_entity_and_window_handler_registry() {
     let entity = app.new_entity(ViewState::default()).unwrap();
     let calls = Rc::new(Cell::new(0));
     let calls_in_handler = calls.clone();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let pending = attempt
@@ -395,10 +392,9 @@ fn entity_teardown_makes_binding_stale_and_publication_cleanup_tolerates_missing
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app, 8);
-    authority.manage_window(&mut app, window).unwrap();
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let pending = attempt.listener::<ViewState, (), ()>(|_, (), _| {}).bind(
@@ -434,12 +430,11 @@ fn handler_drop_panic_keeps_failed_carrier_and_continues_sibling_cleanup() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app, 9);
-    authority.manage_window(&mut app, window).unwrap();
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
     let panicking_drops = Rc::new(Cell::new(0));
     let sibling_drops = Rc::new(Cell::new(0));
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
@@ -494,7 +489,7 @@ fn dropping_an_uninstalled_listener_reaps_an_owner_blocked_after_render_pin_rele
     app.provide_resource(window, COUNTER, 10).unwrap();
     let entity = app.new_entity(ViewState::default()).unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let mut attempt = app.begin_view_render(&draft, placement).unwrap();
     assert_eq!(attempt.read_resource(COUNTER, |value| *value).unwrap(), 10);
@@ -531,13 +526,14 @@ fn dropping_an_uninstalled_listener_reaps_an_owner_blocked_after_render_pin_rele
 #[test]
 fn uninstalled_listener_cleanup_isolates_a_newly_unblocked_entity_drop_panic() {
     let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app, 11);
     let entity_drops = Rc::new(Cell::new(0));
     let entity = app
         .new_entity(PanickingEntityState(entity_drops.clone()))
         .unwrap();
     let origin = app.entity_origin(entity.id()).unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let pending = attempt

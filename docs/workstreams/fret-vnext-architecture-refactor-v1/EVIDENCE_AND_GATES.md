@@ -742,7 +742,9 @@ the rest of U8 and U9.
 
 | Command | Result | Evidence |
 | --- | --- | --- |
-| `cargo nextest run -p fret-runtime --test view_publication` | Pass: 37/37 | `crates/fret-runtime/tests/view_publication.rs` |
+| `cargo nextest run -p fret-runtime --test view_publication` | Pass: 38/38 | `crates/fret-runtime/tests/view_publication.rs` |
+| `cargo nextest run -p fret-runtime 'window_publication::tests'` | Pass: 9/9 | Crate-internal placement owner, real Subscription, poisoned-owner cancellation, exact restart-fenced shutdown continuation with a second managed Window, rejected post-restart enrollment with an unchanged managed set, shutdown ordering, opaque restart diagnostics, and draft/retired-head panic-isolation tests in `crates/fret-runtime/src/window_publication.rs` |
+| `cargo nextest run -p fret-runtime --no-fail-fast` | Pass: 443/443 across 19 binaries | Complete portable runtime regression suite, including owner/epoch, Resource, Task/Subscription, restart-gate, placement publication, and handler publication contracts |
 | `cargo nextest run -p fret-runtime --test window_handler_publication` | Pass: 10/10 | `crates/fret-runtime/tests/window_handler_publication.rs` |
 | `cargo nextest run -p fret-ui --test view_listener_publication` | Pass: 1/1 | `crates/fret-ui/tests/view_listener_publication.rs` |
 | `cargo nextest run -p fret-ui --test view_tearout` | Pass: 1/1 | `crates/fret-ui/tests/view_tearout.rs` |
@@ -750,9 +752,9 @@ the rest of U8 and U9.
 | `python3 tools/test_vnext_authoring.py` | Pass: 7/7 production-backed downstream cases | `tools/fixtures/vnext-authoring/` |
 | `python3 tools/test_vnext_facade_authoring.py` | Pass: facade-only downstream composition | `tools/fixtures/vnext-facade-authoring/` |
 | `python3 tools/test_vnext_ci_wiring.py` | Pass: 15/15 | `.github/workflows/consistency-checks.yml`, `tools/pre_release.py` |
-| `cargo nextest run --workspace --no-fail-fast` | Pass: 12,043/12,043; four policy-declared tests skipped | Workspace |
+| `cargo nextest run --workspace --no-fail-fast --status-level fail --final-status-level slow` | Pass: 12,053/12,053 across 723 binaries; 4 tests skipped by declared nextest policy; 371.345 seconds with 12 slow tests after a 17m 01s all-target test build | Workspace |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass | Workspace |
-| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U8 production module enters the workspace top 30; the runtime publication facade is 109 lines and its largest private implementation module is 748 lines | `crates/fret-runtime/src/window_publication.rs`, `crates/fret-runtime/src/window_publication/store.rs` |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U8 production module enters the workspace top 30; the runtime publication facade is 20 production lines plus 626 lines of crate-internal contract tests, and its largest private publication implementation module is 786 lines | `crates/fret-runtime/src/window_publication.rs`, `crates/fret-runtime/src/window_publication/store.rs` |
 | `python3 -m unittest tools.test_legacy_surface_policy -v` | Pass: 77/77 | Active v3 checkpoint generation, immutable-baseline validation, monotonic allowance shrink, and exact replacement diagnostics |
 | `python3 -m unittest tools.test_check_surface_policy -v` | Pass: 131/131 | Full surface-policy orchestration and v3 activation/transition coverage |
 | `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` | Pass: idempotent `unchanged` after shrinking 22 rows and 30 callsites (`38,111 -> 38,081`) | `tools/vnext/legacy_surface_v3_allowance.toml`; U7 checkpoint commit and every baseline field remain unchanged |
@@ -770,21 +772,31 @@ the rest of U8 and U9.
 | 4. ComponentCx capability matrix | Green | Compile-fail cases reject Entity reads, application mutation, persistent local state, Task/Subscription creation, Extension mutation, renderer/platform access, raw ElementContext access, deref, and mutable escape hatches. |
 | 5. ViewCx listener and scoped UpdateCx | Green for the typed activation bridge | `ViewCx::listener` creates a move-only pending owner/epoch carrier; typed Pressable lowering installs it into an inactive segment, retains only a sealed binding advertisement, activates it through immutable current-publication membership, derives Window scope internally, and opens one checked `UpdateCx<V>`. Compile-fail cases reject broader Application/scope authority, borrow escape, Clone, and Send. Pointer, keyboard, accessibility, and specialized-context migration remains U9 work rather than a second raw callback path. |
 | 6. Parent/two-child tear-out journey | Green for the authoring/publication contract | A real parent View stores and directly embeds two child Entities. The test updates one child, publishes the same tear-out Entity in a second Window, omits its source occurrence in the next source publication, re-resolves Window Resources, rejects both retired placements as stale, and proves parent/stationary/final tear-out weak release. The harness consumes exact placement invalidations with explicit whole-Window republishes; this does not claim a production selective-rerender scheduler. |
-| 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains scenario 8 work. |
-| 8. Window move, Subscription migration, epoch rebuild | Open | Entity identity and Window Resource rebinding are proven, but Window-scoped Subscription cancellation/recreation and typed Entity rebuild from explicit code-free state are not implemented. |
+| 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains U10 scenario 7 work. |
+| 8. Same-epoch Window move and placement Subscription | Partial | Entity identity, independent source/target placements, Window Resource rebinding, and the placement child-owner substrate are proven. Owners survive same-placement republication and close exactly on new candidate-owned placement abort/omission, source retirement, Window close, or ancestor Entity close without closing the target placement. A real U6 Subscription proves physical retirement, parent-close merging, unregister acknowledgement, and Window-Resource teardown ordering. Stable-key declaration, source-fingerprint reconciliation, publication membership, post-commit source activation/failure handling, and head-swap ingress fencing remain open. Typed Entity destruction/recreation from explicit code-free state is U10 scenario 7 rather than an overloaded U8 acceptance claim. |
 | 9. Exact default facade | Partial | `fret` precisely re-exports the twelve vNext control-plane nouns and places AuthoringError/Fragment/ParentElement under `fret::authoring`; a facade-only crate names the error and composes Entity, RenderOnce, and Fragment. Legacy `AppUi`, `UiChild`, `IntoUiElement`, and consumer teaching remain until U15/U16/U21/U22 migration and deletion. |
 
 ### Publication and shutdown contracts
 
 - `fret-runtime` owns generational placements, attempts, one Window head, exact Entity/Resource
   dependencies, inactive handler batches, immutable handler membership, shared render-pin batches,
-  stale-coordinate filtering, tombstoned last-owner release, and panic-isolated abort/retirement.
+  stale-coordinate filtering, one child lifetime owner per placement, tombstoned last-owner
+  release, and panic-isolated abort/retirement. The child owner is reused by the same placement in
+  later publications and enters the existing owner/quiescence engine on every physical placement
+  removal path. A real U6 Subscription tracer remains Open across same-placement republication,
+  closes its ingress gate at physical retirement, holds the placement owner in Closing, runs its
+  unregister driver once, and releases the owner only after terminal acknowledgement. The tracer
+  is crate-internal: downstream code cannot obtain a placement `CodeOrigin` and bypass the future
+  declarative membership contract.
 - The composed UI tear-out journey uses no move command: the target Window publishes the same
   Entity, then the source Window's next publication omits the old occurrence. A brief dual-placement
   interval is expected because each Window head is an independent visibility transaction.
 - Prepare remains type-state serialized by the UI authority and mutable Application borrow. It
   rejects foreign authority, duplicate placement attempts, self-dependency, changed Entity or
   Resource revisions, changed scope resolution, and stale publications before head mutation.
+  Beginning any publication also enrolls its Window under the validated authority, so an ordinary
+  scope/workspace close cannot bypass placement retirement. The former manual `manage_window`
+  capability is deleted; no caller can add a fresh managed Window after restart admission closes.
 - `WindowUiRuntime` builds detached tree/frame/element-state/scroll products, inserts the UI
   product and code-free activation binding map before the single runtime publish, and retires both
   sides together. It lives under the explicit `fret_ui::publication` integration path rather than
@@ -792,10 +804,16 @@ the rest of U8 and U9.
 - Window handler invocation accepts no caller-selected `ScopeId`; it resolves current publication
   membership, binding kind, runtime registry metadata, and Window scope before constructing the
   fixed-scope update context. Generic direct handler APIs reject publication-owned entries.
-- Single- and multi-Window shutdown use the same stable preflight and structural close transaction,
-  isolate Resource and UI-product destructor panics, preserve the first restart reason, and finish
-  cleaning every selected Window. Normal publication APIs remain rejected after restart fencing
-  while authority cleanup is admitted.
+- Single- and multi-Window shutdown use the same stable preflight and persisted structural close
+  transaction. All placement roots are fenced before reaping; a pending unregister keeps the
+  transaction retryable and blocks Window Resource teardown; sibling cleanup continues after a
+  destructor panic; and final scope/platform unbinding occurs only after retirement reaches a
+  terminal state. A placement already marked Poisoned still closes its asynchronous ingress and
+  requests cancellation. Normal publication APIs remain rejected after restart fencing, while the
+  authority can resume only the exact persisted platform-Window retirement. Public failures name
+  the Window, not the internal placement owner. Any owner-bearing restart reason raised by
+  placement-local work is normalized to `UiPlacementWorkFailed` before it reaches the public
+  restart gate.
 - This is not U9 completion. A narrow source gate proves only that the direct
   `WindowUiPublication` field declaration contains no callback spellings or component carriers. It
   does not recursively classify tree/frame/state field types. The exhaustive carrier census,
@@ -822,18 +840,21 @@ the rest of U8 and U9.
 ### Residual architecture work
 
 - Completed the publication module split before listener staging: `window_publication.rs` remains a
-  109-line external facade while private attempt, authority, contract, handler-binding,
-  transaction, store, and Application-integration modules own the implementation. The
-  sealed/doc-hidden sibling-crate contract is an advanced integration seam, not a public
-  compatibility promise.
+  20-line production facade; its remaining 626 lines are crate-internal contract tests that need
+  private owner and registration internals without publishing those capabilities. Private attempt,
+  authority, contract, handler-binding, transaction, store, and Application-integration modules
+  own the implementation. The sealed/doc-hidden sibling-crate contract is an advanced integration
+  seam, not a public compatibility promise.
 - Define render failure ergonomics before broad consumer migration; ordinary View/Component
   resource reads should not force authors to unwrap framework-fatal errors that their render trait
   cannot return.
-- Extend the same publication transaction to Window-scoped Subscription semantics and the complete
-  event/context products; do not add a GPUI-style retained raw callback or parallel live-handler
-  path as an intermediate API.
-- Complete structural epoch rebuild, final facade deletion, and the R29 author scorecard before
-  checking U8 complete.
+- Extend the same publication transaction to stable-key Window Subscription declarations,
+  code-free source fingerprints, current-head membership, and explicit post-commit activation with
+  sticky-restart failure handling. Reuse the implemented pollable retirement transaction; do not
+  add a GPUI-style detach, render-time external registration, retained raw callback, raw placement
+  origin, or parallel live-handler path.
+- Complete the remaining U8 facade deletion and R29 author scorecard before checking U8 complete.
+  Structural epoch rebuild remains an explicit U10 acceptance contract.
 
 ## Review tail
 
@@ -846,5 +867,13 @@ wiring/code-free claims. Advanced zero/multiple-output rejection and nested dupl
 now have public-path regressions. The listener slice also replaced quadratic handler-to-attempt
 validation with one indexed pass, made duplicate/kind advertisement sealing fail closed, and fixed
 the final uninstalled listener carrier so it reaps a newly unblocked owner while isolating Entity
-destructor panics. Actual UI-product field panic injection remains a test gap; U9 still owns
-recursive retention proof rather than extending the U8 lexical guard.
+destructor panics. The placement-owner review additionally removed a raw `CodeOrigin` capability,
+made overlapping close roots merge, changed publication cleanup to fence sibling roots before
+reaping, made publication authority-managed by construction, made Poisoned owners cancel
+asynchronous work, isolated candidate/retired-head reaper panics, and kept the exact pending
+platform-Window retirement reachable after restart fencing. The final API pass then deleted manual
+Window enrollment and normalized every placement-owner restart reason so neither direct nor nested
+errors expose internal owner IDs. UI-managed Window shutdown now waits for placement
+acknowledgement before Resource teardown.
+Actual UI-product field panic injection remains a test gap; U9 still owns recursive retention proof
+rather than extending the U8 lexical guard.

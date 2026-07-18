@@ -2,7 +2,9 @@ use std::collections::HashSet;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::Rc;
 
-use crate::application::{Application, RuntimeInner};
+use crate::application::{
+    Application, PendingUiWindowShutdown, PendingUiWindowShutdownTarget, RuntimeInner,
+};
 use crate::census::{CodeCarrierKind, CodeLease};
 use crate::entity::EntityId;
 use crate::extension::ExtensionScopeTarget;
@@ -18,13 +20,6 @@ use super::{
     RestoreResourceError, ScopeClosePlan, ScopeError, ScopeId, ScopeKey, ScopeKind, TakenResource,
     WorkspaceClosePolicy,
 };
-
-struct PlannedUiWindowShutdown {
-    window: ScopeId,
-    close: ScopeClosePlan,
-    scope_owner: OwnerId,
-    teardown_owners: Vec<OwnerId>,
-}
 
 impl Application {
     pub fn app_scope(&self) -> ScopeId {
@@ -154,8 +149,31 @@ impl Application {
         window: ScopeId,
     ) -> Result<(), WindowPublicationError> {
         authority.validate(self)?;
-        self.require_user_dispatch_open()?;
+        let resumes_pending = self
+            .pending_ui_window_shutdown
+            .as_ref()
+            .is_some_and(|pending| pending.windows.as_slice() == [window]);
+        if !resumes_pending {
+            self.require_user_dispatch_open()?;
+        }
         self.shutdown_ui_managed_window_scopes(authority, std::slice::from_ref(&window))
+    }
+
+    #[doc(hidden)]
+    pub fn close_ui_managed_platform_window(
+        &mut self,
+        authority: &WindowUiAuthority,
+        platform_window: fret_core::AppWindowId,
+    ) -> Result<ScopeId, WindowPublicationError> {
+        authority.validate(self)?;
+        if self.pending_ui_window_shutdown.is_none() {
+            self.require_user_dispatch_open()?;
+        }
+        let window = self
+            .runtime()
+            .ui_window_scope_for_platform_window_cleanup(platform_window)?;
+        self.close_ui_managed_window_scope(authority, window)?;
+        Ok(window)
     }
 
     #[doc(hidden)]
@@ -173,6 +191,18 @@ impl Application {
             .map(|window| Ok((self.scope_key(window)?, window)))
             .collect::<Result<Vec<_>, WindowPublicationError>>()?;
         ordered.sort_by_key(|(key, _)| *key);
+        ordered.dedup_by_key(|(_, window)| *window);
+        let requested_windows = ordered
+            .iter()
+            .map(|(_, window)| *window)
+            .collect::<Vec<_>>();
+
+        if let Some(pending) = self.pending_ui_window_shutdown.as_ref() {
+            if pending.windows != requested_windows {
+                return Err(WindowPublicationError::UiShutdownAlreadyPending);
+            }
+            return self.continue_ui_managed_window_shutdown();
+        }
 
         let mut planned = Vec::with_capacity(ordered.len());
         for (_, window) in ordered {
@@ -205,11 +235,12 @@ impl Application {
                 .resources
                 .borrow()
                 .validate_remove_scopes_and_owners(plan.close_order(), &teardown_owners)?;
-            planned.push(PlannedUiWindowShutdown {
+            planned.push(PendingUiWindowShutdownTarget {
                 window,
                 close: plan,
                 scope_owner,
                 teardown_owners,
+                placement_owners: Vec::new(),
             });
         }
 
@@ -224,14 +255,86 @@ impl Application {
             self.begin_owner_close_internal(target.scope_owner)
                 .expect("a fully preflighted Window scope owner shutdown must begin");
         }
-        for target in &planned {
-            self.runtime().close_window_publication_state(target.window);
+        let retirements = self
+            .runtime()
+            .begin_window_publication_retirements(&requested_windows);
+        for (target, (window, placement_owners)) in planned.iter_mut().zip(retirements) {
+            debug_assert_eq!(target.window, window);
+            target.placement_owners = placement_owners;
             self.runtime().invalidate_resource_dependencies_for_scopes(
                 target.close.resolution_changed().iter().copied(),
             );
         }
 
-        for target in planned {
+        self.pending_ui_window_shutdown = Some(PendingUiWindowShutdown {
+            windows: requested_windows,
+            targets: planned,
+        });
+        self.continue_ui_managed_window_shutdown()
+    }
+
+    fn continue_ui_managed_window_shutdown(&mut self) -> Result<(), WindowPublicationError> {
+        let pending = self
+            .pending_ui_window_shutdown
+            .take()
+            .expect("a continued UI Window shutdown must retain its transaction");
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+            self.runtime().reap_pending_owner_closures()
+        })) {
+            let _ = dispose_panic_payload(panic);
+            if let Some(target) = pending.targets.first() {
+                self.runtime().request_restart(
+                    crate::restart::RuntimeRestartReason::UiWindowShutdownPanicked {
+                        window: target.window,
+                    },
+                );
+            }
+        }
+
+        let mut retirement_outcome = None;
+        'targets: for target in &pending.targets {
+            for owner in target.placement_owners.iter().copied() {
+                match self.owner_state(owner) {
+                    Err(OwnerError::Stale { .. }) => {}
+                    Ok(OwnerState::Poisoned) => {
+                        match self.runtime().owner_async_work_is_empty(owner) {
+                            Ok(true) => {}
+                            Ok(false) => {
+                                retirement_outcome = Some((target.window, owner, true));
+                                break 'targets;
+                            }
+                            Err(_) => {
+                                retirement_outcome = Some((target.window, owner, false));
+                                break 'targets;
+                            }
+                        }
+                    }
+                    Ok(OwnerState::Closing) => {
+                        retirement_outcome = Some((target.window, owner, true));
+                        break 'targets;
+                    }
+                    Ok(OwnerState::Open) | Err(_) => {
+                        retirement_outcome = Some((target.window, owner, false));
+                        break 'targets;
+                    }
+                }
+            }
+        }
+        if let Some((window, owner, pending_async)) = retirement_outcome {
+            if !pending_async {
+                self.runtime().request_restart(
+                    crate::restart::RuntimeRestartReason::AsyncWorkAccounting { owner },
+                );
+            }
+            self.pending_ui_window_shutdown = Some(pending);
+            return Err(if pending_async {
+                WindowPublicationError::UiWindowRetirementPending { window }
+            } else {
+                WindowPublicationError::UiWindowRetirementFailed { window }
+            });
+        }
+
+        for target in pending.targets {
             let proof = self
                 .poll_immediate_owner_quiescence_internal(target.scope_owner)
                 .expect("a preflighted Resource scope owner cannot gain asynchronous work");
@@ -288,6 +391,8 @@ impl Application {
                     },
                 );
             }
+            self.runtime()
+                .finish_window_publication_retirement(target.window);
         }
 
         Ok(())

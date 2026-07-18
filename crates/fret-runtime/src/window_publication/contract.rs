@@ -128,6 +128,8 @@ pub enum WindowPublicationError {
     Resource(#[from] ResourceError),
     #[error(transparent)]
     Handler(#[from] HandlerError),
+    #[error("cannot create a placement lifetime for entity {entity:?}")]
+    PlacementLifetimeUnavailable { entity: EntityId },
     #[error("placement {placement:?} belongs to another application")]
     ForeignPlacement { placement: ViewPlacementId },
     #[error("placement {placement:?} is stale")]
@@ -203,6 +205,12 @@ pub enum WindowPublicationError {
     UiManagementCapacity { window: ScopeId },
     #[error("Window scope {window:?} is not managed by this Window UI authority")]
     WindowNotUiManaged { window: ScopeId },
+    #[error("Window scope {window:?} is waiting for placement-local asynchronous cleanup")]
+    UiWindowRetirementPending { window: ScopeId },
+    #[error("Window scope {window:?} could not finish placement-local cleanup")]
+    UiWindowRetirementFailed { window: ScopeId },
+    #[error("another Window UI shutdown transaction is already in progress")]
+    UiShutdownAlreadyPending,
     #[error("platform Window {platform_window:?} is not bound to a Window scope")]
     UnboundPlatformWindow { platform_window: AppWindowId },
     #[error("Window scope {scope:?} is not bound to a platform Window")]

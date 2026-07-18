@@ -4,7 +4,7 @@ use fret_runtime::resource::ScopeId;
 
 pub fn forbidden(app: &mut Application, window: ScopeId, entity: &Entity<u64>) {
     let mut authority = app.acquire_window_ui_authority().unwrap();
-    let draft = app.begin_window_publication(window).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let prepared = app

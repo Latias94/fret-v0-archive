@@ -76,6 +76,7 @@ impl CodeOrigin {
 pub enum OwnerKind {
     Runtime,
     Entity,
+    ViewPlacement,
     Extension,
     ResourceScope,
 }
@@ -232,13 +233,14 @@ impl OwnerArena {
         let order = self.subtree_postorder(owner)?;
         for candidate in &order {
             match self.record(*candidate)?.state {
-                OwnerState::Open => {}
-                OwnerState::Closing => return Err(OwnerError::Closing { owner: *candidate }),
+                OwnerState::Open | OwnerState::Closing => {}
                 OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner: *candidate }),
             }
         }
         for candidate in &order {
-            self.record_mut(*candidate)?.state = OwnerState::Closing;
+            if self.record(*candidate)?.state == OwnerState::Open {
+                self.record_mut(*candidate)?.state = OwnerState::Closing;
+            }
         }
         Ok(order)
     }
@@ -501,5 +503,30 @@ mod tests {
         let root = owners.record(owners.root()).unwrap();
         assert!(root.first_child.is_none());
         assert!(root.last_child.is_none());
+    }
+
+    #[test]
+    fn parent_close_merges_an_already_closing_child_subtree() {
+        let epoch = CodeEpoch::initial();
+        let mut owners = OwnerArena::new(RuntimeId::allocate(), epoch);
+        let parent = owners.create(OwnerKind::Entity, None, epoch).unwrap();
+        let child = owners
+            .create(OwnerKind::ViewPlacement, Some(parent), epoch)
+            .unwrap();
+        let grandchild = owners
+            .create(OwnerKind::Extension, Some(child), epoch)
+            .unwrap();
+
+        assert_eq!(
+            owners.begin_close_subtree(child).unwrap(),
+            vec![grandchild, child]
+        );
+        assert_eq!(
+            owners.begin_close_subtree(parent).unwrap(),
+            vec![grandchild, child, parent]
+        );
+        for owner in [grandchild, child, parent] {
+            assert_eq!(owners.state(owner).unwrap(), OwnerState::Closing);
+        }
     }
 }
