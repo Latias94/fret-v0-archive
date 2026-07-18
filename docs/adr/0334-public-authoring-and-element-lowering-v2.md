@@ -447,11 +447,11 @@ The contract is `Partially aligned`. Current evidence is:
   lowering, typed listener reception, code-free activation advertisements, and the runtime-owned
   Window publication head integration);
 - `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
-  component_resource_observation,window_ui_publication,view_listener_publication}.rs` and
+  component_resource_observation,window_ui_publication,view_listener_publication,view_tearout}.rs` and
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` (direct child
   lowering, independent placements, Fragment behavior, nested observations, invalidation,
-  tear-out substrate, listener reachability, scope derivation, stale rejection, and publication
-  failure/retirement behavior);
+  runtime and composed-UI tear-out, listener reachability, scope derivation, stale rejection, and
+  publication failure/retirement behavior);
 - `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
   listener invocation and compile-fail capability, overlap, multiple-root, move-only listener, and
   transaction-serialization contracts);
@@ -463,8 +463,6 @@ Full alignment still requires:
 
 - migration of pointer, keyboard, accessibility, and other production event ingress onto the
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
-- one UI-level parent/two-child tear-out journey that combines Entity ownership, Window Resource
-  rebinding, placement retirement, and weak release rather than relying on composed substrate tests;
 - Window-scoped Subscription cancellation/migration and structural epoch rebuild that recreates
   typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products

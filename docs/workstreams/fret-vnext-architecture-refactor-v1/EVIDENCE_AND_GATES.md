@@ -745,7 +745,8 @@ the rest of U8 and U9.
 | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 37/37 | `crates/fret-runtime/tests/view_publication.rs` |
 | `cargo nextest run -p fret-runtime --test window_handler_publication` | Pass: 10/10 | `crates/fret-runtime/tests/window_handler_publication.rs` |
 | `cargo nextest run -p fret-ui --test view_listener_publication` | Pass: 1/1 | `crates/fret-ui/tests/view_listener_publication.rs` |
-| `cargo nextest run -p fret-ui` | Pass: 1,276/1,276 across ten binaries | `crates/fret-ui/src/`, `crates/fret-ui/tests/` |
+| `cargo nextest run -p fret-ui --test view_tearout` | Pass: 1/1 | `crates/fret-ui/tests/view_tearout.rs` |
+| `cargo nextest run -p fret-ui` | Pass: 1,277/1,277 across eleven binaries | `crates/fret-ui/src/`, `crates/fret-ui/tests/` |
 | `python3 tools/test_vnext_authoring.py` | Pass: 7/7 production-backed downstream cases | `tools/fixtures/vnext-authoring/` |
 | `python3 tools/test_vnext_facade_authoring.py` | Pass: facade-only downstream composition | `tools/fixtures/vnext-facade-authoring/` |
 | `python3 tools/test_vnext_ci_wiring.py` | Pass: 15/15 | `.github/workflows/consistency-checks.yml`, `tools/pre_release.py` |
@@ -768,7 +769,7 @@ the rest of U8 and U9.
 | 3. Explicit keyed Fragment roots | Green | Tuple/multiple-root output fails to compile; explicit Fragment publishes every keyed root. Duplicate keyed leaf and RenderOnce output fail before detached mount mutation and leave the old runtime head/UI product unchanged. |
 | 4. ComponentCx capability matrix | Green | Compile-fail cases reject Entity reads, application mutation, persistent local state, Task/Subscription creation, Extension mutation, renderer/platform access, raw ElementContext access, deref, and mutable escape hatches. |
 | 5. ViewCx listener and scoped UpdateCx | Green for the typed activation bridge | `ViewCx::listener` creates a move-only pending owner/epoch carrier; typed Pressable lowering installs it into an inactive segment, retains only a sealed binding advertisement, activates it through immutable current-publication membership, derives Window scope internally, and opens one checked `UpdateCx<V>`. Compile-fail cases reject broader Application/scope authority, borrow escape, Clone, and Send. Pointer, keyboard, accessibility, and specialized-context migration remains U9 work rather than a second raw callback path. |
-| 6. Parent/two-child tear-out journey | Partial | Runtime substrate proves one parent and two child Entities, cross-Window identity, Window Resource re-resolution, exact source retirement, weak release, and final strong-owner drop. A UI-level composed journey remains required. |
+| 6. Parent/two-child tear-out journey | Green for the authoring/publication contract | A real parent View stores and directly embeds two child Entities. The test updates one child, publishes the same tear-out Entity in a second Window, omits its source occurrence in the next source publication, re-resolves Window Resources, rejects both retired placements as stale, and proves parent/stationary/final tear-out weak release. The harness consumes exact placement invalidations with explicit whole-Window republishes; this does not claim a production selective-rerender scheduler. |
 | 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains scenario 8 work. |
 | 8. Window move, Subscription migration, epoch rebuild | Open | Entity identity and Window Resource rebinding are proven, but Window-scoped Subscription cancellation/recreation and typed Entity rebuild from explicit code-free state are not implemented. |
 | 9. Exact default facade | Partial | `fret` precisely re-exports the twelve vNext control-plane nouns and places AuthoringError/Fragment/ParentElement under `fret::authoring`; a facade-only crate names the error and composes Entity, RenderOnce, and Fragment. Legacy `AppUi`, `UiChild`, `IntoUiElement`, and consumer teaching remain until U15/U16/U21/U22 migration and deletion. |
@@ -778,6 +779,9 @@ the rest of U8 and U9.
 - `fret-runtime` owns generational placements, attempts, one Window head, exact Entity/Resource
   dependencies, inactive handler batches, immutable handler membership, shared render-pin batches,
   stale-coordinate filtering, tombstoned last-owner release, and panic-isolated abort/retirement.
+- The composed UI tear-out journey uses no move command: the target Window publishes the same
+  Entity, then the source Window's next publication omits the old occurrence. A brief dual-placement
+  interval is expected because each Window head is an independent visibility transaction.
 - Prepare remains type-state serialized by the UI authority and mutable Application borrow. It
   rejects foreign authority, duplicate placement attempts, self-dependency, changed Entity or
   Resource revisions, changed scope resolution, and stale publications before head mutation.
@@ -828,8 +832,8 @@ the rest of U8 and U9.
 - Extend the same publication transaction to Window-scoped Subscription semantics and the complete
   event/context products; do not add a GPUI-style retained raw callback or parallel live-handler
   path as an intermediate API.
-- Complete the UI-level tear-out journey, structural epoch rebuild, final facade deletion, and R29
-  author scorecard before checking U8 complete.
+- Complete structural epoch rebuild, final facade deletion, and the R29 author scorecard before
+  checking U8 complete.
 
 ## Review tail
 

@@ -496,10 +496,11 @@ The contract is now partially aligned:
   code-free binding products, installs them while inactive, and makes them reachable through the
   runtime head swap;
 - `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` and
-  `crates/fret-ui/tests/{window_ui_publication,view_listener_publication}.rs` cover candidate
-  preservation, exact invalidation, owner/source Entity freshness rejection, current-membership
-  dispatch, Window Resource scope derivation, stale and generic-bypass rejection, retirement,
-  authority serialization, single- and multi-Window close/shutdown, and panic isolation.
+  `crates/fret-ui/tests/{window_ui_publication,view_listener_publication,view_tearout}.rs` cover
+  candidate preservation, exact invalidation, owner/source Entity freshness rejection,
+  current-membership dispatch, Window Resource scope derivation, composed cross-Window Entity
+  tear-out, stale and generic-bypass rejection, retirement, authority serialization, single- and
+  multi-Window close/shutdown, and panic isolation.
 
 The new View activation-listener bridge has an inactive handler segment and immutable membership;
 its retained UI map stores only sealed `WindowHandlerBinding` values, while executable code remains

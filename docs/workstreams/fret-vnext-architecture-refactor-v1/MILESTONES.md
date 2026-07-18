@@ -63,11 +63,13 @@ products, render-pin lifetime, stale-coordinate filtering, and panic-isolated ab
 `fret-ui` adds the literal RenderOnce blanket, constrained direct output sinking, a supported
 advanced parent namespace, Entity-backed View lowering, capability-scoped ViewCx and Resource-only
 ComponentCx reads, explicit Fragment roots, detached tree/frame/state/scroll products, and shared
-fail-closed single-/multi-Window shutdown. Owner-bound View listeners now install into an inactive
-runtime segment, become reachable through immutable current-publication membership, derive their
-Window Resource scope from runtime state, and retain only sealed binding metadata in the new UI
-activation map. Production-backed downstream fixtures lock the direct child, advanced parent,
-listener, facade error/import, and composition surfaces. This does not close U8 or M2: complete
+fail-closed single-/multi-Window shutdown. A composed parent/two-child UI journey now proves
+cross-Window Entity identity, exact source occurrence retirement, Window Resource rebinding, and
+last-strong release. Owner-bound View listeners install into an inactive runtime segment, become
+reachable through immutable current-publication membership, derive their Window Resource scope
+from runtime state, and retain only sealed binding metadata in the new UI activation map.
+Production-backed downstream fixtures lock the direct child, advanced parent, listener, facade
+error/import, and composition surfaces. This does not close U8 or M2: complete
 production event ingress, Window Subscription and epoch semantics, complete publication products,
 consumer/facade deletion, U9 retention proof, U25 manifests, and U10 coordination remain open.
 
