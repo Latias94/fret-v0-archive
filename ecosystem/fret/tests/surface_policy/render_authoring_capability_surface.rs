@@ -65,7 +65,7 @@ fn app_lane_exports_explicit_render_authoring_capability_surface() {
         "let mut carried_action_handlers = Some(std::mem::take(&mut self.action_handlers));"
     ));
     assert!(public_surface.contains("pub type AppRenderCx<'a> = fret_ui::ElementContext<'a>;"));
-    assert!(public_surface.contains("pub type AppComponentCx<'a> = ComponentCx<'a>;"));
+    assert!(public_surface.contains("pub type AppComponentCx<'a> = fret_ui::ElementContext<'a>;"));
     assert!(public_surface.contains("Canonical app-hosted component/snippet context alias."));
     assert!(public_surface.contains("Use this for first-party examples, gallery snippets"));
     assert!(!public_surface.contains("pub type UiCx<'a>"));

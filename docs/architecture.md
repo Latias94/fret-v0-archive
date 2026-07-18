@@ -122,21 +122,22 @@ bound to a host-retained target lease with explicit release acknowledgement.
 - `fret`: sole taught composition root; `fretboard`: public scaffolding, diagnostics tooling,
   authoritative patch-manifest production, and restart supervision.
 
-### Current U7 convergence evidence
+### Current U8 partial convergence evidence
 
 The current integration branch has one concrete portable `fret_runtime::Application` owner and no
 `UiHost` generic propagation inside `fret-ui`. The former integrated UI bridge package is deleted,
 and concrete capability contexts now drive the existing event/action paths. The runtime also owns
-generational Entity/Resource/handler/Task/Subscription mechanisms, including an Entity-keyed
-Resource dependency graph.
+generational Entity/Resource/handler/Task/Subscription mechanisms. U8 adds mounted View placement
+and render-attempt identity, publication-scoped Entity/Resource dependencies, one runtime Window
+head, detached UI candidates, and deferred retirement/shutdown.
 
 This is partial migration evidence, not the final authoring or host contract. The concrete contexts
-are not yet `ViewCx::listener`, and retained callbacks and several UI products remain U9 replacement
-work. `UiTree::publish_window_runtime_snapshots` refreshes a local group of runtime service
-snapshots, but there is no live placement identity, runtime Window publication head, detached
-candidate, or atomic publication transaction. ADR 0344 remains `Not implemented`; its production
-Window/Workspace scope binding and target-host wiring are future work. The U7-to-U9 state is
-unpublished and must not be taught as a supported mixed mode.
+are not yet `ViewCx::listener`, and retained callbacks plus semantics, accessibility, focus,
+dispatch, cache, virtual-list, Query-observer, and interaction-state products remain U9/later
+replacement work. `UiTree::publish_window_runtime_snapshots` still refreshes a separate local group
+of runtime services rather than participating in the new head. ADR 0344 is partially aligned;
+complete Window products, structural epoch rebuild, and target-host wiring remain future work. The
+U7-to-U9 state is unpublished and must not be taught as a supported mixed mode.
 
 ## Current 0.1 Crate Layout (Migration Inventory)
 

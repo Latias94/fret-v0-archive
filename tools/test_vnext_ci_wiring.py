@@ -143,6 +143,18 @@ class VnextCiWiringTests(unittest.TestCase):
             "python3 tools/test_vnext_ui_boundary_downstream.py", workflow
         )
         self.assertIn(
+            "cargo fetch --locked --manifest-path "
+            "tools/fixtures/vnext-authoring/Cargo.toml",
+            workflow,
+        )
+        self.assertIn("python3 tools/test_vnext_authoring.py", workflow)
+        self.assertIn(
+            "cargo fetch --locked --manifest-path "
+            "tools/fixtures/vnext-facade-authoring/Cargo.toml",
+            workflow,
+        )
+        self.assertIn("python3 tools/test_vnext_facade_authoring.py", workflow)
+        self.assertIn(
             "python3 tools/test_vnext_mechanism_manifest_contract.py", workflow
         )
         self.assertIn("python3 tools/test_vnext_mechanism_snapshots.py", workflow)
@@ -405,6 +417,14 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertEqual(
             [py, str(ROOT / "tools/test_vnext_ui_boundary_downstream.py")],
             by_name["vNext UI downstream boundary tests"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/test_vnext_authoring.py")],
+            by_name["vNext authoring contract tests"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/test_vnext_facade_authoring.py")],
+            by_name["vNext facade authoring contract tests"],
         )
         self.assertEqual(
             [py, str(ROOT / "tools/check_vnext_async_lifecycle.py")],

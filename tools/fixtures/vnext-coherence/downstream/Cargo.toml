@@ -1,9 +1,0 @@
-[package]
-name = "fret-vnext-coherence-downstream"
-version = "0.0.0"
-edition.workspace = true
-rust-version.workspace = true
-publish = false
-
-[dependencies]
-fret-vnext-coherence-contract = { path = "../contract" }

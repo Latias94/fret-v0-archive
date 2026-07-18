@@ -1,0 +1,12 @@
+[package]
+name = "fret-vnext-facade-authoring-downstream"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+fret = { path = "../../../ecosystem/fret", default-features = false }
+
+[workspace]
+resolver = "3"

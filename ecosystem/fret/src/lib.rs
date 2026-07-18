@@ -151,6 +151,16 @@ pub type WindowId = fret_core::AppWindowId;
 
 /// Re-export portable action/command identity types for app code and macros.
 pub use fret_runtime::{ActionId, CommandId, TypedAction};
+/// Canonical runtime vocabulary for vNext application authoring.
+pub use fret_runtime::{Entity, Extension, ExtensionPoint, Resource, Subscription, Task, UpdateCx};
+/// Canonical UI authoring vocabulary for vNext views and stateless components.
+pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};
+
+/// Focused composition helpers for vNext declarative authoring.
+pub mod authoring {
+    pub use fret_ui::{AuthoringError, Fragment, ParentElement};
+}
+
 /// Re-export the curated default shadcn/ui surface as `shadcn`.
 #[cfg(feature = "shadcn")]
 pub use fret_ui_shadcn::facade as shadcn;
@@ -665,15 +675,12 @@ pub type AppElement = fret_ui::element::AnyElement;
 /// `AppComponentCx<'a>` instead when the helper is component-shaped but intentionally app-hosted.
 pub type AppRenderCx<'a> = fret_ui::ElementContext<'a>;
 
-/// Canonical component-facing context alias for reusable component authoring.
-pub type ComponentCx<'a> = fret_ui::ElementContext<'a>;
-
 /// Canonical app-hosted component/snippet context alias.
 ///
 /// Use this for first-party examples, gallery snippets, and app-local components that deliberately
 /// target the concrete runtime application. Use `ComponentCx<'a>` for reusable components and
 /// `AppRenderCx<'a>` / `AppRenderContext<'a>` for app render helpers.
-pub type AppComponentCx<'a> = ComponentCx<'a>;
+pub type AppComponentCx<'a> = fret_ui::ElementContext<'a>;
 
 /// App-facing child return alias for extracted helper functions on the default surface.
 pub trait UiChild: fret_ui_kit::IntoUiElement {}

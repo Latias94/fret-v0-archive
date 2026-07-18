@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-17
+Last updated: 2026-07-18
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -50,6 +50,13 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 - The active legacy-surface gate replays the fixed U7 transition base before requiring an immutable
   checkpoint, permits only bounded directional rewrites, and binds the resulting callsites in a
   separate checkpoint commit rather than growing the old-surface allowance.
-- U8 has not started. The View/RenderOnce/IntoElement language, code-free retained products,
-  backend-neutral renderer ownership, native/web hosts, and live-code coordinator remain owned by
-  their later units.
+- U8 has a partial checkpoint: the production View/RenderOnce/IntoElement language, allocation-free
+  constrained output sinking, a supported advanced parent namespace, Resource-only ComponentCx,
+  direct Entity child lowering, explicit Fragment roots, placement-local observations, one runtime
+  Window head, detached UI publication, exact current-head invalidation, and shared panic-isolated
+  single-/multi-Window retirement are live behind production-backed downstream gates.
+- U8 remains open. `ViewCx::listener`, inactive handler membership, Window-scoped Subscription
+  migration, structural epoch rebuild, complete publication products, final facade/consumer
+  migration, and the R29 author-journey scorecard are not complete. U9 still owns the exhaustive
+  code-free retained-product and scan-free proof; later units still own renderers, hosts, and the
+  live-code coordinator.

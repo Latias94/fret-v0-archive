@@ -94,6 +94,8 @@ pub mod window_input_context;
 pub mod window_key_context_stack;
 pub mod window_menu_bar_focus;
 pub mod window_metrics;
+#[doc(hidden)]
+pub mod window_publication;
 pub mod window_style;
 pub mod window_text_boundary_mode;
 pub mod window_text_input_snapshot;

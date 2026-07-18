@@ -1,4 +1,4 @@
-use crate::elements::{ElementContext, GlobalElementId};
+use crate::elements::GlobalElementId;
 use crate::overlay_placement::{Align, AnchoredPanelLayout, AnchoredPanelOptions, Side};
 use fret_core::scene::{BlendMode, CustomEffectPyramidRequestV1, Mask, Paint};
 use fret_core::{
@@ -3111,14 +3111,6 @@ pub struct ScrollbarState {
     pub hovered: bool,
 }
 
-/// Authoring conversion boundary (ADR 0039).
-///
-/// Most application code does not implement this directly; component crates typically expose
-/// ergonomic constructors that return `AnyElement` (or helpers that build `Elements`).
-pub trait IntoElement {
-    fn into_element(self, id: GlobalElementId) -> AnyElement;
-}
-
 /// A small owned collection wrapper for element lists.
 ///
 /// This is intended for authoring-facing APIs that want an "iterator-friendly" return type without
@@ -3222,94 +3214,6 @@ pub trait AnyElementIterExt: Iterator<Item = AnyElement> + Sized {
 }
 
 impl<T> AnyElementIterExt for T where T: Iterator<Item = AnyElement> + Sized {}
-
-impl IntoElement for AnyElement {
-    fn into_element(self, _id: GlobalElementId) -> AnyElement {
-        self
-    }
-}
-
-impl IntoElement for TextProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::Text(self), Vec::new())
-    }
-}
-
-impl IntoElement for StyledTextProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::StyledText(self), Vec::new())
-    }
-}
-
-impl IntoElement for SelectableTextProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::SelectableText(self), Vec::new())
-    }
-}
-
-impl IntoElement for ImageProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::Image(self), Vec::new())
-    }
-}
-
-impl IntoElement for ManagedSurfaceProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::ManagedSurface(self), Vec::new())
-    }
-}
-
-impl IntoElement for ViewportSurfaceProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::ViewportSurface(self), Vec::new())
-    }
-}
-
-impl IntoElement for SvgIconProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::SvgIcon(self), Vec::new())
-    }
-}
-
-impl IntoElement for SvgImageProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::SvgImage(self), Vec::new())
-    }
-}
-
-impl IntoElement for ScrollProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::Scroll(self), Vec::new())
-    }
-}
-
-impl IntoElement for ScrollContentTransformProps {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        AnyElement::new(id, ElementKind::ScrollContentTransform(self), Vec::new())
-    }
-}
-
-impl IntoElement for std::sync::Arc<str> {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        TextProps::new(self).into_element(id)
-    }
-}
-
-impl IntoElement for &'static str {
-    fn into_element(self, id: GlobalElementId) -> AnyElement {
-        TextProps::new(self).into_element(id)
-    }
-}
-
-/// Stateful view authoring layer (ADR 0039).
-pub trait Render {
-    fn render(&mut self, cx: &mut ElementContext<'_>) -> AnyElement;
-}
-
-/// Stateless component authoring layer (ADR 0039).
-pub trait RenderOnce {
-    fn render_once(self, cx: &mut ElementContext<'_>) -> AnyElement;
-}
 
 #[cfg(test)]
 mod default_semantics_tests {

@@ -22,6 +22,8 @@ Alignment: Aligned (with known gaps)
 
 Date: 2026-07-15
 
+Last amended: 2026-07-18
+
 Decision owner: semantics snapshot coordinates, backend-neutral accessibility requests,
 capability validation, target-only dispatch, rejection outcomes, and action-handler ownership.
 
@@ -194,11 +196,11 @@ Three known gaps remain:
   than causal OS-read provenance. U9 handler ownership cannot close this upstream limitation;
   closure requires a native callback token/revision or a Fret-owned adapter seam.
 - the current semantics snapshot and accessibility binding table are still published by the
-  mutable `UiTree` path. `UiTree::publish_window_runtime_snapshots` refreshes local runtime service
-  snapshots, but ADR 0344's runtime-owned `WindowPublicationId` head and `WindowUiRuntime` product
-  arena are not implemented. Until U9 and the target-host units bind semantics, handlers, and tree
-  products to one reachable head, the accessibility tests prove exact local tree/revision validity
-  rather than end-to-end runtime-publication reachability.
+  mutable `UiTree` path. U8 introduces ADR 0344's runtime-owned `WindowPublicationId` head and a
+  minimal `WindowUiRuntime` product arena, but semantics and accessibility bindings are not sealed
+  members of that publication. Until U9 and the target-host units bind semantics, handlers, and
+  tree products to one reachable head, the accessibility tests prove exact local tree/revision
+  validity rather than end-to-end runtime-publication reachability.
 
 All gaps must close before this ADR can be marked fully aligned.
 

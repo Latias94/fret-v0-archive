@@ -7,6 +7,8 @@ use crate::census::{CodeCarrierKind, CodeLease};
 use crate::entity::EntityId;
 use crate::extension::ExtensionScopeTarget;
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind, OwnerState};
+use crate::task::dispose_panic_payload;
+use crate::window_publication::{WindowPublicationError, WindowUiAuthority};
 
 use super::{
     RejectedResource, Resource, ResourceChange, ResourceCodecError, ResourceDependency,
@@ -16,6 +18,13 @@ use super::{
     RestoreResourceError, ScopeClosePlan, ScopeError, ScopeId, ScopeKey, ScopeKind, TakenResource,
     WorkspaceClosePolicy,
 };
+
+struct PlannedUiWindowShutdown {
+    window: ScopeId,
+    close: ScopeClosePlan,
+    scope_owner: OwnerId,
+    teardown_owners: Vec<OwnerId>,
+}
 
 impl Application {
     pub fn app_scope(&self) -> ScopeId {
@@ -135,7 +144,165 @@ impl Application {
     }
 
     pub fn close_window_scope(&mut self, window: ScopeId) -> Result<(), ResourceError> {
+        self.close_window_scope_impl(window)
+    }
+
+    #[doc(hidden)]
+    pub fn close_ui_managed_window_scope(
+        &mut self,
+        authority: &WindowUiAuthority,
+        window: ScopeId,
+    ) -> Result<(), WindowPublicationError> {
+        authority.validate(self)?;
         self.require_user_dispatch_open()?;
+        self.shutdown_ui_managed_window_scopes(authority, std::slice::from_ref(&window))
+    }
+
+    #[doc(hidden)]
+    pub fn shutdown_ui_managed_window_scopes(
+        &mut self,
+        authority: &WindowUiAuthority,
+        windows: &[ScopeId],
+    ) -> Result<(), WindowPublicationError> {
+        authority.validate(self)?;
+        self.runtime().require_ui_shutdown_cleanup_admission()?;
+
+        let mut ordered = windows
+            .iter()
+            .copied()
+            .map(|window| Ok((self.scope_key(window)?, window)))
+            .collect::<Result<Vec<_>, WindowPublicationError>>()?;
+        ordered.sort_by_key(|(key, _)| *key);
+
+        let mut planned = Vec::with_capacity(ordered.len());
+        for (_, window) in ordered {
+            if !self
+                .runtime()
+                .window_publications
+                .borrow()
+                .is_ui_managed(window)
+            {
+                return Err(WindowPublicationError::WindowNotUiManaged { window });
+            }
+            let plan = self
+                .runtime()
+                .resource_scopes
+                .borrow()
+                .plan_close_window(window)?;
+            self.preflight_extension_scope_close(&plan)?;
+            let scope_owner = self.runtime().resource_scopes.borrow().owner(window)?;
+            let teardown_owners = self
+                .preflight_immediate_owner_close_internal(scope_owner)
+                .map_err(ResourceError::from)?;
+            let provider_owners = self
+                .runtime()
+                .resources
+                .borrow()
+                .provider_owners_for_scopes(plan.close_order())?;
+            self.preflight_resource_scope_providers(&teardown_owners, &provider_owners)
+                .map_err(ResourceError::from)?;
+            self.runtime()
+                .resources
+                .borrow()
+                .validate_remove_scopes_and_owners(plan.close_order(), &teardown_owners)?;
+            planned.push(PlannedUiWindowShutdown {
+                window,
+                close: plan,
+                scope_owner,
+                teardown_owners,
+            });
+        }
+
+        for target in &planned {
+            self.runtime()
+                .resource_scopes
+                .borrow_mut()
+                .begin_close(&target.close)
+                .expect("a fully preflighted Window scope shutdown must begin");
+        }
+        for target in &planned {
+            self.begin_owner_close_internal(target.scope_owner)
+                .expect("a fully preflighted Window scope owner shutdown must begin");
+        }
+        for target in &planned {
+            self.runtime().close_window_publication_state(target.window);
+            self.runtime().invalidate_resource_dependencies_for_scopes(
+                target.close.resolution_changed().iter().copied(),
+            );
+        }
+
+        for target in planned {
+            let proof = self
+                .poll_immediate_owner_quiescence_internal(target.scope_owner)
+                .expect("a preflighted Resource scope owner cannot gain asynchronous work");
+            let teardown = catch_unwind(AssertUnwindSafe(|| {
+                self.runtime().teardown_resource_scopes(
+                    target.scope_owner,
+                    &target.teardown_owners,
+                    target.close.close_order(),
+                )
+            }));
+            match teardown {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => {
+                    self.runtime().request_restart(
+                        crate::restart::RuntimeRestartReason::UiWindowShutdownPanicked {
+                            window: target.window,
+                        },
+                    );
+                }
+                Err(panic) => {
+                    let _ = dispose_panic_payload(panic);
+                    self.runtime().request_restart(
+                        crate::restart::RuntimeRestartReason::UiWindowShutdownPanicked {
+                            window: target.window,
+                        },
+                    );
+                }
+            }
+
+            let owner_finish = catch_unwind(AssertUnwindSafe(|| {
+                self.finish_owner_close_internal(target.scope_owner, proof)
+            }));
+            if !matches!(owner_finish, Ok(Ok(()))) {
+                if let Err(panic) = owner_finish {
+                    let _ = dispose_panic_payload(panic);
+                }
+                self.runtime().request_restart(
+                    crate::restart::RuntimeRestartReason::UiWindowShutdownPanicked {
+                        window: target.window,
+                    },
+                );
+            }
+
+            if self
+                .runtime()
+                .resource_scopes
+                .borrow_mut()
+                .finish_close(&target.close)
+                .is_err()
+            {
+                self.runtime().request_restart(
+                    crate::restart::RuntimeRestartReason::UiWindowShutdownPanicked {
+                        window: target.window,
+                    },
+                );
+            }
+        }
+
+        Ok(())
+    }
+
+    fn close_window_scope_impl(&mut self, window: ScopeId) -> Result<(), ResourceError> {
+        self.require_user_dispatch_open()?;
+        if self
+            .runtime()
+            .window_publications
+            .borrow()
+            .is_ui_managed(window)
+        {
+            return Err(ResourceError::UiManagedWindow { window });
+        }
         let plan = self
             .runtime()
             .resource_scopes
@@ -146,6 +313,7 @@ impl Application {
             .resource_scopes
             .borrow_mut()
             .begin_close(&plan)?;
+        self.runtime().close_window_publication_state(window);
         self.runtime()
             .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
         self.finish_resource_scope_close(plan)
@@ -162,11 +330,35 @@ impl Application {
             .resource_scopes
             .borrow()
             .plan_close_workspace(workspace, policy)?;
+        let affected_windows: Vec<_> = plan
+            .resolution_changed()
+            .iter()
+            .copied()
+            .filter(|scope| self.scope_kind(*scope) == Ok(ScopeKind::Window))
+            .collect();
+        if matches!(policy, WorkspaceClosePolicy::CloseWindows)
+            && let Some(window) = affected_windows.iter().copied().find(|window| {
+                self.runtime()
+                    .window_publications
+                    .borrow()
+                    .is_ui_managed(*window)
+            })
+        {
+            return Err(ResourceError::UiManagedWindow { window });
+        }
         self.preflight_extension_scope_close(&plan)?;
         self.runtime()
             .resource_scopes
             .borrow_mut()
             .begin_close(&plan)?;
+        match policy {
+            WorkspaceClosePolicy::CloseWindows => {
+                for window in affected_windows {
+                    self.runtime().close_window_publication_state(window);
+                }
+            }
+            WorkspaceClosePolicy::DetachWindows => {}
+        }
         self.runtime()
             .invalidate_resource_dependencies_for_scopes(plan.resolution_changed().iter().copied());
         self.finish_resource_scope_close(plan)
@@ -610,12 +802,7 @@ impl Application {
         scope: ScopeId,
         resource: Resource<T>,
     ) -> Result<ResourceObservationState, ResourceError> {
-        let Some(slot) = self.resolve_resource_slot(scope, resource)? else {
-            return Ok(ResourceObservationState::Missing);
-        };
-        self.validate_resource_slot_origin(slot)?;
-        let revision = self.runtime().resources.borrow().revision(slot)?;
-        Ok(ResourceObservationState::resolved(slot, revision))
+        self.runtime().resource_observation_state(scope, resource)
     }
 
     fn create_resource_scope_owner(&mut self) -> Result<OwnerId, ScopeError> {
@@ -754,15 +941,7 @@ impl Application {
         scope: ScopeId,
         resource: Resource<T>,
     ) -> Result<Option<ResourceSlotId>, ResourceError> {
-        let chain = self
-            .runtime()
-            .resource_scopes
-            .borrow()
-            .resolution_chain(scope)?;
-        self.runtime()
-            .resources
-            .borrow()
-            .resolve(chain.as_slice(), resource)
+        self.runtime().resolve_resource_slot(scope, resource)
     }
 
     fn validate_resource_slot_origin(
@@ -816,29 +995,106 @@ impl Application {
         resource: Resource<T>,
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, ResourceError> {
-        let (taken, active) = self.take_resource_for_access(slot, resource, "Resource read")?;
+        self.validate_resource_slot_origin(slot)?;
+        self.runtime()
+            .read_validated_resource_slot(slot, resource, read)
+    }
+}
+
+impl RuntimeInner {
+    pub(crate) fn window_scope_resolution_stamp(&self, window: ScopeId) -> Result<u64, ScopeError> {
+        self.resource_scopes
+            .borrow()
+            .window_resolution_stamp(window)
+    }
+
+    pub(crate) fn read_resource_for_view<T: 'static, R>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<(ResourceDependency, R), ResourceError> {
+        self.require_user_dispatch_open()?;
+        let state = self.resource_observation_state(scope, resource)?;
+        let slot = state.slot().ok_or(ResourceError::Missing {
+            resource: resource.id(),
+            scope,
+        })?;
+        let value = self.read_validated_resource_slot(slot, resource, read)?;
+        Ok((ResourceDependency::new(scope, resource.id(), state), value))
+    }
+
+    pub(crate) fn read_optional_resource_for_view<T: 'static, R>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<(ResourceDependency, Option<R>), ResourceError> {
+        self.require_user_dispatch_open()?;
+        let state = self.resource_observation_state(scope, resource)?;
+        let value = state
+            .slot()
+            .map(|slot| self.read_validated_resource_slot(slot, resource, read))
+            .transpose()?;
+        Ok((ResourceDependency::new(scope, resource.id(), state), value))
+    }
+
+    fn resource_observation_state<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<ResourceObservationState, ResourceError> {
+        let chain = self.resource_scopes.borrow().resolution_chain(scope)?;
+        let resources = self.resources.borrow();
+        let Some(slot) = resources.resolve(chain.as_slice(), resource)? else {
+            return Ok(ResourceObservationState::Missing);
+        };
+        let origin = resources.origin(slot)?;
+        self.validate_origin(origin)?;
+        Ok(ResourceObservationState::resolved(
+            slot,
+            resources.revision(slot)?,
+        ))
+    }
+
+    fn resolve_resource_slot<T: 'static>(
+        &self,
+        scope: ScopeId,
+        resource: Resource<T>,
+    ) -> Result<Option<ResourceSlotId>, ResourceError> {
+        let chain = self.resource_scopes.borrow().resolution_chain(scope)?;
+        self.resources.borrow().resolve(chain.as_slice(), resource)
+    }
+
+    fn read_validated_resource_slot<T: 'static, R>(
+        &self,
+        slot: ResourceSlotId,
+        resource: Resource<T>,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, ResourceError> {
+        let taken = self.resources.borrow_mut().take(slot, resource)?;
+        let active = self.register_static_code(
+            taken.origin,
+            CodeCarrierKind::ActiveExecution,
+            "Resource read",
+        );
         let result = catch_unwind(AssertUnwindSafe(|| read(taken.value.as_ref())));
         match result {
             Ok(value) => {
-                let restored = self
-                    .runtime()
-                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
+                let restored =
+                    self.restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
                 drop(active);
                 restored?;
                 Ok(value)
             }
             Err(panic) => {
-                let _ = self
-                    .runtime()
-                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
+                let _ = self.restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
                 drop(active);
                 resume_unwind(panic)
             }
         }
     }
-}
 
-impl RuntimeInner {
     fn restore_taken_resource<T: 'static>(
         &self,
         taken: TakenResource<T>,
@@ -874,10 +1130,12 @@ mod tests {
     use crate::census::CodeCarrierKind;
     use crate::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
     use crate::owner::{CodeOrigin, OwnerError, OwnerKind, OwnerState};
+    use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 
     use super::super::{
-        Resource, ResourceError, ResourceId, ResourceMigrationRegistry, ResourceRestoreError,
-        ResourceScopes, ResourceSnapshotError, ScopeError, ScopeKey, WorkspaceClosePolicy,
+        Resource, ResourceDependencyConsumer, ResourceError, ResourceId, ResourceMigrationRegistry,
+        ResourceRestoreError, ResourceScopes, ResourceSnapshotError, ScopeError, ScopeKey,
+        WorkspaceClosePolicy,
     };
 
     struct DropProbe(Rc<Cell<u32>>);
@@ -886,6 +1144,31 @@ mod tests {
         fn drop(&mut self) {
             self.0.set(self.0.get() + 1);
         }
+    }
+
+    #[test]
+    fn ui_shutdown_cleanup_admission_rejects_extension_close_and_allows_restart_pending() {
+        let app = Application::new();
+        assert!(
+            app.runtime()
+                .require_ui_shutdown_cleanup_admission()
+                .is_ok()
+        );
+
+        let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
+        assert!(matches!(
+            app.runtime().require_ui_shutdown_cleanup_admission(),
+            Err(RuntimeEntryError::ExtensionClosing)
+        ));
+        guard.finish();
+
+        app.runtime()
+            .request_restart(RuntimeRestartReason::UiRuntimeAbandoned);
+        assert!(
+            app.runtime()
+                .require_ui_shutdown_cleanup_admission()
+                .is_ok()
+        );
     }
 
     struct OrderProbe {
@@ -1054,7 +1337,13 @@ mod tests {
             .borrow()
             .candidates_for_slots(&HashSet::from([app_slot.id()]));
 
-        assert_eq!(candidates, vec![(app_consumer.id(), vec![app_dependency])]);
+        assert_eq!(
+            candidates,
+            vec![(
+                ResourceDependencyConsumer::Entity(app_consumer.id()),
+                vec![app_dependency],
+            )]
+        );
     }
 
     #[test]

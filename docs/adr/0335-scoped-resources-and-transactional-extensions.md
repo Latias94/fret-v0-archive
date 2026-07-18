@@ -36,6 +36,8 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
+Last amended: 2026-07-18
+
 Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
 ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
 
@@ -433,8 +435,10 @@ transactions in `fret-runtime`:
   scopes, nearest lookup, exact weak slots, checked update and dependency state, code-free snapshot
   envelopes, and schema migration routes;
 - `crates/fret-runtime/src/resource/{application,dependency,observe}.rs` records exact Resource
-  observations and maintains an interim `EntityId`-keyed reverse index by Resource, slot, and scope;
-  it does not yet provide placement attempts or publication reachability;
+  observations. Legacy consumers still use the Entity-keyed lane, while U8 View attempts publish
+  placement/publication consumers filtered through the current Window head;
+- `crates/fret-runtime/src/window_publication.rs` binds platform Window IDs to generational Window
+  scopes and owns the first production placement/publication dependency segment;
 - `crates/fret-runtime/src/application.rs` integrates Resource carriers with owner/epoch fencing,
   descendants-first handler/Resource teardown, panic continuation, and Application shutdown;
 - `crates/fret-runtime/tests/{resource_scopes,resource_observation,resource_epoch_migration}.rs`
@@ -476,10 +480,11 @@ it is not yet the allocation-free multi-slot patch transaction owned by U10.
 
 Full alignment still requires:
 
-- one production UI Window identity bound authoritatively to its generational Window `ScopeId`;
-  the current parallel `AppWindowId` and `ScopeId` usage is not that proof;
-- ADR 0344's publication-scoped dependency segment and single Window head so Resource invalidation
-  cannot target inactive or retired placement products;
+- migration of every UI Resource consumer to the placement/publication lane and deletion of the
+  parallel Entity-keyed compatibility path;
+- the complete ADR 0344 Window product transaction, including handler, semantics, cache,
+  virtualization, Query-observer, and interaction-state membership rather than Resource
+  dependencies alone;
 - U10 runtime-private `LiveCodeSafePoint`, single-use teardown capability, allocation-free
   multi-Resource snapshot/swap, restore replay defense, and real patch-epoch coordination;
 - whole-family conversion of remaining legacy `fret_app::App` applications and custom test hosts

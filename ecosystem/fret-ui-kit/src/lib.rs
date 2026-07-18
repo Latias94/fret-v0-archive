@@ -184,24 +184,6 @@ macro_rules! ui_component_passthrough_patch_only {
     };
 }
 
-/// Implement internal landing glue for a stateless component authored as `RenderOnce` (ADR 0039).
-///
-/// Note: we intentionally avoid a blanket impl due to coherence restrictions on upstream types.
-#[macro_export]
-macro_rules! ui_component_render_once {
-    ($ty:ty) => {
-        impl $crate::IntoUiElement for $ty {
-            #[track_caller]
-            fn into_element(
-                self,
-                cx: &mut ::fret_ui::ElementContext<'_>,
-            ) -> ::fret_ui::element::AnyElement {
-                ::fret_ui::element::RenderOnce::render_once(self, cx)
-            }
-        }
-    };
-}
-
 pub mod activate;
 pub mod adaptive;
 pub mod colors;
@@ -381,23 +363,6 @@ mod ui_component_macro_tests {
         }
         assert_traits::<DummyComponent>();
     }
-
-    #[derive(Debug, Clone, Copy)]
-    struct DummyRenderOnceComponent;
-
-    impl fret_ui::element::RenderOnce for DummyRenderOnceComponent {
-        fn render_once(self, cx: &mut fret_ui::ElementContext<'_>) -> fret_ui::element::AnyElement {
-            cx.text_props(TextProps::new("dummy-render-once"))
-        }
-    }
-
-    ui_component_render_once!(DummyRenderOnceComponent);
-
-    #[test]
-    fn ui_component_render_once_macro_compiles() {
-        fn assert_into_element<T: IntoUiElement>() {}
-        assert_into_element::<DummyRenderOnceComponent>();
-    }
 }
 
 #[cfg(test)]
@@ -530,7 +495,7 @@ mod source_policy_tests {
         let public_surface = &LIB_RS[..tests_start];
         assert!(!public_surface.contains("impl $crate::ui_builder::UiIntoElement for $ty"));
         assert!(public_surface.contains("impl $crate::IntoUiElement for $ty"));
-        assert!(public_surface.contains("macro_rules! ui_component_render_once"));
+        assert!(!public_surface.contains("macro_rules! ui_component_render_once"));
         assert!(!public_surface.contains("macro_rules! ui_into_element_render_once"));
     }
 

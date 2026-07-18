@@ -77,6 +77,8 @@ pub enum ScopeError {
     HasLifetimeChildren { scope: ScopeId },
     #[error("scope close order is inconsistent")]
     InvalidCloseOrder,
+    #[error("Window scope {scope:?} resolution stamp overflow requires a supervised restart")]
+    ResolutionStampOverflow { scope: ScopeId },
 }
 
 /// Stable scope and attachment data captured without retaining a live ScopeId.
@@ -140,6 +142,7 @@ struct ScopeRecord {
     lifetime_children: BTreeMap<ScopeKey, ScopeSlot>,
     attached_workspace: Option<ScopeSlot>,
     attached_windows: BTreeMap<ScopeKey, ScopeSlot>,
+    resolution_stamp: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +227,7 @@ impl ScopeArena {
             lifetime_children: BTreeMap::new(),
             attached_workspace: None,
             attached_windows: BTreeMap::new(),
+            resolution_stamp: 0,
         });
         let mut by_key = HashMap::new();
         by_key.insert(ScopeKey::APP, app_slot);
@@ -327,6 +331,7 @@ impl ScopeArena {
             lifetime_children: BTreeMap::new(),
             attached_workspace,
             attached_windows: BTreeMap::new(),
+            resolution_stamp: 0,
         });
         self.by_key.insert(key, slot);
         self.scopes
@@ -363,6 +368,14 @@ impl ScopeArena {
             return Ok(false);
         }
 
+        let next_stamp = self
+            .scopes
+            .get(window_slot)
+            .expect("a validated Window must remain live")
+            .resolution_stamp
+            .checked_add(1)
+            .ok_or(ScopeError::ResolutionStampOverflow { scope: window })?;
+
         let window_key = self
             .scopes
             .get(window_slot)
@@ -375,10 +388,12 @@ impl ScopeArena {
                 .attached_windows
                 .remove(&window_key);
         }
-        self.scopes
+        let window_record = self
+            .scopes
             .get_mut(window_slot)
-            .expect("a validated Window must remain live")
-            .attached_workspace = next_workspace;
+            .expect("a validated Window must remain live");
+        window_record.attached_workspace = next_workspace;
+        window_record.resolution_stamp = next_stamp;
         if let Some(next) = next_workspace {
             self.scopes
                 .get_mut(next)
@@ -397,6 +412,15 @@ impl ScopeArena {
             .expect("a validated Window must remain live")
             .attached_workspace
             .map(|workspace| ScopeId::new(self.runtime, workspace)))
+    }
+
+    pub(crate) fn window_resolution_stamp(&self, window: ScopeId) -> Result<u64, ScopeError> {
+        let slot = self.scope_of_kind(window, ScopeKind::Window)?;
+        Ok(self
+            .scopes
+            .get(slot)
+            .expect("a validated Window must remain live")
+            .resolution_stamp)
     }
 
     pub(crate) fn attached_windows(&self, workspace: ScopeId) -> Result<Vec<ScopeId>, ScopeError> {
@@ -626,11 +650,25 @@ impl ScopeArena {
                         }
                     }
                     WorkspaceClosePolicy::DetachWindows => {
-                        for window in windows {
-                            self.scopes
+                        let next_stamps = windows
+                            .iter()
+                            .map(|window| {
+                                self.scopes
+                                    .get(window.slot)
+                                    .expect("a planned Window must remain live")
+                                    .resolution_stamp
+                                    .checked_add(1)
+                                    .map(|stamp| (*window, stamp))
+                                    .ok_or(ScopeError::ResolutionStampOverflow { scope: *window })
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        for (window, stamp) in next_stamps {
+                            let record = self
+                                .scopes
                                 .get_mut(window.slot)
-                                .expect("a planned Window must remain live")
-                                .attached_workspace = None;
+                                .expect("a planned Window must remain live");
+                            record.attached_workspace = None;
+                            record.resolution_stamp = stamp;
                         }
                         self.scopes
                             .get_mut(workspace.slot)

@@ -24,6 +24,7 @@ slotmap.workspace = true
 smallvec.workspace = true
 stacksafe.workspace = true
 tracing.workspace = true
+thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 rustc-hash.workspace = true

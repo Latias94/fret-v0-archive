@@ -1881,7 +1881,7 @@ fn advanced_prelude_reexports_app_facing_view_aliases_without_raw_hooks() {
 }
 
 #[test]
-fn retained_advanced_aliases_live_only_on_explicit_advanced_surface() {
+fn retained_advanced_aliases_live_only_on_the_explicit_advanced_surface() {
     let public_surface = crate_public_surface_source();
     let root_header = root_surface_header_source();
     let advanced_prelude = advanced_prelude_source();
@@ -1899,14 +1899,32 @@ fn retained_advanced_aliases_live_only_on_explicit_advanced_surface() {
     assert!(root_contains(
         "pub type AppRenderCx<'a> = fret_ui::ElementContext<'a>;"
     ));
+    assert!(!root_header.contains("UiHost"));
+    assert!(!public_surface.contains("pub type UiCx<'a>"));
+}
+
+#[test]
+fn vnext_component_context_replaces_the_legacy_root_alias() {
     assert!(root_contains(
+        "pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};"
+    ));
+    assert!(!root_contains(
         "pub type ComponentCx<'a> = fret_ui::ElementContext<'a>;"
     ));
     assert!(root_contains(
-        "pub type AppComponentCx<'a> = ComponentCx<'a>;"
+        "pub type AppComponentCx<'a> = fret_ui::ElementContext<'a>;"
     ));
-    assert!(!root_header.contains("UiHost"));
-    assert!(!public_surface.contains("pub type UiCx<'a>"));
+}
+
+#[test]
+fn vnext_composition_helpers_live_on_a_focused_authoring_module() {
+    assert!(root_contains("pub mod authoring {"));
+    assert!(root_contains(
+        "pub use fret_ui::{AuthoringError, Fragment, ParentElement};"
+    ));
+    assert!(!root_contains(
+        "pub use fret_ui::{AuthoringError, WindowUiRuntime};"
+    ));
 }
 
 #[test]
@@ -1975,6 +1993,7 @@ fn root_surface_module_budget_is_curated_and_closed() {
         "app",
         "assets",
         "async_work",
+        "authoring",
         "canvas",
         "chart",
         "children",
@@ -2023,6 +2042,8 @@ fn root_surface_direct_pub_use_budget_is_curated_and_closed() {
         "pub use app_entry::FretApp;",
         "pub use builder::{UiAppBuilder, UiAppDriver};",
         "pub use fret_runtime::{ActionId, CommandId, TypedAction};",
+        "pub use fret_runtime::{Entity, Extension, ExtensionPoint, Resource, Subscription, Task, UpdateCx};",
+        "pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};",
         "pub use fret_ui_shadcn::facade as shadcn;",
     ]
     .into_iter()
@@ -2032,6 +2053,11 @@ fn root_surface_direct_pub_use_budget_is_curated_and_closed() {
         actual, expected,
         "root-level direct re-exports should stay on the curated budget"
     );
+    assert!(root_header.contains(
+        "pub use fret_runtime::{Entity, Extension, ExtensionPoint, Resource, Subscription, Task, UpdateCx};"
+    ));
+    assert!(!root_header.contains("pub use fret_runtime::*;"));
+    assert!(!root_header.contains("pub use fret_ui::*;"));
 }
 
 #[test]
@@ -2354,8 +2380,11 @@ fn ui_assets_feature_stays_cross_platform_and_off_desktop_runner() {
 }
 
 #[test]
-fn view_runtime_exposes_only_app_ui_as_the_public_context_name() {
+fn legacy_view_runtime_keeps_app_ui_while_root_exports_vnext_view_cx() {
     assert!(!VIEW_RS.contains("pub type ViewCx"));
+    assert!(
+        ROOT_RS.contains("pub use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};")
+    );
     assert!(
         VIEW_CONTEXT_RS
             .contains("fn render(&mut self, cx: &mut crate::AppUi<'_, '_>) -> crate::Ui;")

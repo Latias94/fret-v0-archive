@@ -1,0 +1,99 @@
+#[cfg(feature = "case-component-app-mut")]
+#[path = "../cases/component_app_mut/src/lib.rs"]
+mod component_app_mut;
+#[cfg(feature = "case-component-as-mut")]
+#[path = "../cases/component_as_mut/src/lib.rs"]
+mod component_as_mut;
+#[cfg(feature = "case-component-deref")]
+#[path = "../cases/component_deref/src/lib.rs"]
+mod component_deref;
+#[cfg(feature = "case-component-element-context")]
+#[path = "../cases/component_element_context/src/lib.rs"]
+mod component_element_context;
+#[cfg(feature = "case-component-element-context-alias")]
+#[path = "../cases/component_element_context_alias/src/lib.rs"]
+mod component_element_context_alias;
+#[cfg(feature = "case-component-entity-read")]
+#[path = "../cases/component_entity_read/src/lib.rs"]
+mod component_entity_read;
+#[cfg(feature = "case-component-extension-mutation")]
+#[path = "../cases/component_extension_mutation/src/lib.rs"]
+mod component_extension_mutation;
+#[cfg(feature = "case-component-local-state")]
+#[path = "../cases/component_local_state/src/lib.rs"]
+mod component_local_state;
+#[cfg(feature = "case-component-platform")]
+#[path = "../cases/component_platform/src/lib.rs"]
+mod component_platform;
+#[cfg(feature = "case-component-renderer")]
+#[path = "../cases/component_renderer/src/lib.rs"]
+mod component_renderer;
+#[cfg(feature = "case-component-spawn")]
+#[path = "../cases/component_spawn/src/lib.rs"]
+mod component_spawn;
+#[cfg(feature = "case-component-subscribe")]
+#[path = "../cases/component_subscribe/src/lib.rs"]
+mod component_subscribe;
+#[cfg(feature = "case-multiple-roots")]
+#[path = "../cases/multiple_roots/src/lib.rs"]
+mod multiple_roots;
+#[cfg(feature = "case-overlap")]
+#[path = "../cases/overlap/src/lib.rs"]
+mod overlap;
+#[cfg(feature = "case-prepared-authority-abandon")]
+#[path = "../cases/prepared_authority_abandon/src/lib.rs"]
+mod prepared_authority_abandon;
+#[cfg(feature = "case-prepared-authority-drop")]
+#[path = "../cases/prepared_authority_drop/src/lib.rs"]
+mod prepared_authority_drop;
+#[cfg(feature = "case-prepared-close-window")]
+#[path = "../cases/prepared_close_window/src/lib.rs"]
+mod prepared_close_window;
+#[cfg(feature = "case-prepared-entity-mutation")]
+#[path = "../cases/prepared_entity_mutation/src/lib.rs"]
+mod prepared_entity_mutation;
+#[cfg(feature = "case-prepared-resource-mutation")]
+#[path = "../cases/prepared_resource_mutation/src/lib.rs"]
+mod prepared_resource_mutation;
+#[cfg(feature = "case-prepared-scope-rebind")]
+#[path = "../cases/prepared_scope_rebind/src/lib.rs"]
+mod prepared_scope_rebind;
+#[cfg(feature = "case-view-app-mut")]
+#[path = "../cases/view_app_mut/src/lib.rs"]
+mod view_app_mut;
+#[cfg(feature = "case-view-as-mut")]
+#[path = "../cases/view_as_mut/src/lib.rs"]
+mod view_as_mut;
+#[cfg(feature = "case-view-deref")]
+#[path = "../cases/view_deref/src/lib.rs"]
+mod view_deref;
+#[cfg(feature = "case-view-element-context")]
+#[path = "../cases/view_element_context/src/lib.rs"]
+mod view_element_context;
+#[cfg(feature = "case-view-extension-mutation")]
+#[path = "../cases/view_extension_mutation/src/lib.rs"]
+mod view_extension_mutation;
+#[cfg(feature = "case-view-local-state")]
+#[path = "../cases/view_local_state/src/lib.rs"]
+mod view_local_state;
+#[cfg(feature = "case-view-platform")]
+#[path = "../cases/view_platform/src/lib.rs"]
+mod view_platform;
+#[cfg(feature = "case-view-renderer")]
+#[path = "../cases/view_renderer/src/lib.rs"]
+mod view_renderer;
+#[cfg(feature = "case-view-spawn")]
+#[path = "../cases/view_spawn/src/lib.rs"]
+mod view_spawn;
+#[cfg(feature = "case-view-subscribe")]
+#[path = "../cases/view_subscribe/src/lib.rs"]
+mod view_subscribe;
+#[cfg(feature = "case-window-ui-prepare")]
+#[path = "../cases/window_ui_prepare/src/lib.rs"]
+mod window_ui_prepare;
+#[cfg(feature = "case-window-ui-tree-mut")]
+#[path = "../cases/window_ui_tree_mut/src/lib.rs"]
+mod window_ui_tree_mut;
+#[cfg(feature = "case-window-ui-with-current-mut")]
+#[path = "../cases/window_ui_with_current_mut/src/lib.rs"]
+mod window_ui_with_current_mut;

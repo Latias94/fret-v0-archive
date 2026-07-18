@@ -70,22 +70,23 @@ Public identity and internal mechanism identity are separate:
   focus trap/restore policy, dismissal reason mapping, hover-intent policy, and recipe chrome
   defaults.
 
-Current U7 evidence fixes the integration direction without claiming U9 closure:
+Current U8 partial evidence fixes the authoring/publication direction without claiming U9 closure:
 
 - `fret-ui` depends on the concrete portable `fret_runtime::Application`; `UiTree`,
   `ElementContext`, and the concrete action context family no longer propagate an application-host
   generic inside the core UI crate.
 - `fret-runtime` owns the current generational Entity, scoped Resource, typed handler, and
-  Task/Subscription lifecycle mechanisms. Resource dependencies are still committed per Entity,
-  not per mounted View placement or Window publication.
+  Task/Subscription lifecycle mechanisms. U8 View attempts commit Entity/Resource dependencies per
+  mounted placement and Window publication; legacy consumers still use the older Entity lane.
 - `UiTree::publish_window_runtime_snapshots` refreshes input-context, key-context,
   shortcut-overlay, and command-availability services after current-tree mutation. This is a local
   snapshot boundary, not ADR 0344 atomic Window publication.
-- Placement identity, a runtime-owned Window head, detached complete candidates, publication-scoped
-  handler/dependency membership, deferred retirement, production host wiring, `ViewCx::listener`,
-  retained callback removal, and sealing every tree/accessibility/cache product remain future work.
-  ADR 0344 is `Not implemented`, and concrete contexts in the unpublished transition are not a
-  second supported authoring model.
+- U8 adds placement identity, a runtime-owned Window head, detached minimal candidates,
+  publication-scoped dependency membership, and deferred retirement. Handler membership,
+  production host wiring, `ViewCx::listener`, retained callback removal, and sealing every
+  tree/accessibility/cache/virtual/query/interaction product remain future work. ADR 0344 is
+  partially aligned, and concrete contexts in the unpublished transition are not a second
+  supported authoring model.
 
 The convergence target is GPUI-aligned but Fret-owned:
 

@@ -12,7 +12,7 @@ use std::marker::PhantomData;
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::restart::RuntimeEntryError;
 
-pub(crate) use dependency::ResourceDependencyGraph;
+pub(crate) use dependency::{ResourceDependencyConsumer, ResourceDependencyGraph};
 pub use id::ResourceId;
 pub use migration::{ResourceMigrationError, ResourceMigrationRegistry};
 pub(crate) use observe::ResourceObservationState;
@@ -231,6 +231,10 @@ pub enum ResourceError {
     ExtensionOwned { resource: ResourceId },
     #[error("scope {scope:?} still has Extension contributions; uninstall them before closing")]
     ExtensionContributions { scope: ScopeId },
+    #[error(
+        "Window scope {window:?} is managed by WindowUiRuntime and must be closed through that owner"
+    )]
+    UiManagedWindow { window: ScopeId },
     #[error("Resource {resource:?} is not provided for lookup from scope {scope:?}")]
     Missing {
         resource: ResourceId,

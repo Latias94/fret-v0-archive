@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [],
   "supersedes": [],
   "amends": [
@@ -19,9 +19,11 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-15
+
+Last amended: 2026-07-18
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, and retirement
@@ -40,19 +42,22 @@ and viewport state, bind different virtual-list windows, and must invalidate ind
 identity owns state and normal-lifetime strong/weak ownership; it does not identify a mounted
 occurrence.
 
-The current implementation also has several independent visibility boundaries:
+At contract freeze, the implementation had several independent visibility boundaries:
 
 - `UiTree` topology mutates directly, while `UiTree::publish_window_runtime_snapshots` separately
   refreshes input-context, key-context, shortcut-overlay, and command-availability snapshots;
 - `ElementRuntime` and `ElementFrame` keep separate per-Window state in Application globals;
 - UI products retain `Arc<dyn Fn(...)>` callbacks rather than publication-scoped `HandlerId`
   membership;
-- `ResourceDependencyGraph` replaces Entity-keyed Resource observations independently of UI tree
+- `ResourceDependencyGraph` replaced Entity-keyed Resource observations independently of UI tree
   changes;
 - view-cache membership, scroll bindings, semantics, dispatch snapshots, and retained state can be
   updated by their own paths.
 
-No ordering of those independent commits is atomic. A later failure can leave a new handler
+U8 now provides the minimum runtime publication spine: placement and render-attempt identity,
+detached candidate lowering, publication-scoped Resource dependencies, one runtime Window head,
+and deferred retirement. The older tree/runtime products listed above have not all moved into that
+spine. Without that convergence, a later failure can still leave a new handler
 reachable from an old tree, a new tree backed by an old dependency graph, or a partially updated
 membership index. This is already a correctness risk. It makes structural live-code replacement
 unprovable because a safe point needs one exact answer to "which complete UI generation is live?"
@@ -108,10 +113,18 @@ Rendering cannot mutate Entity state. `ViewCx` observes the owner revision autom
 other Entity and Resource reads against the current placement attempt. Reading the owner Entity as
 an ordinary dependency is an error (`SelfDependency`) rather than a silently discarded edge.
 
-Every successful `Entity::update` advances exactly one Entity revision and automatically
-invalidates every current placement whose published dependency product reads that Entity. The owner
-revision also invalidates all current placements of the updated Entity. A failed or panicking update
-restores the previous value and revision and publishes no invalidation.
+Every entered `Entity::update` advances exactly one Entity revision and automatically invalidates
+every current placement whose published dependency product reads that Entity. The owner revision
+also invalidates all current placements of the updated Entity. Rejection before the update closure
+is entered changes neither the value nor its revision.
+
+An update closure that panics follows Rust's ordinary `&mut T` semantics: mutations already made to
+the Entity remain, the revision advances once, current placements invalidate, runtime access
+invariants are restored, and then the panic resumes. The handler result and semantic request output
+are discarded, and no candidate Window publication becomes visible. Fret does not claim generic
+rollback for arbitrary `T` or for nested Entity updates because `&mut T` provides neither a prior
+snapshot nor a reversible mutation log. Callers that require domain rollback stage a replacement
+value or transaction explicitly and assign it only after fallible work succeeds.
 
 There is no public `notify`, `cx.notify()`, or parallel dirty flag required for correctness. Explicit
 redraw and animation-frame requests remain semantic scheduling operations; they do not stand in for
@@ -229,8 +242,12 @@ Preparation does not make the candidate reachable. Dropping an uncommitted prepa
 old head authoritative and queues candidate cleanup through the panic-isolated retirement path.
 `Drop` itself does not invoke patch-domain code or claim rollback after destructive cleanup.
 
-`PreparedWindowPublication` is crate-private integration machinery. Ordinary application authors
-cannot manually prepare, publish, or partially commit render observations.
+`PreparedWindowPublication` and its draft/attempt/swap companions are sealed, type-state,
+`#[doc(hidden)]` cross-crate integration machinery. They are public only because `fret-runtime`
+and `fret-ui` are sibling crates; they are not re-exported by the taught facade or ordinary
+preludes. `#[doc(hidden)]` is discovery control rather than Rust visibility or a compatibility
+promise, so this module remains an explicit advanced integration contract until the transaction
+owner can be represented by one narrower session capability.
 
 ### 8. Commit with one infallible head swap
 
@@ -464,26 +481,29 @@ Full alignment requires:
 12. Source/type gates find no independent UI current/building maps, live registration during render,
     manual observation commit, `cx.notify()` correctness path, or host-owned mutable `UiTree` truth.
 
-The current implementation does not yet provide the placement or publication contract described by
-this ADR:
+The contract is now partially aligned:
 
-- `crates/fret-runtime/src/{application.rs,entity.rs}` provides generational Entity identity,
-  revisions, checked updates, and a changed-Entity queue, but no mounted View placement identity or
-  render-attempt transaction;
-- `crates/fret-runtime/src/resource/{application,dependency,observe}.rs` provides exact scoped
-  Resource observations and an `EntityId`-keyed reverse dependency graph, but no placement- or
-  publication-scoped dependency product;
-- `UiTree::publish_window_runtime_snapshots` in `crates/fret-ui/src/tree/commands.rs` refreshes a
-  coordinated set of window-level runtime service snapshots after mutable tree changes. It does not
-  allocate a `WindowPublicationId`, build a detached complete candidate, or make tree, handlers,
-  dependencies, semantics, caches, and retained products visible through one head swap;
-- concrete action contexts and the typed runtime handler registry exist, while retained UI bindings
-  still contain callback code and are not activated through immutable publication membership.
+- `crates/fret-runtime/src/window_publication.rs` implements generational placement, publication,
+  and render-attempt coordinates; one runtime Window head; detached draft/prepare/publish type
+  states; exact current-head invalidation; candidate abort; deferred retirement; render-pin
+  ownership; and fail-closed Window/UI authority;
+- `crates/fret-runtime/src/resource/{application,dependency}.rs` records Resource observations as
+  placement/publication consumers and filters invalidation through current-head reachability;
+- `crates/fret-ui/src/{authoring,view,component,publication}.rs` lowers Entity-backed Views and
+  stateless components into detached tree/frame/state/scroll products, installs the UI product
+  while inactive, and makes it reachable through the runtime head swap;
+- `crates/fret-runtime/tests/view_publication.rs` and
+  `crates/fret-ui/tests/window_ui_publication.rs` cover candidate preservation, exact
+  invalidation, owner/source Entity freshness rejection, retirement, authority serialization,
+  single- and multi-Window close/shutdown, and panic isolation.
 
-There is therefore no live `WindowPublicationHead`, `WindowUiRuntime`, `ViewPlacementId`, or
-`PreparedWindowPublication` implementation to cite as alignment evidence. Full alignment starts
-only when the required evidence above is implemented as one integrated production path; local
-snapshot publication must not be mistaken for ADR 0344 atomic Window publication.
+Important products remain outside the publication transaction. UI handlers have no inactive
+segment or immutable membership, and retained bindings still carry callback code. Semantics,
+accessibility, focus, dispatch, cache, virtual-list, Query-observer, and complete interaction-state
+products are not yet sealed under the same head. Multi-Window epoch rebuild is not one transaction,
+Window-scoped Subscription migration/cancellation is absent, and full code-free retention/source
+deletion remains U9 work. `UiTree::publish_window_runtime_snapshots` therefore remains a legacy
+local snapshot commit, not a second Window head.
 
 ## Reference Evidence
 

@@ -1,5 +1,11 @@
 # Component Authoring Contracts (fret-ui + fret-ui-kit)
 
+> Status: mixed 0.1/vNext migration guide. The legacy declarative-context and UI-kit adapter
+> sections below document still-runnable 0.1 consumers and must not be extended. New vNext code
+> follows [ADR 0334](adr/0334-public-authoring-and-element-lowering-v2.md): stateful
+> `Entity<View>` values and stateless `RenderOnce` values compose through one `IntoElement`
+> contract. U16 and U22 will replace or remove the legacy sections after consumer migration.
+
 This document is a **component-authoring-focused** checklist of the public APIs and structural
 contracts that upper-layer code is expected to use.
 
@@ -82,22 +88,24 @@ prefer the `macro_rules!` helpers exported by `fret-ui-kit`:
 - `fret_ui_kit::ui_component_chrome_layout!(MyType);`
 - `fret_ui_kit::ui_component_layout_only!(MyType);`
 - `fret_ui_kit::ui_component_*_patch_only!(MyType);` (patch-only; see below)
-- `fret_ui_kit::ui_component_render_once!(MyType);` (when a type implements `RenderOnce`)
 
 #### Implementation strategy (direct lowering vs `RenderOnce`)
 
-Near-term decision:
+For new vNext stateless components, implement `fret_ui::RenderOnce`. The framework blanket
+implementation makes every `RenderOnce` value a `fret_ui::IntoElement`, so it can be passed to
+`.child(...)` and `.children(...)` without a derive, adapter trait, or macro.
+
+The existing UI-kit component family still uses `IntoUiElement` while its broader consumer
+migration remains in progress. Within that transitional surface:
 
 - Prefer explicit `impl IntoUiElement for MyType` for reusable component types that
   can render directly into `AnyElement`.
-- For types that already implement `fret_ui::element::RenderOnce`, use
-  `fret_ui_kit::ui_component_render_once!(MyType);`.
 - If a host-agnostic type already has `refine_style` / `refine_layout` plus an inherent
   `into_element(self, cx)`, prefer the `fret_ui_kit` helper macros so the required adapter glue
   stays internal instead of becoming part of the taught component-authoring vocabulary.
-- We intentionally do **not** provide a blanket conversion impl for all `RenderOnce` types due to
-  Rust coherence constraints (see `ONB-macro-052` in the onboarding workstream TODO). This keeps
-  the ecosystem surface explicit and avoids surprising overlap with existing impls.
+- Do not introduce another `RenderOnce` adapter macro. The vNext `fret_ui::IntoElement` blanket is
+  the sole stateless-component child contract; `IntoUiElement` is deleted when the UI-kit consumer
+  wave moves to that contract.
 
 In-tree example:
 

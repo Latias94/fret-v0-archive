@@ -60,7 +60,7 @@ As a baseline, the project tracks the following reference SHAs (local checkouts 
 - `repo-ref/ui` (shadcn/ui): `d07a7af8`
 - `repo-ref/vello`: `cc2dd70e`
 - `repo-ref/virtualizer`: `f9c72f7a`
-- `repo-ref/zed`: `65e1c5af258d4c80036467d583691f3f9ded0897` (captured 2026-07-12)
+- `repo-ref/zed`: `97110fd5a119eb5fad49524dc04d7c042193e8ab` (captured 2026-07-18)
 - `repo-ref/dioxus`: `f717a8e184a522d078b70bb4b4d62a5f9a99ddfc` (captured 2026-07-12)
 - `repo-ref/makepad`: `b40b9af49`
 - `repo-ref/winit`: `da622006`

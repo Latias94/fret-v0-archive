@@ -20,8 +20,10 @@
 
 mod accessibility;
 pub mod action;
+pub mod authoring;
 pub mod cache_key;
 pub mod canvas;
+mod component;
 pub mod declarative;
 mod drag_route;
 pub mod element;
@@ -45,6 +47,7 @@ pub mod paint;
 pub mod pending_shortcut;
 pub mod pixel_snap;
 mod pointer_motion;
+pub mod publication;
 mod runtime_config;
 pub(crate) mod strict_runtime;
 /// Stable key type used by keyed element APIs (e.g. lists and cached subtrees).
@@ -69,6 +72,7 @@ pub mod theme;
 pub use theme::keys as theme_keys;
 pub(crate) use theme::registry as theme_registry;
 pub mod tree;
+mod view;
 pub mod virtual_list;
 #[allow(dead_code)]
 pub(crate) mod widget;
@@ -80,6 +84,8 @@ pub use accessibility::{
     AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
     AccessibilityValueKind,
 };
+pub use authoring::{AuthoringError, Fragment, IntoElement, ParentElement};
+pub use component::{ComponentCx, RenderOnce};
 pub use elements::{ElementContext, ElementContextAccess, ElementRuntime, GlobalElementId};
 #[cfg(any(test, feature = "compat-retained-widgets"))]
 pub use fixed_split::FixedSplit;
@@ -94,6 +100,7 @@ pub use tree::{
     OverlayRootOptions, PaintCachePolicy, UiDebugFrameStats, UiDebugHitTest,
     UiDebugHoverDeclarativeInvalidationHotspot, UiDebugLayerInfo, UiLayerId, UiTree,
 };
+pub use view::{View, ViewCx};
 pub use widget::{CommandAvailability, Invalidation};
 /// Compatibility-only retained widget authoring surface.
 ///

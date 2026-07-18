@@ -42,12 +42,14 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
+Last amended: 2026-07-18
+
 Decision owner: public authoring, Entity/View identity, and the sole element-lowering call-site
 contract.
 
 ## Context
 
-Fret currently exposes several overlapping authoring and state models:
+At contract freeze, Fret exposed several overlapping authoring and state models:
 
 - kernel `Render`, `RenderOnce`, and `IntoElement` traits that require host generics, raw element
   contexts, or caller-provided element identity;
@@ -55,19 +57,20 @@ Fret currently exposes several overlapping authoring and state models:
 - app-owned `Model<T>`, raw globals, and hook-keyed local state;
 - low-level `AnyElement` construction that is often taught as ordinary component authoring.
 
-The resulting surface is wider than GPUI at the point where authors compose children, while still
-providing weaker scope and lifetime guarantees. In particular, implementing the nominal
-`RenderOnce` trait is not currently sufficient to pass a component directly to `.child(...)` or
-`.children(...)`.
+That surface is wider than GPUI at the point where authors compose children, while still providing
+weaker scope and lifetime guarantees. In particular, implementing the old nominal `RenderOnce`
+trait was not sufficient to pass a component directly to `.child(...)` or `.children(...)`.
 
 vNext replaces these doctrines rather than forwarding them. The goal is one small public language
 for ordinary authors, one independently allocated identity primitive, one stateful render path, one
 stateless render path, and one child-conversion contract.
 
-This ADR freezes a target contract. The U3 runtime slice implements its Entity identity and update
-substrate, but current `fret-ui` and the `fret` facade do not yet implement the View, RenderOnce,
-context, or lowering contract. Implementation evidence is tracked separately in
-`IMPLEMENTATION_ALIGNMENT.md`.
+This ADR freezes a target contract. U3 implements Entity identity and update; the current U8 slice
+adds the production `View`, `ViewCx`, `RenderOnce`, `ComponentCx`, and blanket `IntoElement` path,
+explicit Fragment roots, placement-local observations, and a minimal Window publication owner.
+The old facade and consumer generation still coexist during migration, and listener, complete
+retention, and final author-journey evidence remain open. Implementation evidence is tracked
+separately in `IMPLEMENTATION_ALIGNMENT.md`.
 
 ## Decision
 
@@ -210,7 +213,8 @@ container()
 No derive, host generic, element ID, context argument, user adapter trait, or explicit conversion is
 allowed at these call sites.
 
-The independent Rust 1.92 coherence fixture proves that this literal blanket can coexist with:
+The production-backed Rust 1.92 authoring fixture proves that this literal blanket can coexist
+with:
 
 - framework primitives that implement `IntoElement` directly;
 - a downstream advanced type that implements `IntoElement` directly but not `RenderOnce`;
@@ -220,15 +224,26 @@ A type cannot intentionally implement both `RenderOnce` and `IntoElement`; Rust 
 with E0119. This is desirable because a type must choose stateless component lowering or an advanced
 element conversion, not both.
 
-Because the literal blanket is proven on the pinned toolchain, the previously considered invisible
-carrier fallback is not selected. A future change that removes the blanket requires a superseding
-ADR and must preserve the exact no-derive call-site corpus.
+The original U1 standalone coherence model was retired in U8 after
+`tools/test_vnext_authoring.py` began compiling these cases against the real `fret-ui`
+implementation. Because the literal blanket is now proven on the pinned toolchain and production
+contract, the previously considered invisible carrier fallback is not selected. A future change
+that removes the blanket requires a superseding ADR and must preserve the exact no-derive call-site
+corpus.
 
 ### 6. Keep advanced `Element` support as a frame-local escape hatch
 
 Low-level primitives and specialized integrations may implement the advanced `Element` and
 `IntoElement` lane directly. That lane may expose layout, prepaint, paint, semantics, or renderer
 mechanisms through focused advanced modules, but it is not a second component doctrine.
+
+`Element::lower` writes into a caller-owned `ElementOutput` sink. A downstream advanced element
+must call `ElementOutput::emit` exactly once; a second emission aborts the detached candidate, and
+an omitted emission is also an authoring error. Only the framework's explicit `Fragment` lowering
+can open multi-root output. This avoids one temporary heap allocation per lowered node without
+turning a raw `Vec<AnyElement>` into a multi-root escape hatch. Third-party parent-element families
+use the supported `authoring::children::{Children, Empty, ...}` namespace rather than types labeled
+private or hidden while appearing in the public `ParentElement` signature.
 
 Advanced element values are frame-local and hold an epoch lease if their implementation can execute
 patch-domain code. They must be lowered or dropped, and the frame arena must be cleared, before a
@@ -275,7 +290,8 @@ adapter.
 - compose and lower child elements.
 
 It cannot expose mutable application access, raw `ElementContext`, renderer or platform objects,
-task spawning, persistent local state, Entity mutation, or an escape to `UpdateCx`.
+task spawning, persistent local state, arbitrary Entity reads or mutation, or an escape to
+`UpdateCx`.
 
 Nested RenderOnce components aggregate their Resource observations into the same enclosing
 placement attempt. A stateless component never gains a hidden observation identity.
@@ -392,25 +408,23 @@ It amends:
 
 ## Required Evidence and Gates
 
-Contract acceptance requires the standalone fixture, not an assertion in this ADR:
+The historical U1 standalone fixture proved Rust language feasibility before production code
+existed. The ongoing contract gate now compiles and executes the real `fret-ui` implementation:
 
 ```bash
-python3 tools/test_vnext_coherence.py
+python3 tools/test_vnext_authoring.py
 ```
 
-The fixture proves:
+The production-backed fixture proves:
 
 - a downstream RenderOnce-only `Badge` composes through `.child` and `.children` and lowers once;
 - framework primitives and a downstream advanced `IntoElement` coexist with the blanket;
 - a type that implements both lanes fails with E0119;
-- a multi-root View tuple fails to compile while an explicit keyed Fragment preserves both roots;
+- a multi-root View tuple fails to compile while an explicit Fragment preserves every root;
+- `ComponentCx` cannot read an Entity or recover broader runtime authority;
 - no derive, host generic, ID, raw context, or user adapter appears at the component call site.
 
-This proof establishes Rust language/coherence feasibility only. The contract is now `Partially
-aligned`: U3 implements runtime-scoped generational `EntityId`, typed strong and weak handles,
-deterministic last-strong release, per-Entity revisions, checked reentrant access, unwind-safe
-`read`/`update`, changed-Entity reporting after successful updates, and a capability-bounded
-`UpdateCx`. Current evidence is:
+The contract is `Partially aligned`. Current evidence is:
 
 - `crates/fret-runtime/src/application.rs` (`Application::new_entity`, owner-bound typed-state
   registration, and changed-Entity collection);
@@ -419,17 +433,39 @@ deterministic last-strong release, per-Entity revisions, checked reentrant acces
 - `crates/fret-runtime/tests/entity_lifecycle.rs` and
   `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, reentry, unwind,
   revision/change reporting, teardown, wrong-application, and destructor-panic outcomes);
-- `crates/fret-runtime/src/resource/{application,dependency,observe}.rs` and
-  `crates/fret-runtime/tests/resource_observation.rs` (an interim Entity-keyed Resource observation
-  graph, which is not a mounted-View placement attempt or ADR 0344 publication product).
+- `crates/fret-ui/src/{authoring,component,view}.rs` (the literal RenderOnce blanket, one
+  `IntoElement` child contract, allocation-free direct output sinking, the supported advanced
+  parent-child namespace, Entity-backed View lowering, capability-scoped render contexts, explicit
+  Fragment roots, and frame-local typed carriers);
+- `crates/fret-runtime/src/window_publication.rs` and
+  `crates/fret-runtime/src/resource/{application,dependency}.rs` (mounted placement/render-attempt
+  identity and publication-scoped Entity/Resource observations);
+- `crates/fret-ui/src/publication.rs` (detached candidate lowering and the minimal runtime-owned
+  Window publication head integration);
+- `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
+  component_resource_observation,window_ui_publication}.rs` and
+  `crates/fret-runtime/tests/view_publication.rs` (direct child lowering, independent placements,
+  Fragment behavior, nested observations, invalidation, tear-out substrate, and publication
+  failure/retirement behavior);
+- `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
+  compile-fail capability, overlap, multiple-root, and transaction-serialization contracts);
+- `ecosystem/fret/src/lib.rs` and `tools/test_vnext_facade_authoring.py` (positive re-export of the
+  twelve control-plane nouns plus the namespaced `AuthoringError`/composition helpers through the
+  `fret` package while the old consumer surface remains a migration-only lane).
 
-Full alignment still requires the actual Fret crates to provide and exercise:
+Full alignment still requires:
 
-- View and nested ComponentCx Resource observation tests after U4 and U8;
-- mounted View placement identity, render-attempt isolation, and exact per-placement invalidation;
-- direct Entity/View and RenderOnce child composition tests;
-- stable keyed Fragment behavior and diagnostics;
-- compile-fail gates for retired public doctrines and forbidden context capabilities;
+- `ViewCx::listener`, inactive owner/epoch handler reservation, current-publication membership, and
+  Window-scoped `UpdateCx<V>` invocation;
+- one UI-level parent/two-child tear-out journey that combines Entity ownership, Window Resource
+  rebinding, placement retirement, and weak release rather than relying on composed substrate tests;
+- Window-scoped Subscription cancellation/migration and structural epoch rebuild that recreates
+  typed Entities from only explicit code-free state;
+- complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
+  and U9's code-free retention proof;
+- migration and deletion of `AppUi`, `UiChild`, `IntoUiElement`, `LocalState`, Model, and the old
+  facade documentation rather than a supported dual authoring product;
+- production component/recipe migrations and first-hour authoring through the final facade;
 - first-hour, stateful-child, workspace, data-table, and editor-binding authoring probes;
 - a pinned GPUI call-site scorecard with every additional Fret ceremony tied to a named guarantee.
 

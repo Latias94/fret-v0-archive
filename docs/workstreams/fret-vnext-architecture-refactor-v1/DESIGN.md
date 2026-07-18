@@ -62,6 +62,8 @@ positioning remain follow-up work under the plan's explicit boundaries.
 
 ## First executable slice
 
-U1 freezes ADRs 0334-0338 only after the standalone coherence fixture proves the authoring call-site
-contract. It also removes contradictory current doctrine, marks superseded plans and ADRs as
-historical, and establishes automated bidirectional supersession checks.
+U1 froze ADRs 0334-0338 after a standalone model proved the authoring call-site contract. U8
+retired that model once `tools/test_vnext_authoring.py` proved the same positive and negative cases
+against the production `fret-ui` implementation. The slice also removes contradictory current
+doctrine, marks superseded plans and ADRs as historical, and establishes automated bidirectional
+supersession checks.

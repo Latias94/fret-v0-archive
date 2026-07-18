@@ -43,6 +43,28 @@ pub(super) fn element_tree_duplicate_ids(elements: &[AnyElement]) -> Vec<GlobalE
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct DetachedMountIdentityError {
+    pub(crate) element: GlobalElementId,
+}
+
+fn validate_detached_element_tree_ids(
+    root: GlobalElementId,
+    elements: &[AnyElement],
+) -> Result<(), DetachedMountIdentityError> {
+    let mut seen = HashSet::from([root]);
+    let mut stack = elements.iter().rev().collect::<Vec<_>>();
+    while let Some(element) = stack.pop() {
+        if !seen.insert(element.id) {
+            return Err(DetachedMountIdentityError {
+                element: element.id,
+            });
+        }
+        stack.extend(element.children.iter().rev());
+    }
+    Ok(())
+}
+
 enum GcNodeRetentionDecision {
     Keep,
     Drop,
@@ -1426,6 +1448,98 @@ where
         });
     finish_declarative_window_snapshot_commit_after_root_render(ui, app, root_node);
     root_node
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn mount_detached_root(
+    ui: &mut UiTree,
+    window: AppWindowId,
+    bounds: Rect,
+    root_name: &str,
+    frame_id: FrameId,
+    window_state: &mut crate::elements::WindowElementState,
+    window_frame: &mut WindowFrame,
+    mut children: Vec<AnyElement>,
+    theme: &crate::ThemeSnapshot,
+) -> Result<(NodeId, Vec<crate::declarative::frame::ScrollHandleBinding>), DetachedMountIdentityError>
+{
+    let root_id = crate::elements::global_root(window, root_name);
+    validate_detached_element_tree_ids(root_id, &children)?;
+
+    ui.set_window(window);
+    ui.begin_debug_frame_if_needed(frame_id);
+    prepare_window_frame_for_frame(window_frame, frame_id);
+
+    let root_node = ui.create_node(ElementHostWidget::new(root_id));
+    ui.set_node_element(root_node, Some(root_id));
+    window_state.set_node_entry(
+        root_id,
+        NodeEntry {
+            node: root_node,
+            last_seen_frame: frame_id,
+            root: root_id,
+        },
+    );
+    ui.set_root(root_node);
+
+    let mut root_stack = crate::element::StackProps::default();
+    root_stack.layout.size.width = crate::element::Length::Fill;
+    root_stack.layout.size.height = crate::element::Length::Fill;
+    let replaced = window_frame.instances.insert(
+        root_node,
+        ElementRecord {
+            element: root_id,
+            instance: ElementInstance::Stack(root_stack),
+            inherited_foreground: None,
+            inherited_text_style: None,
+            semantics_decoration: None,
+            key_context: None,
+            layout_direction: fret_core::LayoutDirection::default(),
+        },
+    );
+    debug_assert!(
+        replaced.is_none(),
+        "a detached root must start from a fresh frame"
+    );
+    window_frame.revision = window_frame.revision.saturating_add(1);
+    ui.set_node_paint_passthrough(
+        root_node,
+        Some(crate::tree::NodePaintPassthrough {
+            paint_children: true,
+            clip: false,
+            clip_corner_radii: None,
+            foreground: None,
+        }),
+    );
+
+    let mut pending_invalidations = ui.take_scratch_pending_invalidations();
+    pending_invalidations.clear();
+    let mut scroll_bindings = Vec::new();
+    let mut mounted_children = Vec::with_capacity(children.len());
+    for child in children.drain(..) {
+        mounted_children.push(mount_element(
+            ui,
+            window,
+            root_id,
+            frame_id,
+            window_state,
+            window_frame,
+            child,
+            None,
+            1.0,
+            theme,
+            &mut scroll_bindings,
+            &mut pending_invalidations,
+        ));
+    }
+    ui.set_children(root_node, mounted_children);
+    sync_window_frame_children(window_frame, root_node, ui.children_ref(root_node));
+    window_state.restore_scratch_element_children_vec(children);
+    apply_pending_invalidations(ui, &mut pending_invalidations);
+    ui.restore_scratch_pending_invalidations(pending_invalidations);
+    window_state.set_root_bounds(root_id, bounds);
+
+    Ok((root_node, scroll_bindings))
 }
 
 #[allow(clippy::too_many_arguments)]

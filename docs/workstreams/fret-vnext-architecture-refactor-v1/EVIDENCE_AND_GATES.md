@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-17
+Last updated: 2026-07-18
 
 ## Baseline
 
@@ -11,7 +11,7 @@ Last updated: 2026-07-17
 | 2026-07-12 | U1 | `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills checked | Terminal transcript |
 | 2026-07-12 | U1 | `python3 -m unittest tools.test_check_adr_supersession -v` | Pass: 15 tests | `tools/test_check_adr_supersession.py` |
 | 2026-07-12 | U1 | `python3 tools/check_adr_supersession.py` | Pass: replacement, amendment, and active-domain graph coherent | `tools/check_adr_supersession.py` |
-| 2026-07-12 | U1 | `python3 tools/test_vnext_coherence.py` | Pass: 4 downstream Rust 1.92 coherence scenarios | `tools/fixtures/vnext-coherence/` |
+| 2026-07-12 | U1 | Historical `test_vnext_coherence.py` gate | Pass: 4 downstream Rust 1.92 coherence scenarios; retired in U8 after production replacement | Git history at U1; successor `tools/test_vnext_authoring.py` |
 | 2026-07-12 | U1 | `python3 tools/check_adr_numbers.py` | Pass | `docs/adr/0334-public-authoring-and-element-lowering-v2.md` through `0338-vnext-crate-topology-and-host-boundaries.md` |
 | 2026-07-12 | U1 | `python3 tools/check_workstream_catalog.py` | Pass: 544 dedicated directories and 47 standalone notes | `docs/workstreams/README.md` |
 | 2026-07-12 | U1 | `python3 tools/check_layering.py` | Pass | `docs/dependency-policy.md` |
@@ -29,7 +29,7 @@ Run all of these before closing U1:
 ```bash
 python3 tools/test_check_adr_supersession.py
 python3 tools/check_adr_supersession.py
-python3 tools/test_vnext_coherence.py
+python3 tools/test_vnext_authoring.py
 python3 tools/check_workstream_catalog.py
 python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols
 python3 tools/check_layering.py
@@ -49,6 +49,8 @@ U1 evidence must include:
 
 - ADRs 0334-0338 are accepted target contracts with `Not implemented` alignment; no plan or
   coherence fixture is cited as implementation evidence.
+- U1's standalone coherence model was historical contract-freeze evidence. U8 deleted it after the
+  production-backed `tools/test_vnext_authoring.py` gate subsumed its positive and negative cases.
 - The alignment index contains 338 rows: 115 `Aligned`, 104 `Aligned (with known gaps)`, 24
   `N/A (superseded)`, 47 `Not audited`, 10 `Not implemented`, and 38 `Partially aligned`.
 - Eight earlier implementation plans are marked historical and point to the vNext plan. The
@@ -57,9 +59,10 @@ U1 evidence must include:
 - Current architecture entry documents distinguish accepted vNext target contracts from runnable
   0.1 migration evidence. Remaining obsolete-name occurrences in current docs are deletion,
   historical, or explicitly labeled current-implementation references.
-- `repo-ref/zed` and `docs/repo-ref.md` agree on
-  `65e1c5af258d4c80036467d583691f3f9ded0897`; `repo-ref/dioxus` and the document agree on
-  `f717a8e184a522d078b70bb4b4d62a5f9a99ddfc`.
+- At U1 closeout, `repo-ref/zed` and `docs/repo-ref.md` agreed on the then-current
+  `65e1c5af258d4c80036467d583691f3f9ded0897` snapshot; U8 refreshed the local comparison checkout
+  and current pin to `97110fd5a119eb5fad49524dc04d7c042193e8ab` on 2026-07-18. `repo-ref/dioxus`
+  remains aligned with the documented `f717a8e184a522d078b70bb4b4d62a5f9a99ddfc` snapshot.
 - Module-size drift was recorded with
   `python3 tools/report_largest_files.py --top 30 --min-lines 800`. The largest files are existing
   ecosystem/test owners; U1 added no Rust module growth. Their decomposition is not silently added
@@ -728,11 +731,98 @@ pass. The only post-commit administrative step is the separately reviewable lega
 checkpoint v3 described above; U8 must begin from that immutable checkpoint rather than from an
 unbound working tree.
 
+## U8 evidence (partial checkpoint 2026-07-18)
+
+U8 remains open. This checkpoint establishes the production authoring spine and the first atomic
+Window publication owner without claiming the listener, epoch-rebuild, complete retained-product,
+or final consumer/facade contracts assigned to the rest of U8 and U9.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime --test view_publication` | Pass: 37/37 | `crates/fret-runtime/tests/view_publication.rs` |
+| `cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication` | Pass: 1,272/1,272 across six binaries | `crates/fret-ui/src/`, `crates/fret-ui/tests/` |
+| `python3 tools/test_vnext_authoring.py` | Pass: 7/7 production-backed downstream cases | `tools/fixtures/vnext-authoring/` |
+| `python3 tools/test_vnext_facade_authoring.py` | Pass: facade-only downstream composition | `tools/fixtures/vnext-facade-authoring/` |
+| `python3 tools/test_vnext_ci_wiring.py` | Pass: 15/15 | `.github/workflows/consistency-checks.yml`, `tools/pre_release.py` |
+| `cargo nextest run --workspace --no-fail-fast` | Pass: 12,032/12,032; four policy-declared tests skipped | Workspace |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Pass | Workspace |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U8 production module enters the workspace top 30; the largest U8 owner is `window_publication.rs` at 1,869 lines | `crates/fret-runtime/src/window_publication.rs` |
+| `cargo fmt --all -- --check` | Pass | Workspace |
+| `git diff --check` | Pass | Working tree |
+
+### Scenario closure
+
+| U8 scenario | Status | Evidence and remaining work |
+| --- | --- | --- |
+| 1. RenderOnce-only downstream direct children | Green | The production-backed fixture implements only `RenderOnce`, composes through `child`/`children`, and lowers through the real `fret-ui` blanket with no derive, adapter, ID, host generic, or raw context. |
+| 2. Advanced IntoElement lane and overlap rejection | Green | The same fixture compiles a direct advanced element and rejects an intentional dual-lane implementation with E0119. The supported `ElementOutput` sink admits one root from an advanced element; only explicit Fragment lowering can open multi-root output. |
+| 3. Explicit keyed Fragment roots | Green | Tuple/multiple-root output fails to compile; explicit Fragment publishes every keyed root. Duplicate keyed leaf and RenderOnce output fail before detached mount mutation and leave the old runtime head/UI product unchanged. |
+| 4. ComponentCx capability matrix | Green | Compile-fail cases reject Entity reads, application mutation, persistent local state, Task/Subscription creation, Extension mutation, renderer/platform access, raw ElementContext access, deref, and mutable escape hatches. |
+| 5. ViewCx listener and scoped UpdateCx | Open | No inactive owner/epoch HandlerId reservation, publication membership segment, membership-gated invocation, or Window-scoped `UpdateCx<V>` listener path exists yet. A temporary raw callback path is explicitly rejected. |
+| 6. Parent/two-child tear-out journey | Partial | Runtime substrate proves one parent and two child Entities, cross-Window identity, Window Resource re-resolution, exact source retirement, weak release, and final strong-owner drop. A UI-level composed journey remains required. |
+| 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains scenario 8 work. |
+| 8. Window move, Subscription migration, epoch rebuild | Open | Entity identity and Window Resource rebinding are proven, but Window-scoped Subscription cancellation/recreation and typed Entity rebuild from explicit code-free state are not implemented. |
+| 9. Exact default facade | Partial | `fret` precisely re-exports the twelve vNext control-plane nouns and places AuthoringError/Fragment/ParentElement under `fret::authoring`; a facade-only crate names the error and composes Entity, RenderOnce, and Fragment. Legacy `AppUi`, `UiChild`, `IntoUiElement`, and consumer teaching remain until U15/U16/U21/U22 migration and deletion. |
+
+### Publication and shutdown contracts
+
+- `fret-runtime` owns generational placements, attempts, one Window head, exact Entity/Resource
+  dependencies, shared render-pin batches, stale-coordinate filtering, tombstoned last-owner
+  release, and panic-isolated abort/retirement.
+- Prepare remains type-state serialized by the UI authority and mutable Application borrow. It
+  rejects foreign authority, duplicate placement attempts, self-dependency, changed Entity or
+  Resource revisions, changed scope resolution, and stale publications before head mutation.
+- `WindowUiRuntime` builds detached tree/frame/element-state/scroll products, inserts the UI
+  product before the single runtime publish, and retires both sides together. It lives under the
+  explicit `fret_ui::publication` integration path rather than the ordinary authoring root.
+- Single- and multi-Window shutdown use the same stable preflight and structural close transaction,
+  isolate Resource and UI-product destructor panics, preserve the first restart reason, and finish
+  cleaning every selected Window. Normal publication APIs remain rejected after restart fencing
+  while authority cleanup is admitted.
+- This is not U9 completion. A narrow source gate proves only that the direct
+  `WindowUiPublication` field declaration contains no callback spellings or component carriers. It
+  does not recursively classify tree/frame/state field types. The exhaustive carrier census,
+  HandlerId replacement, cache membership products, interaction snapshot, and scan-free proof
+  remain owned by U9.
+
+### Debt deletion and retained evidence
+
+- Deleted `docs/audits/fearless-refactor-user-facing-api.md` because it had no live prose
+  backlinks, prescribed the superseded ElementContext/compatibility/macro doctrine, and is replaced
+  by ADR 0334 plus this workstream.
+- Deleted the standalone `vnext-coherence` fixture after the production-backed authoring fixture
+  subsumed every positive and negative language case. Its U1 result remains labeled historical in
+  this ledger; no dead command remains in the current gate list.
+- Retained the immutable legacy-surface allowance rows as historical baselines. Deleted surfaces
+  now observe zero current uses; the post-implementation checkpoint records that state without
+  rewriting, growing, or rebinding the baseline.
+- Retained superseded ADRs, closed workstreams, authority/prepare compile-fail cases, panic
+  lifecycle tests, and `docs/fearless-refactoring.md` because they still provide decision history,
+  type-level serialization proof, failure recovery evidence, or an explicit migration boundary.
+
+### Residual architecture work
+
+- Before listener staging grows `window_publication.rs`, preserve its single external module but
+  split private implementation by types, transaction, store, and Application integration. The
+  current sealed/doc-hidden sibling-crate contract is an advanced integration seam, not a public
+  compatibility promise.
+- Define render failure ergonomics before broad consumer migration; ordinary View/Component
+  resource reads should not force authors to unwrap framework-fatal errors that their render trait
+  cannot return.
+- Complete handler membership and Window-scoped Subscription semantics atomically with the
+  publication transaction; do not add a GPUI-style retained raw callback as an intermediate API.
+- Complete the UI-level tear-out journey, structural epoch rebuild, final facade deletion, and R29
+  author scorecard before checking U8 complete.
+
 ## Review tail
 
 Full-diff simplification and independent correctness, reliability, API, testing, performance,
 standards, maintainability, adversarial, agent-native, and learnings review ran before closeout.
-The disabled-command final guard, alias/supertrait/macro scanner bypasses, wrapped-document scan,
-stale current documentation, agent skill drift, and checkpoint bootstrap contract were fixed and
-regression-gated. The deliberate U8 context-authority transition and the accessibility performance
-risk remain recorded above rather than being misrepresented as completed U7 contracts.
+The review found and fixed single-Window panic divergence, per-node lowering allocation, hidden
+advanced implementation types, an over-broad ComponentCx Entity capability, a missing facade error
+type, two test-only public inspection methods, untested Entity freshness branches, and stale host
+wiring/code-free claims. Advanced zero/multiple-output rejection and nested duplicate-ID traversal
+now have public-path regressions. Actual UI-product field panic injection remains a test gap; U9
+still owns recursive retention proof rather than extending the U8 lexical guard.

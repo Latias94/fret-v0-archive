@@ -135,19 +135,20 @@ Must-be-true outcomes for the next convergence pass:
   stay on full upload until their closure metadata, fallback reasons, and per-stream write
   count/byte budgets are complete.
 
-Current U7 closure state:
+Current U8 partial closure state:
 
 - `fret-ui` consumes one concrete portable `fret_runtime::Application`; the core tree, element,
   and action paths no longer propagate `UiHost` or a replacement catch-all host generic.
-- `fret-runtime` owns Entity revisions, scoped Resources, an Entity-keyed Resource dependency graph,
-  typed handlers, and Task/Subscription lifecycle mechanisms. These are substrate, not mounted View
-  placement or Window publication semantics.
-- `UiTree::publish_window_runtime_snapshots` is the current local boundary for coordinated runtime
-  service snapshots; tree topology, callbacks, Resource dependencies, accessibility, virtual
-  membership, and cache/state products do not share one publication head.
-- Placement identity, detached complete candidates, runtime head ownership, atomic commit, deferred
-  retirement, and production host wiring are absent. ADRs 0341 and 0344 therefore both remain
-  `Not implemented`.
+- `fret-runtime` now owns generational View placements, render attempts, Window publications, one
+  Window head, exact Entity/Resource dependencies, candidate abort, and deferred retirement.
+- The library-level `WindowUiRuntime` builds detached tree/frame/element-state/scroll products and
+  coordinates them with the runtime head. Single- and multi-Window close use panic-isolated
+  structural cleanup and preserve the first restart reason.
+- `UiTree::publish_window_runtime_snapshots` remains a legacy local boundary. Handlers, semantics,
+  accessibility, focus, dispatch, cache, virtual membership, Query observers, and interaction
+  state still do not share the Window head, and production runner/host wiring is absent.
+- ADR 0344 is therefore `Partially aligned`; ADR 0341 remains `Not implemented` because inactive
+  handler membership, `ViewCx::listener`, and code-free retained bindings are absent.
 
 High-risk compatibility paths that need either deletion or an explicit retention gate:
 
@@ -404,8 +405,10 @@ Validation anchors:
 - Multi-root overlays and modal barriers must restrict **semantics reachability** exactly as they restrict input (ADR 0033 / ADR 0011).
 - The semantics snapshot, advertised action binding, and dispatch target must eventually share the
   same reachable runtime `WindowPublicationId`. Current tests prove local tree/revision validity and
-  `UiTree::publish_window_runtime_snapshots` refreshes related runtime services, but no runtime
-  Window publication head or production publication wiring exists yet.
+  `UiTree::publish_window_runtime_snapshots` refreshes related runtime services. U8 provides the
+  runtime Window head and a minimal library-level publication implementation; production host
+  wiring is absent, and semantics/accessibility bindings are not yet sealed members of that
+  publication.
 
 ### 9) Docking + Multi-Viewport + Multi-Window (Policy Outside Runtime)
 

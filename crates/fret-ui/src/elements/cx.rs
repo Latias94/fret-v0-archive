@@ -325,7 +325,15 @@ impl<'a> ElementContext<'a> {
         *self.stack.last().expect("root exists")
     }
 
-    fn new_any_element(
+    pub(crate) fn application(&self) -> &Application {
+        self.app
+    }
+
+    pub(crate) fn application_mut(&mut self) -> &mut Application {
+        self.app
+    }
+
+    pub(crate) fn new_any_element(
         &mut self,
         id: GlobalElementId,
         kind: ElementKind,
@@ -695,6 +703,28 @@ impl<'a> ElementContext<'a> {
         let caller = callsite_hash(loc);
         let key_hash = stable_hash(&key);
         self.enter_with_callsite(loc, caller, Some(key_hash), None, f)
+    }
+
+    pub(crate) fn framework_scope<R>(
+        &mut self,
+        namespace: &'static str,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        const FRAMEWORK_SCOPE_NAMESPACE: &str = "fret-ui.framework-scope.v1";
+
+        let parent = self.root_id();
+        let id = derive_child_id(
+            parent,
+            stable_hash(&FRAMEWORK_SCOPE_NAMESPACE),
+            stable_hash(&namespace),
+        );
+        self.window_state.mark_authoring_identity_seen(id);
+        self.stack.push(id);
+        self.callsite_counters.push(CallsiteCounters::new());
+        let output = f(self);
+        self.callsite_counters.pop();
+        self.stack.pop();
+        output
     }
 
     #[track_caller]

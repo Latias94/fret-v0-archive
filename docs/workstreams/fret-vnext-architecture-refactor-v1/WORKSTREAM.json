@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-07-17",
+  "updated": "2026-07-18",
   "scope_kind": "execution",
   "problem": "Fret's proven GPU UI mechanisms are split across competing authoring, state, extension, host, and live-code doctrines; this lane converges them on the single vNext contract and removes the superseded generation without a compatibility product.",
   "authoritative_docs": [
@@ -29,10 +29,15 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed concrete UI/runtime boundary, portable target profiles, and full consumer migration before beginning U8 authoring work.",
+    "summary": "Re-run the completed U7 concrete boundary plus the current U8 production authoring and Window publication checkpoint; U8 remains open for listeners, subscriptions, epoch rebuild, and final migration.",
     "commands": [
+      "python3 tools/test_vnext_authoring.py",
+      "python3 tools/test_vnext_facade_authoring.py",
+      "cargo nextest run -p fret-runtime --test view_publication",
+      "cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication",
       "cargo nextest run --workspace --no-fail-fast",
       "cargo clippy --workspace --all-targets -- -D warnings",
+      "python3 tools/report_largest_files.py --top 30 --min-lines 800",
       "python3 tools/check_vnext_ui_boundary.py",
       "python3 -m unittest tools.test_vnext_ui_boundary_downstream -v",
       "python3 tools/check_consumption_profiles.py",
@@ -61,8 +66,32 @@
       "command": "python3 tools/check_layering.py"
     },
     {
-      "name": "u7-workspace",
+      "name": "u8-production-authoring",
+      "command": "python3 tools/test_vnext_authoring.py"
+    },
+    {
+      "name": "u8-facade-authoring",
+      "command": "python3 tools/test_vnext_facade_authoring.py"
+    },
+    {
+      "name": "u8-ci-wiring",
+      "command": "python3 tools/test_vnext_ci_wiring.py"
+    },
+    {
+      "name": "u8-runtime-publication",
+      "command": "cargo nextest run -p fret-runtime --test view_publication"
+    },
+    {
+      "name": "u8-ui-publication",
+      "command": "cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication"
+    },
+    {
+      "name": "u8-workspace",
       "command": "cargo nextest run --workspace --no-fail-fast"
+    },
+    {
+      "name": "u8-module-size",
+      "command": "python3 tools/report_largest_files.py --top 30 --min-lines 800"
     },
     {
       "name": "u7-ui-boundary-tests",
@@ -135,6 +164,8 @@
     "crates/fret-runtime/tests/resource_scopes.rs",
     "crates/fret-runtime/tests/resource_observation.rs",
     "crates/fret-runtime/tests/resource_epoch_migration.rs",
+    "crates/fret-runtime/src/window_publication.rs",
+    "crates/fret-runtime/tests/view_publication.rs",
     "crates/fret-runtime/src/task.rs",
     "crates/fret-runtime/src/subscription.rs",
     "crates/fret-runtime/src/task_group.rs",
@@ -156,11 +187,24 @@
     "crates/fret-ui/tests/runtime_integration.rs",
     "crates/fret-ui/tests/portable_boundary.rs",
     "crates/fret-ui/tests/accessibility_action_convergence.rs",
+    "crates/fret-ui/src/authoring.rs",
+    "crates/fret-ui/src/component.rs",
+    "crates/fret-ui/src/publication.rs",
+    "crates/fret-ui/src/view.rs",
+    "crates/fret-ui/tests/component_resource_observation.rs",
+    "crates/fret-ui/tests/fragment_roots.rs",
+    "crates/fret-ui/tests/render_once_into_element.rs",
+    "crates/fret-ui/tests/view_authoring.rs",
+    "crates/fret-ui/tests/window_ui_publication.rs",
     "tools/vnext/ui_boundary.py",
     "tools/check_vnext_ui_boundary.py",
     "tools/test_check_vnext_ui_boundary.py",
     "tools/test_vnext_ui_boundary_downstream.py",
-    "tools/fixtures/vnext-ui-boundary/"
+    "tools/fixtures/vnext-ui-boundary/",
+    "tools/fixtures/vnext-authoring/",
+    "tools/fixtures/vnext-facade-authoring/",
+    "tools/test_vnext_authoring.py",
+    "tools/test_vnext_facade_authoring.py"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

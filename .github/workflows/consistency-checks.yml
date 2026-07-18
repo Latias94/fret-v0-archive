@@ -60,6 +60,18 @@ jobs:
       - name: Test vNext UI downstream boundary
         run: python3 tools/test_vnext_ui_boundary_downstream.py
 
+      - name: Fetch vNext authoring fixture dependencies
+        run: cargo fetch --locked --manifest-path tools/fixtures/vnext-authoring/Cargo.toml
+
+      - name: Test vNext authoring contract
+        run: python3 tools/test_vnext_authoring.py
+
+      - name: Fetch vNext facade authoring fixture dependencies
+        run: cargo fetch --locked --manifest-path tools/fixtures/vnext-facade-authoring/Cargo.toml
+
+      - name: Test vNext facade authoring contract
+        run: python3 tools/test_vnext_facade_authoring.py
+
       - name: Test vNext mechanism manifest contract
         run: python3 tools/test_vnext_mechanism_manifest_contract.py
 

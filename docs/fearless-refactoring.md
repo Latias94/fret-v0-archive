@@ -1,5 +1,12 @@
 # Fearless Refactoring (App Authors)
 
+> Status: legacy 0.1 guidance, frozen for migration. The accepted vNext authoring contract is
+> [ADR 0334](adr/0334-public-authoring-and-element-lowering-v2.md), executed by the
+> [vNext architecture plan](plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md). The old
+> facade, local-state, and compatibility advice below describes still-runnable 0.1 consumers only;
+> do not extend it. U22 will replace or delete this guide after those consumers move to
+> Entity/View, RenderOnce, and IntoElement.
+
 Fret is a documentation/ADR-driven project. The goal is to lock in *hard-to-change* editor-grade UI
 contracts early (multi-window, docking, viewports, GPU-layered rendering), so we can iterate on
 ergonomics and component surfaces without forcing late rewrites.

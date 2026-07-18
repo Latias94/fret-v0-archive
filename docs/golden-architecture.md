@@ -188,9 +188,11 @@ the vNext owner map above for new architecture decisions.
 
 - `Application` remains concrete and portable; UI types do not multiply over a host generic.
 - ADR 0344 requires one atomic Window publication head plus explicit deferred retirement and close;
-  none of that integrated publication contract exists in the current runtime.
-- Production placement identity, Window/Workspace scope binding, complete detached UI candidates,
-  and target-host wiring must land together before ADR 0344 can advance from `Not implemented`.
+  U8 implements the minimal runtime head, detached candidate, dependency, retirement, and close
+  spine.
+- Handler, semantics, accessibility, focus, dispatch, cache, virtual-list, Query-observer, and
+  interaction-state products plus target-host wiring must join that head before ADR 0344 can become
+  fully aligned.
 
 ### `fret-app` (Legacy Migration Inventory)
 

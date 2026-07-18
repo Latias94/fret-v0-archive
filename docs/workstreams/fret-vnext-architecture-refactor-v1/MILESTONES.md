@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-17
+Last updated: 2026-07-18
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -56,6 +56,18 @@ bounded directional rewrites; its immutable callsite checkpoint is bound in a se
 This is intentionally only the first M2 checkpoint: U8 still owns the sole authoring/lowering
 language, U9 owns complete code-free retention, U25 owns patch manifests, and U10 owns safe-point
 and patch coordination.
+
+U8 partial checkpoint (2026-07-18): `fret-runtime` now owns generational View placements, render
+attempts, publication IDs, one Window head, exact publication-scoped Entity/Resource dependency
+products, render-pin lifetime, stale-coordinate filtering, and panic-isolated abort/retirement.
+`fret-ui` adds the literal RenderOnce blanket, constrained direct output sinking, a supported
+advanced parent namespace, Entity-backed View lowering, capability-scoped ViewCx and Resource-only
+ComponentCx reads, explicit Fragment roots, detached tree/frame/state/scroll products, and shared
+fail-closed single-/multi-Window shutdown. Production-backed downstream fixtures lock the direct
+child, advanced parent, facade error/import, and composition surfaces. This does not close U8 or M2:
+listener/handler membership,
+Window Subscription and epoch semantics, complete publication products, consumer/facade deletion,
+U9 retention proof, U25 manifests, and U10 coordination remain open.
 
 ## M3 - Renderers, hosts, and live adapter
 

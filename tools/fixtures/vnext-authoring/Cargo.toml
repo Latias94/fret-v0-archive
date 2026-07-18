@@ -1,0 +1,50 @@
+[package]
+name = "fret-vnext-authoring-downstream"
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.92"
+publish = false
+
+[dependencies]
+fret-core = { path = "../../../crates/fret-core" }
+fret-runtime = { path = "../../../crates/fret-runtime" }
+fret-ui = { path = "../../../crates/fret-ui" }
+
+[features]
+default = []
+case-component-app-mut = []
+case-component-as-mut = []
+case-component-deref = []
+case-component-element-context = []
+case-component-element-context-alias = []
+case-component-entity-read = []
+case-component-extension-mutation = []
+case-component-local-state = []
+case-component-platform = []
+case-component-renderer = []
+case-component-spawn = []
+case-component-subscribe = []
+case-multiple-roots = []
+case-overlap = []
+case-prepared-close-window = []
+case-prepared-authority-abandon = []
+case-prepared-authority-drop = []
+case-prepared-entity-mutation = []
+case-prepared-resource-mutation = []
+case-prepared-scope-rebind = []
+case-view-app-mut = []
+case-view-as-mut = []
+case-view-deref = []
+case-view-element-context = []
+case-view-extension-mutation = []
+case-view-local-state = []
+case-view-platform = []
+case-view-renderer = []
+case-view-spawn = []
+case-view-subscribe = []
+case-window-ui-prepare = []
+case-window-ui-tree-mut = []
+case-window-ui-with-current-mut = []
+
+[workspace]
+resolver = "3"

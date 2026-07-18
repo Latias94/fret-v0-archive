@@ -952,6 +952,10 @@ pub(crate) struct LayoutQueryRegionMarker {
 }
 
 impl WindowElementState {
+    pub(crate) fn prepare_detached_for_frame(&mut self, frame_id: FrameId) {
+        self.prepare_for_frame(frame_id, 0);
+    }
+
     pub(crate) fn element_children_vec_pool_reuses(&self) -> u32 {
         self.element_children_vec_pool_reuses
     }

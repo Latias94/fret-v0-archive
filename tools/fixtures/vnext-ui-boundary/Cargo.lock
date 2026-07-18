@@ -193,6 +193,7 @@ dependencies = [
  "smallvec",
  "stacksafe",
  "taffy",
+ "thiserror",
  "tracing",
  "unicode-ident",
  "unicode-segmentation",

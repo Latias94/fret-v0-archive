@@ -26,12 +26,14 @@ Alignment: Not implemented
 
 Date: 2026-07-15
 
+Last amended: 2026-07-18
+
 Decision owner: UI handler context authority, owner-bound View listeners, typed UI invocation,
 handler signature validation, and the callback-code/retained-product boundary.
 
 ## Context
 
-Fret currently stores UI callbacks as `Arc<dyn Fn(...)>` values whose first argument is one of a
+Before U7, Fret stored UI callbacks as `Arc<dyn Fn(...)>` values whose first argument was one of a
 public family of object-safe host traits:
 
 - `UiActionHost`;
@@ -40,12 +42,11 @@ public family of object-safe host traits:
 - `UiPointerActionHost`;
 - `UiCommandAvailabilityActionHost`.
 
-The traits are implemented repeatedly by tree hooks, accessibility adapters, text-input paths,
-ecosystem components, tests, and `UiActionHostAdapter`. Their nominal capability split is useful,
-but the abstraction boundary is not. The base trait exposes the retired model store, raw `Effect` insertion,
-pending `Any` action payloads, and optional no-op methods. Downstream code can implement another
-host, adapters can reveal `Application`, and each dispatch path can choose a different subset of
-runtime invariants.
+Those traits and `UiActionHostAdapter` have now been deleted. The current transition instead uses
+concrete, private-construction contexts, while `crates/fret-ui/src/action/` and related retained
+bindings still own callback-bearing `Arc` values and pending `Any` payload paths. This removes the
+replaceable host boundary but does not yet satisfy owner/epoch registration, publication
+membership, or code-free retention.
 
 This causes four structural problems:
 
@@ -183,6 +184,10 @@ listener:
 4. commits one Entity revision with automatic placement invalidation plus the typed handler result
    and semantic request output;
 5. restores runtime invariants before propagating a panic.
+
+If the listener panics after entry, the Entity revision and placement invalidation follow ADR
+0344's entered-update rule, while the typed handler result and semantic request output are
+discarded. Fret does not claim rollback for arbitrary mutation through `&mut V`.
 
 A stale Entity, a closing owner, or same-Entity reentrant update fails closed according to the
 Entity contract. The wrapper never silently calls the listener without the View, and never falls
@@ -376,9 +381,10 @@ The completed slice must:
 
 There is no supported mixed mode and no published compatibility crate.
 
-The current U7 transition does not include a Window publication head or inactive UI handler
-segment. Normative references to publication membership in this ADR remain target requirements, not
-current implementation evidence.
+The U8 transition now includes a runtime Window publication head, placement render attempts, and
+publication-scoped Resource dependency membership. It still has no inactive UI handler segment or
+immutable handler membership product. Normative references to handler reachability in this ADR
+remain target requirements, not current implementation evidence.
 
 The vNext plan deliberately orders U7 before U9, so one narrow unpublished transition is allowed
 between those units. During that transition, concrete contexts and the direct
@@ -524,7 +530,7 @@ Alignment remains `Not implemented` until all of these pass:
 - Runtime code ownership and code-free retention: ADR 0336
 - vNext crate and host ownership: ADR 0338
 - Accessibility action ingress: ADR 0340
-- Current host traits and callback aliases: `crates/fret-ui/src/action.rs`
+- Current callback-bearing transition surface: `crates/fret-ui/src/action/`
 - Current handler registry shape: `crates/fret-runtime/src/handler.rs`
 - Current platform text dispatch: `crates/fret-ui/src/tree/ui_tree_text_input.rs`
 - GPUI Entity-bound listener: `repo-ref/zed/crates/gpui/src/app/context.rs`

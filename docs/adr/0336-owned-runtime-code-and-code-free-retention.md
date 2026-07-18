@@ -46,6 +46,8 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
+Last amended: 2026-07-18
+
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
 
@@ -493,12 +495,17 @@ Those belong to ADRs 0335, 0337, and 0338.
 ## Required Evidence and Gates
 
 The contract is `Partially aligned`. U3 implements the shared ownership kernel, U4 extends that
-kernel through scoped typed Resources, U5 integrates transactional Extension ownership, and U6
-implements owner-bound asynchronous lifecycles. These units still do not claim a patch coordinator
-or a complete retained-product proof:
+kernel through scoped typed Resources, U5 integrates transactional Extension ownership, U6
+implements owner-bound asynchronous lifecycles, and U8 adds the first Window publication and
+deferred-retirement spine. These units still do not claim a patch coordinator or a complete
+retained-product proof:
 
-No live Window publication artifact, UI-product arena, or deferred publication-retirement
-transaction is part of the current evidence below; ADR 0344 remains `Not implemented`.
+`crates/fret-runtime/src/window_publication.rs` now owns placement/publication identity, render-pin
+lifetime, one Window head, candidate abort, and deferred retirement. `crates/fret-ui/src/publication.rs`
+owns an inactive UI product arena and panic-isolated Window retirement/shutdown. Those products are
+not yet fully code-free: retained callbacks and legacy tree/frame/state carriers remain outside the
+complete owner/epoch classification and single-head transaction. ADR 0344 is only partially
+aligned, and U9 still owns the exhaustive retained-zone proof and deletion.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, and descendants-first owner teardown in

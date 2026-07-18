@@ -42,6 +42,8 @@ pub enum EntityError {
     TypeMismatch { entity: EntityId },
     #[error("entity {entity:?} revision overflow requires a supervised restart")]
     RevisionOverflow { entity: EntityId },
+    #[error("entity {entity:?} render-pin count overflow requires a supervised restart")]
+    RenderPinOverflow { entity: EntityId },
     #[error(transparent)]
     Owner(#[from] OwnerError),
 }
@@ -102,6 +104,7 @@ struct EntityEntry {
     value: Option<Box<dyn Any>>,
     revision: u64,
     lease_alive: bool,
+    render_pins: u32,
     origin: CodeOrigin,
     carrier: CarrierId,
 }
@@ -137,6 +140,7 @@ impl EntityStore {
                 value: Some(Box::new(value)),
                 revision: 0,
                 lease_alive: true,
+                render_pins: 0,
                 origin,
                 carrier,
             }),
@@ -212,7 +216,7 @@ impl EntityStore {
                 .checked_add(1)
                 .ok_or(EntityError::RevisionOverflow { entity })?;
         }
-        if !entry.lease_alive {
+        if !entry.lease_alive && entry.render_pins == 0 {
             Ok(self.remove(entity))
         } else {
             Ok(None)
@@ -228,10 +232,38 @@ impl EntityStore {
             return Err(EntityError::Stale { entity });
         }
         entry.lease_alive = false;
-        if entry.value.is_none() {
+        if entry.value.is_none() || entry.render_pins != 0 {
             return Ok(None);
         }
         Ok(self.remove(entity))
+    }
+
+    pub(crate) fn pin_render(&mut self, entity: EntityId) -> Result<(), EntityError> {
+        let entry = self.entry_mut(entity)?;
+        if !entry.lease_alive {
+            return Err(EntityError::Stale { entity });
+        }
+        entry.render_pins = entry
+            .render_pins
+            .checked_add(1)
+            .ok_or(EntityError::RenderPinOverflow { entity })?;
+        Ok(())
+    }
+
+    pub(crate) fn unpin_render(
+        &mut self,
+        entity: EntityId,
+    ) -> Result<Option<RemovedEntity>, EntityError> {
+        let entry = self.entry_mut(entity)?;
+        entry.render_pins = entry
+            .render_pins
+            .checked_sub(1)
+            .expect("an Entity render pin cannot underflow");
+        if entry.render_pins == 0 && !entry.lease_alive && entry.value.is_some() {
+            Ok(self.remove(entity))
+        } else {
+            Ok(None)
+        }
     }
 
     fn remove(&mut self, entity: EntityId) -> Option<RemovedEntity> {
@@ -289,6 +321,34 @@ pub(crate) struct EntityLease {
     id: EntityId,
 }
 
+pub(crate) struct EntityRenderPin {
+    runtime: Weak<RuntimeInner>,
+    id: EntityId,
+}
+
+impl std::fmt::Debug for EntityRenderPin {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("EntityRenderPin")
+            .field("id", &self.id)
+            .finish_non_exhaustive()
+    }
+}
+
+impl EntityRenderPin {
+    pub(crate) fn new(runtime: Weak<RuntimeInner>, id: EntityId) -> Self {
+        Self { runtime, id }
+    }
+}
+
+impl Drop for EntityRenderPin {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.upgrade() {
+            runtime.release_entity_render_pin(self.id);
+        }
+    }
+}
+
 impl Drop for EntityLease {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.upgrade() {
@@ -304,10 +364,7 @@ impl Application {
         label: &'static str,
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, EntityError> {
-        let runtime = Rc::clone(self.runtime());
-        let (value, origin, _revision, active) = runtime.take_entity::<T>(entity, label)?;
-        let result = catch_unwind(AssertUnwindSafe(|| read(&value)));
-        finish_entity_access(&runtime, entity, origin, value, active, false, result)
+        self.runtime().read_entity_by_id(entity, label, read)
     }
 
     pub(crate) fn update_entity_by_id<T: Any, R>(
@@ -329,6 +386,19 @@ impl Application {
             update(&mut value, &mut cx)
         }));
         finish_entity_access(&runtime, entity, origin, value, active, true, result)
+    }
+}
+
+impl RuntimeInner {
+    pub(crate) fn read_entity_by_id<T: Any, R>(
+        &self,
+        entity: EntityId,
+        label: &'static str,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, EntityError> {
+        let (value, origin, _revision, active) = self.take_entity::<T>(entity, label)?;
+        let result = catch_unwind(AssertUnwindSafe(|| read(&value)));
+        finish_entity_access(self, entity, origin, value, active, false, result)
     }
 }
 
@@ -404,16 +474,30 @@ impl<T> Entity<T> {
     }
 
     pub(crate) fn runtime_for(&self, app: &Application) -> Result<Rc<RuntimeInner>, EntityError> {
-        let runtime = self
-            .lease
-            .runtime
-            .upgrade()
-            .ok_or(EntityError::Stale { entity: self.id() })?;
+        let runtime = self.runtime()?;
         if Rc::ptr_eq(&runtime, app.runtime()) {
             Ok(runtime)
         } else {
             Err(EntityError::WrongApplication)
         }
+    }
+
+    pub(crate) fn validate_runtime_affinity(
+        &self,
+        expected: &Rc<RuntimeInner>,
+    ) -> Result<(), EntityError> {
+        if Rc::ptr_eq(&self.runtime()?, expected) {
+            Ok(())
+        } else {
+            Err(EntityError::WrongApplication)
+        }
+    }
+
+    fn runtime(&self) -> Result<Rc<RuntimeInner>, EntityError> {
+        self.lease
+            .runtime
+            .upgrade()
+            .ok_or(EntityError::Stale { entity: self.id() })
     }
 }
 

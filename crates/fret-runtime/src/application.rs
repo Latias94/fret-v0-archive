@@ -14,7 +14,9 @@ use crate::code_epoch::{CodeEpoch, CodeEpochError};
 use crate::code_registry::{CodeEntry, TakeCodeError};
 use crate::commands::OriginatedCommand;
 use crate::effect::{Effect, OriginatedEffect};
-use crate::entity::{Entity, EntityError, EntityId, EntityStore, RejectedEntity, RemovedEntity};
+use crate::entity::{
+    Entity, EntityError, EntityId, EntityRenderPin, EntityStore, RejectedEntity, RemovedEntity,
+};
 use crate::extension::{ExtensionLedger, ExtensionRestartReason};
 use crate::handler::{
     HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
@@ -27,8 +29,8 @@ use crate::platform_completion::{
     PlatformCompletion, PlatformCompletionPayload, RejectedPlatformCompletion,
 };
 use crate::resource::{
-    RemovedResource, ResourceDependency, ResourceDependencyGraph, ResourceError,
-    ResourceObservationState, ResourceStore, ScopeArena, ScopeId,
+    RemovedResource, ResourceDependency, ResourceDependencyConsumer, ResourceDependencyGraph,
+    ResourceError, ResourceObservationState, ResourceStore, ScopeArena, ScopeId,
 };
 use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
 use crate::subscription::{
@@ -36,6 +38,7 @@ use crate::subscription::{
 };
 use crate::task::{Task, TaskError, TaskRegistry, TaskStatus, TaskTicket};
 use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
+use crate::window_publication::WindowPublicationStore;
 use crate::{CommandId, CommandRegistry};
 
 mod ui_services;
@@ -161,6 +164,7 @@ pub(crate) struct RuntimeInner {
     pub(crate) resource_scopes: RefCell<ScopeArena>,
     pub(crate) resources: RefCell<ResourceStore>,
     pub(crate) resource_dependencies: RefCell<ResourceDependencyGraph>,
+    pub(crate) window_publications: RefCell<WindowPublicationStore>,
     pub(crate) extensions: RefCell<ExtensionLedger>,
     pub(crate) handlers: RefCell<HandlerRegistry>,
     tasks: RefCell<TaskRegistry>,
@@ -239,6 +243,7 @@ impl Application {
                 resource_scopes: RefCell::new(ScopeArena::new(runtime, root_owner)),
                 resources: RefCell::new(ResourceStore::new(runtime, epoch)),
                 resource_dependencies: RefCell::new(ResourceDependencyGraph::default()),
+                window_publications: RefCell::new(WindowPublicationStore::new(runtime)),
                 extensions: RefCell::new(ExtensionLedger::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
                 tasks: RefCell::new(TaskRegistry::new(runtime)),
@@ -381,6 +386,63 @@ impl Application {
             .borrow()
             .closing_subtree_postorder(owner)?;
         self.inner.preflight_owner_teardown(owner, &owners, &[])
+    }
+
+    pub(crate) fn preflight_immediate_owner_close_internal(
+        &self,
+        owner: OwnerId,
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        if owner == self.owner() {
+            return Err(OwnerError::RootOwner);
+        }
+        let owners = self.inner.owners.borrow().subtree_postorder(owner)?;
+        for candidate in &owners {
+            match self.owner_state(*candidate)? {
+                OwnerState::Open => {}
+                OwnerState::Closing => {
+                    return Err(OwnerError::Closing { owner: *candidate });
+                }
+                OwnerState::Poisoned => {
+                    return Err(OwnerError::Poisoned { owner: *candidate });
+                }
+            }
+        }
+        if !self.inner.tasks.borrow().ids_for_owners(&owners).is_empty()
+            || !self
+                .inner
+                .subscriptions
+                .borrow()
+                .ids_for_owners(&owners)
+                .is_empty()
+        {
+            return Err(OwnerError::QuiescencePending { owner });
+        }
+        self.inner.preflight_owner_teardown(owner, &owners, &[])?;
+        Ok(owners)
+    }
+
+    pub(crate) fn poll_immediate_owner_quiescence_internal(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<QuiescenceProof, OwnerError> {
+        let owners = self
+            .inner
+            .owners
+            .borrow()
+            .closing_subtree_postorder(owner)?;
+        match self.inner.task_groups.borrow_mut().poll(
+            owner,
+            &owners,
+            &self.inner.tasks.borrow(),
+            &self.inner.subscriptions.borrow(),
+        ) {
+            QuiescencePoll::Ready(proof) => Ok(proof),
+            QuiescencePoll::Pending => Err(OwnerError::QuiescencePending { owner }),
+            QuiescencePoll::TimedOut(reason) => {
+                self.inner.request_restart(reason);
+                Err(OwnerError::QuiescenceTimedOut { owner })
+            }
+        }
     }
 
     pub(crate) fn finish_owner_close_internal(
@@ -1172,6 +1234,12 @@ pub(crate) enum EpochAdvanceError {
 }
 
 impl RuntimeInner {
+    pub(crate) fn validate_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
+        self.owners
+            .borrow()
+            .validate_user_origin(origin, self.epoch.get())
+    }
+
     pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
         match &*self.runtime_gate.borrow() {
             RuntimeGate::Open => Ok(()),
@@ -1179,6 +1247,13 @@ impl RuntimeInner {
             RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
                 reason: reason.clone(),
             }),
+        }
+    }
+
+    pub(crate) fn require_ui_shutdown_cleanup_admission(&self) -> Result<(), RuntimeEntryError> {
+        match &*self.runtime_gate.borrow() {
+            RuntimeGate::Open | RuntimeGate::RestartPending(_) => Ok(()),
+            RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
         }
     }
 
@@ -1466,6 +1541,7 @@ impl RuntimeInner {
 
     pub(crate) fn mark_entity_changed(&self, entity: EntityId) {
         self.changed_entities.borrow_mut().mark(entity);
+        self.invalidate_view_placements_for_entity(entity);
     }
 
     pub(crate) fn take_entity<T: 'static>(
@@ -1501,7 +1577,7 @@ impl RuntimeInner {
             }
         };
         if changed {
-            self.changed_entities.borrow_mut().mark(entity);
+            self.mark_entity_changed(entity);
         }
         if let Some(removed) = removed {
             self.queue_entity_close(removed);
@@ -1525,6 +1601,29 @@ impl RuntimeInner {
             .origin(entity, |origin| owners.validate_user_origin(origin, epoch))
     }
 
+    pub(crate) fn pin_entity_for_render(
+        &self,
+        entity: EntityId,
+    ) -> Result<EntityRenderPin, EntityError> {
+        self.entities.borrow_mut().pin_render(entity)?;
+        Ok(EntityRenderPin::new(self.self_weak.clone(), entity))
+    }
+
+    pub(crate) fn entity_is_live(&self, entity: EntityId) -> bool {
+        self.entities.borrow().is_live(entity)
+    }
+
+    pub(crate) fn release_entity_render_pin(&self, entity: EntityId) {
+        let removed = match self.entities.borrow_mut().unpin_render(entity) {
+            Ok(removed) => removed,
+            Err(EntityError::Stale { .. }) => return,
+            Err(error) => panic!("Entity render-pin invariant failed: {error}"),
+        };
+        if let Some(removed) = removed {
+            self.queue_entity_close(removed);
+        }
+    }
+
     pub(crate) fn release_entity(&self, entity: EntityId) {
         let removed = match self.entities.borrow_mut().release(entity) {
             Ok(removed) => removed,
@@ -1538,6 +1637,8 @@ impl RuntimeInner {
 
     fn queue_entity_close(&self, removed: RemovedEntity) {
         self.resource_dependencies.borrow_mut().remove(removed.id);
+        self.invalidate_view_placements_for_entity(removed.id);
+        self.release_view_placements_for_entity(removed.id);
         let owner = removed.origin.owner();
         let state = { self.owners.borrow().state(owner) };
         match state {
@@ -2094,18 +2195,42 @@ impl RuntimeInner {
 
     fn invalidate_resource_dependency_candidates(
         &self,
-        candidates: Vec<(EntityId, Vec<ResourceDependency>)>,
+        candidates: Vec<(ResourceDependencyConsumer, Vec<ResourceDependency>)>,
     ) {
-        for (entity, dependencies) in candidates {
-            if !self.entities.borrow().is_live(entity) {
-                self.resource_dependencies.borrow_mut().remove(entity);
+        for (consumer, dependencies) in candidates {
+            if let ResourceDependencyConsumer::ViewPlacement {
+                publication,
+                placement,
+            } = consumer
+                && !self
+                    .window_publications
+                    .borrow()
+                    .is_current(publication, placement)
+            {
                 continue;
             }
-            if dependencies.iter().copied().any(|dependency| {
+            let stale = dependencies.iter().copied().any(|dependency| {
                 self.resource_dependency_state(dependency)
                     .map_or(true, |state| state != dependency.state())
-            }) {
-                self.changed_entities.borrow_mut().mark(entity);
+            });
+            if !stale {
+                continue;
+            }
+            match consumer {
+                ResourceDependencyConsumer::Entity(entity) => {
+                    if self.entities.borrow().is_live(entity) {
+                        self.changed_entities.borrow_mut().mark(entity);
+                    } else {
+                        self.resource_dependencies.borrow_mut().remove(entity);
+                    }
+                }
+                ResourceDependencyConsumer::ViewPlacement {
+                    publication,
+                    placement,
+                } => self
+                    .window_publications
+                    .borrow_mut()
+                    .invalidate_resource_consumer(publication, placement),
             }
         }
     }

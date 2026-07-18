@@ -1,8 +1,10 @@
 use crate::extension::ExtensionRestartReason;
 use crate::owner::{OwnerError, OwnerId};
+use crate::resource::ScopeId;
 use crate::subscription::SubscriptionId;
 use crate::task::TaskId;
 use crate::task_group::QuiescenceRestartReason;
+use crate::window_publication::WindowPublicationId;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RuntimeGate {
@@ -41,6 +43,18 @@ pub enum RuntimeRestartReason {
     AsyncWorkAccounting {
         owner: OwnerId,
     },
+    UiPublicationRetirementPanicked {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
+    UiPublicationPinReleasePanicked {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
+    UiWindowShutdownPanicked {
+        window: ScopeId,
+    },
+    UiRuntimeAbandoned,
 }
 
 impl From<ExtensionRestartReason> for RuntimeRestartReason {

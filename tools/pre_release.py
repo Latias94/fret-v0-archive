@@ -160,6 +160,14 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/test_vnext_ui_boundary_downstream.py")],
     )
     _run_checked(
+        "vNext authoring contract tests",
+        [py, str(repo_root / "tools/test_vnext_authoring.py")],
+    )
+    _run_checked(
+        "vNext facade authoring contract tests",
+        [py, str(repo_root / "tools/test_vnext_facade_authoring.py")],
+    )
+    _run_checked(
         "vNext mechanism manifest contract tests",
         [
             py,
