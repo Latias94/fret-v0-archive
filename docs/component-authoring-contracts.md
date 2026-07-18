@@ -1,4 +1,4 @@
-# Component Authoring Contracts (fret-ui + fret-ui-kit)
+# Component Authoring Contracts
 
 > Status: mixed 0.1/vNext migration guide. The legacy declarative-context and UI-kit adapter
 > sections below document still-runnable 0.1 consumers and must not be extended. New vNext code
@@ -88,24 +88,6 @@ prefer the `macro_rules!` helpers exported by `fret-ui-kit`:
 - `fret_ui_kit::ui_component_chrome_layout!(MyType);`
 - `fret_ui_kit::ui_component_layout_only!(MyType);`
 - `fret_ui_kit::ui_component_*_patch_only!(MyType);` (patch-only; see below)
-
-#### Implementation strategy (direct lowering vs `RenderOnce`)
-
-For new vNext stateless components, implement `fret_ui::RenderOnce`. The framework blanket
-implementation makes every `RenderOnce` value a `fret_ui::IntoElement`, so it can be passed to
-`.child(...)` and `.children(...)` without a derive, adapter trait, or macro.
-
-The existing UI-kit component family still uses `IntoUiElement` while its broader consumer
-migration remains in progress. Within that transitional surface:
-
-- Prefer explicit `impl IntoUiElement for MyType` for reusable component types that
-  can render directly into `AnyElement`.
-- If a host-agnostic type already has `refine_style` / `refine_layout` plus an inherent
-  `into_element(self, cx)`, prefer the `fret_ui_kit` helper macros so the required adapter glue
-  stays internal instead of becoming part of the taught component-authoring vocabulary.
-- Do not introduce another `RenderOnce` adapter macro. The vNext `fret_ui::IntoElement` blanket is
-  the sole stateless-component child contract; `IntoUiElement` is deleted when the UI-kit consumer
-  wave moves to that contract.
 
 In-tree example:
 

@@ -53,8 +53,8 @@ At contract freeze, Fret exposed several overlapping authoring and state models:
 
 - kernel `Render`, `RenderOnce`, and `IntoElement` traits that require host generics, raw element
   contexts, or caller-provided element identity;
-- ecosystem `View`, `AppUi`, `Ui`, `UiChild`, `LocalState`, and `IntoUiElement<H>` paths;
-- app-owned `Model<T>`, raw globals, and hook-keyed local state;
+- superseded ecosystem view, context, child-conversion, and local-state paths;
+- superseded app-owned state stores, raw globals, and hook-keyed state;
 - low-level `AnyElement` construction that is often taught as ordinary component authoring.
 
 That surface is wider than GPUI at the point where authors compose children, while still providing
@@ -463,8 +463,8 @@ Full alignment still requires:
   typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;
-- migration and deletion of `AppUi`, `UiChild`, `IntoUiElement`, `LocalState`, Model, and the old
-  facade documentation rather than a supported dual authoring product;
+- migration and deletion of the superseded authoring, state, host, and facade documentation rather
+  than a supported dual authoring product;
 - production component/recipe migrations and first-hour authoring through the final facade;
 - first-hour, stateful-child, workspace, data-table, and editor-binding authoring probes;
 - a pinned GPUI call-site scorecard with every additional Fret ceremony tied to a named guarantee.

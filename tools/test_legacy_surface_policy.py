@@ -57,9 +57,23 @@ def load_active_checkpoint_generator_module() -> ModuleType:
     return module
 
 
+def load_active_checkpoint_shrinker_module() -> ModuleType:
+    path = TOOLS_DIR / "vnext/shrink_legacy_surface_checkpoint.py"
+    spec = importlib.util.spec_from_file_location(
+        "shrink_legacy_surface_checkpoint", path
+    )
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 POLICY = load_surface_policy_module()
 GENERATOR = load_legacy_generator_module()
 ACTIVE_CHECKPOINT_GENERATOR = load_active_checkpoint_generator_module()
+ACTIVE_CHECKPOINT_SHRINKER = load_active_checkpoint_shrinker_module()
 
 
 def write(path: Path, text: str) -> None:
@@ -2924,6 +2938,112 @@ class LegacySurfaceAllowanceTests(unittest.TestCase):
 
             self.assertEqual(1, len(violations))
             self.assertEqual("legacy-surface-ledger-missing", violations[0].rule)
+
+
+class ActiveCheckpointShrinkerTests(unittest.TestCase):
+    @staticmethod
+    def observation(
+        *, path: str = "crates/demo/src/lib.rs", fingerprints: tuple[str, ...]
+    ) -> active_legacy_surface.ActiveObservation:
+        return active_legacy_surface.ActiveObservation(
+            root="crates/demo",
+            path=Path(path),
+            rule="rule.demo",
+            count=len(fingerprints),
+            fingerprints=fingerprints,
+            line_no=1,
+            source="",
+        )
+
+    @staticmethod
+    def record(
+        *, allowance_fingerprints: tuple[str, ...]
+    ) -> active_legacy_surface.CheckpointRecord:
+        return active_legacy_surface.CheckpointRecord(
+            baseline=2,
+            allowance=len(allowance_fingerprints),
+            baseline_fingerprints=("a", "b"),
+            allowance_fingerprints=allowance_fingerprints,
+        )
+
+    def test_monotonic_shrink_accepts_a_subset_of_the_current_allowance(self) -> None:
+        observation = self.observation(fingerprints=("a",))
+        key = (observation.root, observation.path.as_posix(), observation.rule)
+
+        errors = ACTIVE_CHECKPOINT_SHRINKER.monotonic_shrink_errors(
+            {key: self.record(allowance_fingerprints=("a", "b"))},
+            {key: observation},
+        )
+
+        self.assertEqual([], errors)
+
+    def test_monotonic_shrink_rejects_replacement_fingerprints(self) -> None:
+        observation = self.observation(fingerprints=("c",))
+        key = (observation.root, observation.path.as_posix(), observation.rule)
+
+        errors = ACTIVE_CHECKPOINT_SHRINKER.monotonic_shrink_errors(
+            {key: self.record(allowance_fingerprints=("a", "b"))},
+            {key: observation},
+        )
+
+        self.assertEqual(1, len(errors))
+        self.assertIn("replace or grow", errors[0])
+
+    def test_monotonic_shrink_rejects_a_new_checkpoint_row(self) -> None:
+        observation = self.observation(fingerprints=("a",))
+        key = (observation.root, observation.path.as_posix(), observation.rule)
+
+        errors = ACTIVE_CHECKPOINT_SHRINKER.monotonic_shrink_errors(
+            {},
+            {key: observation},
+        )
+
+        self.assertEqual(1, len(errors))
+        self.assertIn("no frozen checkpoint row", errors[0])
+
+    def test_current_allowances_clear_rows_absent_from_the_worktree(self) -> None:
+        present = self.observation(fingerprints=("a",))
+        absent = self.observation(
+            path="crates/demo/src/removed.rs", fingerprints=("b",)
+        )
+        present_key = (present.root, present.path.as_posix(), present.rule)
+        absent_key = (absent.root, absent.path.as_posix(), absent.rule)
+
+        allowances = ACTIVE_CHECKPOINT_SHRINKER.current_allowances(
+            [present, absent],
+            {present_key: present},
+        )
+
+        self.assertEqual(("a",), allowances[present_key])
+        self.assertEqual((), allowances[absent_key])
+
+    def test_replacement_callsites_names_the_unfrozen_source(self) -> None:
+        active_file = active_legacy_surface.ActiveFile(
+            root="crates/demo",
+            path=Path("crates/demo/src/lib.rs"),
+            tokens=("pub", "struct", "Replacement"),
+            callsites=(
+                active_legacy_surface.ActiveCallsite(
+                    rule="rule.demo",
+                    token_index=2,
+                    owner="module",
+                    line_no=7,
+                    source="pub struct Replacement;",
+                    host_shape=None,
+                    transition_anchor=None,
+                ),
+            ),
+        )
+        key = (active_file.root, active_file.path.as_posix(), "rule.demo")
+
+        replacements = ACTIVE_CHECKPOINT_SHRINKER.replacement_callsites(
+            {key: self.record(allowance_fingerprints=("a", "b"))},
+            {(active_file.root, active_file.path.as_posix()): active_file},
+        )
+
+        self.assertEqual(1, len(replacements))
+        self.assertIn("crates/demo/src/lib.rs:7", replacements[0])
+        self.assertIn("pub struct Replacement;", replacements[0])
 
 
 if __name__ == "__main__":

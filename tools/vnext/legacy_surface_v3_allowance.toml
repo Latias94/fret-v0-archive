@@ -42483,12 +42483,11 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/element.rs"
 rule = "authoring.render-trait"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "c16ad34af42bfb168a635dabda1d86f6a6e14f97210ff8aa6f5820de59bfad24",
 ]
 allowance_fingerprints = [
-  "c16ad34af42bfb168a635dabda1d86f6a6e14f97210ff8aa6f5820de59bfad24",
 ]
 
 [[allowances]]
@@ -46460,7 +46459,7 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "authoring.into-ui-element"
 baseline = 3
-allowance = 3
+allowance = 2
 baseline_fingerprints = [
   "4c80f79b96b1f9393b1daf50cec21080c95a30b49079e2671f6089647013b347",
   "59790243ae291f610d787bc80ba8cde791d56d0e6c6d229b1569e95ec0527f9d",
@@ -46469,7 +46468,6 @@ baseline_fingerprints = [
 allowance_fingerprints = [
   "4c80f79b96b1f9393b1daf50cec21080c95a30b49079e2671f6089647013b347",
   "59790243ae291f610d787bc80ba8cde791d56d0e6c6d229b1569e95ec0527f9d",
-  "98218ca2aa0b1aa1e8fb7c9defbd7daaa00a1cdeb0600746b8da76091e7d2e88",
 ]
 
 [[allowances]]
@@ -46477,13 +46475,12 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "authoring.ui-child"
 baseline = 2
-allowance = 2
+allowance = 1
 baseline_fingerprints = [
   "03a04474d2a4ec9fdfe19037b97a8ecbacc298dc655c49b5812d30ca2ab29b17",
   "18baf0334a0f2bf34a53854985369f3a2b0f4054aede08f07c79a3a5a5a60096",
 ]
 allowance_fingerprints = [
-  "03a04474d2a4ec9fdfe19037b97a8ecbacc298dc655c49b5812d30ca2ab29b17",
   "18baf0334a0f2bf34a53854985369f3a2b0f4054aede08f07c79a3a5a5a60096",
 ]
 
@@ -46518,7 +46515,7 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "state.local-state"
 baseline = 4
-allowance = 4
+allowance = 3
 baseline_fingerprints = [
   "068f5f9b2f8024863f71c9b878c623eef3fc96f02de1ede31d0949ad013aa664",
   "0def09c5ba4d3624fa2bbe1e6905770e91d543fcb73b056c1b817d882aaa6438",
@@ -46526,7 +46523,6 @@ baseline_fingerprints = [
   "bea341a10bacfb2274d623eb35f9fea997c449eb92b3e9ca72e9e4dcda51ac61",
 ]
 allowance_fingerprints = [
-  "068f5f9b2f8024863f71c9b878c623eef3fc96f02de1ede31d0949ad013aa664",
   "0def09c5ba4d3624fa2bbe1e6905770e91d543fcb73b056c1b817d882aaa6438",
   "942aa8fe462361298e5da6f3e3d94846bee27df161677f0238040343ca6110ef",
   "bea341a10bacfb2274d623eb35f9fea997c449eb92b3e9ca72e9e4dcda51ac61",
@@ -46537,12 +46533,11 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "state.model"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "560b50b85d712e1792c26c77087e88586904d4609c0aad2b4f996c37ee9b8e05",
 ]
 allowance_fingerprints = [
-  "560b50b85d712e1792c26c77087e88586904d4609c0aad2b4f996c37ee9b8e05",
 ]
 
 [[allowances]]
@@ -47129,7 +47124,7 @@ root = "docs"
 path = "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
 rule = "compat.fret-launch"
 baseline = 131
-allowance = 131
+allowance = 130
 baseline_fingerprints = [
   "018156625d3b58a400e705a7aa1038180f7865422168b81899502a786d6f4d2a",
   "0305d7e5e70e19d869085ebe9dab842b8442873911ce65a353ea2d367f026296",
@@ -47392,7 +47387,6 @@ allowance_fingerprints = [
   "f4ca6ab1b057e3da8fecc4fecbe76468416b6ed73931a7c1924c781e2b0c81c0",
   "f4ca6ab1b057e3da8fecc4fecbe76468416b6ed73931a7c1924c781e2b0c81c0",
   "f7df35e8f6901382500982f41911ca61967a86941cfd904039253728af2ee7c5",
-  "f909a62988ee06d2be54f7f187874b8d809ed59230b8d8e8b728650f52757d0f",
   "f983ca4cefa74b3221413881e379c7d3f1d5aea278c4d3e172dc9dfd396d5606",
   "fcbd68da8d65874b88a1e22d3fc7e46dd7a533bada956c4f83a17fd0c3872d0f",
 ]
@@ -47472,7 +47466,7 @@ root = "docs"
 path = "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
 rule = "compat.fret-runner-winit"
 baseline = 16
-allowance = 16
+allowance = 15
 baseline_fingerprints = [
   "1813b711729f9adf5972372c3dba5ef67b9d6ce7bd1428b9773de95d5c169aaa",
   "1ce05bc2e1a7f96f0a1e0a10a09d956b1296f66c4df69d1ba0f31c88c87dd3e4",
@@ -47502,7 +47496,6 @@ allowance_fingerprints = [
   "7dd7f2a21a335d096d0052086f8ca09e10e3c8b8a23a8c935d521fbee4f2e365",
   "8521185ee5aa0c8759adcb1308feab33cd44815afa423422e1c3b0b653d0aed1",
   "90977807da44a5a2df61e8c4602fba4294364d1d12277302f78ea7f00e923df2",
-  "9e62b996886595b17b731ba06cec49e36854e84dee67b1d34bbaf5993bb51440",
   "a00c7ff08cac7f2c31a99d50599899b507442051dc80962df69541e4eff8cf69",
   "c4ed557889e0366f637e49c064bb1f3e825dc6703c2bb994554e15c7608d5fc1",
   "cff4f3e0cdcaa97a35c64acc9f8dd85edaa89d783633a9b37bf0525a5c7fb0a9",
@@ -47757,12 +47750,11 @@ root = "docs"
 path = "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
 rule = "host.ui-host"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "4da300d5abeedd76c0b9c270ddc065ae120bae023b1b2f837974e6621ebbddf5",
 ]
 allowance_fingerprints = [
-  "4da300d5abeedd76c0b9c270ddc065ae120bae023b1b2f837974e6621ebbddf5",
 ]
 
 [[allowances]]
@@ -48293,16 +48285,13 @@ root = "docs"
 path = "docs/audits/fearless-refactor-user-facing-api.md"
 rule = "authoring.ui-builder"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "1601f138d48482725eee94804832c6a22e1bcca1ff7d37234b35da20030e1bbd",
   "c0af25298e9f7501b6cdd562c2c292aa14c1b5894af8dcbda9e5ea3a094d940f",
   "e4292a933a485e71e4c57209aa282b73d81452473d64bb591953c681048f6cef",
 ]
 allowance_fingerprints = [
-  "1601f138d48482725eee94804832c6a22e1bcca1ff7d37234b35da20030e1bbd",
-  "c0af25298e9f7501b6cdd562c2c292aa14c1b5894af8dcbda9e5ea3a094d940f",
-  "e4292a933a485e71e4c57209aa282b73d81452473d64bb591953c681048f6cef",
 ]
 
 [[allowances]]
@@ -48310,14 +48299,12 @@ root = "docs"
 path = "docs/audits/fearless-refactor-user-facing-api.md"
 rule = "compat.fret-ui-kit"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "1f49223e63bb54a73ee9fbd27a261aba2039e53ad3ec689395fda472ec4652f4",
   "d71d6833e8406faf8036a069d85e9ced8354eb72913aaf0c6297ce794c46ab07",
 ]
 allowance_fingerprints = [
-  "1f49223e63bb54a73ee9fbd27a261aba2039e53ad3ec689395fda472ec4652f4",
-  "d71d6833e8406faf8036a069d85e9ced8354eb72913aaf0c6297ce794c46ab07",
 ]
 
 [[allowances]]
@@ -48325,14 +48312,12 @@ root = "docs"
 path = "docs/audits/fearless-refactor-user-facing-api.md"
 rule = "host.element-context-generic"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "0f885326329677fc34aa001da43b360b95d0071c6acd1ab1758a35dac577184a",
   "9201321e5fee774a57f0ada0454d3f3eed0456fc9f1e46f61417bdf47df189a4",
 ]
 allowance_fingerprints = [
-  "0f885326329677fc34aa001da43b360b95d0071c6acd1ab1758a35dac577184a",
-  "9201321e5fee774a57f0ada0454d3f3eed0456fc9f1e46f61417bdf47df189a4",
 ]
 
 [[allowances]]
@@ -50270,14 +50255,13 @@ root = "docs"
 path = "docs/component-authoring-contracts.md"
 rule = "authoring.into-ui-element"
 baseline = 3
-allowance = 3
+allowance = 2
 baseline_fingerprints = [
   "3885bd631815d6d681015668f4fec9a4f11fcd6880e99e44f9b5df52a09b653f",
   "91d3a340a039bee455cc881d547585ac8b62287453240f835f9a40f6f25bc37f",
   "e64fa7e05d5f2abfe4f75bb18b21f69d87648ac3fd753c4386f10babf0446aff",
 ]
 allowance_fingerprints = [
-  "3885bd631815d6d681015668f4fec9a4f11fcd6880e99e44f9b5df52a09b653f",
   "91d3a340a039bee455cc881d547585ac8b62287453240f835f9a40f6f25bc37f",
   "e64fa7e05d5f2abfe4f75bb18b21f69d87648ac3fd753c4386f10babf0446aff",
 ]
@@ -50321,7 +50305,7 @@ root = "docs"
 path = "docs/component-authoring-contracts.md"
 rule = "compat.fret-ui-kit"
 baseline = 31
-allowance = 31
+allowance = 27
 baseline_fingerprints = [
   "0ebaead5e3df7628538b3bb1a75e5ae6d3bd4dd20fdc8458b811b2092e814c97",
   "0f577ff493d915034c49ff19067540ec01fead1e9abfa1e8b3c5dc41e6b48d74",
@@ -50360,15 +50344,11 @@ allowance_fingerprints = [
   "0f577ff493d915034c49ff19067540ec01fead1e9abfa1e8b3c5dc41e6b48d74",
   "15866854805e0242d67b1a65ca9113b4745f59cc48cfa400a8d39047c661a7ae",
   "1bf82511da632f336651bea9747349bf3d511c89525fff725a8cb5e60e0355aa",
-  "2ab8f417aef07ceda3778a3af272127515b03487b83c8a4a09dbba91b9d75b01",
-  "2d17c2fe1886931406e9a416fbbc7719f6b70840ba217badde60f3f7085a92e7",
   "2f8800958a3dcaaf87500b03ae10c9708cf2a5bcaf16c1b717df794847c9ae1d",
   "2ff51af877084d93b6a2721a3b76124b11ca3a5424f544239a18d36429799410",
   "37889579ad279bad6e50c2f323a1ec01d0114222cc3c835490be11ec638d3e90",
   "3c8d7b3a585a2c728cf7ab8120220a204d38d7485a1791d25bd5b4b919ff91e1",
-  "58d8e4da4085133ed7b4b54621744593bf8ba953b67da3ae81ee9ac85a90acf4",
   "5d1fcfdfec9879bd427a84846dbb5f3973fc63fc3dc922fcb776bd4f10c06aac",
-  "747a3775af8680ed00b2fe57d0b1e947fdc87a2f3fe40e9bfc15d856d55a4969",
   "7804e0bc55c797c6901ec7880ca0146a737ecb33253cd3dc4ea4665db19d94f8",
   "7dd419087755ac0b4d9c309fe509faa50394b926080cf421836ec2c64144c65b",
   "90b953df8c8da13898881c405e64e4b8d606cc8081d0f7ddb58f8a0d443a6cb3",
@@ -51447,7 +51427,7 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-app"
 baseline = 4
-allowance = 4
+allowance = 2
 baseline_fingerprints = [
   "1b22f965e05feefe60b860b885adb73b2b63dcf32d19e9f584d2850f1310239e",
   "5aeb4e2f25e86eaa3cd562d65b520fcefe0dd907f7e668b50edc49ef0844c589",
@@ -51457,8 +51437,6 @@ baseline_fingerprints = [
 allowance_fingerprints = [
   "1b22f965e05feefe60b860b885adb73b2b63dcf32d19e9f584d2850f1310239e",
   "5aeb4e2f25e86eaa3cd562d65b520fcefe0dd907f7e668b50edc49ef0844c589",
-  "88e4ba9097e7bbfab1dfd015686fd2a9071c0c182eb749ad766d926cc58b0f4f",
-  "9a9ee753b0a3669487315905aacb3e22c4b568ecf221cc75b57460a3f59b3994",
 ]
 
 [[allowances]]
@@ -51466,12 +51444,11 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-bootstrap"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "aecfbbdffa44b8f8519d57f977e4cf76c792447a798f44958a43417bbe8b725c",
 ]
 allowance_fingerprints = [
-  "aecfbbdffa44b8f8519d57f977e4cf76c792447a798f44958a43417bbe8b725c",
 ]
 
 [[allowances]]
@@ -51479,12 +51456,11 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-framework"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "922223812bfb2b1d494163e22efa9e7392d4f4ac11205aff4e12161f84f37fef",
 ]
 allowance_fingerprints = [
-  "922223812bfb2b1d494163e22efa9e7392d4f4ac11205aff4e12161f84f37fef",
 ]
 
 [[allowances]]
@@ -51492,7 +51468,7 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-launch"
 baseline = 3
-allowance = 3
+allowance = 2
 baseline_fingerprints = [
   "4b4be8a42de87b257db59afe5cb06d0bc5ef8206f299b55a821d5a397f51e3a0",
   "4f83517b0f4fac0288cd72bc68cbceca22cbd7ec20ae916d7ea7837e292c7901",
@@ -51500,7 +51476,6 @@ baseline_fingerprints = [
 ]
 allowance_fingerprints = [
   "4b4be8a42de87b257db59afe5cb06d0bc5ef8206f299b55a821d5a397f51e3a0",
-  "4f83517b0f4fac0288cd72bc68cbceca22cbd7ec20ae916d7ea7837e292c7901",
   "deb00da6e0720470c9ce394aa2f7e1679e667060913cf129566af598a6f4bf42",
 ]
 
@@ -51509,12 +51484,11 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-platform-native"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "3cae2195266fea69a1d721585c02124c2a0dda788940bad14c8a8931c9d30e50",
 ]
 allowance_fingerprints = [
-  "3cae2195266fea69a1d721585c02124c2a0dda788940bad14c8a8931c9d30e50",
 ]
 
 [[allowances]]
@@ -51522,12 +51496,11 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-platform-web"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "25a417c8e757bbfb899026a508b6c549ab5295290b7cd45441c716c311c272d2",
 ]
 allowance_fingerprints = [
-  "25a417c8e757bbfb899026a508b6c549ab5295290b7cd45441c716c311c272d2",
 ]
 
 [[allowances]]
@@ -51535,12 +51508,11 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-render-core"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "ac805971be29137e32372b2dfece29dd5799b4fbe080d1c9e65bdc1b52f87a2d",
 ]
 allowance_fingerprints = [
-  "ac805971be29137e32372b2dfece29dd5799b4fbe080d1c9e65bdc1b52f87a2d",
 ]
 
 [[allowances]]
@@ -51565,7 +51537,7 @@ root = "docs"
 path = "docs/golden-architecture.md"
 rule = "compat.fret-ui-kit"
 baseline = 5
-allowance = 5
+allowance = 4
 baseline_fingerprints = [
   "0902dfbb9c681a8d9f4aa70fe810be63c6172c99a5ac33c489ad45d64fdfcf86",
   "32d18642d2a98a72bc22aa6fda7a7c75dfa08e93ce249f673469feadc0c551cf",
@@ -51576,7 +51548,6 @@ baseline_fingerprints = [
 allowance_fingerprints = [
   "0902dfbb9c681a8d9f4aa70fe810be63c6172c99a5ac33c489ad45d64fdfcf86",
   "32d18642d2a98a72bc22aa6fda7a7c75dfa08e93ce249f673469feadc0c551cf",
-  "556ee49861180f226af34f539bca977729d8cb0ee3446c6a4df6e032071ec58f",
   "e316621937deccc8b31f9d0d9e15608132d62fbad62c593d1650bf36a3c6d7ee",
   "faccc903d7225c6f1f308088c401f0c182f634181bc462cc7d1cbf6bc4345a74",
 ]
@@ -125606,7 +125577,7 @@ root = "ecosystem/fret-ui-kit"
 path = "ecosystem/fret-ui-kit/src/lib.rs"
 rule = "authoring.into-ui-element"
 baseline = 11
-allowance = 11
+allowance = 10
 baseline_fingerprints = [
   "293f9d480abd36c7edacc12d15ba77ac5a73db2b2f2520633e26c5177b33ea9d",
   "53e4db75e412c197214a9b4dab009bbe9aaac69c600055830588aa2258084683",
@@ -125628,7 +125599,6 @@ allowance_fingerprints = [
   "6e6fffe7ff0f833cc59868fbf4103e1551c142078cbd17d64fbab976181630d6",
   "7136cb485d12d94bb5f771dab82b596f669d67e1a2a552c9ef3e6d79a897f168",
   "a4ae9c5249e8c5848cff1fb5d8bfa308a3fa9ec1e8a25070c54b7202a5395a1f",
-  "b1e9e5014e294f7eeb02b18d27d089013d12255b12543d94ec2907b5bbe3bf0e",
   "b40e5f73a0dc5dc874064791902a1bb6cc1af69dc77ef6ec4cadf23b15cd10b0",
   "ceef8cf5906e03c50df236c574b24fa96c00d541a4b9879a3b0173acecd47d36",
   "e5b66ca6ced5c1d43a2c31df0ad90f2a9b72ded85a40d4bd6ebdbd756460f2d7",

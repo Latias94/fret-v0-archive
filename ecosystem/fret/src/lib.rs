@@ -682,6 +682,12 @@ pub type AppRenderCx<'a> = fret_ui::ElementContext<'a>;
 /// `AppRenderCx<'a>` / `AppRenderContext<'a>` for app render helpers.
 pub type AppComponentCx<'a> = fret_ui::ElementContext<'a>;
 
+#[allow(
+    dead_code,
+    reason = "removed with the legacy UiChild facade during the U22 consumer cutover"
+)]
+type VNextComponentCx<'a> = ComponentCx<'a>;
+
 /// App-facing child return alias for extracted helper functions on the default surface.
 pub trait UiChild: fret_ui_kit::IntoUiElement {}
 

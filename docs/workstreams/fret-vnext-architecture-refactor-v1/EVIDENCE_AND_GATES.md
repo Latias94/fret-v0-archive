@@ -749,6 +749,10 @@ or final consumer/facade contracts assigned to the rest of U8 and U9.
 | `cargo nextest run --workspace --no-fail-fast` | Pass: 12,032/12,032; four policy-declared tests skipped | Workspace |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass | Workspace |
 | `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U8 production module enters the workspace top 30; the largest U8 owner is `window_publication.rs` at 1,869 lines | `crates/fret-runtime/src/window_publication.rs` |
+| `python3 -m unittest tools.test_legacy_surface_policy -v` | Pass: 77/77 | Active v3 checkpoint generation, immutable-baseline validation, monotonic allowance shrink, and exact replacement diagnostics |
+| `python3 -m unittest tools.test_check_surface_policy -v` | Pass: 131/131 | Full surface-policy orchestration and v3 activation/transition coverage |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` | Pass: idempotent `unchanged` after shrinking 22 rows and 30 callsites (`38,111 -> 38,081`) | `tools/vnext/legacy_surface_v3_allowance.toml`; U7 checkpoint commit and every baseline field remain unchanged |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | Ordinary post-checkpoint comparison rejects allowance growth, replacement fingerprints, and baseline rebinding |
 | `cargo fmt --all -- --check` | Pass | Workspace |
 | `git diff --check` | Pass | Working tree |
 
@@ -795,9 +799,11 @@ or final consumer/facade contracts assigned to the rest of U8 and U9.
 - Deleted the standalone `vnext-coherence` fixture after the production-backed authoring fixture
   subsumed every positive and negative language case. Its U1 result remains labeled historical in
   this ledger; no dead command remains in the current gate list.
-- Retained the immutable legacy-surface allowance rows as historical baselines. Deleted surfaces
-  now observe zero current uses; the post-implementation checkpoint records that state without
-  rewriting, growing, or rebinding the baseline.
+- Retained the immutable U7 legacy-surface checkpoint (`checkpoint_commit =
+  2b63c6d385c49912fdd16904f1d5d977b8f8d53e`) as the historical baseline. U8 uses the dedicated
+  monotonic shrink tool to remove 30 obsolete allowance fingerprints without rewriting a baseline,
+  growing an allowance, or rebinding that checkpoint. `generate_legacy_surface_checkpoint.py`
+  remains a one-time U7 bootstrap, not an ordinary migration command.
 - Retained superseded ADRs, closed workstreams, authority/prepare compile-fail cases, panic
   lifecycle tests, and `docs/fearless-refactoring.md` because they still provide decision history,
   type-level serialization proof, failure recovery evidence, or an explicit migration boundary.

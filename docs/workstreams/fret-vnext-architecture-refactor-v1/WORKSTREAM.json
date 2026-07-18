@@ -45,7 +45,8 @@
       "python3 tools/check_consumption_profiles.py --ci-profile web",
       "python3 tools/check_consumption_profiles.py --ci-profile mobile",
       "python3 tools/check_layering.py",
-      "python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f"
+      "python3 tools/vnext/shrink_legacy_surface_checkpoint.py",
+      "python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077"
     ]
   },
   "gates": [
@@ -134,8 +135,12 @@
       "command": "python3 tools/measure_vnext_live_code_latency.py"
     },
     {
+      "name": "vnext-old-surface-allowance-shrink",
+      "command": "python3 tools/vnext/shrink_legacy_surface_checkpoint.py"
+    },
+    {
       "name": "vnext-old-surface-ledger",
-      "command": "python3 tools/check_surface_policy.py --compare-ref 357e06e29eed6ad78967e2c0973145e0e807ab7f"
+      "command": "python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077"
     }
   ],
   "evidence": [

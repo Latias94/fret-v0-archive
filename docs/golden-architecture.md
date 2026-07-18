@@ -67,11 +67,10 @@ runtime/UI convergence does not imply that handler retention, rendering, or targ
 ## Current 0.1 Physical Layering (Migration Evidence)
 
 The former integrated UI bridge package has been deleted, and `fret-ui` now consumes
-`fret_runtime::Application` directly. The current checkout still contains `fret-app`,
-`fret-platform-native`, `fret-platform-web`, the native/web runner bridges, `fret-launch`,
-`fret-render-core`, `fret-framework`, `fret-bootstrap`, and `fret-ui-kit`. Existing module sections
-below describe those paths as runnable evidence and migration inputs only; they are not target
-owners.
+`fret_runtime::Application` directly. The current checkout still contains the legacy application
+container, platform adapters, native/web runner bridges, launch glue, renderer glue, framework
+facade, bootstrap layer, and component policy kit. Existing module sections below describe those
+paths as runnable evidence and migration inputs only; they are not target owners.
 
 The retained algorithms, behavior suites, diagnostics, and performance evidence behind those paths
 remain valid unless a named vNext ADR changes the behavior. Hard dependency rules live in
@@ -194,7 +193,7 @@ the vNext owner map above for new architecture decisions.
   interaction-state products plus target-host wiring must join that head before ADR 0344 can become
   fully aligned.
 
-### `fret-app` (Legacy Migration Inventory)
+### Legacy Application Container Inventory
 
 **Read first**
 
