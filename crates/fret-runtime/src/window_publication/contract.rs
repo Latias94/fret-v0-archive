@@ -2,9 +2,10 @@ use fret_core::AppWindowId;
 
 use crate::entity::{EntityError, EntityId};
 use crate::handler::{HandlerError, HandlerId};
-use crate::owner::RuntimeId;
+use crate::owner::{OwnerError, RuntimeId};
 use crate::resource::{ResourceError, ScopeError, ScopeId};
 use crate::stable_id::define_stable_id;
+use crate::subscription::SubscriptionError;
 
 slotmap::new_key_type! {
     pub(super) struct ViewPlacementSlot;
@@ -125,7 +126,11 @@ pub enum WindowPublicationError {
     #[error(transparent)]
     Entity(#[from] EntityError),
     #[error(transparent)]
+    Owner(#[from] OwnerError),
+    #[error(transparent)]
     Resource(#[from] ResourceError),
+    #[error(transparent)]
+    Subscription(#[from] SubscriptionError),
     #[error(transparent)]
     Handler(#[from] HandlerError),
     #[error("cannot create a placement lifetime for entity {entity:?}")]
@@ -161,6 +166,25 @@ pub enum WindowPublicationError {
     PendingHandlerPublicationMismatch { attempt: RenderAttemptId },
     #[error("pending handler for attempt {attempt:?} does not match its rendered Entity owner")]
     PendingHandlerOwnerMismatch { attempt: RenderAttemptId },
+    #[error(
+        "pending Window Subscription for attempt {attempt:?} belongs to a different publication"
+    )]
+    PendingSubscriptionPublicationMismatch { attempt: RenderAttemptId },
+    #[error(
+        "pending Window Subscription for attempt {attempt:?} does not belong to its placement owner"
+    )]
+    PendingSubscriptionOwnerMismatch { attempt: RenderAttemptId },
+    #[error("placement {placement:?} declares Window Subscription key {key:?} more than once")]
+    DuplicateWindowSubscriptionKey {
+        placement: ViewPlacementId,
+        key: super::WindowSubscriptionKey,
+    },
+    #[error("Window Subscription source accounting failed for publication {publication:?}")]
+    SubscriptionSourceAccounting { publication: WindowPublicationId },
+    #[error("Window Subscription source {source_id:?} is stale or not in the current publication")]
+    StaleWindowSubscription {
+        source_id: super::WindowSubscriptionSourceId,
+    },
     #[error("unable to address another handler in publication {publication:?}")]
     HandlerBindingCapacity { publication: WindowPublicationId },
     #[error("Window handler binding {binding:?} is stale or not in the current publication")]

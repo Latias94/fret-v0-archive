@@ -265,27 +265,17 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
     let second_binding = second_prepared.handler_bindings()[0];
     let swap = second_prepared.publish();
 
-    assert_eq!(
-        app.census().count(origin, CodeCarrierKind::CodeRegistry),
-        2,
-        "the retired callback remains counted until the swap guard completes"
-    );
-    assert!(matches!(
-        app.invoke_window_typed_handler::<u64, u64>(first_binding, ACTIVATE, 1),
-        Err(WindowPublicationError::StaleHandlerBinding { .. })
-    ));
-    assert_eq!(
-        app.invoke_window_typed_handler::<u64, u64>(second_binding, ACTIVATE, 2)
-            .unwrap(),
-        20
-    );
-
     drop(swap);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);
     assert!(matches!(
         app.invoke_window_typed_handler::<u64, u64>(first_binding, ACTIVATE, 1),
         Err(WindowPublicationError::StalePublication { .. })
     ));
+    assert_eq!(
+        app.invoke_window_typed_handler::<u64, u64>(second_binding, ACTIVATE, 2)
+            .unwrap(),
+        20
+    );
 }
 
 #[test]

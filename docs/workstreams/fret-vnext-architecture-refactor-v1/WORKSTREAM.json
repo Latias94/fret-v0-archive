@@ -29,12 +29,13 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary plus the current U8 production authoring, parent/two-child tear-out, per-placement lifetime owner, pollable Window retirement, owner-bound listener, and Window publication checkpoint; U8 remains open for complete event ingress, stable-key Window Subscription source reconciliation/membership/activation, and final migration, while structural epoch rebuild remains U10 work.",
+    "summary": "Re-run the completed U7 concrete boundary plus the current U8 production authoring, parent/two-child tear-out, per-placement lifetime owner, pollable Window retirement, owner-bound listener, and serialized Window publication/source-reconciliation checkpoint; U8 remains open for complete event ingress, a safe typed ViewCx source declaration with native/web adapters, and final migration, while structural epoch rebuild remains U10 work.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
       "python3 tools/test_vnext_facade_authoring.py",
       "cargo nextest run -p fret-runtime --test view_publication",
       "cargo nextest run -p fret-runtime 'window_publication::tests'",
+      "cargo nextest run -p fret-executor --features tokio --no-fail-fast",
       "cargo nextest run -p fret-runtime --test window_handler_publication",
       "cargo nextest run -p fret-ui --test view_listener_publication",
       "cargo nextest run -p fret-ui --test view_tearout",
@@ -89,6 +90,10 @@
     {
       "name": "u8-runtime-window-publication-lifecycle",
       "command": "cargo nextest run -p fret-runtime 'window_publication::tests'"
+    },
+    {
+      "name": "u8-managed-executor-reservation",
+      "command": "cargo nextest run -p fret-executor --features tokio --no-fail-fast"
     },
     {
       "name": "u8-runtime-handler-publication",
@@ -196,6 +201,8 @@
     "crates/fret-runtime/src/window_publication/integration.rs",
     "crates/fret-runtime/src/window_publication/store.rs",
     "crates/fret-runtime/src/window_publication/handler_binding.rs",
+    "crates/fret-runtime/src/window_publication/subscription_binding/",
+    "crates/fret-runtime/src/execution.rs",
     "crates/fret-runtime/tests/view_publication.rs",
     "crates/fret-runtime/tests/window_handler_publication.rs",
     "crates/fret-runtime/src/task.rs",

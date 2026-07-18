@@ -95,6 +95,12 @@ NEGATIVE_CASES = (
         "E0499",
         "cannot borrow",
     ),
+    (
+        "published_swap_overlap",
+        "case-published-swap-overlap",
+        "E0499",
+        "cannot borrow",
+    ),
     ("view_app_mut", "case-view-app-mut", "E0599", "app_mut"),
     ("view_as_mut", "case-view-as-mut", "E0599", "as_mut"),
     ("view_deref", "case-view-deref", "E0614", "ViewCx"),

@@ -34,11 +34,12 @@ use crate::resource::{
 };
 use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
 use crate::subscription::{
-    Subscription, SubscriptionError, SubscriptionIngress, SubscriptionRegistry, SubscriptionTicket,
+    ManagedSubscriptionCapability, Subscription, SubscriptionError, SubscriptionIngress,
+    SubscriptionReachability, SubscriptionRegistry, SubscriptionTicket,
 };
 use crate::task::{Task, TaskError, TaskRegistry, TaskStatus, TaskTicket};
 use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
-use crate::window_publication::WindowPublicationStore;
+use crate::window_publication::{WindowPublicationStore, WindowSubscriptionRegistry};
 use crate::{CommandId, CommandRegistry};
 
 mod ui_services;
@@ -179,6 +180,7 @@ pub(crate) struct RuntimeInner {
     pub(crate) resources: RefCell<ResourceStore>,
     pub(crate) resource_dependencies: RefCell<ResourceDependencyGraph>,
     pub(crate) window_publications: RefCell<WindowPublicationStore>,
+    pub(crate) window_subscriptions: RefCell<WindowSubscriptionRegistry>,
     pub(crate) extensions: RefCell<ExtensionLedger>,
     pub(crate) handlers: RefCell<HandlerRegistry>,
     tasks: RefCell<TaskRegistry>,
@@ -259,6 +261,7 @@ impl Application {
                 resources: RefCell::new(ResourceStore::new(runtime, epoch)),
                 resource_dependencies: RefCell::new(ResourceDependencyGraph::default()),
                 window_publications: RefCell::new(WindowPublicationStore::new(runtime)),
+                window_subscriptions: RefCell::new(WindowSubscriptionRegistry::new(runtime)),
                 extensions: RefCell::new(ExtensionLedger::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
                 tasks: RefCell::new(TaskRegistry::new(runtime)),
@@ -1153,6 +1156,31 @@ impl Application {
             .register(origin, carrier, label))
     }
 
+    pub(crate) fn register_window_subscription_from(
+        &mut self,
+        origin: CodeOrigin,
+    ) -> Result<
+        (
+            Subscription,
+            SubscriptionTicket,
+            ManagedSubscriptionCapability,
+        ),
+        SubscriptionError,
+    > {
+        self.require_user_dispatch_open()?;
+        self.validate_origin(origin)?;
+        let carrier = self.inner.register_static_carrier(
+            origin,
+            CodeCarrierKind::ExternalRegistration,
+            "Window publication Subscription source",
+        );
+        Ok(self.inner.subscriptions.borrow_mut().register_managed(
+            origin,
+            carrier,
+            "Window publication Subscription source",
+        ))
+    }
+
     pub(crate) fn cancel_subscription_from(
         &self,
         subscription: crate::subscription::SubscriptionId,
@@ -1168,26 +1196,69 @@ impl Application {
         invoke: impl FnOnce(&mut Application),
     ) -> Result<(), SubscriptionError> {
         self.require_user_dispatch_open()?;
-        let origin = self
+        let validated = self
             .inner
             .subscriptions
             .borrow()
             .validate_ingress(ingress)?;
-        self.validate_origin(origin)?;
+        if validated.reachability != SubscriptionReachability::Direct {
+            return Err(SubscriptionError::ManagedCapabilityRequired);
+        }
+        self.validate_origin(validated.origin)?;
+        self.invoke_validated_subscription(
+            validated.origin,
+            ingress,
+            "Subscription callback",
+            invoke,
+        )
+    }
+
+    pub(crate) fn invoke_managed_subscription_ingress<R>(
+        &mut self,
+        capability: ManagedSubscriptionCapability,
+        ingress: &SubscriptionIngress,
+        invoke: impl FnOnce(&mut Application) -> R,
+    ) -> Result<R, SubscriptionError> {
+        self.require_user_dispatch_open()?;
+        let validated = self
+            .inner
+            .subscriptions
+            .borrow()
+            .validate_ingress(ingress)?;
+        if !matches!(
+            validated.reachability,
+            SubscriptionReachability::Managed { capability: current } if current == capability
+        ) {
+            return Err(SubscriptionError::ManagedCapabilityRequired);
+        }
+        self.validate_origin(validated.origin)?;
+        self.invoke_validated_subscription(
+            validated.origin,
+            ingress,
+            "Window Subscription callback",
+            invoke,
+        )
+    }
+
+    fn invoke_validated_subscription<R>(
+        &mut self,
+        origin: CodeOrigin,
+        ingress: &SubscriptionIngress,
+        label: &'static str,
+        invoke: impl FnOnce(&mut Application) -> R,
+    ) -> Result<R, SubscriptionError> {
         let callback = ingress.enter().ok_or(SubscriptionError::Stale {
             subscription: ingress.id(),
         })?;
-        let active = self.inner.register_static_code(
-            origin,
-            CodeCarrierKind::ActiveExecution,
-            "Subscription callback",
-        );
+        let active =
+            self.inner
+                .register_static_code(origin, CodeCarrierKind::ActiveExecution, label);
         let result = catch_unwind(AssertUnwindSafe(|| invoke(self)));
         match result {
-            Ok(()) => {
+            Ok(value) => {
                 drop(callback);
                 drop(active);
-                Ok(())
+                Ok(value)
             }
             Err(panic) => {
                 ingress.fail();
@@ -1309,6 +1380,10 @@ impl RuntimeInner {
             .validate_user_origin(origin, self.epoch.get())
     }
 
+    pub(crate) fn owner_origin(&self, owner: OwnerId) -> Result<CodeOrigin, OwnerError> {
+        self.owners.borrow().origin(owner)
+    }
+
     pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
         match &*self.runtime_gate.borrow() {
             RuntimeGate::Open => Ok(()),
@@ -1383,6 +1458,13 @@ impl RuntimeInner {
         self.census
             .borrow_mut()
             .reclassify(carrier, origin, expected, replacement, label)
+    }
+
+    pub(crate) fn unregister_static_carrier(
+        &self,
+        carrier: CarrierId,
+    ) -> Result<(), crate::census::CarrierLedgerFault> {
+        self.census.borrow_mut().unregister(carrier)
     }
 
     pub(crate) fn register_static_code(
@@ -1563,6 +1645,7 @@ impl RuntimeInner {
         }
 
         let subscription_ids = self.subscriptions.borrow().quiescent_ids();
+        let mut removed_subscriptions = Vec::new();
         for subscription in subscription_ids {
             let late = {
                 let subscriptions = self.subscriptions.borrow();
@@ -1582,9 +1665,11 @@ impl RuntimeInner {
             }
             let record = { self.subscriptions.borrow_mut().remove(subscription) };
             if let Some(record) = record {
+                removed_subscriptions.push(record.id);
                 remember_first_panic(&mut first_panic, self.drop_subscription_record(record));
             }
         }
+        self.reap_window_subscription_sources(removed_subscriptions);
         resume_first_panic(first_panic);
     }
 
@@ -2409,6 +2494,10 @@ impl RuntimeInner {
         let fallback_owner_order = self.owners.get_mut().begin_shutdown();
         let mut first_panic = None;
         let mut unacknowledged_async_work = false;
+
+        // External producers must lose reachability before their generic Subscription records are
+        // removed, even when runtime Drop cannot wait for driver acknowledgement.
+        self.window_subscriptions.get_mut().begin_shutdown();
 
         let task_records = self.tasks.get_mut().remove_all();
         for record in &task_records {

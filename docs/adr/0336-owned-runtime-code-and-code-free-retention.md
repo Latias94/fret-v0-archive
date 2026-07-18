@@ -252,8 +252,10 @@ makes the binding reachable, and explicit post-commit activation starts the regi
 replacement, current-head membership rejects old ingress before cancellation, unregister, active
 callback drain, and terminal acknowledgement finish. Window scope teardown cannot overtake that
 proof; it polls the placement retirement group or escalates through the declared restart policy.
-The stable key is identity, not source equivalence: reuse additionally requires an equal code-free
-source-descriptor fingerprint. Post-commit activation failure leaves the new head committed, marks
+The declaration identity is exactly `(placement, stable key)`, not source equivalence. Reuse
+additionally requires exact equality of the complete code-free source descriptor; its derived
+fingerprint is diagnostic only and is never compatibility authority. Post-commit activation
+failure leaves the new head committed, marks
 the binding failed and unreachable, closes any partial registration, and requests sticky restart;
 an ambiguous activation is never retried.
 
@@ -517,11 +519,13 @@ Those belong to ADRs 0335, 0337, and 0338.
 The contract is `Partially aligned`. U3 implements the shared ownership kernel, U4 extends that
 kernel through scoped typed Resources, U5 integrates transactional Extension ownership, U6
 implements owner-bound asynchronous lifecycles, and U8 adds the first Window publication,
-per-placement child owners, and deferred-retirement spine. These units still do not claim a patch
-coordinator or a complete
-retained-product proof:
+per-placement child owners, placement-owned external source reconciliation, managed executor
+reservation, and deferred-retirement spine. These units still do not claim a patch coordinator or
+a complete retained-product proof:
 
-`crates/fret-runtime/src/window_publication.rs` now owns placement/publication identity, render-pin
+`crates/fret-runtime/src/window_publication.rs` and
+`crates/fret-runtime/src/window_publication/subscription_binding/` now own
+placement/publication identity, render-pin
 lifetime, one Window head, new-candidate abort, deferred retirement, and a persisted UI-managed
 Window shutdown transaction that keeps exact placement roots until unregister/callback
 acknowledgement permits Resource teardown. Publication creation enrolls the Window under the
@@ -533,6 +537,19 @@ pending platform-Window retirement remains resumable after restart fencing. Cand
 head reaper panics are isolated. Public retirement errors expose only Window identity, and any
 owner-bearing restart reason from placement-local work is normalized to the opaque
 `UiPlacementWorkFailed` variant before entering the public restart gate.
+Window Subscription activators move from frame-local to code-registry to active-execution census
+classes, external receivers enforce message-count, per-payload, and aggregate-byte budgets,
+current-head validation precedes payload
+interpretation, and a runtime-issued managed-ingress capability prevents the direct Subscription
+API from bypassing publication membership. All executor permits are reserved before any source is
+activated; a partial reservation batch abandons every acquired permit and runs zero activators.
+The post-commit swap retains exclusive `Application` authority until activation and retirement
+finish, so a competing publication cannot overtake a prepared source. Source state and the reverse
+Subscription index become cancellation-reachable before owner reaping can run arbitrary drop glue.
+Reuse compares the complete code-free descriptor rather than trusting its fingerprint; replacement,
+removal, failure, Window close, and Application shutdown fence the exact source and retain unregister
+work until terminal acknowledgement. Retirement compares only with the affected Window's retained
+publication rather than scanning every Window head.
 `crates/fret-ui/src/publication.rs` owns an inactive UI product arena and panic-isolated Window
 retirement/shutdown. Those products are not yet fully
 code-free: retained callbacks and legacy tree/frame/state carriers remain outside the complete
@@ -556,10 +573,15 @@ still owns the exhaustive retained-zone proof and deletion.
   quiescence deadlines, and runtime-private `QuiescenceProof` issuance in
   `crates/fret-runtime/src/{task.rs,task_future.rs,subscription.rs,subscription_driver.rs,
   task_group.rs,origin.rs,platform_completion.rs}`;
-- opaque `SendDriver`/`LocalDriver` construction in `crates/fret-runtime/src/execution.rs` and a
-  managed-driver-only `FutureSpawner` in `ecosystem/fret-executor/src/lib.rs`; `Dispatcher` and
-  `FutureSpawner` are explicit unsafe trust boundaries, while the separately named legacy
-  raw-future lane is frozen to the Query/Mutation migration budget and removal unit;
+- opaque `SendDriver`/`LocalDriver` construction plus the managed-driver-only `FutureSpawner` and
+  infallible-after-reservation `SendDriverPermit` port in
+  `crates/fret-runtime/src/execution.rs`, with Tokio/wasm implementations in
+  `ecosystem/fret-executor/src/lib.rs`; `Dispatcher` and `FutureSpawner` are explicit unsafe trust
+  boundaries. Only a successful drain proves driver/reservation exit; an error is a fail-closed
+  restart/full-reload result. As with every Rust Future, drain progress assumes a conforming task
+  Waker whose notification path does not panic; panic isolation cannot synthesize a replacement
+  scheduler wake. The separately named legacy raw-future lane remains frozen to the Query/Mutation
+  migration budget and removal unit;
 - terminal-state-before-notifier ordering, panic-isolated notifier/drop paths, executor close/drain
   receipts, and Extension transaction quiescence integration in
   `crates/fret-runtime/src/{driver_exit.rs,application.rs,extension/}` and
@@ -567,13 +589,14 @@ still owns the exhaustive retained-zone proof and deletion.
 - unwind-safe Entity/handler/Resource execution and panic-aware reverse teardown that finishes
   independent cleanup before resuming the first panic; a failed destructor retains its census
   blocker, and a secondary panic payload cannot interrupt later teardown;
-- focused proof in crate-internal `crates/fret-runtime/src/window_publication.rs` tests plus
+- focused proof in crate-internal `crates/fret-runtime/src/window_publication/tests/` plus
   `crates/fret-runtime/tests/{application_lifecycle,code_epoch_ownership,
   entity_lifecycle,handler_registry,resource_scopes,resource_observation,
   resource_epoch_migration,task_lifecycle,subscription_lifecycle,stale_completion}.rs`, including
   stale-generation, false-zero, parent-subtree, cancellation/close races, unregister/callback
-  drain, notifier and drop panic isolation, non-cooperative timeout, stale platform completion,
-  rejected ownership, queue rejection, and 10,000-sibling unlink outcomes;
+  drain, Window source reuse/replacement/failure/shutdown, executor reservation/close races,
+  notifier and drop panic isolation, non-cooperative timeout, stale platform completion, rejected
+  ownership, queue rejection, and 10,000-sibling unlink outcomes;
 - repository-wide async lifecycle policy in `tools/check_vnext_async_lifecycle.py` and
   `tools/vnext/async_lifecycle_policy.toml`, including unsafe-trait and opaque-constructor checks,
   protected Task/Subscription/driver detach-surface checks, rejected-result ownership, discarded
@@ -588,8 +611,8 @@ Full alignment still requires all of these to pass:
 - Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
   phases;
 - host-specific external registration fencing and target-runner join tests;
-- stable-key Window Subscription reconciliation, source fingerprints, current-head ingress
-  membership, and post-commit activation;
+- safe typed `ViewCx` Window Subscription declarations plus real native/web source adapters that
+  consume the implemented runtime reconciliation and managed-ingress contract;
 - reverse-topology teardown, drop panic, ledger underflow, duplicate unregister, and false-zero
   failure injection;
 - safe-point tests proving zero dispatch depth, zero frame leases, no active borrow, and settled

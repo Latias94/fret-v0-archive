@@ -380,7 +380,7 @@ fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_hea
 }
 
 #[test]
-fn a_third_publication_can_prepare_while_first_retirement_is_deferred() {
+fn a_third_publication_can_prepare_after_second_retirement_finishes() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = app
@@ -405,6 +405,7 @@ fn a_third_publication_can_prepare_while_first_retirement_is_deferred() {
         .prepare_window_publication(&authority, second_draft, vec![second_attempt.seal()])
         .unwrap()
         .publish();
+    drop(second_swap);
 
     let third_draft = app.begin_window_publication(&authority, window).unwrap();
     let third_attempt = app.begin_view_render(&third_draft, placement).unwrap();
@@ -413,7 +414,6 @@ fn a_third_publication_can_prepare_while_first_retirement_is_deferred() {
         .expect("a retired first generation is not a pending prepared candidate");
 
     drop(third_prepared);
-    drop(second_swap);
 }
 
 #[test]
@@ -470,11 +470,11 @@ fn prepare_reclaims_unretained_candidate_without_closing_the_published_placement
         .unwrap();
     let swap = prepared.publish();
 
+    drop(swap);
     assert!(matches!(
         app.view_placement_rank(omitted),
         Err(WindowPublicationError::StalePlacement { placement }) if placement == omitted
     ));
-    drop(swap);
     assert!(app.view_placement_rank(retained).is_ok());
 }
 
@@ -685,10 +685,6 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
         )
         .unwrap();
     let source_replacement_swap = source_replacement_prepared.publish();
-    assert!(
-        app.view_placement_rank(source_tearout_placement).is_ok(),
-        "the retired head remains available until swap retirement finishes"
-    );
     drop(source_replacement_swap);
     assert!(matches!(
         app.view_placement_rank(source_tearout_placement),
@@ -1109,8 +1105,6 @@ fn a_published_swap_pins_a_source_until_retirement_finishes() {
         0,
         "publish must transfer source pins to the swap"
     );
-    assert_invalidations(&mut app, &[]);
-
     drop(swap);
     assert_eq!(drops.get(), 1, "retirement must release source render pins");
     assert_invalidations(&mut app, &[(window, placement, publication)]);
@@ -1613,18 +1607,17 @@ fn omitted_current_placement_is_reclaimed_only_after_swap_retirement() {
         .unwrap();
     let replacement_publication = prepared.id();
     let swap = prepared.publish();
+    drop(swap);
 
     assert_eq!(
         app.window_publication_head(window).unwrap(),
         Some(replacement_publication)
     );
-    assert_eq!(app.view_placement_rank(old).unwrap(), old_rank);
     let probe = app.begin_window_publication(&authority, window).unwrap();
     assert!(app.begin_view_render(&probe, old).is_err());
     assert!(app.begin_view_render(&probe, replacement).is_ok());
     drop(probe);
 
-    drop(swap);
     assert!(matches!(
         app.view_placement_rank(old),
         Err(WindowPublicationError::StalePlacement { .. })

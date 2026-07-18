@@ -451,16 +451,18 @@ The contract is `Partially aligned`. Current evidence is:
   parent-child namespace, Entity-backed View lowering, capability-scoped render contexts, explicit
   Fragment roots, and frame-local typed carriers);
 - `crates/fret-runtime/src/window_publication.rs`,
-  `crates/fret-runtime/src/window_publication/{handler_binding,integration,store}.rs`, and
+  `crates/fret-runtime/src/window_publication/{handler_binding,integration,store}.rs`,
+  `crates/fret-runtime/src/window_publication/subscription_binding/`, and
   `crates/fret-runtime/src/resource/{application,dependency}.rs` (mounted placement/render-attempt
   identity, inactive owner/epoch listener installation, immutable handler membership,
-  current-head invocation, and publication-scoped Entity/Resource observations);
+  current-head invocation, publication-scoped Entity/Resource observations, and the internal
+  stable-key Window Subscription reconciliation/activation/retirement substrate);
 - `crates/fret-ui/src/{publication,authoring/handler,authoring/pressable}.rs` (detached candidate
   lowering, typed listener reception, code-free activation advertisements, and the runtime-owned
   Window publication head integration);
 - `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
   component_resource_observation,window_ui_publication,view_listener_publication,view_tearout}.rs` and
-  crate-internal `crates/fret-runtime/src/window_publication.rs` tests plus
+  crate-internal `crates/fret-runtime/src/window_publication/tests/` plus
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` (direct child
   lowering, independent placements, Fragment behavior, nested observations, invalidation, runtime
   and composed-UI tear-out, placement lifetime owners, mergeable parent/child closure, pollable
@@ -477,8 +479,9 @@ Full alignment still requires:
 
 - migration of pointer, keyboard, accessibility, and other production event ingress onto the
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
-- stable-key Window Subscription declaration, source-fingerprint reconciliation, publication
-  membership, and post-commit activation;
+- a safe typed `ViewCx` Window Subscription declaration API and real source adapters over the
+  implemented runtime source reconciliation, publication membership, and post-commit activation
+  substrate;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;

@@ -61,10 +61,22 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   placement abort/omission, head retirement, Window close, or ancestor Entity close. Overlapping
   parent/child close roots merge, and UI-managed Window shutdown waits for placement
   unregister/callback acknowledgement before Resource teardown.
-- U8 remains open. Complete production event ingress and stable-key Window Subscription
-  declaration/source-fingerprint reconciliation/current-head membership/post-commit activation are
-  not complete. Structural epoch rebuild is explicitly U10 acceptance rather than an overloaded U8
-  API. Complete publication products, final facade/consumer migration, and the R29 author-journey
-  scorecard also remain. U9 still owns the exhaustive code-free
+- The runtime-internal U8 Window Subscription transaction is now live: declaration identity is
+  exactly `(placement, stable key)`, reuse additionally requires an exactly equal complete
+  code-free descriptor and swaps only the callback binding,
+  changed/removed sources lose current-head reachability before physical unregister, all new
+  sources reserve executor admission before activation, and the post-commit swap retains exclusive
+  Application authority until activation and retirement finish. Partial reservation runs zero
+  activators; source state and reverse indexes become cancellation-reachable before owner reaping;
+  failure keeps the committed head while requesting sticky restart. Managed Subscription
+  capabilities prevent generic ingress bypass; exact affected-Window retirement, source
+  registry/census reaping, count/payload/aggregate-byte ingress budgets, and Application-shutdown
+  receiver fencing are proven.
+- U8 remains open. Production event ingress and Window Subscription authoring remain incomplete:
+  the safe typed `ViewCx` declaration and real native/web source
+  adapters must consume the implemented internal reconciliation/activation contract. Structural
+  epoch rebuild is explicitly U10 acceptance rather than an overloaded U8 API. Complete
+  publication products, final facade/consumer migration, and the R29 author-journey scorecard also
+  remain. U9 still owns the exhaustive code-free
   retained-product and scan-free proof; later units still own renderers, hosts, and the live-code
   coordinator.

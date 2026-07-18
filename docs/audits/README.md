@@ -25,7 +25,6 @@ For current priorities and milestones, prefer:
 
 ### Other audits
 
-- API ergonomics: `docs/audits/api-ergonomics-audit.md`
 - GPUI ergonomics and boundary audit (implemented baseline):
   `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md`; execution contract:
   `docs/plans/2026-07-09-002-refactor-gpui-ergonomics-boundary-plan.md`

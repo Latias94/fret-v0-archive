@@ -372,8 +372,9 @@ impl std::fmt::Debug for Subscription {
 
 /// Stable ingress identity passed to an external source.
 ///
-/// It cannot acquire or release callback leases directly. User code enters only through
-/// `Application::invoke_subscription`, which validates origin and brackets the complete callback.
+/// It cannot acquire or release callback leases directly. Callback execution enters through
+/// either `Application::invoke_subscription` or a runtime-owned managed ingress; both validate
+/// origin and bracket the complete callback.
 #[derive(Clone)]
 pub struct SubscriptionIngress {
     id: SubscriptionId,
@@ -518,7 +519,26 @@ pub(crate) struct SubscriptionRecord {
     pub(crate) origin: CodeOrigin,
     pub(crate) carrier: CarrierId,
     pub(crate) label: &'static str,
+    pub(crate) reachability: SubscriptionReachability,
     control: Arc<SubscriptionControl>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SubscriptionReachability {
+    Direct,
+    Managed {
+        capability: ManagedSubscriptionCapability,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ManagedSubscriptionCapability {
+    subscription: SubscriptionId,
+}
+
+pub(crate) struct ValidatedSubscriptionIngress {
+    pub(crate) origin: CodeOrigin,
+    pub(crate) reachability: SubscriptionReachability,
 }
 
 impl SubscriptionRecord {
@@ -560,16 +580,52 @@ impl SubscriptionRegistry {
         carrier: CarrierId,
         label: &'static str,
     ) -> (Subscription, SubscriptionTicket) {
+        self.register_with_reachability(origin, carrier, label, |_| {
+            SubscriptionReachability::Direct
+        })
+    }
+
+    pub(crate) fn register_managed(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+    ) -> (
+        Subscription,
+        SubscriptionTicket,
+        ManagedSubscriptionCapability,
+    ) {
+        let (subscription, ticket) =
+            self.register_with_reachability(origin, carrier, label, |subscription| {
+                SubscriptionReachability::Managed {
+                    capability: ManagedSubscriptionCapability { subscription },
+                }
+            });
+        let capability = ManagedSubscriptionCapability {
+            subscription: subscription.id(),
+        };
+        (subscription, ticket, capability)
+    }
+
+    fn register_with_reachability(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+        reachability: impl FnOnce(SubscriptionId) -> SubscriptionReachability,
+    ) -> (Subscription, SubscriptionTicket) {
         let control = Arc::new(SubscriptionControl::new());
-        let slot = self
-            .subscriptions
-            .insert_with_key(|slot| SubscriptionRecord {
-                id: SubscriptionId::new(self.runtime, slot),
+        let slot = self.subscriptions.insert_with_key(|slot| {
+            let id = SubscriptionId::new(self.runtime, slot);
+            SubscriptionRecord {
+                id,
                 origin,
                 carrier,
                 label,
+                reachability: reachability(id),
                 control: control.clone(),
-            });
+            }
+        });
         self.by_owner
             .entry(origin.owner())
             .or_default()
@@ -594,7 +650,7 @@ impl SubscriptionRegistry {
     pub(crate) fn validate_ingress(
         &self,
         ingress: &SubscriptionIngress,
-    ) -> Result<CodeOrigin, SubscriptionError> {
+    ) -> Result<ValidatedSubscriptionIngress, SubscriptionError> {
         if ingress.id.runtime != self.runtime {
             return Err(SubscriptionError::WrongApplication);
         }
@@ -609,7 +665,10 @@ impl SubscriptionRegistry {
                 subscription: ingress.id,
             });
         }
-        Ok(record.origin)
+        Ok(ValidatedSubscriptionIngress {
+            origin: record.origin,
+            reachability: record.reachability,
+        })
     }
 
     pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
@@ -701,4 +760,6 @@ pub enum SubscriptionError {
     Stale { subscription: SubscriptionId },
     #[error("Extension-owned subscriptions require a declared activation capability")]
     ExtensionCapabilityRequired,
+    #[error("managed subscriptions require their runtime-issued ingress capability")]
+    ManagedCapabilityRequired,
 }

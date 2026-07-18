@@ -58,6 +58,9 @@ mod prepared_resource_mutation;
 #[cfg(feature = "case-prepared-scope-rebind")]
 #[path = "../cases/prepared_scope_rebind/src/lib.rs"]
 mod prepared_scope_rebind;
+#[cfg(feature = "case-published-swap-overlap")]
+#[path = "../cases/published_swap_overlap/src/lib.rs"]
+mod published_swap_overlap;
 #[cfg(feature = "case-view-app-mut")]
 #[path = "../cases/view_app_mut/src/lib.rs"]
 mod view_app_mut;

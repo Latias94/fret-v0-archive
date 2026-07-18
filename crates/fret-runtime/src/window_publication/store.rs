@@ -11,10 +11,16 @@ use crate::resource::{ResourceDependency, ScopeId};
 use super::attempt::SealedViewRenderAttempt;
 use super::contract::{ViewPlacementSlot, WindowPublicationSlot};
 use super::handler_binding::PublishedWindowHandler;
+use super::subscription_binding::{
+    PublishedWindowSubscription, WindowSubscriptionIdentity, WindowSubscriptionSourceId,
+};
 use super::{
     InvalidatedViewPlacement, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
     WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
 };
+
+mod retirement;
+mod subscription_index;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PublicationState {
@@ -54,6 +60,8 @@ pub(super) struct PublicationRecord {
     created_placements: Vec<ViewPlacementId>,
     pub(super) placements: HashMap<ViewPlacementId, PublishedPlacementProduct>,
     handlers: Vec<PublishedWindowHandler>,
+    subscriptions: HashMap<WindowSubscriptionIdentity, PublishedWindowSubscription>,
+    subscription_activation_sources: Vec<WindowSubscriptionSourceId>,
 }
 
 pub(super) struct PreparedPublicationProducts {
@@ -64,11 +72,16 @@ pub(super) struct PreparedPublicationProducts {
 pub(super) struct RemovedPublicationProducts {
     pub(super) window: ScopeId,
     pub(super) handlers: Vec<WindowHandlerBinding>,
+    pub(super) subscription_sources: Vec<WindowSubscriptionSourceId>,
     pub(super) placement_owners: Vec<OwnerId>,
 }
 
 pub(super) struct RemovedWindowProducts {
-    pub(super) publications: Vec<(WindowPublicationId, Vec<WindowHandlerBinding>)>,
+    pub(super) publications: Vec<(
+        WindowPublicationId,
+        Vec<WindowHandlerBinding>,
+        Vec<WindowSubscriptionSourceId>,
+    )>,
     pub(super) placement_owners: Vec<OwnerId>,
 }
 
@@ -161,7 +174,6 @@ impl WindowPublicationStore {
         Some(record.lifetime_owner)
     }
 
-    #[cfg(test)]
     pub(super) fn placement_owner(
         &self,
         placement: ViewPlacementId,
@@ -232,6 +244,8 @@ impl WindowPublicationStore {
             created_placements: Vec::new(),
             placements: HashMap::new(),
             handlers: Vec::new(),
+            subscriptions: HashMap::new(),
+            subscription_activation_sources: Vec::new(),
         });
         WindowPublicationId::new(self.runtime, slot)
     }
@@ -416,6 +430,8 @@ impl WindowPublicationStore {
         publication: WindowPublicationId,
         products: Vec<PreparedPlacementProduct>,
         handlers: Vec<PublishedWindowHandler>,
+        subscriptions: Vec<PublishedWindowSubscription>,
+        new_subscription_sources: &[WindowSubscriptionSourceId],
     ) -> Result<PreparedPublicationProducts, WindowPublicationError> {
         let (window, expected_head, state, created_placements) = {
             let record = self.publication(publication)?;
@@ -450,6 +466,16 @@ impl WindowPublicationStore {
             .into_iter()
             .filter_map(|placement| self.remove_placement_record(placement))
             .collect();
+        let placement_ranks = products
+            .iter()
+            .map(|product| Ok((product.placement, self.placement(product.placement)?.rank)))
+            .collect::<Result<HashMap<_, _>, WindowPublicationError>>()?;
+        let subscription_index = subscription_index::prepare(
+            publication,
+            &placement_ranks,
+            subscriptions,
+            new_subscription_sources,
+        )?;
         let mut resource_dependencies = Vec::with_capacity(products.len());
         let record = self.publication_mut(publication)?;
         record.placements = products
@@ -473,6 +499,13 @@ impl WindowPublicationStore {
                 .all(|handler| record.placements.contains_key(&handler.placement))
         );
         record.handlers = handlers;
+        debug_assert!(subscription_index.products.values().all(|subscription| {
+            record
+                .placements
+                .contains_key(&subscription.identity.placement)
+        }));
+        record.subscriptions = subscription_index.products;
+        record.subscription_activation_sources = subscription_index.activation_sources;
         record.state = PublicationState::Prepared;
         Ok(PreparedPublicationProducts {
             resource_dependencies,
@@ -502,76 +535,15 @@ impl WindowPublicationStore {
             .replace(publication)
     }
 
-    pub(super) fn abort(
-        &mut self,
-        publication: WindowPublicationId,
-    ) -> Option<RemovedPublicationProducts> {
-        if publication.runtime != self.runtime {
-            return None;
-        }
-        let record = self.publications.get(publication.slot)?;
-        if self.head(record.window) == Some(publication) {
-            return None;
-        }
-        let record = self
-            .publications
-            .remove(publication.slot)
-            .expect("a checked publication must remain live until abort");
-        let placement_owners = record
-            .created_placements
-            .iter()
-            .filter_map(|placement| self.remove_placement_record(*placement))
-            .collect();
-        Some(RemovedPublicationProducts {
-            window: record.window,
-            handlers: record
-                .handlers
-                .into_iter()
-                .map(|handler| handler.binding)
-                .collect(),
-            placement_owners,
-        })
-    }
-
-    pub(super) fn remove_retired(
-        &mut self,
-        publication: WindowPublicationId,
-    ) -> Option<RemovedPublicationProducts> {
-        if publication.runtime != self.runtime {
-            return None;
-        }
-        let retired = self.publications.get(publication.slot)?;
-        if self.head(retired.window) == Some(publication) {
-            return None;
-        }
-        let retired = self
-            .publications
-            .remove(publication.slot)
-            .expect("a checked retired publication must remain live until removal");
-        let mut placement_owners = Vec::new();
-        for placement in retired.placements.into_keys() {
-            let remains_current = self
-                .head(retired.window)
-                .and_then(|head| self.publication(head).ok())
-                .is_some_and(|current| current.placements.contains_key(&placement));
-            if !remains_current {
-                placement_owners.extend(self.remove_placement_record(placement));
-            }
-        }
-        self.remove_invalidations_for_publication(publication);
-        Some(RemovedPublicationProducts {
-            window: retired.window,
-            handlers: retired
-                .handlers
-                .into_iter()
-                .map(|handler| handler.binding)
-                .collect(),
-            placement_owners,
-        })
-    }
-
     pub(super) fn head(&self, window: ScopeId) -> Option<WindowPublicationId> {
         self.heads.get(&window).copied().flatten()
+    }
+
+    pub(super) fn publication_window(
+        &self,
+        publication: WindowPublicationId,
+    ) -> Result<ScopeId, WindowPublicationError> {
+        Ok(self.publication(publication)?.window)
     }
 
     pub(super) fn resolve_current_handler(
@@ -649,51 +621,6 @@ impl WindowPublicationStore {
     ) {
         if self.is_current(publication, placement) {
             self.queue_invalidation(placement, publication);
-        }
-    }
-
-    pub(super) fn begin_window_retirement(&mut self, window: ScopeId) -> RemovedWindowProducts {
-        let publications: Vec<_> = self
-            .publications
-            .iter()
-            .filter_map(|(slot, record)| {
-                (record.window == window).then_some(WindowPublicationId::new(self.runtime, slot))
-            })
-            .collect();
-        let placements: Vec<_> = self
-            .placements
-            .iter()
-            .filter_map(|(slot, record)| {
-                (record.window == window).then_some(ViewPlacementId::new(self.runtime, slot))
-            })
-            .collect();
-        let placement_owners = placements
-            .into_iter()
-            .filter_map(|placement| self.remove_placement_record(placement))
-            .collect();
-        let mut removed = Vec::with_capacity(publications.len());
-        for publication in &publications {
-            let handlers = self
-                .publications
-                .remove(publication.slot)
-                .into_iter()
-                .flat_map(|record| record.handlers)
-                .map(|handler| handler.binding)
-                .collect();
-            removed.push((*publication, handlers));
-            self.remove_invalidations_for_publication(*publication);
-        }
-        self.heads.remove(&window);
-        RemovedWindowProducts {
-            publications: removed,
-            placement_owners,
-        }
-    }
-
-    pub(super) fn finish_window_retirement(&mut self, window: ScopeId) {
-        self.ui_managed_windows.remove(&window);
-        if let Some(platform_window) = self.platform_window_by_scope.remove(&window) {
-            self.scope_by_platform_window.remove(&platform_window);
         }
     }
 

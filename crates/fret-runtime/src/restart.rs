@@ -56,6 +56,10 @@ pub enum RuntimeRestartReason {
         window: ScopeId,
         publication: WindowPublicationId,
     },
+    UiPublicationSubscriptionCleanupPanicked {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
     UiWindowShutdownPanicked {
         window: ScopeId,
     },
@@ -77,6 +81,7 @@ impl RuntimeRestartReason {
             | Self::UiPublicationRetirementPanicked { .. }
             | Self::UiPublicationPinReleasePanicked { .. }
             | Self::UiPublicationHandlerCleanupPanicked { .. }
+            | Self::UiPublicationSubscriptionCleanupPanicked { .. }
             | Self::UiWindowShutdownPanicked { .. }
             | Self::UiRuntimeAbandoned => None,
         }

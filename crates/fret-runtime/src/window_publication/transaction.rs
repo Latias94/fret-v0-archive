@@ -2,12 +2,16 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use crate::application::{Application, RuntimeInner};
+use crate::execution::FutureSpawner;
 use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
 use super::store::PreparedPlacementProduct;
-use super::{WindowHandlerBinding, WindowPublicationError, WindowPublicationId, WindowUiAuthority};
+use super::{
+    WindowHandlerBinding, WindowPublicationError, WindowPublicationId,
+    WindowSubscriptionActivationOutcome, WindowUiAuthority,
+};
 
 /// A detached Window candidate. Dropping it aborts the candidate.
 pub struct WindowPublicationDraft {
@@ -179,7 +183,7 @@ impl Drop for WindowPublicationPreparation {
 /// code cannot mutate Entity or Resource state, rebind scopes, close the Window, or prepare a
 /// competing head through the same application.
 pub struct PreparedWindowPublication<'app, 'authority> {
-    pub(super) app: &'app mut Application,
+    pub(super) app: Option<&'app mut Application>,
     pub(super) _authority: &'authority WindowUiAuthority,
     pub(super) id: WindowPublicationId,
     pub(super) attempt_pins: Option<PreparedPinBatch>,
@@ -187,7 +191,7 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) active: bool,
 }
 
-impl PreparedWindowPublication<'_, '_> {
+impl<'app> PreparedWindowPublication<'app, '_> {
     pub const fn id(&self) -> WindowPublicationId {
         self.id
     }
@@ -198,8 +202,12 @@ impl PreparedWindowPublication<'_, '_> {
     }
 
     /// Performs the sole visibility operation: one infallible current-head swap.
-    pub fn publish(mut self) -> WindowPublicationSwap {
-        let runtime = Rc::clone(self.app.runtime());
+    pub fn publish(mut self) -> WindowPublicationSwap<'app> {
+        let app = self
+            .app
+            .take()
+            .expect("a prepared publication retains its exclusive Application borrow");
+        let runtime = Rc::clone(app.runtime());
         let retired = runtime.publish_window_publication(self.id);
         self.active = false;
         let attempt_pins = self
@@ -207,7 +215,7 @@ impl PreparedWindowPublication<'_, '_> {
             .take()
             .expect("a prepared publication must own its render pins until publish");
         WindowPublicationSwap {
-            runtime: Rc::downgrade(&runtime),
+            app,
             publication: self.id,
             retired,
             attempt_pins: Some(attempt_pins),
@@ -227,8 +235,10 @@ impl std::fmt::Debug for PreparedWindowPublication<'_, '_> {
 
 impl Drop for PreparedWindowPublication<'_, '_> {
     fn drop(&mut self) {
-        if self.active {
-            self.app.runtime().abort_window_publication(self.id);
+        if self.active
+            && let Some(app) = self.app.as_deref_mut()
+        {
+            app.runtime().abort_window_publication(self.id);
             self.active = false;
         }
         drop(self.attempt_pins.take());
@@ -236,15 +246,15 @@ impl Drop for PreparedWindowPublication<'_, '_> {
 }
 
 /// Result of an already-completed Window head swap.
-pub struct WindowPublicationSwap {
-    runtime: Weak<RuntimeInner>,
+pub struct WindowPublicationSwap<'app> {
+    app: &'app mut Application,
     publication: WindowPublicationId,
     retired: Option<WindowPublicationId>,
     attempt_pins: Option<PreparedPinBatch>,
     active: bool,
 }
 
-impl std::fmt::Debug for WindowPublicationSwap {
+impl std::fmt::Debug for WindowPublicationSwap<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("WindowPublicationSwap")
@@ -254,24 +264,39 @@ impl std::fmt::Debug for WindowPublicationSwap {
     }
 }
 
-impl Drop for WindowPublicationSwap {
+impl Drop for WindowPublicationSwap<'_> {
     fn drop(&mut self) {
         if self.active {
-            if let Some(runtime) = self.runtime.upgrade() {
-                runtime.finish_window_publication_swap(self.publication, self.retired);
-            }
+            let runtime = Rc::clone(self.app.runtime());
+            runtime.abandon_window_subscription_activation(self.publication);
+            runtime.finish_window_publication_swap(self.publication, self.retired);
             self.active = false;
         }
         drop(self.attempt_pins.take());
     }
 }
 
-impl WindowPublicationSwap {
+impl WindowPublicationSwap<'_> {
     pub const fn publication_id(&self) -> WindowPublicationId {
         self.publication
     }
 
     pub const fn retired_publication_id(&self) -> Option<WindowPublicationId> {
         self.retired
+    }
+
+    /// Finish post-commit source activation and deferred retirement.
+    ///
+    /// The Window head has already changed. A restart outcome never means the old head was
+    /// restored.
+    #[doc(hidden)]
+    pub fn complete(mut self, spawner: &dyn FutureSpawner) -> WindowSubscriptionActivationOutcome {
+        let runtime = Rc::clone(self.app.runtime());
+        let outcome = self
+            .app
+            .activate_window_subscription_sources(self.publication, spawner);
+        runtime.finish_window_publication_swap(self.publication, self.retired);
+        self.active = false;
+        outcome
     }
 }

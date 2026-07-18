@@ -48094,16 +48094,13 @@ root = "docs"
 path = "docs/audits/api-ergonomics-audit.md"
 rule = "authoring.ui-builder"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "790bcb6ab74f6d422e3adfc09f4e04ec845cdbbee609a781acd3cb7f2b381bed",
   "abca6ee5c0036c4d7dbb4729c2af4b4d1763ea9f27cd87b4091c5ce7a0d99bc9",
   "db4706377c7ab7f9a72f765ab5337c9a32ed035ec6597c0efb422ab3b54bc4fd",
 ]
 allowance_fingerprints = [
-  "790bcb6ab74f6d422e3adfc09f4e04ec845cdbbee609a781acd3cb7f2b381bed",
-  "abca6ee5c0036c4d7dbb4729c2af4b4d1763ea9f27cd87b4091c5ce7a0d99bc9",
-  "db4706377c7ab7f9a72f765ab5337c9a32ed035ec6597c0efb422ab3b54bc4fd",
 ]
 
 [[allowances]]
@@ -48111,14 +48108,12 @@ root = "docs"
 path = "docs/audits/api-ergonomics-audit.md"
 rule = "compat.fret-bootstrap"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "73f258d9156ccda5c7e6c640463b986f9fc4ef190a7622506fcfbe80f761c8a7",
   "9a831a3e7e9b272862de5704223aa02ed956e7135cf2d00d12e592eeae54ad0c",
 ]
 allowance_fingerprints = [
-  "73f258d9156ccda5c7e6c640463b986f9fc4ef190a7622506fcfbe80f761c8a7",
-  "9a831a3e7e9b272862de5704223aa02ed956e7135cf2d00d12e592eeae54ad0c",
 ]
 
 [[allowances]]
@@ -48126,16 +48121,13 @@ root = "docs"
 path = "docs/audits/api-ergonomics-audit.md"
 rule = "compat.fret-ui-kit"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "31e4f8de1343122df3f5613cad476d32793d32c5c8410cd4a36e00b775d5af5c",
   "7ded9bb2d1b4f0c233f3be39553dbf5f880e8710b05204f3d900b0496de0b314",
   "e31d399baee7b8cd8e5fa10b42fd68ff6fcdbc717f9eb20bf0b97dd4926d61c3",
 ]
 allowance_fingerprints = [
-  "31e4f8de1343122df3f5613cad476d32793d32c5c8410cd4a36e00b775d5af5c",
-  "7ded9bb2d1b4f0c233f3be39553dbf5f880e8710b05204f3d900b0496de0b314",
-  "e31d399baee7b8cd8e5fa10b42fd68ff6fcdbc717f9eb20bf0b97dd4926d61c3",
 ]
 
 [[allowances]]
@@ -48143,14 +48135,12 @@ root = "docs"
 path = "docs/audits/api-ergonomics-audit.md"
 rule = "host.element-context-generic"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "cb2c7a0ab6c5619ad20151966d370a4c0dd70aba494bcb0e949f638f33effd51",
   "eab555c68a5d618977b8d0940bfa748e2d79857784a2034175f9dddfc6729c49",
 ]
 allowance_fingerprints = [
-  "cb2c7a0ab6c5619ad20151966d370a4c0dd70aba494bcb0e949f638f33effd51",
-  "eab555c68a5d618977b8d0940bfa748e2d79857784a2034175f9dddfc6729c49",
 ]
 
 [[allowances]]
@@ -56967,14 +56957,12 @@ root = "docs"
 path = "docs/plans/2026-06-13-001-refactor-shadcn-combobox-shell-plan.md"
 rule = "compat.fret-ui-kit"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "49e6dc011c4636421f768008b6a62b9fac23fb47fe056ae982a584cc8d7a3630",
   "4b5a94991db6321a022d7cd959d66cda99fa299a3e334dc1a0c24648fa075759",
 ]
 allowance_fingerprints = [
-  "49e6dc011c4636421f768008b6a62b9fac23fb47fe056ae982a584cc8d7a3630",
-  "4b5a94991db6321a022d7cd959d66cda99fa299a3e334dc1a0c24648fa075759",
 ]
 
 [[allowances]]

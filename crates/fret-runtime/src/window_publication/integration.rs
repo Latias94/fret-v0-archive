@@ -15,6 +15,7 @@ use crate::task::dispose_panic_payload;
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{WindowUiAuthority, WindowUiAuthorityLease};
 use super::handler_binding::PendingWindowHandler;
+use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
 use super::transaction::{
     PreparedWindowPublication, WindowPublicationDraft, WindowPublicationPreparation,
 };
@@ -219,7 +220,13 @@ impl Application {
         draft: WindowPublicationDraft,
         attempts: Vec<SealedViewRenderAttempt>,
     ) -> Result<PreparedWindowPublication<'app, 'authority>, WindowPublicationError> {
-        self.prepare_window_publication_with_handlers(authority, draft, attempts, Vec::new())
+        self.prepare_window_publication_with_handlers_and_subscriptions(
+            authority,
+            draft,
+            attempts,
+            Vec::new(),
+            Vec::new(),
+        )
     }
 
     #[doc(hidden)]
@@ -229,6 +236,41 @@ impl Application {
         draft: WindowPublicationDraft,
         attempts: Vec<SealedViewRenderAttempt>,
         pending_handlers: Vec<PendingWindowHandler>,
+    ) -> Result<PreparedWindowPublication<'app, 'authority>, WindowPublicationError> {
+        self.prepare_window_publication_with_handlers_and_subscriptions(
+            authority,
+            draft,
+            attempts,
+            pending_handlers,
+            Vec::new(),
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn prepare_window_publication_with_subscriptions<'app, 'authority>(
+        &'app mut self,
+        authority: &'authority WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
+    ) -> Result<PreparedWindowPublication<'app, 'authority>, WindowPublicationError> {
+        self.prepare_window_publication_with_handlers_and_subscriptions(
+            authority,
+            draft,
+            attempts,
+            Vec::new(),
+            pending_subscriptions,
+        )
+    }
+
+    #[doc(hidden)]
+    pub fn prepare_window_publication_with_handlers_and_subscriptions<'app, 'authority>(
+        &'app mut self,
+        authority: &'authority WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        mut pending_handlers: Vec<PendingWindowHandler>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
     ) -> Result<PreparedWindowPublication<'app, 'authority>, WindowPublicationError> {
         let mut preparation = WindowPublicationPreparation::new(draft, attempts);
         self.require_user_dispatch_open()?;
@@ -303,13 +345,48 @@ impl Application {
             handler.validate_for(&runtime, preparation.id(), &attempt_owners)?;
         }
 
+        let mut subscription_keys = HashSet::with_capacity(pending_subscriptions.len());
+        let mut subscription_parts = Vec::with_capacity(pending_subscriptions.len());
+        for subscription in pending_subscriptions {
+            subscription.validate_for(&runtime, preparation.id())?;
+            let (parts, handler) = subscription.into_parts();
+            if !subscription_keys.insert((parts.placement, parts.key.clone())) {
+                return Err(WindowPublicationError::DuplicateWindowSubscriptionKey {
+                    placement: parts.placement,
+                    key: parts.key,
+                });
+            }
+            handler.validate_for(&runtime, preparation.id(), &attempt_owners)?;
+            pending_handlers.push(handler);
+            subscription_parts.push(parts);
+        }
+
         let products = preparation.build_products();
+        let direct_handler_count = pending_handlers.len() - subscription_parts.len();
         let handler_batch = runtime.install_window_handlers(
             preparation.window(),
             preparation.id(),
             pending_handlers,
         )?;
         let handler_bindings = handler_batch.bindings();
+        let subscription_callbacks = &handler_bindings[direct_handler_count..];
+        assert_eq!(
+            subscription_parts.len(),
+            subscription_callbacks.len(),
+            "each Window Subscription declaration must retain one installed callback"
+        );
+        let subscription_bindings = subscription_parts
+            .into_iter()
+            .zip(subscription_callbacks.iter().copied())
+            .map(|(declaration, callback)| {
+                PendingWindowSubscriptionBinding::new(declaration, callback)
+            })
+            .collect();
+        let subscription_batch = runtime.install_window_subscriptions(
+            preparation.window(),
+            preparation.id(),
+            subscription_bindings,
+        )?;
         let products = self
             .runtime()
             .window_publications
@@ -318,8 +395,11 @@ impl Application {
                 preparation.id(),
                 products,
                 handler_batch.products().to_vec(),
+                subscription_batch.products().to_vec(),
+                subscription_batch.new_sources(),
             )?;
         handler_batch.disarm();
+        subscription_batch.disarm();
         self.runtime()
             .queue_owner_closes(products.removed_placement_owners);
         {
@@ -331,7 +411,7 @@ impl Application {
         let id = preparation.id();
         let attempt_pins = preparation.finish();
         Ok(PreparedWindowPublication {
-            app: self,
+            app: Some(self),
             _authority: authority,
             id,
             attempt_pins: Some(attempt_pins),
@@ -438,6 +518,11 @@ impl RuntimeInner {
             self.resource_dependencies
                 .borrow_mut()
                 .remove_publication(publication);
+            self.abort_prepared_window_subscription_sources(
+                aborted.window,
+                publication,
+                &aborted.subscription_sources,
+            );
             self.fence_owner_closes(aborted.placement_owners);
             self.cleanup_window_handlers(
                 aborted.window,
@@ -462,18 +547,22 @@ impl RuntimeInner {
 
     pub(super) fn finish_window_publication_swap(
         &self,
-        _publication: WindowPublicationId,
+        publication: WindowPublicationId,
         retired: Option<WindowPublicationId>,
     ) {
         if let Some(retired_id) = retired {
             self.resource_dependencies
                 .borrow_mut()
                 .remove_publication(retired_id);
-            if let Some(retired_products) = self
+            let retired_products = self
                 .window_publications
                 .borrow_mut()
-                .remove_retired(retired_id)
-            {
+                .remove_retired(retired_id);
+            if let Some(retired_products) = retired_products {
+                self.begin_window_subscription_retirement(
+                    Some(publication),
+                    retired_products.subscription_sources.iter().copied(),
+                );
                 self.fence_owner_closes(retired_products.placement_owners);
                 self.cleanup_window_handlers(
                     retired_products.window,
@@ -518,7 +607,7 @@ impl RuntimeInner {
         {
             let mut dependencies = self.resource_dependencies.borrow_mut();
             for (_, products) in &removed {
-                for (publication, _) in &products.publications {
+                for (publication, _, _) in &products.publications {
                     dependencies.remove_publication(*publication);
                 }
             }
@@ -528,8 +617,15 @@ impl RuntimeInner {
                 .iter()
                 .flat_map(|(_, products)| products.placement_owners.iter().copied()),
         );
+        self.begin_window_subscription_retirement(
+            None,
+            removed
+                .iter()
+                .flat_map(|(_, products)| products.publications.iter())
+                .flat_map(|(_, _, sources)| sources.iter().copied()),
+        );
         for (window, products) in &removed {
-            for (publication, bindings) in &products.publications {
+            for (publication, bindings, _) in &products.publications {
                 self.cleanup_window_handlers(
                     *window,
                     *publication,

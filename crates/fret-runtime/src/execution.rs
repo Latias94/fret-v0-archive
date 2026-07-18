@@ -1,4 +1,5 @@
 use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::{sync::Arc, time::Duration};
@@ -63,6 +64,191 @@ impl Future for LocalDriver {
         self.inner.as_mut().poll(cx)
     }
 }
+
+/// Sole quiescence receipt for one managed-executor close generation.
+///
+/// Like every Rust `Future`, forward progress requires polling with a conforming task `Waker` whose
+/// notification path does not panic. Panic isolation can prevent a broken Waker from unwinding
+/// through cleanup, but no Future can manufacture a replacement scheduler notification afterward.
+pub type FutureDrain =
+    Pin<Box<dyn Future<Output = Result<(), FutureDriverFailure>> + Send + 'static>>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FutureSpawnRejectReason {
+    Closed,
+    Unsupported,
+    Unavailable,
+}
+
+impl std::fmt::Display for FutureSpawnRejectReason {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Closed => formatter.write_str("submission is closed"),
+            Self::Unsupported => formatter.write_str("this driver kind is unsupported"),
+            Self::Unavailable => formatter.write_str("the executor is unavailable"),
+        }
+    }
+}
+
+#[must_use = "a rejected spawn retains the driver; explicitly drop it or submit it elsewhere"]
+pub struct FutureSpawnRejected<F> {
+    reason: FutureSpawnRejectReason,
+    driver: F,
+}
+
+impl<F> FutureSpawnRejected<F> {
+    pub fn new(reason: FutureSpawnRejectReason, driver: F) -> Self {
+        Self { reason, driver }
+    }
+
+    pub fn reason(&self) -> FutureSpawnRejectReason {
+        self.reason
+    }
+
+    pub fn into_driver(self) -> F {
+        self.driver
+    }
+}
+
+impl<F> std::fmt::Debug for FutureSpawnRejected<F> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("FutureSpawnRejected")
+            .field("reason", &self.reason)
+            .field("driver", &"<retained>")
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FutureDriverFailure {
+    Panicked,
+    UnexpectedCancellationObservedWhileOpen,
+    DrainUnsupported,
+}
+
+impl std::fmt::Display for FutureDriverFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Panicked => formatter.write_str("an executor driver panicked"),
+            Self::UnexpectedCancellationObservedWhileOpen => {
+                formatter.write_str("a driver cancellation was observed while submission was open")
+            }
+            Self::DrainUnsupported => {
+                formatter.write_str("this executor cannot prove driver drain")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FutureDriverFailure {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FutureDrainClaimed;
+
+impl std::fmt::Display for FutureDrainClaimed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("the executor drain already has an active receipt")
+    }
+}
+
+impl std::error::Error for FutureDrainClaimed {}
+
+type SubmitSendDriver = Box<dyn FnOnce(SendDriver) + Send + 'static>;
+type AbandonSendReservation = Box<dyn FnOnce() + Send + 'static>;
+
+/// One executor reservation whose eventual driver submission cannot be rejected.
+///
+/// This capability lets transactional runtime code reserve executor capacity before it installs
+/// an external source. Dropping an unused permit releases the reservation.
+#[must_use = "submit one managed driver or release the reserved executor slot"]
+pub struct SendDriverPermit {
+    submit: Option<SubmitSendDriver>,
+    abandon: Option<AbandonSendReservation>,
+}
+
+impl SendDriverPermit {
+    /// Construct a process-lifetime executor reservation.
+    ///
+    /// # Safety
+    ///
+    /// `submit` must accept exactly one driver without failure or panic, including after executor
+    /// admission closes, and `abandon` must release the same reservation exactly once. Both
+    /// closures and everything they retain must stay outside patch domains.
+    #[doc(hidden)]
+    pub unsafe fn new(
+        submit: impl FnOnce(SendDriver) + Send + 'static,
+        abandon: impl FnOnce() + Send + 'static,
+    ) -> Self {
+        Self {
+            submit: Some(Box::new(submit)),
+            abandon: Some(Box::new(abandon)),
+        }
+    }
+
+    pub fn submit(mut self, driver: SendDriver) {
+        let submit = self
+            .submit
+            .take()
+            .expect("a driver permit can submit exactly one driver");
+        self.abandon.take();
+        submit(driver);
+    }
+}
+
+impl std::fmt::Debug for SendDriverPermit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("SendDriverPermit")
+            .field("active", &self.submit.is_some())
+            .finish()
+    }
+}
+
+impl Drop for SendDriverPermit {
+    fn drop(&mut self) {
+        self.submit.take();
+        let Some(abandon) = self.abandon.take() else {
+            return;
+        };
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(abandon)) {
+            let _ = crate::task::dispose_panic_payload(panic);
+        }
+    }
+}
+
+/// Runtime-facing executor port for owner-bound drivers.
+///
+/// # Safety
+///
+/// Implementations are process-lifetime infrastructure. Accepted drivers must be polled or
+/// dropped exactly once, and reservations must linearize with close. A successful drain receipt
+/// must not resolve until every accepted driver and outstanding reservation has exited. An error
+/// receipt is fail-closed: it provides no quiescence proof and the caller must restart or fully
+/// reload instead of replacing code in process. Drain progress has the ordinary Rust Future
+/// precondition that its task Waker's notification path does not panic.
+pub unsafe trait FutureSpawner: Send + Sync + 'static {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>>;
+
+    fn spawn_local(&self, driver: LocalDriver) -> Result<(), FutureSpawnRejected<LocalDriver>> {
+        Err(FutureSpawnRejected::new(
+            FutureSpawnRejectReason::Unsupported,
+            driver,
+        ))
+    }
+
+    /// Reserve infallible admission before installing an external side effect.
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        Err(FutureSpawnRejectReason::Unsupported)
+    }
+
+    /// Close admission and return the sole receipt for this drain generation.
+    ///
+    /// Only `Ok(())` from the receipt proves that every accepted driver and reservation exited.
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed>;
+}
+
+pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;
 
 /// Portable execution surface provided by the runner.
 ///

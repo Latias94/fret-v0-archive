@@ -73,12 +73,20 @@ transaction waits for exact placement retirement before Resource teardown. Owner
 listeners install into an inactive runtime segment, become
 reachable through immutable current-publication membership, derive their Window Resource scope
 from runtime state, and retain only sealed binding metadata in the new UI activation map.
+The runtime-internal Window Subscription path now uses exact `(placement, stable key)` declaration
+identity and requires complete descriptor equality for source reuse; gates count-, payload-, and
+aggregate-byte-bounded ingress through current-head membership and a
+runtime-issued managed Subscription capability; reserves every executor driver slot before
+post-commit activation; retains exclusive Application authority until activation and retirement
+finish; abandons partial reservation batches without running an activator; commits cancellation
+reachability before owner reaping; reuses, replaces, retires, reaps, and shutdown-fences exact
+sources without scanning unrelated Window heads; and normalizes activation or reaper failures to a
+sticky restart without rolling back the head.
 Production-backed downstream fixtures lock the direct child, advanced parent, listener, facade
 error/import, and composition surfaces. This does not close U8 or M2: complete
-production event ingress, stable-key Window Subscription declaration/source-fingerprint
-reconciliation/current-head membership/post-commit activation, complete publication products,
-consumer/facade deletion, U9 retention proof, U25 manifests, and U10 structural epoch coordination
-remain open.
+production event ingress, the safe typed `ViewCx` Window source declaration and native/web source
+adapters, complete publication products, consumer/facade deletion, U9 retention proof, U25
+manifests, and U10 structural epoch coordination remain open.
 
 ## M3 - Renderers, hosts, and live adapter
 

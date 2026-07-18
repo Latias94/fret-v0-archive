@@ -16,7 +16,11 @@ use std::{
 };
 
 use fret_core::AppWindowId;
-pub use fret_runtime::execution::{LocalDriver, SendDriver};
+pub use fret_runtime::execution::{
+    FutureDrain, FutureDrainClaimed, FutureDriverFailure, FutureSpawnRejectReason,
+    FutureSpawnRejected, FutureSpawner, FutureSpawnerHandle, LocalDriver, SendDriver,
+    SendDriverPermit,
+};
 use fret_runtime::subscription::{SubscriptionTicket, SubscriptionUnregisterError};
 use fret_runtime::task::{TaskCancellation, TaskTicket};
 use fret_runtime::{DispatchPriority, DispatcherHandle, InboxDrain, InboxDrainHost};
@@ -766,7 +770,8 @@ impl SpawnRejected {
     }
 
     fn from_driver<F>(rejected: FutureSpawnRejected<F>) -> Self {
-        let (reason, driver) = rejected.into_parts();
+        let reason = rejected.reason();
+        let driver = rejected.into_driver();
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(driver))) {
             discard_panic_payload(panic);
         }
@@ -1088,8 +1093,6 @@ impl Executors {
     }
 }
 
-pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;
-
 /// Temporary raw-future escape hatch for pre-vNext ecosystem adapters.
 ///
 /// U21 removes this handle after Query, Mutation, and Inbox work becomes owner-bound.
@@ -1097,128 +1100,6 @@ pub type LegacyFutureSpawnerHandle = Arc<dyn LegacyFutureSpawner>;
 
 pub type LegacySendFutureDriver = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 pub type LegacyLocalFutureDriver = Pin<Box<dyn Future<Output = ()> + 'static>>;
-pub type FutureDrain =
-    Pin<Box<dyn Future<Output = Result<(), FutureDriverFailure>> + Send + 'static>>;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FutureSpawnRejectReason {
-    Closed,
-    Unsupported,
-    Unavailable,
-}
-
-impl std::fmt::Display for FutureSpawnRejectReason {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Closed => formatter.write_str("submission is closed"),
-            Self::Unsupported => formatter.write_str("this driver kind is unsupported"),
-            Self::Unavailable => formatter.write_str("the executor is unavailable"),
-        }
-    }
-}
-
-#[must_use = "a rejected spawn retains the driver; explicitly drop it or submit it elsewhere"]
-pub struct FutureSpawnRejected<F> {
-    reason: FutureSpawnRejectReason,
-    driver: F,
-}
-
-impl<F> FutureSpawnRejected<F> {
-    pub fn new(reason: FutureSpawnRejectReason, driver: F) -> Self {
-        Self { reason, driver }
-    }
-
-    pub fn reason(&self) -> FutureSpawnRejectReason {
-        self.reason
-    }
-
-    pub fn into_driver(self) -> F {
-        self.driver
-    }
-
-    fn into_parts(self) -> (FutureSpawnRejectReason, F) {
-        (self.reason, self.driver)
-    }
-}
-
-impl<F> std::fmt::Debug for FutureSpawnRejected<F> {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("FutureSpawnRejected")
-            .field("reason", &self.reason)
-            .field("driver", &"<retained>")
-            .finish()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FutureDriverFailure {
-    Panicked,
-    UnexpectedCancellationObservedWhileOpen,
-    DrainUnsupported,
-}
-
-impl std::fmt::Display for FutureDriverFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Panicked => formatter.write_str("an executor driver panicked"),
-            Self::UnexpectedCancellationObservedWhileOpen => {
-                formatter.write_str("a driver cancellation was observed while submission was open")
-            }
-            Self::DrainUnsupported => {
-                formatter.write_str("this executor cannot prove driver drain")
-            }
-        }
-    }
-}
-
-impl std::error::Error for FutureDriverFailure {}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FutureDrainClaimed;
-
-impl std::fmt::Display for FutureDrainClaimed {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str("the executor drain already has an active receipt")
-    }
-}
-
-impl std::error::Error for FutureDrainClaimed {}
-
-/// Runtime-provided spawner for owner-bound runtime drivers.
-///
-/// The opaque driver types have no public constructors, so this lane cannot accept arbitrary
-/// futures that bypass runtime ownership and census accounting.
-///
-/// # Safety
-///
-/// Implementations are part of the process-lifetime executor trust boundary. Accepted drivers must
-/// be polled or dropped exactly once, and every executor wrapper, join handle, waker, captured value,
-/// and drop path that can outlive the driver must remain outside patch domains or stay covered by a
-/// runtime carrier. No patch-domain code may run after a driver publishes terminal acknowledgement
-/// unless a separate registered carrier still blocks quiescence. Rejection must return the exact
-/// driver without polling it. `begin_close` must linearize with submission, reject every later
-/// submission, and resolve its receipt only after all previously accepted driver-owned execution and
-/// drop paths have exited.
-pub unsafe trait FutureSpawner: Send + Sync + 'static {
-    /// Spawn a sendable owner-bound driver or return ownership when rejected.
-    ///
-    /// An accepted driver must eventually be polled or dropped before the drain receipt resolves.
-    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>>;
-
-    /// Spawn a `!Send` future (usually only available on wasm via `spawn_local`).
-    ///
-    fn spawn_local(&self, driver: LocalDriver) -> Result<(), FutureSpawnRejected<LocalDriver>> {
-        Err(FutureSpawnRejected::new(
-            FutureSpawnRejectReason::Unsupported,
-            driver,
-        ))
-    }
-
-    /// Atomically close submission and return the sole receipt for all accepted driver exits.
-    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed>;
-}
-
 /// Quarantined raw-future spawner for legacy ecosystem adapters.
 ///
 /// New runtime work must use [`FutureSpawner`]. This trait exists only to keep the U21 migration
@@ -1261,6 +1142,8 @@ enum TokioDriverPhase {
 struct TokioDriverState {
     phase: TokioDriverPhase,
     drivers: tokio::task::JoinSet<()>,
+    reservations: usize,
+    reservation_waker: Option<Waker>,
     failure: Option<FutureDriverFailure>,
     next_drain_generation: u64,
     drain_claim: Option<u64>,
@@ -1272,6 +1155,8 @@ impl Default for TokioDriverState {
         Self {
             phase: TokioDriverPhase::Open,
             drivers: tokio::task::JoinSet::new(),
+            reservations: 0,
+            reservation_waker: None,
             failure: None,
             next_drain_generation: 0,
             drain_claim: None,
@@ -1341,7 +1226,57 @@ impl TokioDrivers {
     }
 
     fn len(&self) -> usize {
-        self.lock().drivers.len()
+        let state = self.lock();
+        state.drivers.len().saturating_add(state.reservations)
+    }
+
+    fn release_reservation_wake(waker: Option<Waker>) {
+        let Some(waker) = waker else {
+            return;
+        };
+        // A panicking task Waker violates the Future progress contract. Isolate it so reservation
+        // release still completes; the Future cannot synthesize a replacement scheduler wake.
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| waker.wake())) {
+            discard_panic_payload(panic);
+        }
+    }
+
+    fn discard_reservation_waker(waker: Option<Waker>) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(waker))) {
+            discard_panic_payload(panic);
+        }
+    }
+
+    fn submit_reserved(&self, driver: SendDriver, handle: &tokio::runtime::Handle) {
+        let wake = {
+            let mut state = self.lock();
+            state.reservations = state
+                .reservations
+                .checked_sub(1)
+                .expect("a reserved Tokio submission retains one reservation");
+            state.drivers.spawn_on(driver, handle);
+            if state.phase != TokioDriverPhase::Open {
+                state.drivers.abort_all();
+            }
+            (state.reservations == 0)
+                .then(|| state.reservation_waker.take())
+                .flatten()
+        };
+        Self::release_reservation_wake(wake);
+    }
+
+    fn abandon_reservation(&self) {
+        let wake = {
+            let mut state = self.lock();
+            state.reservations = state
+                .reservations
+                .checked_sub(1)
+                .expect("an abandoned Tokio submission retains one reservation");
+            (state.reservations == 0)
+                .then(|| state.reservation_waker.take())
+                .flatten()
+        };
+        Self::release_reservation_wake(wake);
     }
 }
 
@@ -1375,9 +1310,10 @@ impl Future for TokioDrain {
             return Poll::Ready(result);
         }
         let drivers = this.drivers.clone();
-        let (poll, panic_payloads) = {
+        let (poll, panic_payloads, retired_waker) = {
             let mut state = drivers.lock();
             let mut panic_payloads = Vec::new();
+            let mut retired_waker = None;
             let poll = loop {
                 match state.phase {
                     TokioDriverPhase::Open => {
@@ -1390,14 +1326,24 @@ impl Future for TokioDrain {
                                 .extend(TokioDrivers::record_join_result(&mut state, result));
                         }
                         Poll::Ready(None) => {
-                            state.phase = TokioDriverPhase::Drained;
-                            if state.drain_claim == Some(this.generation) {
-                                state.drain_claim = None;
+                            if state.reservations == 0 {
+                                state.phase = TokioDriverPhase::Drained;
+                                if state.drain_claim == Some(this.generation) {
+                                    state.drain_claim = None;
+                                }
+                                break Poll::Ready(match state.failure {
+                                    Some(failure) => Err(failure),
+                                    None => Ok(()),
+                                });
                             }
-                            break Poll::Ready(match state.failure {
-                                Some(failure) => Err(failure),
-                                None => Ok(()),
-                            });
+                            if !state
+                                .reservation_waker
+                                .as_ref()
+                                .is_some_and(|registered| registered.will_wake(cx.waker()))
+                            {
+                                retired_waker = state.reservation_waker.replace(cx.waker().clone());
+                            }
+                            break Poll::Pending;
                         }
                         Poll::Pending => break Poll::Pending,
                     },
@@ -1412,8 +1358,9 @@ impl Future for TokioDrain {
                     }
                 }
             };
-            (poll, panic_payloads)
+            (poll, panic_payloads, retired_waker)
         };
+        TokioDrivers::discard_reservation_waker(retired_waker);
         for payload in panic_payloads {
             discard_panic_payload(payload);
         }
@@ -1428,10 +1375,16 @@ impl Future for TokioDrain {
 impl Drop for TokioDrain {
     fn drop(&mut self) {
         if self.result.is_none() {
-            let mut state = self.drivers.lock();
-            if state.drain_claim == Some(self.generation) {
-                state.drain_claim = None;
-            }
+            let retired_waker = {
+                let mut state = self.drivers.lock();
+                if state.drain_claim == Some(self.generation) {
+                    state.drain_claim = None;
+                    state.reservation_waker.take()
+                } else {
+                    None
+                }
+            };
+            TokioDrivers::discard_reservation_waker(retired_waker);
         }
     }
 }
@@ -1521,6 +1474,40 @@ impl TokioSpawner {
         }
         result
     }
+
+    fn reserve_send_driver(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        let (result, panic_payloads) = {
+            let mut state = self.drivers.lock();
+            let panic_payloads = TokioDrivers::reap_ready(&mut state);
+            let result = if state.phase == TokioDriverPhase::Open {
+                match state.reservations.checked_add(1) {
+                    Some(reservations) => {
+                        state.reservations = reservations;
+                        Ok(())
+                    }
+                    None => Err(FutureSpawnRejectReason::Unavailable),
+                }
+            } else {
+                Err(FutureSpawnRejectReason::Closed)
+            };
+            (result, panic_payloads)
+        };
+        for payload in panic_payloads {
+            discard_panic_payload(payload);
+        }
+        result?;
+        let submitting_drivers = self.drivers.clone();
+        let abandoning_drivers = self.drivers.clone();
+        let handle = self.handle.clone();
+        // SAFETY: the reservation is counted under the same lock as close. A reserved submit is
+        // accepted even after close and is then immediately aborted into the tracked JoinSet.
+        Ok(unsafe {
+            SendDriverPermit::new(
+                move |driver| submitting_drivers.submit_reserved(driver, &handle),
+                move || abandoning_drivers.abandon_reservation(),
+            )
+        })
+    }
 }
 
 #[cfg(feature = "tokio")]
@@ -1529,6 +1516,10 @@ impl TokioSpawner {
 unsafe impl FutureSpawner for TokioSpawner {
     fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
         self.spawn_send_driver(driver)
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        self.reserve_send_driver()
     }
 
     fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
@@ -1555,6 +1546,7 @@ impl LegacyFutureSpawner for TokioSpawner {
 struct WasmDriverState {
     closed: bool,
     drain_claimed: bool,
+    reservations: usize,
 }
 
 #[cfg(all(feature = "wasm", any(target_arch = "wasm32", test)))]
@@ -1595,6 +1587,46 @@ impl WasmDrivers {
             drivers: self.clone(),
             resolved: false,
         })
+    }
+
+    fn reserve(&self) -> Result<(), FutureSpawnRejectReason> {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if state.closed {
+            return Err(FutureSpawnRejectReason::Closed);
+        }
+        state.reservations = state
+            .reservations
+            .checked_add(1)
+            .ok_or(FutureSpawnRejectReason::Unavailable)?;
+        Ok(())
+    }
+
+    fn submit_reserved<D>(&self, driver: D, spawn: impl FnOnce(D)) {
+        {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.reservations = state
+                .reservations
+                .checked_sub(1)
+                .expect("a reserved wasm submission retains one reservation");
+        }
+        spawn(driver);
+    }
+
+    fn abandon_reservation(&self) {
+        let mut state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.reservations = state
+            .reservations
+            .checked_sub(1)
+            .expect("an abandoned wasm submission retains one reservation");
     }
 
     fn release_drain_claim(&self) {
@@ -1659,6 +1691,23 @@ unsafe impl FutureSpawner for WasmSpawner {
     fn spawn_local(&self, driver: LocalDriver) -> Result<(), FutureSpawnRejected<LocalDriver>> {
         self.drivers
             .submit(driver, wasm_bindgen_futures::spawn_local)
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        self.drivers.reserve()?;
+        let submitting_drivers = self.drivers.clone();
+        let abandoning_drivers = self.drivers.clone();
+        // SAFETY: reservation and close linearize under WasmDrivers. A pre-close reservation is
+        // submitted exactly once even if close happened in between; unsupported drain remains a
+        // restart/full-reload result rather than a false quiescence claim.
+        Ok(unsafe {
+            SendDriverPermit::new(
+                move |driver| {
+                    submitting_drivers.submit_reserved(driver, wasm_bindgen_futures::spawn_local);
+                },
+                move || abandoning_drivers.abandon_reservation(),
+            )
+        })
     }
 
     fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
@@ -1770,15 +1819,23 @@ mod tests {
 
     #[cfg(feature = "wasm")]
     #[test]
-    fn wasm_admission_closes_both_lanes_and_exposes_one_drain_claim() {
+    fn wasm_admission_honors_pre_close_reservations_and_exposes_one_drain_claim() {
         let drivers = Arc::new(WasmDrivers::default());
         assert!(drivers.submit(1, drop).is_ok());
+        assert_eq!(drivers.reserve(), Ok(()));
+        assert_eq!(drivers.reserve(), Ok(()));
 
         let drain = drivers.begin_close().unwrap();
         assert!(drivers.begin_close().is_err());
+        assert_eq!(drivers.reserve(), Err(FutureSpawnRejectReason::Closed));
         let rejected = drivers.submit(2, drop).unwrap_err();
         assert_eq!(rejected.reason(), FutureSpawnRejectReason::Closed);
         assert_eq!(rejected.into_driver(), 2);
+
+        let mut submitted = None;
+        drivers.submit_reserved(3, |driver| submitted = Some(driver));
+        assert_eq!(submitted, Some(3));
+        drivers.abandon_reservation();
 
         drop(drain);
         assert!(drivers.begin_close().is_ok());
@@ -2094,6 +2151,79 @@ mod tests {
         assert_eq!(inbox.drain(), vec![456]);
         assert_eq!(dispatcher.wakes.load(AtomicOrdering::Relaxed), 1);
         assert_eq!(task.status(), ExecutionStatus::Completed);
+    }
+
+    #[cfg(feature = "tokio")]
+    #[test]
+    fn tokio_driver_reservation_survives_close_and_keeps_drain_pending() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let spawner = TokioSpawner::new(runtime.handle().clone());
+        let permit = spawner.reserve_send().unwrap();
+        assert_eq!(spawner.retained_driver_count(), 1);
+
+        let mut app = fret_runtime::Application::new();
+        let entity = app.new_entity(()).unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let (task, ticket) = app.register_task::<()>(origin, "reserved driver").unwrap();
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let driver = ticket.into_send_driver(|_| async {}, dispatcher, None);
+        let mut drain = Box::pin(spawner.begin_close().unwrap());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert!(matches!(drain.as_mut().poll(&mut cx), Poll::Pending));
+        permit.submit(driver);
+        assert!(runtime.block_on(drain).is_ok());
+        app.poll_async_work();
+        assert_eq!(task.status(), fret_runtime::task::TaskStatus::Aborted);
+        assert_eq!(spawner.retained_driver_count(), 0);
+        drop(entity);
+    }
+
+    #[cfg(feature = "tokio")]
+    #[test]
+    fn tokio_abandoned_driver_reservation_unblocks_drain() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let spawner = TokioSpawner::new(runtime.handle().clone());
+        let permit = spawner.reserve_send().unwrap();
+        let mut drain = Box::pin(spawner.begin_close().unwrap());
+        let waker = Waker::noop();
+        let mut cx = Context::from_waker(waker);
+
+        assert!(matches!(drain.as_mut().poll(&mut cx), Poll::Pending));
+        drop(permit);
+
+        assert!(runtime.block_on(drain).is_ok());
+        assert_eq!(spawner.retained_driver_count(), 0);
+    }
+
+    #[cfg(feature = "tokio")]
+    #[test]
+    fn tokio_driver_failure_is_reaped_before_reservation_admission() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let spawner = TokioSpawner::new(runtime.handle().clone());
+        {
+            let mut state = spawner.drivers.lock();
+            state
+                .drivers
+                .spawn_on(async { panic!("managed driver panic") }, runtime.handle());
+        }
+        runtime.block_on(async { tokio::task::yield_now().await });
+
+        assert_eq!(
+            spawner.reserve_send().unwrap_err(),
+            FutureSpawnRejectReason::Closed
+        );
+        let state = spawner.drivers.lock();
+        assert_eq!(state.phase, TokioDriverPhase::Closing);
+        assert_eq!(state.failure, Some(FutureDriverFailure::Panicked));
+        assert_eq!(state.reservations, 0);
     }
 
     #[cfg(feature = "tokio")]
