@@ -56,10 +56,11 @@ At contract freeze, the implementation had several independent visibility bounda
 
 U8 now provides the minimum runtime publication spine: placement and render-attempt identity,
 detached candidate lowering, publication-scoped Resource dependencies, one runtime Window head,
-and deferred retirement. The older tree/runtime products listed above have not all moved into that
-spine. Without that convergence, a later failure can still leave a new handler
-reachable from an old tree, a new tree backed by an old dependency graph, or a partially updated
-membership index. This is already a correctness risk. It makes structural live-code replacement
+inactive owner/epoch handler installation, immutable handler membership, current-head typed
+invocation, and deferred retirement. The older tree/runtime products listed above have not all
+moved into that spine. The vNext activation-listener path is protected by the head, but legacy
+callback-bearing products can still diverge from the dependency graph or update a membership index
+independently. This remains a correctness risk and makes structural live-code replacement
 unprovable because a safe point needs one exact answer to "which complete UI generation is live?"
 
 GPUI demonstrates the ergonomic value of Entity-backed Views and placement-local rendering. Fret
@@ -483,27 +484,32 @@ Full alignment requires:
 
 The contract is now partially aligned:
 
-- `crates/fret-runtime/src/window_publication.rs` implements generational placement, publication,
-  and render-attempt coordinates; one runtime Window head; detached draft/prepare/publish type
-  states; exact current-head invalidation; candidate abort; deferred retirement; render-pin
-  ownership; and fail-closed Window/UI authority;
+- `crates/fret-runtime/src/window_publication.rs` and its private implementation modules implement
+  generational placement, publication, and render-attempt coordinates; one runtime Window head;
+  detached draft/prepare/publish type states; inactive handler installation; immutable handler
+  membership; exact current-head invocation/invalidation; candidate abort; deferred retirement;
+  render-pin ownership; and fail-closed Window/UI authority;
 - `crates/fret-runtime/src/resource/{application,dependency}.rs` records Resource observations as
   placement/publication consumers and filters invalidation through current-head reachability;
-- `crates/fret-ui/src/{authoring,view,component,publication}.rs` lowers Entity-backed Views and
-  stateless components into detached tree/frame/state/scroll products, installs the UI product
-  while inactive, and makes it reachable through the runtime head swap;
-- `crates/fret-runtime/tests/view_publication.rs` and
-  `crates/fret-ui/tests/window_ui_publication.rs` cover candidate preservation, exact
-  invalidation, owner/source Entity freshness rejection, retirement, authority serialization,
-  single- and multi-Window close/shutdown, and panic isolation.
+- `crates/fret-ui/src/{authoring,view,component,publication}.rs` lowers Entity-backed Views,
+  stateless components, and typed activation listeners into detached tree/frame/state/scroll and
+  code-free binding products, installs them while inactive, and makes them reachable through the
+  runtime head swap;
+- `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` and
+  `crates/fret-ui/tests/{window_ui_publication,view_listener_publication}.rs` cover candidate
+  preservation, exact invalidation, owner/source Entity freshness rejection, current-membership
+  dispatch, Window Resource scope derivation, stale and generic-bypass rejection, retirement,
+  authority serialization, single- and multi-Window close/shutdown, and panic isolation.
 
-Important products remain outside the publication transaction. UI handlers have no inactive
-segment or immutable membership, and retained bindings still carry callback code. Semantics,
-accessibility, focus, dispatch, cache, virtual-list, Query-observer, and complete interaction-state
-products are not yet sealed under the same head. Multi-Window epoch rebuild is not one transaction,
-Window-scoped Subscription migration/cancellation is absent, and full code-free retention/source
-deletion remains U9 work. `UiTree::publish_window_runtime_snapshots` therefore remains a legacy
-local snapshot commit, not a second Window head.
+The new View activation-listener bridge has an inactive handler segment and immutable membership;
+its retained UI map stores only sealed `WindowHandlerBinding` values, while executable code remains
+in the runtime registry. Important products still remain outside the publication transaction.
+Legacy callback-bearing hooks, semantics, accessibility, focus, input dispatch, cache,
+virtual-list, Query-observer, and complete interaction-state products are not yet sealed under the
+same head. Multi-Window epoch rebuild is not one transaction, Window-scoped Subscription
+migration/cancellation is absent, and full code-free retention/source deletion remains U9 work.
+`UiTree::publish_window_runtime_snapshots` therefore remains a legacy local snapshot commit, not a
+second Window head.
 
 ## Reference Evidence
 

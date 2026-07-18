@@ -67,10 +67,11 @@ stateless render path, and one child-conversion contract.
 
 This ADR freezes a target contract. U3 implements Entity identity and update; the current U8 slice
 adds the production `View`, `ViewCx`, `RenderOnce`, `ComponentCx`, and blanket `IntoElement` path,
-explicit Fragment roots, placement-local observations, and a minimal Window publication owner.
-The old facade and consumer generation still coexist during migration, and listener, complete
-retention, and final author-journey evidence remain open. Implementation evidence is tracked
-separately in `IMPLEMENTATION_ALIGNMENT.md`.
+explicit Fragment roots, placement-local observations, a minimal Window publication owner, and the
+first owner-bound `ViewCx::listener` path with a fixed Window-scoped `UpdateCx`. The old facade and
+consumer generation still coexist during migration, and complete event ingress, retention, and
+final author-journey evidence remain open. Implementation evidence is tracked separately in
+`IMPLEMENTATION_ALIGNMENT.md`.
 
 ## Decision
 
@@ -428,8 +429,8 @@ The contract is `Partially aligned`. Current evidence is:
 
 - `crates/fret-runtime/src/application.rs` (`Application::new_entity`, owner-bound typed-state
   registration, and changed-Entity collection);
-- `crates/fret-runtime/src/entity.rs` (`Entity`, `WeakEntity`, `UpdateCx`, and the generational
-  store);
+- `crates/fret-runtime/src/entity.rs` (`Entity`, `WeakEntity`, fixed-scope `UpdateCx` Entity/Resource
+  operations, and the generational store);
 - `crates/fret-runtime/tests/entity_lifecycle.rs` and
   `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, reentry, unwind,
   revision/change reporting, teardown, wrong-application, and destructor-panic outcomes);
@@ -437,26 +438,31 @@ The contract is `Partially aligned`. Current evidence is:
   `IntoElement` child contract, allocation-free direct output sinking, the supported advanced
   parent-child namespace, Entity-backed View lowering, capability-scoped render contexts, explicit
   Fragment roots, and frame-local typed carriers);
-- `crates/fret-runtime/src/window_publication.rs` and
+- `crates/fret-runtime/src/window_publication.rs`,
+  `crates/fret-runtime/src/window_publication/{handler_binding,integration,store}.rs`, and
   `crates/fret-runtime/src/resource/{application,dependency}.rs` (mounted placement/render-attempt
-  identity and publication-scoped Entity/Resource observations);
-- `crates/fret-ui/src/publication.rs` (detached candidate lowering and the minimal runtime-owned
+  identity, inactive owner/epoch listener installation, immutable handler membership,
+  current-head invocation, and publication-scoped Entity/Resource observations);
+- `crates/fret-ui/src/{publication,authoring/handler,authoring/pressable}.rs` (detached candidate
+  lowering, typed listener reception, code-free activation advertisements, and the runtime-owned
   Window publication head integration);
 - `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
-  component_resource_observation,window_ui_publication}.rs` and
-  `crates/fret-runtime/tests/view_publication.rs` (direct child lowering, independent placements,
-  Fragment behavior, nested observations, invalidation, tear-out substrate, and publication
+  component_resource_observation,window_ui_publication,view_listener_publication}.rs` and
+  `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` (direct child
+  lowering, independent placements, Fragment behavior, nested observations, invalidation,
+  tear-out substrate, listener reachability, scope derivation, stale rejection, and publication
   failure/retirement behavior);
 - `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
-  compile-fail capability, overlap, multiple-root, and transaction-serialization contracts);
+  listener invocation and compile-fail capability, overlap, multiple-root, move-only listener, and
+  transaction-serialization contracts);
 - `ecosystem/fret/src/lib.rs` and `tools/test_vnext_facade_authoring.py` (positive re-export of the
   twelve control-plane nouns plus the namespaced `AuthoringError`/composition helpers through the
   `fret` package while the old consumer surface remains a migration-only lane).
 
 Full alignment still requires:
 
-- `ViewCx::listener`, inactive owner/epoch handler reservation, current-publication membership, and
-  Window-scoped `UpdateCx<V>` invocation;
+- migration of pointer, keyboard, accessibility, and other production event ingress onto the
+  publication-gated listener path, including the specialized context/result contracts in ADR 0341;
 - one UI-level parent/two-child tear-out journey that combines Entity ownership, Window Resource
   rebinding, placement retirement, and weak release rather than relying on composed substrate tests;
 - Window-scoped Subscription cancellation/migration and structural epoch rebuild that recreates

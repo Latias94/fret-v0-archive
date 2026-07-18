@@ -8,7 +8,7 @@ use slotmap::SlotMap;
 use crate::application::{Application, RuntimeInner};
 use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
-use crate::resource::ScopeId;
+use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
 
 slotmap::new_key_type! {
@@ -587,10 +587,6 @@ impl<T> UpdateCx<'_, T> {
         self.entity
     }
 
-    pub fn scope(&self) -> ScopeId {
-        self.scope
-    }
-
     pub fn update<U: Any, R>(
         &mut self,
         entity: &Entity<U>,
@@ -599,5 +595,30 @@ impl<T> UpdateCx<'_, T> {
         entity.runtime_for(self.app)?;
         self.app
             .update_entity_by_id(entity.id(), self.scope, "nested entity update", update)
+    }
+
+    pub fn read_resource<U: 'static, R>(
+        &self,
+        resource: Resource<U>,
+        read: impl FnOnce(&U) -> R,
+    ) -> Result<R, ResourceError> {
+        self.app.read_resource(self.scope, resource, read)
+    }
+
+    pub fn read_optional_resource<U: 'static, R>(
+        &self,
+        resource: Resource<U>,
+        read: impl FnOnce(&U) -> R,
+    ) -> Result<Option<R>, ResourceError> {
+        self.app.read_optional_resource(self.scope, resource, read)
+    }
+
+    pub fn update_resource<U: 'static, R>(
+        &mut self,
+        resource: Resource<U>,
+        update: impl FnOnce(&mut U) -> R,
+    ) -> Result<R, ResourceError> {
+        self.app
+            .update_resource(self.scope, resource, |value, _| update(value))
     }
 }

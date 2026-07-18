@@ -10,9 +10,10 @@ use crate::resource::{ResourceDependency, ScopeId};
 
 use super::attempt::SealedViewRenderAttempt;
 use super::contract::{ViewPlacementSlot, WindowPublicationSlot};
+use super::handler_binding::PublishedWindowHandler;
 use super::{
-    InvalidatedViewPlacement, RenderAttemptId, ViewPlacementId, WindowPublicationError,
-    WindowPublicationId,
+    InvalidatedViewPlacement, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
+    WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -51,6 +52,7 @@ pub(super) struct PublicationRecord {
     state: PublicationState,
     created_placements: Vec<ViewPlacementId>,
     pub(super) placements: HashMap<ViewPlacementId, PublishedPlacementProduct>,
+    handlers: Vec<PublishedWindowHandler>,
 }
 
 pub(crate) struct WindowPublicationStore {
@@ -204,6 +206,7 @@ impl WindowPublicationStore {
             state: PublicationState::Draft,
             created_placements: Vec::new(),
             placements: HashMap::new(),
+            handlers: Vec::new(),
         });
         WindowPublicationId::new(self.runtime, slot)
     }
@@ -387,6 +390,7 @@ impl WindowPublicationStore {
         &mut self,
         publication: WindowPublicationId,
         products: Vec<PreparedPlacementProduct>,
+        handlers: Vec<PublishedWindowHandler>,
     ) -> Result<Vec<(ViewPlacementId, Vec<ResourceDependency>)>, WindowPublicationError> {
         let (window, expected_head, state, created_placements) = {
             let record = self.publication(publication)?;
@@ -437,6 +441,12 @@ impl WindowPublicationStore {
                 )
             })
             .collect();
+        debug_assert!(
+            handlers
+                .iter()
+                .all(|handler| record.placements.contains_key(&handler.placement))
+        );
+        record.handlers = handlers;
         record.state = PublicationState::Prepared;
         Ok(resource_dependencies)
     }
@@ -463,7 +473,10 @@ impl WindowPublicationStore {
             .replace(publication)
     }
 
-    pub(super) fn abort(&mut self, publication: WindowPublicationId) -> Option<PublicationRecord> {
+    pub(super) fn abort(
+        &mut self,
+        publication: WindowPublicationId,
+    ) -> Option<(ScopeId, Vec<WindowHandlerBinding>)> {
         if publication.runtime != self.runtime {
             return None;
         }
@@ -478,18 +491,26 @@ impl WindowPublicationStore {
         for placement in &record.created_placements {
             self.remove_placement_record(*placement);
         }
-        Some(record)
+        Some((
+            record.window,
+            record
+                .handlers
+                .into_iter()
+                .map(|handler| handler.binding)
+                .collect(),
+        ))
     }
 
-    pub(super) fn remove_retired(&mut self, publication: WindowPublicationId) {
+    pub(super) fn remove_retired(
+        &mut self,
+        publication: WindowPublicationId,
+    ) -> Option<(ScopeId, Vec<WindowHandlerBinding>)> {
         if publication.runtime != self.runtime {
-            return;
+            return None;
         }
-        let Some(retired) = self.publications.get(publication.slot) else {
-            return;
-        };
+        let retired = self.publications.get(publication.slot)?;
         if self.head(retired.window) == Some(publication) {
-            return;
+            return None;
         }
         let retired = self
             .publications
@@ -505,10 +526,42 @@ impl WindowPublicationStore {
             }
         }
         self.remove_invalidations_for_publication(publication);
+        Some((
+            retired.window,
+            retired
+                .handlers
+                .into_iter()
+                .map(|handler| handler.binding)
+                .collect(),
+        ))
     }
 
     pub(super) fn head(&self, window: ScopeId) -> Option<WindowPublicationId> {
         self.heads.get(&window).copied().flatten()
+    }
+
+    pub(super) fn resolve_current_handler(
+        &self,
+        binding: WindowHandlerBinding,
+        expected_kind: WindowHandlerKindId,
+    ) -> Result<(crate::handler::HandlerId, ScopeId), WindowPublicationError> {
+        let record = self.publication(binding.publication)?;
+        if self.head(record.window) != Some(binding.publication) {
+            return Err(WindowPublicationError::StaleHandlerBinding { binding });
+        }
+        let Some(product) = record.handlers.get(binding.slot as usize) else {
+            return Err(WindowPublicationError::StaleHandlerBinding { binding });
+        };
+        if product.binding != binding || !record.placements.contains_key(&product.placement) {
+            return Err(WindowPublicationError::StaleHandlerBinding { binding });
+        }
+        if binding.kind != expected_kind {
+            return Err(WindowPublicationError::HandlerKindMismatch {
+                expected: expected_kind,
+                actual: binding.kind,
+            });
+        }
+        Ok((binding.handler, record.window))
     }
 
     pub(crate) fn is_current(
@@ -565,7 +618,10 @@ impl WindowPublicationStore {
         }
     }
 
-    pub(super) fn remove_window(&mut self, window: ScopeId) -> Vec<WindowPublicationId> {
+    pub(super) fn remove_window(
+        &mut self,
+        window: ScopeId,
+    ) -> Vec<(WindowPublicationId, Vec<WindowHandlerBinding>)> {
         let publications: Vec<_> = self
             .publications
             .iter()
@@ -583,8 +639,16 @@ impl WindowPublicationStore {
         for placement in placements {
             self.remove_placement_record(placement);
         }
+        let mut removed = Vec::with_capacity(publications.len());
         for publication in &publications {
-            self.publications.remove(publication.slot);
+            let handlers = self
+                .publications
+                .remove(publication.slot)
+                .into_iter()
+                .flat_map(|record| record.handlers)
+                .map(|handler| handler.binding)
+                .collect();
+            removed.push((*publication, handlers));
             self.remove_invalidations_for_publication(*publication);
         }
         self.heads.remove(&window);
@@ -592,7 +656,7 @@ impl WindowPublicationStore {
         if let Some(platform_window) = self.platform_window_by_scope.remove(&window) {
             self.scope_by_platform_window.remove(&platform_window);
         }
-        publications
+        removed
     }
 
     pub(super) fn take_invalidated(&mut self) -> Vec<InvalidatedViewPlacement> {

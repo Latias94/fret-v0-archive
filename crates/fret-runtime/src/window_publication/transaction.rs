@@ -7,7 +7,7 @@ use crate::task::dispose_panic_payload;
 
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
 use super::store::PreparedPlacementProduct;
-use super::{WindowPublicationError, WindowPublicationId, WindowUiAuthority};
+use super::{WindowHandlerBinding, WindowPublicationError, WindowPublicationId, WindowUiAuthority};
 
 /// A detached Window candidate. Dropping it aborts the candidate.
 pub struct WindowPublicationDraft {
@@ -69,6 +69,13 @@ impl WindowPublicationPreparation {
             .as_ref()
             .expect("an active preparation must retain its draft")
             .id
+    }
+
+    pub(super) fn window(&self) -> ScopeId {
+        self.draft
+            .as_ref()
+            .expect("an active preparation must retain its draft")
+            .window
     }
 
     pub(super) fn runtime(&self) -> Result<Rc<RuntimeInner>, WindowPublicationError> {
@@ -176,12 +183,18 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) _authority: &'authority WindowUiAuthority,
     pub(super) id: WindowPublicationId,
     pub(super) attempt_pins: Option<PreparedPinBatch>,
+    pub(super) handler_bindings: Vec<WindowHandlerBinding>,
     pub(super) active: bool,
 }
 
 impl PreparedWindowPublication<'_, '_> {
     pub const fn id(&self) -> WindowPublicationId {
         self.id
+    }
+
+    #[doc(hidden)]
+    pub fn handler_bindings(&self) -> &[WindowHandlerBinding] {
+        &self.handler_bindings
     }
 
     /// Performs the sole visibility operation: one infallible current-head swap.

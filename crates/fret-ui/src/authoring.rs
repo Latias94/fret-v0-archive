@@ -1,12 +1,12 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::panic::Location;
 use std::sync::Arc;
 
 use fret_runtime::entity::{Entity, EntityError, EntityId};
 use fret_runtime::window_publication::{
-    SealedViewRenderAttempt, ViewPlacementId, WindowPublicationDraft, WindowPublicationError,
-    WindowPublicationId,
+    PendingWindowHandler, SealedViewRenderAttempt, ViewPlacementId, WindowPublicationDraft,
+    WindowPublicationError, WindowPublicationId,
 };
 
 use crate::element::{
@@ -16,6 +16,13 @@ use crate::element::{
 };
 use crate::elements::{ElementContext, GlobalElementId};
 use crate::view::{View, ViewCx, ViewRenderCore};
+
+mod handler;
+mod pressable;
+
+pub use handler::Listener;
+pub(crate) use handler::{ACTIVATE_HANDLER_KIND, UiHandlerAdvertisement, UiHandlerKind};
+pub use pressable::{Pressable, pressable};
 
 /// Failure while building or resolving one detached Window UI publication.
 #[derive(Debug, thiserror::Error)]
@@ -41,6 +48,18 @@ pub enum AuthoringError {
     PublicationCapacity,
     #[error("this Window UI runtime has already shut down")]
     UiRuntimeShutdown,
+    #[error("a View listener can only bind while lowering its enclosing View output")]
+    ListenerOutsideView,
+    #[error("a View listener was bound outside the render attempt that created it")]
+    ListenerAttemptMismatch,
+    #[error("element occurrence {element:?} binds the same handler kind more than once")]
+    DuplicateHandlerBinding { element: GlobalElementId },
+    #[error("unable to address another handler in this Window UI publication")]
+    HandlerBindingCapacity,
+    #[error("runtime handler bindings do not match the lowered UI advertisements")]
+    HandlerBindingMismatch,
+    #[error("element occurrence {element:?} has no current activation handler")]
+    MissingActivationHandler { element: GlobalElementId },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +72,8 @@ pub(crate) struct WindowLoweringProduct {
     pub(crate) elements: Vec<AnyElement>,
     pub(crate) placements: HashMap<GlobalElementId, ViewPlacementBinding>,
     pub(crate) attempts: Vec<SealedViewRenderAttempt>,
+    pub(crate) pending_handlers: Vec<PendingWindowHandler>,
+    pub(crate) handler_advertisements: Vec<UiHandlerAdvertisement>,
 }
 
 struct ViewBuildState<'draft> {
@@ -61,6 +82,9 @@ struct ViewBuildState<'draft> {
     candidate_placements: HashMap<GlobalElementId, ViewPlacementBinding>,
     attempts: Vec<SealedViewRenderAttempt>,
     active_cores: Vec<ViewRenderCore>,
+    pending_handlers: Vec<PendingWindowHandler>,
+    handler_advertisements: Vec<UiHandlerAdvertisement>,
+    handler_keys: HashSet<(GlobalElementId, UiHandlerKind)>,
     error: Option<AuthoringError>,
 }
 
@@ -75,6 +99,9 @@ impl<'draft> ViewBuildState<'draft> {
             candidate_placements: HashMap::new(),
             attempts: Vec::new(),
             active_cores: Vec::new(),
+            pending_handlers: Vec::new(),
+            handler_advertisements: Vec::new(),
+            handler_keys: HashSet::new(),
             error: None,
         }
     }
@@ -188,6 +215,47 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
     pub fn element(&mut self, kind: ElementKind, children: Vec<AnyElement>) -> AnyElement {
         let id = self.current_id();
         self.elements.new_any_element(id, kind, children)
+    }
+
+    pub(crate) fn bind_activate_listener(
+        &mut self,
+        listener: Listener<crate::action::ActivateReason, ()>,
+    ) -> bool {
+        let Some(attempt) = self
+            .build
+            .active_cores
+            .last()
+            .map(ViewRenderCore::attempt_id)
+        else {
+            self.build.fail(AuthoringError::ListenerOutsideView);
+            return false;
+        };
+        if listener.attempt_id() != attempt {
+            self.build.fail(AuthoringError::ListenerAttemptMismatch);
+            return false;
+        }
+        let element = self.current_id();
+        if !self
+            .build
+            .handler_keys
+            .insert((element, UiHandlerKind::Activate))
+        {
+            self.build
+                .fail(AuthoringError::DuplicateHandlerBinding { element });
+            return false;
+        }
+        if u32::try_from(self.build.pending_handlers.len()).is_err() {
+            self.build.fail(AuthoringError::HandlerBindingCapacity);
+            return false;
+        }
+        self.build.pending_handlers.push(listener.bind_activate());
+        self.build
+            .handler_advertisements
+            .push(UiHandlerAdvertisement {
+                element,
+                kind: UiHandlerKind::Activate,
+            });
+        true
     }
 
     pub(crate) fn lower_current<T>(&mut self, value: T, elements: &mut Vec<AnyElement>)
@@ -639,6 +707,8 @@ where
         elements: lowered,
         placements: build.candidate_placements,
         attempts: build.attempts,
+        pending_handlers: build.pending_handlers,
+        handler_advertisements: build.handler_advertisements,
     })
 }
 

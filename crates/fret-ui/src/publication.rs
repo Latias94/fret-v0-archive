@@ -5,10 +5,14 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use fret_core::{AppWindowId, NodeId, Rect};
 use fret_runtime::Application;
 use fret_runtime::window_publication::{
-    WindowPublicationError, WindowPublicationId, WindowUiAuthority,
+    WindowHandlerBinding, WindowPublicationError, WindowPublicationId, WindowUiAuthority,
 };
 
-use crate::authoring::{AuthoringError, IntoElement, ViewPlacementBinding, lower_window_root_at};
+use crate::action::ActivateReason;
+use crate::authoring::{
+    ACTIVATE_HANDLER_KIND, AuthoringError, IntoElement, UiHandlerAdvertisement, UiHandlerKind,
+    ViewPlacementBinding, WindowLoweringProduct, lower_window_root_at,
+};
 use crate::declarative::frame::{ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::{Theme, UiTree};
@@ -20,6 +24,7 @@ struct WindowUiPublication {
     tree: UiTree,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    handlers: HashMap<(crate::GlobalElementId, UiHandlerKind), WindowHandlerBinding>,
     _frame: WindowFrame,
     _element_state: WindowElementState,
     _scroll_bindings: Vec<ScrollHandleBinding>,
@@ -142,6 +147,13 @@ impl WindowUiRuntime {
             lower_window_root_at(root, &mut elements, &draft, current_placements)?
         };
 
+        let WindowLoweringProduct {
+            elements: lowered_elements,
+            placements,
+            attempts,
+            pending_handlers,
+            handler_advertisements,
+        } = lowered;
         let mut tree = UiTree::new();
         let mut frame = WindowFrame::default();
         let (mounted_root, scroll_bindings) = crate::declarative::mount_detached_root(
@@ -152,27 +164,41 @@ impl WindowUiRuntime {
             frame_id,
             &mut element_state,
             &mut frame,
-            lowered.elements,
+            lowered_elements,
             &theme,
         )
         .map_err(|error| AuthoringError::DuplicateElementId {
             element: error.element,
         })?;
+        self.publications
+            .try_reserve(1)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let mut handlers = HashMap::new();
+        handlers
+            .try_reserve(handler_advertisements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let runtime = app.prepare_window_publication_with_handlers(
+            authority,
+            draft,
+            attempts,
+            pending_handlers,
+        )?;
+        seal_handler_bindings(
+            &mut handlers,
+            handler_advertisements,
+            runtime.handler_bindings(),
+        )?;
         let product = WindowUiPublication {
             id: publication,
             window_scope,
             tree,
             root: mounted_root,
-            placements: lowered.placements,
+            placements,
+            handlers,
             _frame: frame,
             _element_state: element_state,
             _scroll_bindings: scroll_bindings,
         };
-
-        self.publications
-            .try_reserve(1)
-            .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let runtime = app.prepare_window_publication(authority, draft, lowered.attempts)?;
         let replaced = self.publications.insert(publication, product);
         debug_assert!(
             replaced.is_none(),
@@ -198,6 +224,41 @@ impl WindowUiRuntime {
             authority.request_retirement_restart(app, window_scope, retired)?;
         }
         Ok(publication)
+    }
+
+    /// Invoke the activation advertised by one element in the current Window publication.
+    #[doc(hidden)]
+    pub fn invoke_activate(
+        &self,
+        app: &mut Application,
+        window: AppWindowId,
+        element: crate::GlobalElementId,
+        reason: ActivateReason,
+    ) -> Result<(), AuthoringError> {
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        authority.validate(app)?;
+        let window_scope = app.window_scope_for_platform_window(window)?;
+        let publication = app
+            .window_publication_head(window_scope)?
+            .ok_or(AuthoringError::MissingActivationHandler { element })?;
+        let product = self
+            .publications
+            .get(&publication)
+            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+        let binding = product
+            .handlers
+            .get(&(element, UiHandlerKind::Activate))
+            .copied()
+            .ok_or(AuthoringError::MissingActivationHandler { element })?;
+        app.invoke_window_typed_handler::<ActivateReason, ()>(
+            binding,
+            ACTIVATE_HANDLER_KIND,
+            reason,
+        )?;
+        Ok(())
     }
 
     pub fn current_snapshot(
@@ -339,6 +400,7 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
         tree,
         root: _,
         placements,
+        handlers,
         _frame,
         _element_state,
         _scroll_bindings,
@@ -346,10 +408,34 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
     drop_ui_publication_field(placements, &mut panicked);
+    drop_ui_publication_field(handlers, &mut panicked);
     drop_ui_publication_field(_frame, &mut panicked);
     drop_ui_publication_field(_element_state, &mut panicked);
     drop_ui_publication_field(_scroll_bindings, &mut panicked);
     panicked
+}
+
+fn seal_handler_bindings(
+    output: &mut HashMap<(crate::GlobalElementId, UiHandlerKind), WindowHandlerBinding>,
+    advertisements: Vec<UiHandlerAdvertisement>,
+    bindings: &[WindowHandlerBinding],
+) -> Result<(), AuthoringError> {
+    if advertisements.len() != bindings.len() {
+        return Err(AuthoringError::HandlerBindingMismatch);
+    }
+    for (advertisement, binding) in advertisements.into_iter().zip(bindings.iter().copied()) {
+        let expected_kind = match advertisement.kind {
+            UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
+        };
+        if binding.kind() != expected_kind {
+            return Err(AuthoringError::HandlerBindingMismatch);
+        }
+        let replaced = output.insert((advertisement.element, advertisement.kind), binding);
+        if replaced.is_some() {
+            return Err(AuthoringError::HandlerBindingMismatch);
+        }
+    }
+    Ok(())
 }
 
 fn drop_ui_publication_field<T>(value: T, panicked: &mut bool) {

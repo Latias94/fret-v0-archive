@@ -51,6 +51,10 @@ pub enum RuntimeRestartReason {
         window: ScopeId,
         publication: WindowPublicationId,
     },
+    UiPublicationHandlerCleanupPanicked {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
     UiWindowShutdownPanicked {
         window: ScopeId,
     },

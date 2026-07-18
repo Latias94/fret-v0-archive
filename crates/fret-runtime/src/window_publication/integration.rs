@@ -1,19 +1,23 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use fret_core::AppWindowId;
 
 use crate::application::{Application, RuntimeInner};
+use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
+use crate::handler::HandlerError;
 use crate::resource::{ScopeError, ScopeId, ScopeKind};
 
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{WindowUiAuthority, WindowUiAuthorityLease};
+use super::handler_binding::PendingWindowHandler;
 use super::transaction::{
     PreparedWindowPublication, WindowPublicationDraft, WindowPublicationPreparation,
 };
 use super::{
-    InvalidatedViewPlacement, ViewPlacementId, WindowPublicationError, WindowPublicationId,
+    InvalidatedViewPlacement, ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId,
+    WindowPublicationError, WindowPublicationId,
 };
 
 impl Application {
@@ -200,6 +204,17 @@ impl Application {
         draft: WindowPublicationDraft,
         attempts: Vec<SealedViewRenderAttempt>,
     ) -> Result<PreparedWindowPublication<'app, 'authority>, WindowPublicationError> {
+        self.prepare_window_publication_with_handlers(authority, draft, attempts, Vec::new())
+    }
+
+    #[doc(hidden)]
+    pub fn prepare_window_publication_with_handlers<'app, 'authority>(
+        &'app mut self,
+        authority: &'authority WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        pending_handlers: Vec<PendingWindowHandler>,
+    ) -> Result<PreparedWindowPublication<'app, 'authority>, WindowPublicationError> {
         let mut preparation = WindowPublicationPreparation::new(draft, attempts);
         self.require_user_dispatch_open()?;
         authority.validate(self)?;
@@ -211,6 +226,7 @@ impl Application {
         }
 
         let mut seen = HashSet::with_capacity(preparation.attempts().len());
+        let mut attempt_owners = HashMap::with_capacity(preparation.attempts().len());
         for attempt in preparation.attempts() {
             self.runtime()
                 .window_publications
@@ -221,6 +237,7 @@ impl Application {
                     placement: attempt.id.placement,
                 });
             }
+            attempt_owners.insert(attempt.id, attempt.owner);
             if self.runtime().entity_revision(attempt.owner)? != attempt.owner_revision {
                 return Err(WindowPublicationError::EntityRevisionChanged {
                     entity: attempt.owner,
@@ -267,12 +284,27 @@ impl Application {
             }
         }
 
+        for handler in &pending_handlers {
+            handler.validate_for(&runtime, preparation.id(), &attempt_owners)?;
+        }
+
         let products = preparation.build_products();
+        let handler_batch = runtime.install_window_handlers(
+            preparation.window(),
+            preparation.id(),
+            pending_handlers,
+        )?;
+        let handler_bindings = handler_batch.bindings();
         let resource_dependencies = self
             .runtime()
             .window_publications
             .borrow_mut()
-            .mark_prepared(preparation.id(), products)?;
+            .mark_prepared(
+                preparation.id(),
+                products,
+                handler_batch.products().to_vec(),
+            )?;
+        handler_batch.disarm();
         {
             let mut graph = self.runtime().resource_dependencies.borrow_mut();
             for (placement, dependencies) in resource_dependencies {
@@ -286,6 +318,7 @@ impl Application {
             _authority: authority,
             id,
             attempt_pins: Some(attempt_pins),
+            handler_bindings,
             active: true,
         })
     }
@@ -304,6 +337,39 @@ impl Application {
             .into());
         }
         Ok(self.runtime().window_publications.borrow().head(window))
+    }
+
+    /// Invoke one handler only when its immutable binding belongs to the current Window head.
+    #[doc(hidden)]
+    pub fn invoke_window_typed_handler<P: 'static, R: 'static>(
+        &mut self,
+        binding: WindowHandlerBinding,
+        expected_kind: WindowHandlerKindId,
+        payload: P,
+    ) -> Result<R, WindowPublicationError> {
+        self.require_user_dispatch_open()?;
+        let (handler, scope) = self
+            .runtime()
+            .window_publications
+            .borrow()
+            .resolve_current_handler(binding, expected_kind)?;
+        let route = {
+            let handlers = self.runtime().handlers.borrow();
+            let (origin, metadata) =
+                handlers
+                    .resolve(handler.slot)
+                    .map_err(|error| match error {
+                        TakeCodeError::Stale => HandlerError::Stale { handler },
+                        TakeCodeError::Busy => HandlerError::Busy,
+                    })?;
+            if origin != handler.origin() {
+                return Err(HandlerError::Stale { handler }.into());
+            }
+            metadata.require_window_binding(binding)?;
+            metadata.route()
+        };
+        self.invoke_window_typed_handler_admitted(handler, route, scope, binding, payload)
+            .map_err(WindowPublicationError::from)
     }
 
     #[doc(hidden)]
@@ -342,10 +408,15 @@ impl RuntimeInner {
 
     pub(super) fn abort_window_publication(&self, publication: WindowPublicationId) {
         let aborted = self.window_publications.borrow_mut().abort(publication);
-        if aborted.is_some() {
+        if let Some((window, bindings)) = aborted {
             self.resource_dependencies
                 .borrow_mut()
                 .remove_publication(publication);
+            self.cleanup_window_handlers(
+                window,
+                publication,
+                bindings.into_iter().map(WindowHandlerBinding::handler_id),
+            );
         }
     }
 
@@ -367,9 +438,17 @@ impl RuntimeInner {
             self.resource_dependencies
                 .borrow_mut()
                 .remove_publication(retired);
-            self.window_publications
+            if let Some((window, bindings)) = self
+                .window_publications
                 .borrow_mut()
-                .remove_retired(retired);
+                .remove_retired(retired)
+            {
+                self.cleanup_window_handlers(
+                    window,
+                    retired,
+                    bindings.into_iter().map(WindowHandlerBinding::handler_id),
+                );
+            }
         }
     }
 
@@ -385,9 +464,18 @@ impl RuntimeInner {
 
     pub(crate) fn close_window_publication_state(&self, window: ScopeId) {
         let publications = self.window_publications.borrow_mut().remove_window(window);
-        let mut dependencies = self.resource_dependencies.borrow_mut();
-        for publication in publications {
-            dependencies.remove_publication(publication);
+        {
+            let mut dependencies = self.resource_dependencies.borrow_mut();
+            for (publication, _) in &publications {
+                dependencies.remove_publication(*publication);
+            }
+        }
+        for (publication, bindings) in publications {
+            self.cleanup_window_handlers(
+                window,
+                publication,
+                bindings.into_iter().map(WindowHandlerBinding::handler_id),
+            );
         }
     }
 }

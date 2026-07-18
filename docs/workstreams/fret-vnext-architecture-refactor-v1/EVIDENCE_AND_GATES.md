@@ -734,21 +734,24 @@ unbound working tree.
 ## U8 evidence (partial checkpoint 2026-07-18)
 
 U8 remains open. This checkpoint establishes the production authoring spine and the first atomic
-Window publication owner without claiming the listener, epoch-rebuild, complete retained-product,
-or final consumer/facade contracts assigned to the rest of U8 and U9.
+Window publication owner plus its first owner-bound listener path without claiming complete event
+ingress, epoch rebuild, complete retained products, or final consumer/facade contracts assigned to
+the rest of U8 and U9.
 
 ### Observed verification
 
 | Command | Result | Evidence |
 | --- | --- | --- |
 | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 37/37 | `crates/fret-runtime/tests/view_publication.rs` |
-| `cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication` | Pass: 1,272/1,272 across six binaries | `crates/fret-ui/src/`, `crates/fret-ui/tests/` |
+| `cargo nextest run -p fret-runtime --test window_handler_publication` | Pass: 10/10 | `crates/fret-runtime/tests/window_handler_publication.rs` |
+| `cargo nextest run -p fret-ui --test view_listener_publication` | Pass: 1/1 | `crates/fret-ui/tests/view_listener_publication.rs` |
+| `cargo nextest run -p fret-ui` | Pass: 1,276/1,276 across ten binaries | `crates/fret-ui/src/`, `crates/fret-ui/tests/` |
 | `python3 tools/test_vnext_authoring.py` | Pass: 7/7 production-backed downstream cases | `tools/fixtures/vnext-authoring/` |
 | `python3 tools/test_vnext_facade_authoring.py` | Pass: facade-only downstream composition | `tools/fixtures/vnext-facade-authoring/` |
 | `python3 tools/test_vnext_ci_wiring.py` | Pass: 15/15 | `.github/workflows/consistency-checks.yml`, `tools/pre_release.py` |
-| `cargo nextest run --workspace --no-fail-fast` | Pass: 12,032/12,032; four policy-declared tests skipped | Workspace |
+| `cargo nextest run --workspace --no-fail-fast` | Pass: 12,043/12,043; four policy-declared tests skipped | Workspace |
 | `cargo clippy --workspace --all-targets -- -D warnings` | Pass | Workspace |
-| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U8 production module enters the workspace top 30; the largest U8 owner is `window_publication.rs` at 1,869 lines | `crates/fret-runtime/src/window_publication.rs` |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed: no U8 production module enters the workspace top 30; the runtime publication facade is 109 lines and its largest private implementation module is 748 lines | `crates/fret-runtime/src/window_publication.rs`, `crates/fret-runtime/src/window_publication/store.rs` |
 | `python3 -m unittest tools.test_legacy_surface_policy -v` | Pass: 77/77 | Active v3 checkpoint generation, immutable-baseline validation, monotonic allowance shrink, and exact replacement diagnostics |
 | `python3 -m unittest tools.test_check_surface_policy -v` | Pass: 131/131 | Full surface-policy orchestration and v3 activation/transition coverage |
 | `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` | Pass: idempotent `unchanged` after shrinking 22 rows and 30 callsites (`38,111 -> 38,081`) | `tools/vnext/legacy_surface_v3_allowance.toml`; U7 checkpoint commit and every baseline field remain unchanged |
@@ -764,7 +767,7 @@ or final consumer/facade contracts assigned to the rest of U8 and U9.
 | 2. Advanced IntoElement lane and overlap rejection | Green | The same fixture compiles a direct advanced element and rejects an intentional dual-lane implementation with E0119. The supported `ElementOutput` sink admits one root from an advanced element; only explicit Fragment lowering can open multi-root output. |
 | 3. Explicit keyed Fragment roots | Green | Tuple/multiple-root output fails to compile; explicit Fragment publishes every keyed root. Duplicate keyed leaf and RenderOnce output fail before detached mount mutation and leave the old runtime head/UI product unchanged. |
 | 4. ComponentCx capability matrix | Green | Compile-fail cases reject Entity reads, application mutation, persistent local state, Task/Subscription creation, Extension mutation, renderer/platform access, raw ElementContext access, deref, and mutable escape hatches. |
-| 5. ViewCx listener and scoped UpdateCx | Open | No inactive owner/epoch HandlerId reservation, publication membership segment, membership-gated invocation, or Window-scoped `UpdateCx<V>` listener path exists yet. A temporary raw callback path is explicitly rejected. |
+| 5. ViewCx listener and scoped UpdateCx | Green for the typed activation bridge | `ViewCx::listener` creates a move-only pending owner/epoch carrier; typed Pressable lowering installs it into an inactive segment, retains only a sealed binding advertisement, activates it through immutable current-publication membership, derives Window scope internally, and opens one checked `UpdateCx<V>`. Compile-fail cases reject broader Application/scope authority, borrow escape, Clone, and Send. Pointer, keyboard, accessibility, and specialized-context migration remains U9 work rather than a second raw callback path. |
 | 6. Parent/two-child tear-out journey | Partial | Runtime substrate proves one parent and two child Entities, cross-Window identity, Window Resource re-resolution, exact source retirement, weak release, and final strong-owner drop. A UI-level composed journey remains required. |
 | 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains scenario 8 work. |
 | 8. Window move, Subscription migration, epoch rebuild | Open | Entity identity and Window Resource rebinding are proven, but Window-scoped Subscription cancellation/recreation and typed Entity rebuild from explicit code-free state are not implemented. |
@@ -773,14 +776,18 @@ or final consumer/facade contracts assigned to the rest of U8 and U9.
 ### Publication and shutdown contracts
 
 - `fret-runtime` owns generational placements, attempts, one Window head, exact Entity/Resource
-  dependencies, shared render-pin batches, stale-coordinate filtering, tombstoned last-owner
-  release, and panic-isolated abort/retirement.
+  dependencies, inactive handler batches, immutable handler membership, shared render-pin batches,
+  stale-coordinate filtering, tombstoned last-owner release, and panic-isolated abort/retirement.
 - Prepare remains type-state serialized by the UI authority and mutable Application borrow. It
   rejects foreign authority, duplicate placement attempts, self-dependency, changed Entity or
   Resource revisions, changed scope resolution, and stale publications before head mutation.
 - `WindowUiRuntime` builds detached tree/frame/element-state/scroll products, inserts the UI
-  product before the single runtime publish, and retires both sides together. It lives under the
-  explicit `fret_ui::publication` integration path rather than the ordinary authoring root.
+  product and code-free activation binding map before the single runtime publish, and retires both
+  sides together. It lives under the explicit `fret_ui::publication` integration path rather than
+  the ordinary authoring root.
+- Window handler invocation accepts no caller-selected `ScopeId`; it resolves current publication
+  membership, binding kind, runtime registry metadata, and Window scope before constructing the
+  fixed-scope update context. Generic direct handler APIs reject publication-owned entries.
 - Single- and multi-Window shutdown use the same stable preflight and structural close transaction,
   isolate Resource and UI-product destructor panics, preserve the first restart reason, and finish
   cleaning every selected Window. Normal publication APIs remain rejected after restart fencing
@@ -788,8 +795,8 @@ or final consumer/facade contracts assigned to the rest of U8 and U9.
 - This is not U9 completion. A narrow source gate proves only that the direct
   `WindowUiPublication` field declaration contains no callback spellings or component carriers. It
   does not recursively classify tree/frame/state field types. The exhaustive carrier census,
-  HandlerId replacement, cache membership products, interaction snapshot, and scan-free proof
-  remain owned by U9.
+  replacement of every remaining retained callback with HandlerId metadata, cache membership
+  products, interaction snapshot, and scan-free proof remain owned by U9.
 
 ### Debt deletion and retained evidence
 
@@ -810,15 +817,17 @@ or final consumer/facade contracts assigned to the rest of U8 and U9.
 
 ### Residual architecture work
 
-- Before listener staging grows `window_publication.rs`, preserve its single external module but
-  split private implementation by types, transaction, store, and Application integration. The
-  current sealed/doc-hidden sibling-crate contract is an advanced integration seam, not a public
+- Completed the publication module split before listener staging: `window_publication.rs` remains a
+  109-line external facade while private attempt, authority, contract, handler-binding,
+  transaction, store, and Application-integration modules own the implementation. The
+  sealed/doc-hidden sibling-crate contract is an advanced integration seam, not a public
   compatibility promise.
 - Define render failure ergonomics before broad consumer migration; ordinary View/Component
   resource reads should not force authors to unwrap framework-fatal errors that their render trait
   cannot return.
-- Complete handler membership and Window-scoped Subscription semantics atomically with the
-  publication transaction; do not add a GPUI-style retained raw callback as an intermediate API.
+- Extend the same publication transaction to Window-scoped Subscription semantics and the complete
+  event/context products; do not add a GPUI-style retained raw callback or parallel live-handler
+  path as an intermediate API.
 - Complete the UI-level tear-out journey, structural epoch rebuild, final facade deletion, and R29
   author scorecard before checking U8 complete.
 
@@ -830,5 +839,8 @@ The review found and fixed single-Window panic divergence, per-node lowering all
 advanced implementation types, an over-broad ComponentCx Entity capability, a missing facade error
 type, two test-only public inspection methods, untested Entity freshness branches, and stale host
 wiring/code-free claims. Advanced zero/multiple-output rejection and nested duplicate-ID traversal
-now have public-path regressions. Actual UI-product field panic injection remains a test gap; U9
-still owns recursive retention proof rather than extending the U8 lexical guard.
+now have public-path regressions. The listener slice also replaced quadratic handler-to-attempt
+validation with one indexed pass, made duplicate/kind advertisement sealing fail closed, and fixed
+the final uninstalled listener carrier so it reaps a newly unblocked owner while isolating Entity
+destructor panics. Actual UI-product field panic injection remains a test gap; U9 still owns
+recursive retention proof rather than extending the U8 lexical guard.

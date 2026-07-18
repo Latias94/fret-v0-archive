@@ -1,11 +1,15 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
 
-use fret_runtime::entity::Entity;
+use fret_runtime::entity::{Entity, UpdateCx};
 use fret_runtime::resource::Resource;
-use fret_runtime::window_publication::{SealedViewRenderAttempt, ViewRenderAttempt};
+use fret_runtime::window_publication::{
+    RenderAttemptId, SealedViewRenderAttempt, ViewRenderAttempt,
+};
 
-use crate::authoring::{AuthoringError, Element, ElementLoweringCx, ElementOutput, IntoElement};
+use crate::authoring::{
+    AuthoringError, Element, ElementLoweringCx, ElementOutput, IntoElement, Listener,
+};
 
 /// Immutable render contract for state owned by an `Entity<V>`.
 pub trait View: 'static {
@@ -23,6 +27,17 @@ impl ViewRenderCore {
 
     pub(crate) fn seal(self) -> SealedViewRenderAttempt {
         self.attempt.seal()
+    }
+
+    pub(crate) fn attempt_id(&self) -> RenderAttemptId {
+        self.attempt.id()
+    }
+
+    pub(crate) fn listener<V: 'static, P: 'static, R: 'static>(
+        &self,
+        listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
+    ) -> Listener<P, R> {
+        Listener::new(self.attempt.listener(listener))
     }
 
     pub(crate) fn read_entity<T: 'static, R>(
@@ -99,6 +114,15 @@ impl<V: ?Sized> ViewCx<V> {
         read: impl FnOnce(&T) -> R,
     ) -> Result<Option<R>, AuthoringError> {
         self.core.read_optional_resource(resource, read)
+    }
+}
+
+impl<V: 'static> ViewCx<V> {
+    pub fn listener<P: 'static, R: 'static>(
+        &mut self,
+        listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
+    ) -> Listener<P, R> {
+        self.core.listener(listener)
     }
 }
 

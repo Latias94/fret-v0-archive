@@ -53,10 +53,11 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
 - U8 has a partial checkpoint: the production View/RenderOnce/IntoElement language, allocation-free
   constrained output sinking, a supported advanced parent namespace, Resource-only ComponentCx,
   direct Entity child lowering, explicit Fragment roots, placement-local observations, one runtime
-  Window head, detached UI publication, exact current-head invalidation, and shared panic-isolated
+  Window head, detached UI publication, exact current-head invalidation, owner-bound listener
+  lowering, inactive handler installation, immutable membership, and shared panic-isolated
   single-/multi-Window retirement are live behind production-backed downstream gates.
-- U8 remains open. `ViewCx::listener`, inactive handler membership, Window-scoped Subscription
-  migration, structural epoch rebuild, complete publication products, final facade/consumer
-  migration, and the R29 author-journey scorecard are not complete. U9 still owns the exhaustive
-  code-free retained-product and scan-free proof; later units still own renderers, hosts, and the
-  live-code coordinator.
+- U8 remains open. Complete production event ingress, Window-scoped Subscription migration,
+  structural epoch rebuild, complete publication products, final facade/consumer migration, and
+  the R29 author-journey scorecard are not complete. U9 still owns the exhaustive code-free
+  retained-product and scan-free proof; later units still own renderers, hosts, and the live-code
+  coordinator.

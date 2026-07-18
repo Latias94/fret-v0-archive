@@ -7,6 +7,7 @@ use crate::owner::{CodeOrigin, OwnerError};
 use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
 use crate::stable_id::define_stable_id;
+use crate::window_publication::{WindowHandlerBinding, WindowPublicationId};
 use crate::{ClipboardToken, ShareSheetToken, TimerToken};
 
 pub(crate) type HandlerRegistry = CodeRegistry<HandlerFn, HandlerMetadata>;
@@ -132,6 +133,8 @@ pub enum HandlerError {
     ResponseTypeMismatch { protocol: HandlerProtocolId },
     #[error("Extension-owned handlers are controlled by their Extension activation capability")]
     ExtensionCapabilityRequired,
+    #[error("Window publication handlers require current-publication dispatch authority")]
+    WindowPublicationCapabilityRequired,
     #[error(transparent)]
     Owner(#[from] OwnerError),
 }
@@ -331,6 +334,16 @@ pub(crate) struct HandlerMetadata {
     route: HandlerRoute,
     payload_type: TypeId,
     response_type: TypeId,
+    reachability: HandlerReachability,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HandlerReachability {
+    Direct,
+    WindowPublication {
+        publication: WindowPublicationId,
+        slot: u32,
+    },
 }
 
 impl HandlerMetadata {
@@ -339,11 +352,52 @@ impl HandlerMetadata {
             route,
             payload_type: TypeId::of::<P>(),
             response_type: TypeId::of::<R>(),
+            reachability: HandlerReachability::Direct,
+        }
+    }
+
+    pub(crate) fn new_window_erased(
+        route: HandlerRoute,
+        publication: WindowPublicationId,
+        slot: u32,
+        payload_type: TypeId,
+        response_type: TypeId,
+    ) -> Self {
+        Self {
+            route,
+            payload_type,
+            response_type,
+            reachability: HandlerReachability::WindowPublication { publication, slot },
         }
     }
 
     pub(crate) fn route(self) -> HandlerRoute {
         self.route
+    }
+
+    pub(crate) fn require_direct(self) -> Result<(), HandlerError> {
+        match self.reachability {
+            HandlerReachability::Direct => Ok(()),
+            HandlerReachability::WindowPublication { .. } => {
+                Err(HandlerError::WindowPublicationCapabilityRequired)
+            }
+        }
+    }
+
+    pub(crate) fn require_window_binding(
+        self,
+        binding: WindowHandlerBinding,
+    ) -> Result<(), HandlerError> {
+        match self.reachability {
+            HandlerReachability::WindowPublication { publication, slot }
+                if publication == binding.publication_id() && slot == binding.slot() =>
+            {
+                Ok(())
+            }
+            HandlerReachability::Direct | HandlerReachability::WindowPublication { .. } => {
+                Err(HandlerError::WindowPublicationCapabilityRequired)
+            }
+        }
     }
 
     pub(crate) fn validate_signature<P: 'static, R: 'static>(self) -> Result<(), HandlerError> {

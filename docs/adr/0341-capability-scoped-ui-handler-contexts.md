@@ -295,10 +295,11 @@ The registry entry and invocation protocol must support:
 - busy/reentrant rejection without invoking a second mutable callback;
 - destruction of the invocation payload and output before the dispatch lease closes.
 
-The current `HandlerFn = FnMut(&mut HandlerCx)` shape is not the final UI contract because it cannot
-prove event signature or carry a typed result. The replacement may use sealed invocation variants
-or an epoch-local erased registry implementation, but any erasure is a frame-local code carrier and
-cannot enter a retained product.
+The legacy direct-handler shape is not the final UI contract. The U8 Window-publication listener
+path now erases a typed `P -> R` callback behind a checked `HandlerInvocation`, validates protocol
+and payload/result types, and keeps that erasure in the counted runtime registry. It still lacks the
+semantic request accumulator and the specialized action contexts required by this ADR. Any erasure
+remains a frame-local or registry-owned code carrier and cannot enter a retained product.
 
 A typed application action value is owned by one synchronous invocation. It is delivered directly
 to its validated HandlerId and destroyed before return. The current pending payload store using
@@ -381,10 +382,12 @@ The completed slice must:
 
 There is no supported mixed mode and no published compatibility crate.
 
-The U8 transition now includes a runtime Window publication head, placement render attempts, and
-publication-scoped Resource dependency membership. It still has no inactive UI handler segment or
-immutable handler membership product. Normative references to handler reachability in this ADR
-remain target requirements, not current implementation evidence.
+The U8 transition now includes a runtime Window publication head, placement render attempts,
+publication-scoped Resource dependency membership, pending owner-bound listener lowering, an
+inactive UI handler segment, immutable handler membership, and one typed activation bridge. These
+mechanisms are current implementation evidence for handler reachability, but they do not migrate
+the legacy pointer/keyboard/accessibility paths or prove the complete code-free retained-product
+contract.
 
 The vNext plan deliberately orders U7 before U9, so one narrow unpublished transition is allowed
 between those units. During that transition, concrete contexts and the direct
@@ -397,8 +400,9 @@ following remain true:
   replacement catch-all host trait is retained to make the two generations interoperable;
 - every remaining retained callback is explicit U9 replacement evidence, the old-surface ledger
   shrinks monotonically, and no new callback-bearing retained product is introduced;
-- this ADR remains `Not implemented` until listener lowering, inactive publication membership,
-  retained `HandlerId` conversion, and typed-payload deletion land together;
+- this ADR remains `Not implemented` until every retained callback path uses publication-gated
+  `HandlerId` metadata, specialized contexts and semantic results are complete, Model state is
+  removed, and pending typed-payload storage is deleted;
 - U9 removes the transition before any supported vNext release or cold-author preflight.
 
 This exception changes commit sequencing, not the target contract. It is not a supported mixed

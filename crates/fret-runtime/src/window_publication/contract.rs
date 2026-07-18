@@ -1,8 +1,10 @@
 use fret_core::AppWindowId;
 
 use crate::entity::{EntityError, EntityId};
+use crate::handler::{HandlerError, HandlerId};
 use crate::owner::RuntimeId;
 use crate::resource::{ResourceError, ScopeError, ScopeId};
+use crate::stable_id::define_stable_id;
 
 slotmap::new_key_type! {
     pub(super) struct ViewPlacementSlot;
@@ -32,6 +34,44 @@ pub struct WindowPublicationId {
 impl WindowPublicationId {
     pub(super) const fn new(runtime: RuntimeId, slot: WindowPublicationSlot) -> Self {
         Self { runtime, slot }
+    }
+}
+
+define_stable_id!(
+    /// Stable, code-free identity for one advertised Window handler kind.
+    pub struct WindowHandlerKindId,
+    "Window handler kind ID"
+);
+
+/// One sealed handler binding owned by a Window publication.
+///
+/// The fields stay private so retained UI products may carry the binding without being able to
+/// forge another publication, registry slot, or advertised kind.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WindowHandlerBinding {
+    pub(super) publication: WindowPublicationId,
+    pub(super) handler: HandlerId,
+    pub(super) slot: u32,
+    pub(super) kind: WindowHandlerKindId,
+}
+
+impl WindowHandlerBinding {
+    pub const fn publication_id(self) -> WindowPublicationId {
+        self.publication
+    }
+
+    #[doc(hidden)]
+    pub const fn handler_id(self) -> HandlerId {
+        self.handler
+    }
+
+    pub const fn kind(self) -> WindowHandlerKindId {
+        self.kind
+    }
+
+    pub(crate) const fn slot(self) -> u32 {
+        self.slot
     }
 }
 
@@ -86,6 +126,8 @@ pub enum WindowPublicationError {
     Entity(#[from] EntityError),
     #[error(transparent)]
     Resource(#[from] ResourceError),
+    #[error(transparent)]
+    Handler(#[from] HandlerError),
     #[error("placement {placement:?} belongs to another application")]
     ForeignPlacement { placement: ViewPlacementId },
     #[error("placement {placement:?} is stale")]
@@ -113,6 +155,19 @@ pub enum WindowPublicationError {
     PlacementWindowMismatch { placement: ViewPlacementId },
     #[error("attempt {attempt:?} belongs to a different publication")]
     AttemptPublicationMismatch { attempt: RenderAttemptId },
+    #[error("pending handler for attempt {attempt:?} belongs to a different publication")]
+    PendingHandlerPublicationMismatch { attempt: RenderAttemptId },
+    #[error("pending handler for attempt {attempt:?} does not match its rendered Entity owner")]
+    PendingHandlerOwnerMismatch { attempt: RenderAttemptId },
+    #[error("unable to address another handler in publication {publication:?}")]
+    HandlerBindingCapacity { publication: WindowPublicationId },
+    #[error("Window handler binding {binding:?} is stale or not in the current publication")]
+    StaleHandlerBinding { binding: WindowHandlerBinding },
+    #[error("Window handler kind mismatch: expected {expected}, got {actual}")]
+    HandlerKindMismatch {
+        expected: WindowHandlerKindId,
+        actual: WindowHandlerKindId,
+    },
     #[error("placement {placement:?} appears more than once in one publication")]
     DuplicatePlacement { placement: ViewPlacementId },
     #[error("attempt {attempt:?} was superseded by a newer attempt")]

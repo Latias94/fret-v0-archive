@@ -1,6 +1,7 @@
 mod attempt;
 mod authority;
 mod contract;
+mod handler_binding;
 mod integration;
 mod store;
 mod transaction;
@@ -8,9 +9,11 @@ mod transaction;
 pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 pub use authority::WindowUiAuthority;
 pub use contract::{
-    InvalidatedViewPlacement, RenderAttemptId, ViewPlacementId, WindowPublicationError,
-    WindowPublicationId,
+    InvalidatedViewPlacement, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
+    WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
 };
+#[doc(hidden)]
+pub use handler_binding::{PendingEntityHandler, PendingWindowHandler};
 pub use transaction::{PreparedWindowPublication, WindowPublicationDraft, WindowPublicationSwap};
 
 pub(crate) use store::WindowPublicationStore;

@@ -695,6 +695,7 @@ impl Application {
                 handler: old_handler,
             });
         }
+        old_metadata.require_direct()?;
         Self::validate_handler_route(old_metadata.route(), route)?;
         old_metadata.validate_signature::<P, R>()?;
 
@@ -800,6 +801,34 @@ impl Application {
         scope: ScopeId,
         payload: P,
     ) -> Result<R, HandlerError> {
+        self.invoke_typed_handler_in_scope_with_binding(handler, route, scope, None, payload)
+    }
+
+    pub(crate) fn invoke_window_typed_handler_admitted<P: 'static, R: 'static>(
+        &mut self,
+        handler: HandlerId,
+        route: HandlerRoute,
+        scope: ScopeId,
+        binding: crate::window_publication::WindowHandlerBinding,
+        payload: P,
+    ) -> Result<R, HandlerError> {
+        self.invoke_typed_handler_in_scope_with_binding(
+            handler,
+            route,
+            scope,
+            Some(binding),
+            payload,
+        )
+    }
+
+    fn invoke_typed_handler_in_scope_with_binding<P: 'static, R: 'static>(
+        &mut self,
+        handler: HandlerId,
+        route: HandlerRoute,
+        scope: ScopeId,
+        binding: Option<crate::window_publication::WindowHandlerBinding>,
+        payload: P,
+    ) -> Result<R, HandlerError> {
         self.require_user_dispatch_open()?;
         let origin = handler.origin();
         self.inner.validate_handler_origin(handler)?;
@@ -818,6 +847,14 @@ impl Application {
             return Err(HandlerError::Stale { handler });
         }
         if let Err(error) = Self::validate_handler_route(entry.metadata.route(), route) {
+            self.inner.restore_handler(handler, entry)?;
+            return Err(error);
+        }
+        let reachability = match binding {
+            Some(binding) => entry.metadata.require_window_binding(binding),
+            None => entry.metadata.require_direct(),
+        };
+        if let Err(error) = reachability {
             self.inner.restore_handler(handler, entry)?;
             return Err(error);
         }
@@ -898,6 +935,19 @@ impl Application {
         if self.owner_kind(handler.origin().owner())? == OwnerKind::Extension {
             return Err(HandlerError::ExtensionCapabilityRequired);
         }
+        let (origin, metadata) =
+            self.inner
+                .handlers
+                .borrow()
+                .resolve(handler.slot)
+                .map_err(|error| match error {
+                    TakeCodeError::Stale => HandlerError::Stale { handler },
+                    TakeCodeError::Busy => HandlerError::Busy,
+                })?;
+        if origin != handler.origin() {
+            return Err(HandlerError::Stale { handler });
+        }
+        metadata.require_direct()?;
         self.unregister_handler_from(handler)?;
         Ok(())
     }
@@ -1234,6 +1284,10 @@ pub(crate) enum EpochAdvanceError {
 }
 
 impl RuntimeInner {
+    pub(crate) fn weak_self(&self) -> Weak<RuntimeInner> {
+        self.self_weak.clone()
+    }
+
     pub(crate) fn validate_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
         self.owners
             .borrow()
@@ -1294,6 +1348,19 @@ impl RuntimeInner {
         self.census
             .borrow_mut()
             .register_static(origin, kind, label)
+    }
+
+    pub(crate) fn reclassify_static_carrier(
+        &self,
+        carrier: CarrierId,
+        origin: CodeOrigin,
+        expected: CodeCarrierKind,
+        replacement: CodeCarrierKind,
+        label: &'static str,
+    ) -> Result<(), crate::census::CarrierLedgerFault> {
+        self.census
+            .borrow_mut()
+            .reclassify(carrier, origin, expected, replacement, label)
     }
 
     pub(crate) fn register_static_code(
@@ -2070,7 +2137,7 @@ impl RuntimeInner {
         resume_first_panic(self.drop_carrier_value(origin, carrier, value));
     }
 
-    fn drop_carrier_value<T>(
+    pub(crate) fn drop_carrier_value<T>(
         &self,
         origin: CodeOrigin,
         carrier: crate::census::CarrierId,

@@ -73,6 +73,21 @@ mod view_element_context;
 #[cfg(feature = "case-view-extension-mutation")]
 #[path = "../cases/view_extension_mutation/src/lib.rs"]
 mod view_extension_mutation;
+#[cfg(feature = "case-view-listener-app-mut")]
+#[path = "../cases/view_listener_app_mut/src/lib.rs"]
+mod view_listener_app_mut;
+#[cfg(feature = "case-view-listener-borrow-escape")]
+#[path = "../cases/view_listener_borrow_escape/src/lib.rs"]
+mod view_listener_borrow_escape;
+#[cfg(feature = "case-view-listener-clone")]
+#[path = "../cases/view_listener_clone/src/lib.rs"]
+mod view_listener_clone;
+#[cfg(feature = "case-view-listener-scope")]
+#[path = "../cases/view_listener_scope/src/lib.rs"]
+mod view_listener_scope;
+#[cfg(feature = "case-view-listener-send")]
+#[path = "../cases/view_listener_send/src/lib.rs"]
+mod view_listener_send;
 #[cfg(feature = "case-view-local-state")]
 #[path = "../cases/view_local_state/src/lib.rs"]
 mod view_local_state;

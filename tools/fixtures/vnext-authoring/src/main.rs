@@ -3,11 +3,18 @@ use std::rc::Rc;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_runtime::Application;
-use fret_runtime::resource::ScopeKey;
-use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput};
-use fret_ui::element::TextProps;
+use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
+use fret_ui::action::ActivateReason;
+use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput, pressable};
+use fret_ui::element::{PressableProps, TextProps};
 use fret_ui::publication::WindowUiRuntime;
-use fret_ui::{ComponentCx, Fragment, IntoElement, ParentElement, RenderOnce};
+use fret_ui::{ComponentCx, Fragment, IntoElement, ParentElement, RenderOnce, View, ViewCx};
+
+const COUNTER: Resource<u64> = Resource::transient(
+    ResourceId::from_u128(0x8502),
+    "fixture.listener-counter",
+    ResourceScopes::WINDOW,
+);
 
 struct Badge {
     label: &'static str,
@@ -30,6 +37,24 @@ impl Drop for Badge {
 
 struct AdvancedLabel(&'static str);
 
+#[derive(Default)]
+struct InteractiveView {
+    activations: u64,
+}
+
+impl View for InteractiveView {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let counter = cx.read_resource(COUNTER, |value| *value).unwrap();
+        pressable(PressableProps::default())
+            .on_activate(cx.listener(|view, reason, cx| {
+                assert_eq!(reason, ActivateReason::Pointer);
+                view.activations += 1;
+                cx.update_resource(COUNTER, |value| *value += 1).unwrap();
+            }))
+            .child(TextProps::new(format!("activate {counter}")))
+    }
+}
+
 impl IntoElement for AdvancedLabel {
     type Element = Self;
 
@@ -39,11 +64,7 @@ impl IntoElement for AdvancedLabel {
 }
 
 impl Element for AdvancedLabel {
-    fn lower(
-        self,
-        cx: &mut ElementLoweringCx<'_, '_, '_>,
-        output: &mut ElementOutput<'_>,
-    ) {
+    fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>) {
         output.emit(cx.element(
             fret_ui::element::ElementKind::Text(TextProps::new(self.0)),
             Vec::new(),
@@ -76,6 +97,12 @@ fn main() {
         .expect("the fixture Window scope must be valid");
     app.bind_platform_window(window, scope)
         .expect("the fixture platform Window must bind exactly once");
+    app.provide_resource(scope, COUNTER, 10)
+        .expect("the fixture Window Resource must install");
+    let interactive = app
+        .new_entity(InteractiveView::default())
+        .expect("the fixture View Entity must install");
+    let authored = authored.child(interactive.clone());
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
@@ -89,7 +116,28 @@ fn main() {
         .current_snapshot(&app, window)
         .expect("the publication lookup must remain valid")
         .expect("publish must install one current product");
-    assert_eq!(current.children().len(), 4);
+    assert_eq!(current.children().len(), 5);
+    let interactive_element = current.child_elements()[4]
+        .expect("the interactive View must lower one addressable Pressable");
+    windows
+        .invoke_activate(
+            &mut app,
+            window,
+            interactive_element,
+            ActivateReason::Pointer,
+        )
+        .expect("the current listener binding must invoke");
+    assert_eq!(
+        interactive
+            .read(&app, |view| view.activations)
+            .expect("the View must remain readable"),
+        1
+    );
+    assert_eq!(
+        app.read_resource(scope, COUNTER, |value| *value)
+            .expect("the Window Resource must remain readable"),
+        11
+    );
     for (renders, drops) in &counters {
         assert_eq!(renders.get(), 1);
         assert_eq!(drops.get(), 1);

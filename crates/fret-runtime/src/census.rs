@@ -71,6 +71,29 @@ impl CarrierLedger {
         Ok(())
     }
 
+    pub(crate) fn reclassify(
+        &mut self,
+        carrier: CarrierId,
+        origin: CodeOrigin,
+        expected: CodeCarrierKind,
+        replacement: CodeCarrierKind,
+        label: &'static str,
+    ) -> Result<(), CarrierLedgerFault> {
+        let Some(record) = self.carriers.get(carrier) else {
+            return Err(self.poison(CarrierLedgerFault::StaleReclassification));
+        };
+        if record.origin != origin || record.kind != expected {
+            return Err(self.poison(CarrierLedgerFault::InvalidReclassification));
+        }
+        let record = self
+            .carriers
+            .get_mut(carrier)
+            .expect("a validated carrier must remain live during reclassification");
+        record.kind = replacement;
+        record.label = label;
+        Ok(())
+    }
+
     pub(crate) fn has_owner(&self, owner: OwnerId) -> bool {
         self.owner_counts.contains_key(&owner)
     }
@@ -140,6 +163,10 @@ pub(crate) enum CarrierLedgerFault {
     OwnerCountMissing { owner: OwnerId },
     #[error("owner {owner:?} carrier count underflowed")]
     OwnerCountUnderflow { owner: OwnerId },
+    #[error("a stale code carrier was reclassified")]
+    StaleReclassification,
+    #[error("a code carrier was reclassified from the wrong origin or kind")]
+    InvalidReclassification,
 }
 
 pub struct Census<'a> {
