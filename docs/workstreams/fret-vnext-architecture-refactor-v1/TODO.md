@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-18
+Last updated: 2026-07-19
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -71,10 +71,21 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   failure keeps the committed head while requesting sticky restart. Managed Subscription
   capabilities prevent generic ingress bypass; exact affected-Window retirement, source
   registry/census reaping, count/payload/aggregate-byte ingress budgets, and Application-shutdown
-  receiver fencing are proven.
-- U8 remains open. Production event ingress and Window Subscription authoring remain incomplete:
-  the safe typed `ViewCx` declaration and real native/web source
-  adapters must consume the implemented internal reconciliation/activation contract. Structural
+  receiver fencing are proven. Reversed declaration input still activates in stable
+  placement/key order; a middle activation failure drops the entire unstarted tail and every
+  unused permit; an unbound Window aborts all prepared sources before restart, while an empty
+  activation completes without a platform binding. The UI result carries the already-committed
+  publication ID when activation requires restart.
+- Safe `ViewCx::subscribe` now lowers a typed Window source and update callback through that sole
+  transaction without exposing activators, byte payloads, permits, source IDs, or Application
+  authority. Exact Send/Local driver kind is descriptor state, mixed-lane reservation is atomic,
+  and narrow `fret-host-winit` focus plus `fret-host-web` document-visibility adapters implement
+  target registration and cancellation fencing. The web adapter retains exact hub identity until
+  DOM cleanup and quarantines a still-registered callback if removal fails. Native registration is
+  executed; the browser journey and production wasm Local executor are target-compiled, but the
+  browser journey remains unexecuted pending a supported WebDriver.
+- U8 remains open. The narrow tracers do not complete pointer, keyboard, accessibility, IME, or
+  full Window lifecycle source families, nor do they migrate the legacy callback paths. Structural
   epoch rebuild is explicitly U10 acceptance rather than an overloaded U8 API. Complete
   publication products, final facade/consumer migration, and the R29 author-journey scorecard also
   remain. U9 still owns the exhaustive code-free

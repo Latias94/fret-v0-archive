@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use fret_runtime::entity::{Entity, EntityError, EntityId};
 use fret_runtime::window_publication::{
-    PendingWindowHandler, SealedViewRenderAttempt, ViewPlacementId, WindowPublicationDraft,
-    WindowPublicationError, WindowPublicationId,
+    PendingWindowHandler, PendingWindowSubscription, SealedViewRenderAttempt, ViewPlacementId,
+    WindowPublicationDraft, WindowPublicationError, WindowPublicationId,
 };
 
 use crate::element::{
@@ -58,6 +58,12 @@ pub enum AuthoringError {
     HandlerBindingCapacity,
     #[error("runtime handler bindings do not match the lowered UI advertisements")]
     HandlerBindingMismatch,
+    #[error("Window Subscription declarations require a managed FutureSpawner")]
+    SubscriptionExecutorUnavailable,
+    #[error(
+        "Window UI publication {publication:?} committed, but Window Subscription activation requires a supervised restart"
+    )]
+    WindowSubscriptionActivationRestartRequired { publication: WindowPublicationId },
     #[error("element occurrence {element:?} has no current activation handler")]
     MissingActivationHandler { element: GlobalElementId },
 }
@@ -73,6 +79,7 @@ pub(crate) struct WindowLoweringProduct {
     pub(crate) placements: HashMap<GlobalElementId, ViewPlacementBinding>,
     pub(crate) attempts: Vec<SealedViewRenderAttempt>,
     pub(crate) pending_handlers: Vec<PendingWindowHandler>,
+    pub(crate) pending_subscriptions: Vec<PendingWindowSubscription>,
     pub(crate) handler_advertisements: Vec<UiHandlerAdvertisement>,
 }
 
@@ -83,6 +90,7 @@ struct ViewBuildState<'draft> {
     attempts: Vec<SealedViewRenderAttempt>,
     active_cores: Vec<ViewRenderCore>,
     pending_handlers: Vec<PendingWindowHandler>,
+    pending_subscriptions: Vec<PendingWindowSubscription>,
     handler_advertisements: Vec<UiHandlerAdvertisement>,
     handler_keys: HashSet<(GlobalElementId, UiHandlerKind)>,
     error: Option<AuthoringError>,
@@ -100,6 +108,7 @@ impl<'draft> ViewBuildState<'draft> {
             attempts: Vec::new(),
             active_cores: Vec::new(),
             pending_handlers: Vec::new(),
+            pending_subscriptions: Vec::new(),
             handler_advertisements: Vec::new(),
             handler_keys: HashSet::new(),
             error: None,
@@ -399,7 +408,11 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             .pop()
             .expect("a View output must retain its render core until lowering completes");
         if self.build.error.is_none() {
-            self.build.attempts.push(core.seal());
+            let (attempt, pending_subscriptions) = core.seal();
+            self.build.attempts.push(attempt);
+            self.build
+                .pending_subscriptions
+                .extend(pending_subscriptions);
         }
         Ok(())
     }
@@ -708,6 +721,7 @@ where
         placements: build.candidate_placements,
         attempts: build.attempts,
         pending_handlers: build.pending_handlers,
+        pending_subscriptions: build.pending_subscriptions,
         handler_advertisements: build.handler_advertisements,
     })
 }

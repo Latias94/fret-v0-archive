@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-18
+Last amended: 2026-07-19
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, and retirement
@@ -58,13 +58,14 @@ U8 now provides the minimum runtime publication spine: placement and render-atte
 detached candidate lowering, publication-scoped Resource dependencies, one runtime Window head,
 inactive owner/epoch handler installation, immutable handler membership, current-head typed
 invocation, stable-key/full-descriptor Window Subscription source reconciliation, post-commit
-source activation, current-head managed ingress, and deferred retirement. The public `ViewCx`
-source declaration and target adapters are not yet frozen, and the older tree/runtime products
-listed above have not all moved into that spine. The vNext activation-listener and internal source
-paths are protected by the head, but legacy callback-bearing products can still diverge from the
-dependency graph or update a membership index independently. This remains a correctness risk and
-makes structural live-code replacement unprovable because a safe point needs one exact answer to
-"which complete UI generation is live?"
+source activation, current-head managed ingress, and deferred retirement. U8 now connects that
+transaction to safe typed `ViewCx::subscribe` authoring and a namespaced unsafe adapter protocol,
+with narrow native focus and web document-visibility tracers in the future host owners. The older
+tree/runtime products listed above have not all moved into that spine. The vNext activation-listener
+and source paths are protected by the head, but legacy callback-bearing products can still diverge
+from the dependency graph or update a membership index independently. This remains a correctness
+risk and makes structural live-code replacement unprovable because a safe point needs one exact
+answer to "which complete UI generation is live?"
 
 GPUI demonstrates the ergonomic value of Entity-backed Views and placement-local rendering. Fret
 keeps that authoring outcome, but requires a stronger publication protocol so code-free retention,
@@ -338,12 +339,27 @@ already-acquired permit is abandoned and no source activator runs.
 
 The declaration identity is exactly `(placement, stable key)`. Reuse compatibility separately
 requires exact equality of the complete code-free source descriptor, including every parameter
-that changes which external source is registered. Its derived fingerprint is diagnostic only and
-is never compatibility authority. The same identity and equal descriptor reuse exactly one
-external registration while the next publication atomically replaces its callback binding. The
-same identity with a changed descriptor retires the old registration and activates a replacement.
-A new placement creates a distinct binding even when both placements render the same Entity.
-Duplicate keys in one placement fail prepare.
+that changes which external source is registered and whether its unregister driver is `Send` or
+thread-affine `Local`. Its derived fingerprint is diagnostic only and is never compatibility
+authority. The same identity and equal descriptor reuse exactly one external registration while the
+next publication atomically replaces its callback binding. The same identity with a changed
+descriptor retires the old registration and activates a replacement. A new placement creates a
+distinct binding even when both placements render the same Entity. Duplicate keys in one placement
+fail prepare.
+
+Executor admission is reserved for the declared send/local lane of every new source before the
+first activator runs. Mixed-lane partial failure abandons every acquired permit and activates zero
+sources. The public authoring method is safe; implementing a source is an unsafe advanced adapter
+contract. The adapter must provide a complete canonical descriptor, emit only payloads accepted by
+its decoder, and submit the complete unregister driver before making runtime ingress reachable. The
+executor lane is constructed into that descriptor; there is no independent adapter constant that
+can disagree with reconciliation identity.
+Raw receivers, permits, source IDs, placement ownership, and publication coordinates never enter
+ordinary View authoring.
+
+Prepare fixes source order once as `(placement stable rank, stable key)`. Activation and the current
+scan-based drain consume that order without depending on declaration or hash-map iteration order.
+U9 replaces the scan with an empty-to-ready index while preserving the same prepared order.
 
 A removed or changed declaration becomes unreachable at the head swap; physical cancellation,
 external unregister, callback-lease drain, and owner quiescence continue in retirement without
@@ -353,6 +369,13 @@ enters a failed, unreachable state, any possibly partial registration is fenced 
 first failure requests sticky supervised restart. Retrying an ambiguous activation is forbidden
 because it could duplicate an external registration. There is no `move_subscription_to_window`,
 render-cadence registration, or caller-supplied placement/scope/origin.
+
+The ordinary publication API reports this state as
+`AuthoringError::WindowSubscriptionActivationRestartRequired { publication }`. The returned
+publication ID names the already-committed head; this error is not a claim that publication failed
+or rolled back. If platform-Window resolution fails after commit, every prepared source is aborted
+before restart is requested. A source-free publication does not require a platform binding merely
+to complete its empty activation phase.
 
 Activation commits the Subscription reverse index and its active-or-cancelling state before running
 owner reaping or other arbitrary destructor work. A reaper panic can request restart and begin
@@ -549,37 +572,53 @@ The contract is now partially aligned:
   admission closes; opaque Window-level retirement errors and placement-level restart diagnostics;
   candidate/retired-head reaper panic isolation; stable-key/full-descriptor source reuse and
   replacement; message-count, per-payload, and aggregate-byte-bounded code-free ingress;
-  all-source executor reservation before activation; sticky-restart post-commit failure; exact
-  source reaping; shutdown fencing; and fail-closed Window/UI authority;
+  all-source mixed send/local executor reservation before activation; sticky-restart post-commit
+  failure with an explicit committed-publication result; stable placement/key activation order;
+  all-tail cleanup after partial activation; unbound-Window prepared-source abort; exact source
+  reaping; shutdown fencing; and fail-closed Window/UI authority;
 - `crates/fret-runtime/src/resource/{application,dependency}.rs` records Resource observations as
   placement/publication consumers and filters invalidation through current-head reachability;
-- `crates/fret-ui/src/{authoring,view,component,publication}.rs` lowers Entity-backed Views,
-  stateless components, and typed activation listeners into detached tree/frame/state/scroll and
-  code-free binding products, installs them while inactive, and makes them reachable through the
-  runtime head swap;
+- `crates/fret-ui/src/{authoring,view,component,publication,window_subscription}.rs` lowers
+  Entity-backed Views, stateless components, typed activation listeners, and safe typed source
+  declarations into detached tree/frame/state/scroll and code-free binding products, installs them
+  while inactive, completes source activation after the runtime head swap, and keeps the unsafe raw
+  adapter protocol under one explicit advanced module;
 - crate-internal tests in `crates/fret-runtime/src/window_publication/tests/`,
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs`, and
-  `crates/fret-ui/tests/{window_ui_publication,view_listener_publication,view_tearout}.rs` cover
+  `crates/fret-ui/tests/{window_ui_publication,view_listener_publication,
+  view_subscription_publication,view_tearout}.rs` cover
   candidate preservation, exact invalidation, owner/source Entity freshness rejection,
   placement-owner Subscription quiescence after physical retirement, parent/child close merging,
   poisoned-owner cancellation and exact retry while another managed Window remains untouched,
   Window Resource teardown after unregister acknowledgement, source reuse/replacement/removal,
   duplicate-key rejection, current-membership dispatch, raw-ingress rejection, post-commit
-  reservation/activation failure, source panic normalization, source-registry/census reaping,
+  reservation/activation failure, exact committed-publication error reporting, stable activation
+  order under reversed declaration input, middle-source failure with complete unstarted-tail
+  cleanup, unbound-Window cleanup, source panic normalization, source-registry/census reaping,
   Application-shutdown receiver fencing, Window Resource scope derivation, composed cross-Window
   Entity tear-out, stale and generic-bypass rejection, retirement, authority serialization,
-  single- and multi-Window close/shutdown, opaque restart diagnostics, and panic isolation.
+  single- and multi-Window close/shutdown, opaque restart diagnostics, mixed-lane reservation,
+  typed source activation/reuse with callback-generation replacement, and panic isolation;
+- `crates/fret-host-winit/src/window_sources/focus.rs` and
+  `crates/fret-host-web/src/document_visibility/` provide narrow target-backed source tracers
+  without claiming the complete native or web hosts required by U13 and U19. Native registration is
+  executed in tests. The web adapter retains its descriptor hub allocation through physical DOM
+  cleanup and keeps a fenced callback alive if the browser refuses listener removal. The browser
+  journey is wasm-linked but still requires a supported WebDriver to execute;
+- `ecosystem/fret-executor/src/lib.rs` provides the production wasm Local-driver reservation path;
+  host-side admission tests plus wasm-target check and clippy cover the compiled contract without
+  claiming browser execution.
 
 The new View activation-listener bridge has an inactive handler segment and immutable membership;
 its retained UI map stores only sealed `WindowHandlerBinding` values, while executable code remains
 in the runtime registry. Important products still remain outside the publication transaction.
 Legacy callback-bearing hooks, semantics, accessibility, focus, input dispatch, cache,
 virtual-list, Query-observer, and complete interaction-state products are not yet sealed under the
-same head. Multi-Window epoch rebuild is not one transaction. The runtime-internal Window
-Subscription transaction is implemented, but the safe typed `ViewCx` declaration surface and real
-target source adapters are still absent; full code-free retention/source deletion remains U9 work.
-`UiTree::publish_window_runtime_snapshots` therefore remains a legacy local snapshot commit, not a
-second Window head.
+same head. Multi-Window epoch rebuild is not one transaction. The safe typed Window Subscription
+path and two narrow target tracers are implemented, but complete production source families and
+host event ingress remain U9/U13/U19 work; full code-free retention/source deletion remains U9
+work. `UiTree::publish_window_runtime_snapshots` therefore remains a legacy local snapshot commit,
+not a second Window head.
 
 ## Reference Evidence
 
@@ -596,5 +635,8 @@ second Window head.
   `crates/fret-runtime/src/window_publication/subscription_binding/`
 - Current managed executor reservation port and Tokio/wasm implementations:
   `crates/fret-runtime/src/execution.rs` and `ecosystem/fret-executor/src/lib.rs`
+- Current safe source authoring and target tracer adapters:
+  `crates/fret-ui/src/{view,window_subscription}.rs` and
+  `crates/fret-host-{winit,web}/src/`
 - GPUI Entity/View and element references: `repo-ref/zed/crates/gpui/src/{app,element,view}.rs`
 - Pinned upstream reference policy: `docs/repo-ref.md`

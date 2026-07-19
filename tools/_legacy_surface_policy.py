@@ -1321,12 +1321,17 @@ def check_ledger(
                 active_files = legacy_surface_v3.scan_tree(
                     sys.modules[__name__], repo_root, set(root_states)
                 )
+                checkpoint_roots = legacy_surface_v3.required_roots_at_commit(
+                    sys.modules[__name__],
+                    repo_root,
+                    active_contract["checkpoint_commit"],
+                )
                 violations.extend(
                     legacy_surface_v3.check_checkpoint(
                         sys.modules[__name__],
                         repo_root,
                         compare_commit,
-                        set(root_states),
+                        checkpoint_roots,
                         active_contract,
                         current_files=active_files,
                     )

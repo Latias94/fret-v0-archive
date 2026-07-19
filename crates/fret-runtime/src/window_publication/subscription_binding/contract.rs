@@ -17,6 +17,14 @@ define_stable_id!(
     "Window Subscription source kind ID"
 );
 
+/// Executor lane required by one external Window Subscription adapter.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WindowSubscriptionDriverKind {
+    Send,
+    Local,
+}
+
 pub(super) const WINDOW_SUBSCRIPTION_HANDLER_KIND: WindowHandlerKindId =
     WindowHandlerKindId::from_u128(0x86d8_8ab7_6871_47c6_a237_ef64_46fe_8601);
 #[cfg_attr(not(test), allow(dead_code))]
@@ -59,6 +67,7 @@ pub struct WindowSubscriptionSourceDescriptor {
     kind: WindowSubscriptionSourceKindId,
     schema: u32,
     canonical_config: Arc<[u8]>,
+    driver_kind: WindowSubscriptionDriverKind,
     fingerprint: WindowSubscriptionSourceFingerprint,
 }
 
@@ -66,17 +75,23 @@ impl WindowSubscriptionSourceDescriptor {
     pub fn new(
         kind: WindowSubscriptionSourceKindId,
         schema: u32,
+        driver_kind: WindowSubscriptionDriverKind,
         canonical_config: Arc<[u8]>,
     ) -> Self {
         let mut hasher = blake3::Hasher::new();
         hasher.update(kind.as_bytes());
         hasher.update(&schema.to_be_bytes());
+        hasher.update(&[match driver_kind {
+            WindowSubscriptionDriverKind::Send => 0,
+            WindowSubscriptionDriverKind::Local => 1,
+        }]);
         hasher.update(&(canonical_config.len() as u64).to_be_bytes());
         hasher.update(&canonical_config);
         Self {
             kind,
             schema,
             canonical_config,
+            driver_kind,
             fingerprint: WindowSubscriptionSourceFingerprint(*hasher.finalize().as_bytes()),
         }
     }
@@ -93,6 +108,11 @@ impl WindowSubscriptionSourceDescriptor {
         &self.canonical_config
     }
 
+    #[doc(hidden)]
+    pub(super) const fn driver_kind(&self) -> WindowSubscriptionDriverKind {
+        self.driver_kind
+    }
+
     pub const fn fingerprint(&self) -> WindowSubscriptionSourceFingerprint {
         self.fingerprint
     }
@@ -104,6 +124,7 @@ impl std::fmt::Debug for WindowSubscriptionSourceDescriptor {
             .debug_struct("WindowSubscriptionSourceDescriptor")
             .field("kind", &self.kind)
             .field("schema", &self.schema)
+            .field("driver_kind", &self.driver_kind)
             .field("canonical_config_len", &self.canonical_config.len())
             .field("fingerprint", &self.fingerprint)
             .finish()
@@ -256,6 +277,28 @@ pub enum WindowSubscriptionSubmitError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn driver_lane_is_part_of_exact_descriptor_reuse_semantics() {
+        let kind = WindowSubscriptionSourceKindId::from_u128(0x3444_1002);
+        let default_send = WindowSubscriptionSourceDescriptor::new(
+            kind,
+            1,
+            WindowSubscriptionDriverKind::Send,
+            Arc::<[u8]>::from([7_u8]),
+        );
+        let explicit_send = default_send.clone();
+        let local = WindowSubscriptionSourceDescriptor::new(
+            kind,
+            1,
+            WindowSubscriptionDriverKind::Local,
+            Arc::<[u8]>::from([7_u8]),
+        );
+
+        assert_eq!(default_send, explicit_send);
+        assert_ne!(default_send, local);
+        assert_ne!(default_send.fingerprint(), local.fingerprint());
+    }
 
     #[test]
     fn inbox_enforces_message_payload_and_total_byte_budgets() {

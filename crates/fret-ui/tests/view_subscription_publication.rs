@@ -1,0 +1,324 @@
+use std::cell::Cell;
+use std::future::Future;
+use std::pin::Pin;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+
+use fret_core::{AppWindowId, Point, Px, Rect, Size};
+use fret_runtime::execution::{
+    DispatchPriority, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+    FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+};
+use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
+use fret_runtime::restart::RuntimeRestartReason;
+use fret_runtime::subscription::SubscriptionUnregisterError;
+use fret_runtime::{Application, Dispatcher, ExecCapabilities};
+use fret_ui::element::TextProps;
+use fret_ui::publication::WindowUiRuntime;
+use fret_ui::window_subscription::{
+    SendWindowSubscriptionActivation, WindowSubscriptionActivation, WindowSubscriptionDriverKind,
+    WindowSubscriptionReceiver, WindowSubscriptionSource, WindowSubscriptionSourceDescriptor,
+    WindowSubscriptionSourceError, WindowSubscriptionSourceKindId,
+};
+use fret_ui::{AuthoringError, IntoElement, View, ViewCx};
+
+const COUNT: Resource<u64> = Resource::transient(
+    ResourceId::from_u128(0x8a01),
+    "tests.view-subscription-count",
+    ResourceScopes::WINDOW,
+);
+const TEST_SOURCE_KIND: WindowSubscriptionSourceKindId =
+    WindowSubscriptionSourceKindId::from_u128(0x8a02);
+
+#[derive(Clone, Default)]
+struct RetainedSpawner {
+    drivers: Arc<Mutex<Vec<SendDriver>>>,
+}
+
+unsafe impl FutureSpawner for RetainedSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        self.drivers.lock().unwrap().push(driver);
+        Ok(())
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        let drivers = self.drivers.clone();
+        Ok(unsafe {
+            SendDriverPermit::new(move |driver| drivers.lock().unwrap().push(driver), || {})
+        })
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
+impl RetainedSpawner {
+    fn poll_drivers(&self) -> Vec<Poll<()>> {
+        struct NoopWake;
+
+        impl Wake for NoopWake {
+            fn wake(self: Arc<Self>) {}
+        }
+
+        let waker = Waker::from(Arc::new(NoopWake));
+        let mut cx = Context::from_waker(&waker);
+        self.drivers
+            .lock()
+            .unwrap()
+            .iter_mut()
+            .map(|driver| Pin::new(driver).poll(&mut cx))
+            .collect()
+    }
+}
+
+struct RejectingReservationSpawner;
+
+unsafe impl FutureSpawner for RejectingReservationSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        Err(FutureSpawnRejected::new(
+            FutureSpawnRejectReason::Unavailable,
+            driver,
+        ))
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        Err(FutureSpawnRejectReason::Unavailable)
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
+#[derive(Default)]
+struct NoopDispatcher;
+
+unsafe impl Dispatcher for NoopDispatcher {
+    fn dispatch_on_main_thread(&self, task: Runnable) {
+        task();
+    }
+
+    fn dispatch_background(&self, task: Runnable, _priority: DispatchPriority) {
+        task();
+    }
+
+    fn dispatch_after(&self, _delay: std::time::Duration, task: Runnable) {
+        task();
+    }
+
+    fn wake(&self, _window: Option<AppWindowId>) {}
+
+    fn exec_capabilities(&self) -> ExecCapabilities {
+        ExecCapabilities::default()
+    }
+}
+
+#[derive(Clone, Default)]
+struct SourceProbe {
+    activations: Rc<Cell<usize>>,
+    receiver: Rc<std::cell::RefCell<Option<WindowSubscriptionReceiver>>>,
+}
+
+#[derive(Clone)]
+struct TestSource {
+    probe: SourceProbe,
+}
+
+// SAFETY: the source submits its unregister driver before retaining the receiver, emits one-byte
+// payloads accepted by `decode`, and has no external side effect before driver submission.
+unsafe impl WindowSubscriptionSource for TestSource {
+    type Event = u8;
+
+    fn descriptor(&self) -> WindowSubscriptionSourceDescriptor {
+        WindowSubscriptionSourceDescriptor::new(
+            TEST_SOURCE_KIND,
+            1,
+            WindowSubscriptionDriverKind::Send,
+            Arc::<[u8]>::from([]),
+        )
+    }
+
+    fn activate(
+        self,
+        activation: WindowSubscriptionActivation,
+    ) -> Result<(), WindowSubscriptionSourceError> {
+        let SendWindowSubscriptionActivation {
+            receiver,
+            ticket,
+            permit,
+            ..
+        } = activation.into_send()?;
+        let driver = ticket.into_send_driver(
+            || async { Ok::<_, SubscriptionUnregisterError>(()) },
+            Arc::new(NoopDispatcher),
+            None,
+        );
+        permit.submit(driver);
+        self.probe.receiver.borrow_mut().replace(receiver);
+        self.probe.activations.set(self.probe.activations.get() + 1);
+        Ok(())
+    }
+
+    fn decode(payload: Arc<[u8]>) -> Self::Event {
+        payload[0]
+    }
+}
+
+struct SubscriptionView {
+    probe: SourceProbe,
+    total: u64,
+    scale: u64,
+}
+
+impl View for SubscriptionView {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let scale = self.scale;
+        cx.subscribe(
+            "events",
+            TestSource {
+                probe: self.probe.clone(),
+            },
+            move |view, event, cx| {
+                let increment = u64::from(event) * scale;
+                view.total += increment;
+                cx.update_resource(COUNT, |count| *count += increment)
+                    .unwrap();
+            },
+        );
+        TextProps::new("subscription")
+    }
+}
+
+#[test]
+fn view_subscription_activates_only_after_commit_and_drains_through_current_membership() {
+    let mut app = Application::new();
+    let window = AppWindowId::default();
+    let scope = app
+        .create_window_scope(ScopeKey::from_u128(0x8a03), "subscription window", None)
+        .unwrap();
+    app.bind_platform_window(window, scope).unwrap();
+    app.provide_resource(scope, COUNT, 0).unwrap();
+    let probe = SourceProbe::default();
+    let view = app
+        .new_entity(SubscriptionView {
+            probe: probe.clone(),
+            total: 0,
+            scale: 1,
+        })
+        .unwrap();
+    let spawner = RetainedSpawner::default();
+    let mut windows =
+        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(spawner.clone())).unwrap();
+    assert_eq!(probe.activations.get(), 0);
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(320.0), Px(180.0)),
+            ),
+            "subscription-root",
+            view.clone(),
+        )
+        .unwrap();
+
+    assert_eq!(probe.activations.get(), 1);
+    probe
+        .receiver
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .submit(Arc::<[u8]>::from([3]))
+        .unwrap();
+    assert_eq!(windows.drain_subscriptions(&mut app, window).unwrap(), 1);
+    assert_eq!(view.read(&app, |view| view.total).unwrap(), 3);
+    assert_eq!(app.read_resource(scope, COUNT, |count| *count).unwrap(), 3);
+
+    view.update(&mut app, |view, _| view.scale = 10).unwrap();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(320.0), Px(180.0)),
+            ),
+            "subscription-root",
+            view.clone(),
+        )
+        .unwrap();
+    assert_eq!(probe.activations.get(), 1);
+    probe
+        .receiver
+        .borrow()
+        .as_ref()
+        .unwrap()
+        .submit(Arc::<[u8]>::from([2]))
+        .unwrap();
+    assert_eq!(windows.drain_subscriptions(&mut app, window).unwrap(), 1);
+    assert_eq!(view.read(&app, |view| view.total).unwrap(), 23);
+    assert_eq!(app.read_resource(scope, COUNT, |count| *count).unwrap(), 23);
+
+    assert!(windows.shutdown(&mut app).is_err());
+    assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
+    app.poll_async_work();
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn post_commit_activation_failure_returns_the_committed_publication_id() {
+    let mut app = Application::new();
+    let window = AppWindowId::default();
+    let scope = app
+        .create_window_scope(
+            ScopeKey::from_u128(0x8a04),
+            "failing subscription window",
+            None,
+        )
+        .unwrap();
+    app.bind_platform_window(window, scope).unwrap();
+    app.provide_resource(scope, COUNT, 0).unwrap();
+    let probe = SourceProbe::default();
+    let view = app
+        .new_entity(SubscriptionView {
+            probe: probe.clone(),
+            total: 0,
+            scale: 1,
+        })
+        .unwrap();
+    let mut windows =
+        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(RejectingReservationSpawner))
+            .unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(320.0), Px(180.0)),
+            ),
+            "subscription-root",
+            view.clone(),
+        )
+        .unwrap_err();
+    let AuthoringError::WindowSubscriptionActivationRestartRequired { publication } = error else {
+        panic!("post-commit activation failure returned the wrong error: {error:?}");
+    };
+
+    assert_eq!(
+        app.window_publication_head(scope).unwrap(),
+        Some(publication)
+    );
+    assert_eq!(probe.activations.get(), 0);
+    assert!(probe.receiver.borrow().is_none());
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    windows.shutdown(&mut app).unwrap();
+}

@@ -42,7 +42,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-18
+Last amended: 2026-07-19
 
 Decision owner: public authoring, Entity/View identity, and the sole element-lowering call-site
 contract.
@@ -67,10 +67,12 @@ stateless render path, and one child-conversion contract.
 
 This ADR freezes a target contract. U3 implements Entity identity and update; the current U8 slice
 adds the production `View`, `ViewCx`, `RenderOnce`, `ComponentCx`, and blanket `IntoElement` path,
-explicit Fragment roots, placement-local observations, a minimal Window publication owner, and the
-first owner-bound `ViewCx::listener` path with a fixed Window-scoped `UpdateCx`. The old facade and
-consumer generation still coexist during migration, and complete event ingress, retention, and
-final author-journey evidence remain open. Implementation evidence is tracked separately in
+explicit Fragment roots, placement-local observations, a minimal Window publication owner, the
+first owner-bound `ViewCx::listener` path with a fixed Window-scoped `UpdateCx`, and safe typed
+placement-local source declaration through `ViewCx::subscribe`. Source declarations lower into the
+same Window transaction and activate only after commit. The old facade and consumer generation
+still coexist during migration, and complete event ingress, retention, and final author-journey
+evidence remain open. Implementation evidence is tracked separately in
 `IMPLEMENTATION_ALIGNMENT.md`.
 
 ## Decision
@@ -98,9 +100,13 @@ capability-scoped handler contexts, backend/renderer contracts, low-level `Eleme
 diagnostics types remain available through focused modules or advanced imports. ADR 0341 forbids
 an action/application host trait or adapter as one of those advanced surfaces.
 
-`Model`, `LocalState`, raw `Global`, `Plugin`, `InstallIntoApp`, `AppUi`, `UiChild`,
-`IntoUiElement<H>`, `UiHost`-generic authoring, and app-driver assembly are not parallel vNext
-doctrines. They are removed after their consumers migrate.
+The unsafe `fret_ui::window_subscription` source-adapter protocol is one such namespaced advanced
+surface, not a thirteenth ordinary noun. Ordinary View authors consume safe target-host source
+values through `ViewCx::subscribe`; they cannot obtain its raw receiver, driver permit, source ID,
+placement, scope, origin, or publication coordinate.
+
+Pre-vNext state, extension, facade, host-generic authoring, and app-driver assembly families are not
+parallel vNext doctrines. They are removed after their consumers migrate.
 
 ### 2. Make `Entity<T>` the sole dynamic value identity
 
@@ -446,28 +452,36 @@ The contract is `Partially aligned`. Current evidence is:
 - `crates/fret-runtime/tests/entity_lifecycle.rs` and
   `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, reentry, unwind,
   revision/change reporting, teardown, wrong-application, and destructor-panic outcomes);
-- `crates/fret-ui/src/{authoring,component,view}.rs` (the literal RenderOnce blanket, one
+- `crates/fret-ui/src/{authoring,component,view,window_subscription}.rs` (the literal RenderOnce blanket, one
   `IntoElement` child contract, allocation-free direct output sinking, the supported advanced
   parent-child namespace, Entity-backed View lowering, capability-scoped render contexts, explicit
-  Fragment roots, and frame-local typed carriers);
+  Fragment roots, frame-local typed carriers, safe typed source declaration, and the namespaced
+  unsafe target-adapter protocol);
 - `crates/fret-runtime/src/window_publication.rs`,
   `crates/fret-runtime/src/window_publication/{handler_binding,integration,store}.rs`,
   `crates/fret-runtime/src/window_publication/subscription_binding/`, and
   `crates/fret-runtime/src/resource/{application,dependency}.rs` (mounted placement/render-attempt
   identity, inactive owner/epoch listener installation, immutable handler membership,
-  current-head invocation, publication-scoped Entity/Resource observations, and the internal
-  stable-key Window Subscription reconciliation/activation/retirement substrate);
+  current-head invocation, publication-scoped Entity/Resource observations, stable-key Window
+  Subscription reconciliation, mixed send/local executor reservation, activation, and retirement);
 - `crates/fret-ui/src/{publication,authoring/handler,authoring/pressable}.rs` (detached candidate
-  lowering, typed listener reception, code-free activation advertisements, and the runtime-owned
-  Window publication head integration);
+  lowering, typed listener and source collection, code-free activation advertisements, combined
+  prepare/publish/complete, explicit committed-publication reporting when source activation
+  requires restart, and the runtime-owned Window publication head integration);
 - `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
-  component_resource_observation,window_ui_publication,view_listener_publication,view_tearout}.rs` and
+  component_resource_observation,window_ui_publication,view_listener_publication,
+  view_subscription_publication,view_tearout}.rs` and
   crate-internal `crates/fret-runtime/src/window_publication/tests/` plus
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` (direct child
   lowering, independent placements, Fragment behavior, nested observations, invalidation, runtime
   and composed-UI tear-out, placement lifetime owners, mergeable parent/child closure, pollable
-  Window retirement, listener reachability, scope derivation, stale rejection, and publication
-  failure/retirement behavior);
+  Window retirement, listener/source reachability, callback-generation replacement, scope
+  derivation, stable source order, batch-tail cleanup, unbound-Window cleanup, stale rejection, and
+  publication failure/retirement behavior);
+- `crates/fret-host-winit/src/window_sources/focus.rs`,
+  `crates/fret-host-web/src/document_visibility/`, and `ecosystem/fret-executor/src/lib.rs` (narrow
+  safe target source values, Send/Local registration fences, exact descriptor identity, and the
+  production wasm executor lane; browser tests are linked but not executed on the current host);
 - `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
   listener invocation and compile-fail capability, overlap, multiple-root, move-only listener, and
   transaction-serialization contracts);
@@ -479,9 +493,8 @@ Full alignment still requires:
 
 - migration of pointer, keyboard, accessibility, and other production event ingress onto the
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
-- a safe typed `ViewCx` Window Subscription declaration API and real source adapters over the
-  implemented runtime source reconciliation, publication membership, and post-commit activation
-  substrate;
+- completion of production source families beyond the narrow native-focus and web-document-
+  visibility adapter tracers, without widening the ordinary authoring vocabulary;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;

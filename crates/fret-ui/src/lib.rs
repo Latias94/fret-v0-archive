@@ -76,6 +76,7 @@ mod view;
 pub mod virtual_list;
 #[allow(dead_code)]
 pub(crate) mod widget;
+pub mod window_subscription;
 #[allow(dead_code)]
 pub(crate) mod windowed_surface_host;
 

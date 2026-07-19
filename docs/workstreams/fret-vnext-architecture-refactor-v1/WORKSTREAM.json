@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-07-18",
+  "updated": "2026-07-19",
   "scope_kind": "execution",
   "problem": "Fret's proven GPU UI mechanisms are split across competing authoring, state, extension, host, and live-code doctrines; this lane converges them on the single vNext contract and removes the superseded generation without a compatibility product.",
   "authoritative_docs": [
@@ -29,16 +29,24 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary plus the current U8 production authoring, parent/two-child tear-out, per-placement lifetime owner, pollable Window retirement, owner-bound listener, and serialized Window publication/source-reconciliation checkpoint; U8 remains open for complete event ingress, a safe typed ViewCx source declaration with native/web adapters, and final migration, while structural epoch rebuild remains U10 work.",
+    "summary": "Re-run the completed U7 concrete boundary plus the current U8 production authoring, parent/two-child tear-out, per-placement lifetime owner, pollable Window retirement, owner-bound listener, safe typed ViewCx Window sources, mixed Send/Local publication reconciliation, and narrow native/web target tracers. U8 remains open for complete production source families, legacy event-path deletion, complete publication products, final migration, and the R29 scorecard; structural epoch rebuild remains U10 work.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
       "python3 tools/test_vnext_facade_authoring.py",
       "cargo nextest run -p fret-runtime --test view_publication",
       "cargo nextest run -p fret-runtime 'window_publication::tests'",
       "cargo nextest run -p fret-executor --features tokio --no-fail-fast",
+      "cargo nextest run -p fret-executor --features wasm --no-fail-fast",
+      "cargo check -p fret-executor --features wasm --target wasm32-unknown-unknown --all-targets",
+      "cargo clippy -p fret-executor --features wasm --target wasm32-unknown-unknown --all-targets -- -D warnings",
       "cargo nextest run -p fret-runtime --test window_handler_publication",
       "cargo nextest run -p fret-ui --test view_listener_publication",
+      "cargo nextest run -p fret-ui --test view_subscription_publication",
       "cargo nextest run -p fret-ui --test view_tearout",
+      "cargo nextest run -p fret-host-winit --no-fail-fast",
+      "cargo check -p fret-host-web --target wasm32-unknown-unknown --all-targets",
+      "cargo test -p fret-host-web --target wasm32-unknown-unknown --no-run",
+      "cargo clippy -p fret-host-web --target wasm32-unknown-unknown --all-targets -- -D warnings",
       "cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication",
       "cargo nextest run --workspace --no-fail-fast",
       "cargo clippy --workspace --all-targets -- -D warnings",
@@ -50,6 +58,9 @@
       "python3 tools/check_consumption_profiles.py --ci-profile web",
       "python3 tools/check_consumption_profiles.py --ci-profile mobile",
       "python3 tools/check_layering.py",
+      "python3 tools/test_vnext_topology_references.py -v",
+      "python3 tools/test_check_vnext_topology.py -v",
+      "python3 tools/check_vnext_topology.py",
       "python3 tools/vnext/shrink_legacy_surface_checkpoint.py",
       "python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077"
     ]
@@ -96,12 +107,40 @@
       "command": "cargo nextest run -p fret-executor --features tokio --no-fail-fast"
     },
     {
+      "name": "u8-wasm-executor-admission",
+      "command": "cargo nextest run -p fret-executor --features wasm --no-fail-fast"
+    },
+    {
+      "name": "u8-wasm-executor-target",
+      "command": "cargo check -p fret-executor --features wasm --target wasm32-unknown-unknown --all-targets"
+    },
+    {
+      "name": "u8-wasm-executor-clippy",
+      "command": "cargo clippy -p fret-executor --features wasm --target wasm32-unknown-unknown --all-targets -- -D warnings"
+    },
+    {
       "name": "u8-runtime-handler-publication",
       "command": "cargo nextest run -p fret-runtime --test window_handler_publication"
     },
     {
       "name": "u8-view-listener-publication",
       "command": "cargo nextest run -p fret-ui --test view_listener_publication"
+    },
+    {
+      "name": "u8-view-subscription-publication",
+      "command": "cargo nextest run -p fret-ui --test view_subscription_publication"
+    },
+    {
+      "name": "u8-native-focus-source",
+      "command": "cargo nextest run -p fret-host-winit --no-fail-fast"
+    },
+    {
+      "name": "u8-web-visibility-build",
+      "command": "cargo test -p fret-host-web --target wasm32-unknown-unknown --no-run"
+    },
+    {
+      "name": "u8-web-visibility-clippy",
+      "command": "cargo clippy -p fret-host-web --target wasm32-unknown-unknown --all-targets -- -D warnings"
     },
     {
       "name": "u8-view-tearout",
@@ -150,6 +189,10 @@
     {
       "name": "vnext-topology",
       "command": "python3 tools/check_vnext_topology.py"
+    },
+    {
+      "name": "vnext-topology-reference-tests",
+      "command": "python3 tools/test_vnext_topology_references.py -v"
     },
     {
       "name": "vnext-mechanism-baseline",
@@ -232,13 +275,17 @@
     "crates/fret-ui/src/component.rs",
     "crates/fret-ui/src/publication.rs",
     "crates/fret-ui/src/view.rs",
+    "crates/fret-ui/src/window_subscription.rs",
     "crates/fret-ui/tests/component_resource_observation.rs",
     "crates/fret-ui/tests/fragment_roots.rs",
     "crates/fret-ui/tests/render_once_into_element.rs",
     "crates/fret-ui/tests/view_authoring.rs",
     "crates/fret-ui/tests/view_listener_publication.rs",
+    "crates/fret-ui/tests/view_subscription_publication.rs",
     "crates/fret-ui/tests/view_tearout.rs",
     "crates/fret-ui/tests/window_ui_publication.rs",
+    "crates/fret-host-winit/",
+    "crates/fret-host-web/",
     "tools/vnext/ui_boundary.py",
     "tools/check_vnext_ui_boundary.py",
     "tools/test_check_vnext_ui_boundary.py",
@@ -247,7 +294,9 @@
     "tools/fixtures/vnext-authoring/",
     "tools/fixtures/vnext-facade-authoring/",
     "tools/test_vnext_authoring.py",
-    "tools/test_vnext_facade_authoring.py"
+    "tools/test_vnext_facade_authoring.py",
+    "tools/vnext_topology/references.py",
+    "tools/test_vnext_topology_references.py"
   ],
   "adr_refs": [
     "docs/adr/0334-public-authoring-and-element-lowering-v2.md",

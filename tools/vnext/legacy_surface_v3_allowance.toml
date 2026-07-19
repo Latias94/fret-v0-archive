@@ -46459,14 +46459,13 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "authoring.into-ui-element"
 baseline = 3
-allowance = 2
+allowance = 1
 baseline_fingerprints = [
   "4c80f79b96b1f9393b1daf50cec21080c95a30b49079e2671f6089647013b347",
   "59790243ae291f610d787bc80ba8cde791d56d0e6c6d229b1569e95ec0527f9d",
   "98218ca2aa0b1aa1e8fb7c9defbd7daaa00a1cdeb0600746b8da76091e7d2e88",
 ]
 allowance_fingerprints = [
-  "4c80f79b96b1f9393b1daf50cec21080c95a30b49079e2671f6089647013b347",
   "59790243ae291f610d787bc80ba8cde791d56d0e6c6d229b1569e95ec0527f9d",
 ]
 
@@ -46475,13 +46474,12 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "authoring.ui-child"
 baseline = 2
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "03a04474d2a4ec9fdfe19037b97a8ecbacc298dc655c49b5812d30ca2ab29b17",
   "18baf0334a0f2bf34a53854985369f3a2b0f4054aede08f07c79a3a5a5a60096",
 ]
 allowance_fingerprints = [
-  "18baf0334a0f2bf34a53854985369f3a2b0f4054aede08f07c79a3a5a5a60096",
 ]
 
 [[allowances]]
@@ -46489,12 +46487,11 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "extension.install-into-app"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "20933d7a11103106ff36f8b4625cfb9a5b05b683298f52987e2a883c2ab4cd46",
 ]
 allowance_fingerprints = [
-  "20933d7a11103106ff36f8b4625cfb9a5b05b683298f52987e2a883c2ab4cd46",
 ]
 
 [[allowances]]
@@ -46502,12 +46499,11 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "host.ui-host"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "a57733b363e7ecb1d0dec04412336d17895eadef7042bcc35dd5742e84811594",
 ]
 allowance_fingerprints = [
-  "a57733b363e7ecb1d0dec04412336d17895eadef7042bcc35dd5742e84811594",
 ]
 
 [[allowances]]
@@ -46515,7 +46511,7 @@ root = "docs"
 path = "docs/adr/0334-public-authoring-and-element-lowering-v2.md"
 rule = "state.local-state"
 baseline = 4
-allowance = 3
+allowance = 2
 baseline_fingerprints = [
   "068f5f9b2f8024863f71c9b878c623eef3fc96f02de1ede31d0949ad013aa664",
   "0def09c5ba4d3624fa2bbe1e6905770e91d543fcb73b056c1b817d882aaa6438",
@@ -46524,7 +46520,6 @@ baseline_fingerprints = [
 ]
 allowance_fingerprints = [
   "0def09c5ba4d3624fa2bbe1e6905770e91d543fcb73b056c1b817d882aaa6438",
-  "942aa8fe462361298e5da6f3e3d94846bee27df161677f0238040343ca6110ef",
   "bea341a10bacfb2274d623eb35f9fea997c449eb92b3e9ca72e9e4dcda51ac61",
 ]
 

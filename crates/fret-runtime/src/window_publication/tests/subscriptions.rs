@@ -34,6 +34,88 @@ fn dropping_uninstalled_source_reaps_a_placement_blocked_only_by_its_activator()
 }
 
 #[test]
+fn unbound_window_without_sources_completes_without_a_restart() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = unbound_window(&mut app);
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let swap = app
+        .prepare_window_publication_with_subscriptions(&authority, draft, vec![], vec![])
+        .unwrap()
+        .publish();
+
+    assert_eq!(
+        swap.complete(&RetainedDriverSpawner::default()),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+    assert_eq!(app.restart_reason(), None);
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+}
+
+#[test]
+fn unbound_window_aborts_prepared_sources_before_requesting_restart() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = unbound_window(&mut app);
+    let entity = app.new_entity(0_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let placement_origin = app
+        .owner_origin(
+            app.runtime()
+                .window_publications
+                .borrow()
+                .placement_owner(placement)
+                .unwrap(),
+        )
+        .unwrap();
+    let attempt = app.begin_view_render(&draft, placement).unwrap();
+    let probe = TestSubscriptionProbe::new();
+    let pending = test_window_subscription(&attempt, "unbound-source", 1, 1, &probe);
+    let swap = app
+        .prepare_window_publication_with_subscriptions(
+            &authority,
+            draft,
+            vec![attempt.seal()],
+            vec![pending],
+        )
+        .unwrap()
+        .publish();
+
+    assert_eq!(
+        swap.complete(&RetainedDriverSpawner::default()),
+        WindowSubscriptionActivationOutcome::RestartRequired
+    );
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(publication)
+    );
+    assert_eq!(
+        app.runtime().window_subscriptions.borrow().source_count(),
+        0
+    );
+    assert!(probe.receivers.borrow().is_empty());
+    assert_eq!(
+        app.census()
+            .count(placement_origin, CodeCarrierKind::ExternalRegistration),
+        0
+    );
+    assert!(matches!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    ));
+
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+    assert!(matches!(
+        app.scope_kind(window),
+        Err(ScopeError::Stale { scope }) if scope == window
+    ));
+}
+
+#[test]
 fn discarded_candidate_never_activates_its_window_subscription_source() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
@@ -312,6 +394,41 @@ fn equal_subscription_keys_on_distinct_placements_create_distinct_sources() {
 }
 
 #[test]
+fn subscription_activation_uses_stable_placement_then_key_order() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let entity = app.new_entity(0_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let first_placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let second_placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let first_attempt = app.begin_view_render(&draft, first_placement).unwrap();
+    let second_attempt = app.begin_view_render(&draft, second_placement).unwrap();
+    let probe = TestSubscriptionProbe::new();
+    let first_z = test_window_subscription(&first_attempt, "first-z", 1, 1, &probe);
+    let first_a = test_window_subscription(&first_attempt, "first-a", 2, 1, &probe);
+    let second_a = test_window_subscription(&second_attempt, "second-a", 3, 1, &probe);
+    let swap = app
+        .prepare_window_publication_with_subscriptions(
+            &authority,
+            draft,
+            vec![second_attempt.seal(), first_attempt.seal()],
+            vec![second_a, first_z, first_a],
+        )
+        .unwrap()
+        .publish();
+
+    assert_eq!(
+        swap.complete(&RetainedDriverSpawner::default()),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+    assert_eq!(
+        probe.activation_order.borrow().as_slice(),
+        ["first-a", "first-z", "second-a"]
+    );
+}
+
+#[test]
 fn removing_one_window_subscription_retires_only_that_source() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
@@ -477,6 +594,91 @@ fn partial_activation_reservation_failure_abandons_permits_without_activating_an
 }
 
 #[test]
+fn mixed_driver_reservation_failure_abandons_send_before_any_source_activation() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let entity = app.new_entity(0_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let attempt = app.begin_view_render(&draft, placement).unwrap();
+    let activations = Rc::new(Cell::new(0_usize));
+
+    let send_activations = activations.clone();
+    let send_descriptor = WindowSubscriptionSourceDescriptor::new(
+        TEST_SUBSCRIPTION_SOURCE,
+        1,
+        WindowSubscriptionDriverKind::Send,
+        Arc::<[u8]>::from([1_u8]),
+    );
+    // SAFETY: activation must never run because the complete mixed reservation batch is rejected.
+    let send = unsafe {
+        attempt.window_subscription(
+            WindowSubscriptionKey::new("a-send"),
+            send_descriptor,
+            move |_window, _receiver, _ticket, _permit| {
+                send_activations.set(send_activations.get() + 1);
+                Ok(())
+            },
+            |_value: &mut u64, _payload, _cx| {},
+        )
+    };
+
+    let local_activations = activations.clone();
+    let local_descriptor = WindowSubscriptionSourceDescriptor::new(
+        TEST_SUBSCRIPTION_SOURCE,
+        1,
+        WindowSubscriptionDriverKind::Local,
+        Arc::<[u8]>::from([2_u8]),
+    );
+    // SAFETY: activation must never run because local admission rejects the transaction before
+    // either source can make an external side effect reachable.
+    let local = unsafe {
+        attempt.window_subscription(
+            WindowSubscriptionKey::new("b-local"),
+            local_descriptor,
+            move |_window, _receiver, _ticket, _permit| {
+                local_activations.set(local_activations.get() + 1);
+                Ok(())
+            },
+            |_value: &mut u64, _payload, _cx| {},
+        )
+    };
+    let swap = app
+        .prepare_window_publication_with_subscriptions(
+            &authority,
+            draft,
+            vec![attempt.seal()],
+            vec![send, local],
+        )
+        .unwrap()
+        .publish();
+    let spawner = SendThenRejectLocalReservationSpawner::default();
+
+    assert_eq!(
+        swap.complete(&spawner),
+        WindowSubscriptionActivationOutcome::RestartRequired
+    );
+    assert_eq!(spawner.send_reserve_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(spawner.local_reserve_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(spawner.abandoned_send.load(Ordering::SeqCst), 1);
+    assert_eq!(activations.get(), 0);
+    assert_eq!(
+        app.runtime().window_subscriptions.borrow().source_count(),
+        0
+    );
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(publication)
+    );
+    assert!(matches!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    ));
+}
+
+#[test]
 fn raw_subscription_ingress_cannot_bypass_window_publication_membership() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
@@ -490,6 +692,7 @@ fn raw_subscription_ingress_cannot_bypass_window_publication_membership() {
     let descriptor = WindowSubscriptionSourceDescriptor::new(
         TEST_SUBSCRIPTION_SOURCE,
         1,
+        WindowSubscriptionDriverKind::Send,
         Arc::<[u8]>::from([1_u8]),
     );
     // SAFETY: the test source retains its unregister driver before returning success.
@@ -497,7 +700,10 @@ fn raw_subscription_ingress_cannot_bypass_window_publication_membership() {
         attempt.window_subscription(
             WindowSubscriptionKey::new("capability-gate"),
             descriptor,
-            move |_receiver, ticket, permit| {
+            move |_window, _receiver, ticket, permit| {
+                let WindowSubscriptionDriverPermit::Send(permit) = permit else {
+                    panic!("the test source requires send-driver admission");
+                };
                 captured_ingress.replace(Some(ticket.ingress()));
                 permit.submit(ticket.into_send_driver(
                     || async { Ok(()) },
@@ -547,6 +753,7 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
     let descriptor = WindowSubscriptionSourceDescriptor::new(
         TEST_SUBSCRIPTION_SOURCE,
         1,
+        WindowSubscriptionDriverKind::Send,
         Arc::<[u8]>::from([7_u8]),
     );
     // SAFETY: this failure occurs before the receiver is exposed or any external source is
@@ -555,7 +762,7 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
         attempt.window_subscription(
             WindowSubscriptionKey::new("failing-source"),
             descriptor,
-            move |_receiver, _ticket, _permit| {
+            move |_window, _receiver, _ticket, _permit| {
                 observed_activations.set(observed_activations.get() + 1);
                 Err(WindowSubscriptionSourceError::new("source unavailable"))
             },
@@ -589,6 +796,82 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
 }
 
 #[test]
+fn middle_activation_failure_aborts_the_unstarted_batch_tail() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let entity = app.new_entity(0_u64).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let attempt = app.begin_view_render(&draft, placement).unwrap();
+    let probe = TestSubscriptionProbe::new();
+    let first = test_window_subscription(&attempt, "a-active", 1, 1, &probe);
+
+    let activation_order = probe.activation_order.clone();
+    let descriptor = WindowSubscriptionSourceDescriptor::new(
+        TEST_SUBSCRIPTION_SOURCE,
+        1,
+        WindowSubscriptionDriverKind::Send,
+        Arc::<[u8]>::from([2_u8]),
+    );
+    // SAFETY: this source reports failure before submitting its driver or exposing its receiver.
+    let second = unsafe {
+        attempt.window_subscription(
+            WindowSubscriptionKey::new("b-fail"),
+            descriptor,
+            move |_window, _receiver, _ticket, _permit| {
+                activation_order.borrow_mut().push("b-fail");
+                Err(WindowSubscriptionSourceError::new("middle source failed"))
+            },
+            |_value: &mut u64, _payload, _cx| {},
+        )
+    };
+    let third = test_window_subscription(&attempt, "c-tail", 3, 1, &probe);
+    let swap = app
+        .prepare_window_publication_with_subscriptions(
+            &authority,
+            draft,
+            vec![attempt.seal()],
+            vec![third, second, first],
+        )
+        .unwrap()
+        .publish();
+    let spawner = RetainedDriverSpawner::default();
+
+    assert_eq!(
+        swap.complete(&spawner),
+        WindowSubscriptionActivationOutcome::RestartRequired
+    );
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(publication)
+    );
+    assert_eq!(
+        probe.activation_order.borrow().as_slice(),
+        ["a-active", "b-fail"]
+    );
+    assert_eq!(probe.activations.get(), 1);
+    assert_eq!(probe.receivers.borrow().len(), 1);
+    {
+        let state = spawner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        assert_eq!(state.reservations, 0);
+        assert_eq!(state.drivers.len(), 1);
+    }
+    assert_eq!(
+        app.runtime().window_subscriptions.borrow().source_count(),
+        2
+    );
+    assert!(matches!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
+    ));
+}
+
+#[test]
 fn source_activation_panic_is_normalized_after_commit_and_requests_restart() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
@@ -607,6 +890,7 @@ fn source_activation_panic_is_normalized_after_commit_and_requests_restart() {
     let descriptor = WindowSubscriptionSourceDescriptor::new(
         TEST_SUBSCRIPTION_SOURCE,
         1,
+        WindowSubscriptionDriverKind::Send,
         Arc::<[u8]>::from([8_u8]),
     );
     // SAFETY: the panic happens before an external source becomes reachable.
@@ -614,7 +898,7 @@ fn source_activation_panic_is_normalized_after_commit_and_requests_restart() {
         attempt.window_subscription(
             WindowSubscriptionKey::new("panicking-source"),
             descriptor,
-            |_receiver, _ticket, _permit| -> Result<(), WindowSubscriptionSourceError> {
+            |_window, _receiver, _ticket, _permit| -> Result<(), WindowSubscriptionSourceError> {
                 panic!("source activator panic")
             },
             |_value: &mut u64, _payload, _cx| {},

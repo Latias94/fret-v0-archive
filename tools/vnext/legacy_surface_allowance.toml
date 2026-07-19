@@ -152,6 +152,14 @@ path = "crates/fret-framework"
 state = "coexisting"
 
 [[roots]]
+path = "crates/fret-host-web"
+state = "migrated"
+
+[[roots]]
+path = "crates/fret-host-winit"
+state = "migrated"
+
+[[roots]]
 path = "crates/fret-i18n"
 state = "migrated"
 

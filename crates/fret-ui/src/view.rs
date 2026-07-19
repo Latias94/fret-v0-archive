@@ -1,15 +1,17 @@
 use std::marker::PhantomData;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use fret_runtime::entity::{Entity, UpdateCx};
 use fret_runtime::resource::Resource;
 use fret_runtime::window_publication::{
-    RenderAttemptId, SealedViewRenderAttempt, ViewRenderAttempt,
+    PendingWindowSubscription, RenderAttemptId, SealedViewRenderAttempt, ViewRenderAttempt,
 };
 
 use crate::authoring::{
     AuthoringError, Element, ElementLoweringCx, ElementOutput, IntoElement, Listener,
 };
+use crate::window_subscription::{WindowSubscriptionSource, declare};
 
 /// Immutable render contract for state owned by an `Entity<V>`.
 pub trait View: 'static {
@@ -18,15 +20,19 @@ pub trait View: 'static {
 
 pub(crate) struct ViewRenderCore {
     attempt: ViewRenderAttempt,
+    pending_subscriptions: Vec<PendingWindowSubscription>,
 }
 
 impl ViewRenderCore {
     pub(crate) fn new(attempt: ViewRenderAttempt) -> Self {
-        Self { attempt }
+        Self {
+            attempt,
+            pending_subscriptions: Vec::new(),
+        }
     }
 
-    pub(crate) fn seal(self) -> SealedViewRenderAttempt {
-        self.attempt.seal()
+    pub(crate) fn seal(self) -> (SealedViewRenderAttempt, Vec<PendingWindowSubscription>) {
+        (self.attempt.seal(), self.pending_subscriptions)
     }
 
     pub(crate) fn attempt_id(&self) -> RenderAttemptId {
@@ -38,6 +44,19 @@ impl ViewRenderCore {
         listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
     ) -> Listener<P, R> {
         Listener::new(self.attempt.listener(listener))
+    }
+
+    pub(crate) fn subscribe<V, S>(
+        &mut self,
+        key: impl Into<Arc<str>>,
+        source: S,
+        callback: impl for<'a> FnMut(&mut V, S::Event, &mut UpdateCx<'a, V>) + 'static,
+    ) where
+        V: 'static,
+        S: WindowSubscriptionSource,
+    {
+        self.pending_subscriptions
+            .push(declare(&self.attempt, key, source, callback));
     }
 
     pub(crate) fn read_entity<T: 'static, R>(
@@ -123,6 +142,21 @@ impl<V: 'static> ViewCx<V> {
         listener: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
     ) -> Listener<P, R> {
         self.core.listener(listener)
+    }
+
+    /// Declare the placement-local external source desired by this View generation.
+    ///
+    /// Rendering records intent only. The source is installed after the complete Window candidate
+    /// commits, is reconciled by `(placement, key)`, and is retired when the declaration disappears.
+    pub fn subscribe<S>(
+        &mut self,
+        key: impl Into<Arc<str>>,
+        source: S,
+        callback: impl for<'a> FnMut(&mut V, S::Event, &mut UpdateCx<'a, V>) + 'static,
+    ) where
+        S: WindowSubscriptionSource,
+    {
+        self.core.subscribe(key, source, callback);
     }
 }
 

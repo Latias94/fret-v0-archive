@@ -88,7 +88,6 @@ fn poisoned_placement_cancels_async_work_and_platform_close_resumes_after_restar
             .unwrap(),
     );
     let platform_window = AppWindowId::from(KeyData::from_ffi(0x3444_0003));
-    app.bind_platform_window(platform_window, window).unwrap();
     let entity = app.new_entity(0_u64).unwrap();
     let draft = app.begin_window_publication(&authority, window).unwrap();
     let placement = app.create_view_placement(&draft, entity.id()).unwrap();
@@ -467,6 +466,7 @@ fn window_close_waits_for_managed_source_ack_before_resource_drop() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe {
         activations: Rc::new(Cell::new(0)),
+        activation_order: Rc::new(RefCell::new(Vec::new())),
         receivers: Rc::new(RefCell::new(Vec::new())),
         unregisters: unregisters.clone(),
     };

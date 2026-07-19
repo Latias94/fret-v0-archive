@@ -1,7 +1,13 @@
+use fret_ui::window_subscription::WindowSubscriptionSource;
 use fret_ui::ViewCx;
 
 pub struct ExampleView;
 
-pub fn forbidden(cx: &mut ViewCx<ExampleView>) {
-    let _ = cx.subscribe(());
+pub fn allowed<S>(cx: &mut ViewCx<ExampleView>, source: S)
+where
+    S: WindowSubscriptionSource,
+{
+    cx.subscribe("events", source, |_view, event, _cx| {
+        let _: S::Event = event;
+    });
 }

@@ -10,6 +10,7 @@ use super::WindowPublicationStore;
 
 pub(super) struct PreparedSubscriptionIndex {
     pub(super) products: HashMap<WindowSubscriptionIdentity, PublishedWindowSubscription>,
+    pub(super) sources: Vec<WindowSubscriptionSourceId>,
     pub(super) activation_sources: Vec<WindowSubscriptionSourceId>,
 }
 
@@ -22,9 +23,8 @@ pub(super) fn prepare(
     let expected_product_count = products.len();
     let expected_new_source_count = new_sources.len();
     let new_sources = new_sources.iter().copied().collect::<HashSet<_>>();
-    let mut activation_sources = products
+    let mut ordered_sources = products
         .iter()
-        .filter(|subscription| new_sources.contains(&subscription.source))
         .map(|subscription| {
             let rank = placement_ranks
                 .get(&subscription.identity.placement)
@@ -35,8 +35,12 @@ pub(super) fn prepare(
             Ok((rank, subscription.identity.key.clone(), subscription.source))
         })
         .collect::<Result<Vec<_>, WindowPublicationError>>()?;
-    activation_sources
-        .sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+    ordered_sources.sort_by(|left, right| left.0.cmp(&right.0).then_with(|| left.1.cmp(&right.1)));
+    let activation_sources = ordered_sources
+        .iter()
+        .filter(|(_, _, source)| new_sources.contains(source))
+        .map(|(_, _, source)| *source)
+        .collect::<Vec<_>>();
     if new_sources.len() != expected_new_source_count
         || activation_sources.len() != new_sources.len()
     {
@@ -51,10 +55,11 @@ pub(super) fn prepare(
     }
     Ok(PreparedSubscriptionIndex {
         products,
-        activation_sources: activation_sources
+        sources: ordered_sources
             .into_iter()
             .map(|(_, _, source)| source)
             .collect(),
+        activation_sources,
     })
 }
 
@@ -88,6 +93,16 @@ impl WindowPublicationStore {
             .publication(publication)?
             .subscription_activation_sources
             .clone())
+    }
+
+    pub(in crate::window_publication) fn current_subscription_sources(
+        &self,
+        window: crate::resource::ScopeId,
+    ) -> Result<Vec<WindowSubscriptionSourceId>, WindowPublicationError> {
+        let Some(publication) = self.head(window) else {
+            return Ok(Vec::new());
+        };
+        Ok(self.publication(publication)?.subscription_sources.clone())
     }
 
     pub(in crate::window_publication) fn resolve_current_subscription(

@@ -119,11 +119,11 @@ presence_state = "present"
 
 [target_packages."fret-host-winit"]
 role = "native-host"
-presence_state = "absent"
+presence_state = "present"
 
 [target_packages."fret-host-web"]
 role = "web-host"
-presence_state = "absent"
+presence_state = "present"
 
 [target_packages."fret-live-subsecond"]
 role = "live-code-adapter"
@@ -665,6 +665,22 @@ path = "ecosystem/fret-gizmo"
 disposition = "deferred-ecosystem"
 targets = ["fret-gizmo"]
 boundary_role = "domain"
+migration_state = "present"
+publishable = true
+
+[packages."fret-host-web"]
+path = "crates/fret-host-web"
+disposition = "retain"
+targets = ["fret-host-web"]
+boundary_role = "web-host"
+migration_state = "present"
+publishable = true
+
+[packages."fret-host-winit"]
+path = "crates/fret-host-winit"
+disposition = "retain"
+targets = ["fret-host-winit"]
+boundary_role = "native-host"
 migration_state = "present"
 publishable = true
 

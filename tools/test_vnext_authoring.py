@@ -150,7 +150,6 @@ NEGATIVE_CASES = (
     ("view_platform", "case-view-platform", "E0599", "platform"),
     ("view_renderer", "case-view-renderer", "E0599", "renderer"),
     ("view_spawn", "case-view-spawn", "E0599", "spawn"),
-    ("view_subscribe", "case-view-subscribe", "E0599", "subscribe"),
     ("window_ui_prepare", "case-window-ui-prepare", "E0599", "prepare_window"),
     ("window_ui_tree_mut", "case-window-ui-tree-mut", "E0599", "tree_mut"),
     (
@@ -159,6 +158,10 @@ NEGATIVE_CASES = (
         "E0599",
         "with_current_mut",
     ),
+)
+
+POSITIVE_CASES = (
+    ("view_subscribe", "case-view-subscribe"),
 )
 
 
@@ -251,6 +254,23 @@ class VnextAuthoringTests(unittest.TestCase):
                 target_dir=Path(tmp),
             )
         self.assertEqual(0, result.returncode, command_output(result))
+
+    def test_positive_capability_contracts_compile(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="fret-vnext-authoring-capability-") as tmp:
+            target_dir = Path(tmp)
+            for case, feature in POSITIVE_CASES:
+                with self.subTest(case=case):
+                    result = run_cargo(
+                        "check",
+                        "--offline",
+                        "--lib",
+                        "--no-default-features",
+                        "--features",
+                        feature,
+                        manifest=POSITIVE_MANIFEST,
+                        target_dir=target_dir,
+                    )
+                    self.assertEqual(0, result.returncode, command_output(result))
 
     def test_negative_contracts_fail_for_the_intended_reason(self) -> None:
         with tempfile.TemporaryDirectory(prefix="fret-vnext-authoring-negative-") as tmp:

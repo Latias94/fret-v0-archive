@@ -368,8 +368,8 @@ impl Application {
             preparation.id(),
             pending_handlers,
         )?;
-        let handler_bindings = handler_batch.bindings();
-        let subscription_callbacks = &handler_bindings[direct_handler_count..];
+        let mut installed_handler_bindings = handler_batch.bindings();
+        let subscription_callbacks = installed_handler_bindings.drain(direct_handler_count..);
         assert_eq!(
             subscription_parts.len(),
             subscription_callbacks.len(),
@@ -377,7 +377,7 @@ impl Application {
         );
         let subscription_bindings = subscription_parts
             .into_iter()
-            .zip(subscription_callbacks.iter().copied())
+            .zip(subscription_callbacks)
             .map(|(declaration, callback)| {
                 PendingWindowSubscriptionBinding::new(declaration, callback)
             })
@@ -415,7 +415,7 @@ impl Application {
             _authority: authority,
             id,
             attempt_pins: Some(attempt_pins),
-            handler_bindings,
+            handler_bindings: installed_handler_bindings,
             active: true,
         })
     }

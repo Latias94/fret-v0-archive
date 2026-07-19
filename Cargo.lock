@@ -2418,6 +2418,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "fret-host-web"
+version = "0.1.0"
+dependencies = [
+ "fret-core",
+ "fret-runtime",
+ "fret-ui",
+ "js-sys",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wasm-bindgen-test",
+ "web-sys",
+]
+
+[[package]]
+name = "fret-host-winit"
+version = "0.1.0"
+dependencies = [
+ "fret-core",
+ "fret-runtime",
+ "fret-ui",
+ "winit",
+]
+
+[[package]]
 name = "fret-i18n"
 version = "0.1.0"
 dependencies = [

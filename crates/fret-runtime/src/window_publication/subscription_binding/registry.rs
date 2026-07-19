@@ -6,7 +6,7 @@ use std::sync::Arc;
 use slotmap::SlotMap;
 
 use crate::application::RuntimeInner;
-use crate::execution::{FutureSpawnRejectReason, FutureSpawner, SendDriverPermit};
+use crate::execution::{FutureSpawnRejectReason, FutureSpawner};
 use crate::owner::{CodeOrigin, RuntimeId};
 use crate::subscription::{
     ManagedSubscriptionCapability, Subscription, SubscriptionId, SubscriptionIngress,
@@ -20,11 +20,13 @@ use super::super::{
 use super::contract::{
     DEFAULT_WINDOW_SUBSCRIPTION_INBOX_BYTE_CAPACITY, DEFAULT_WINDOW_SUBSCRIPTION_INBOX_CAPACITY,
     DEFAULT_WINDOW_SUBSCRIPTION_MAX_PAYLOAD_BYTES, WINDOW_SUBSCRIPTION_HANDLER_KIND,
-    WindowSubscriptionActivationOutcome, WindowSubscriptionInbox, WindowSubscriptionKey,
-    WindowSubscriptionReceiver, WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
-    WindowSubscriptionSourceId, WindowSubscriptionSourceSlot,
+    WindowSubscriptionActivationOutcome, WindowSubscriptionDriverKind, WindowSubscriptionInbox,
+    WindowSubscriptionKey, WindowSubscriptionReceiver, WindowSubscriptionSourceDescriptor,
+    WindowSubscriptionSourceError, WindowSubscriptionSourceId, WindowSubscriptionSourceSlot,
 };
-use super::declaration::{PendingWindowSubscriptionBinding, WindowSubscriptionActivation};
+use super::declaration::{
+    PendingWindowSubscriptionBinding, WindowSubscriptionActivation, WindowSubscriptionDriverPermit,
+};
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(in crate::window_publication) struct WindowSubscriptionIdentity {
@@ -190,6 +192,19 @@ impl WindowSubscriptionRegistry {
         })
     }
 
+    fn prepared_driver_kind(
+        &self,
+        source: WindowSubscriptionSourceId,
+        publication: WindowPublicationId,
+    ) -> Option<WindowSubscriptionDriverKind> {
+        self.is_prepared_for(source, publication)
+            .then(|| {
+                self.get(source)
+                    .map(|record| record.descriptor.driver_kind())
+            })
+            .flatten()
+    }
+
     fn remove_activating(&mut self, source: WindowSubscriptionSourceId) {
         let should_remove = self.get(source).is_some_and(|record| {
             matches!(record.state, WindowSubscriptionSourceState::Activating)
@@ -302,6 +317,12 @@ impl WindowSubscriptionRegistry {
         Some((ingress.clone(), record.inbox.clone(), *capability))
     }
 
+    fn is_active(&self, source: WindowSubscriptionSourceId) -> bool {
+        self.get(source).is_some_and(|record| {
+            matches!(record.state, WindowSubscriptionSourceState::Active { .. })
+        })
+    }
+
     fn reap_finished(&mut self, removed: impl IntoIterator<Item = SubscriptionId>) {
         for subscription in removed {
             let Some(source) = self.by_subscription.remove(&subscription) else {
@@ -354,10 +375,11 @@ struct PreparedSourceActivation {
 impl PreparedSourceActivation {
     pub(in crate::window_publication) fn run(
         self,
+        window: fret_core::AppWindowId,
         ticket: SubscriptionTicket,
-        permit: SendDriverPermit,
+        permit: WindowSubscriptionDriverPermit,
     ) -> Result<(), WindowSubscriptionSourceError> {
-        self.activation.run(self.receiver, ticket, permit)
+        self.activation.run(window, self.receiver, ticket, permit)
     }
 }
 
@@ -619,9 +641,40 @@ impl crate::application::Application {
             return WindowSubscriptionActivationOutcome::Activated;
         }
 
+        let platform_window = match runtime
+            .window_publications
+            .borrow()
+            .platform_window_for_scope(window)
+        {
+            Ok(window) => window,
+            Err(_) => {
+                runtime.abort_prepared_window_subscription_sources(
+                    window,
+                    publication,
+                    &prepared_sources,
+                );
+                runtime
+                    .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+                return WindowSubscriptionActivationOutcome::RestartRequired;
+            }
+        };
+
         let mut permits = Vec::with_capacity(prepared_sources.len());
-        for _ in &prepared_sources {
-            match spawner.reserve_send() {
+        for source in &prepared_sources {
+            let reservation = match runtime
+                .window_subscriptions
+                .borrow()
+                .prepared_driver_kind(*source, publication)
+            {
+                Some(WindowSubscriptionDriverKind::Send) => spawner
+                    .reserve_send()
+                    .map(WindowSubscriptionDriverPermit::Send),
+                Some(WindowSubscriptionDriverKind::Local) => spawner
+                    .reserve_local()
+                    .map(WindowSubscriptionDriverPermit::Local),
+                None => Err(FutureSpawnRejectReason::Unavailable),
+            };
+            match reservation {
                 Ok(permit) => permits.push(permit),
                 Err(
                     FutureSpawnRejectReason::Closed
@@ -682,7 +735,7 @@ impl crate::application::Application {
                     }
                 };
             let ingress = ticket.ingress();
-            match activation.run(ticket, permit) {
+            match activation.run(platform_window, ticket, permit) {
                 Ok(()) => {
                     runtime.window_subscriptions.borrow_mut().mark_active(
                         source,
@@ -732,7 +785,13 @@ impl crate::application::Application {
         receiver: &WindowSubscriptionReceiver,
     ) -> Result<usize, WindowPublicationError> {
         self.require_user_dispatch_open()?;
-        let source = receiver.source_id();
+        self.drain_window_subscription_source(receiver.source_id())
+    }
+
+    fn drain_window_subscription_source(
+        &mut self,
+        source: WindowSubscriptionSourceId,
+    ) -> Result<usize, WindowPublicationError> {
         let identity = self
             .runtime()
             .window_subscriptions
@@ -760,5 +819,31 @@ impl crate::application::Application {
             })??;
         }
         Ok(count)
+    }
+
+    /// Drain every active source in stable placement/key order for one current Window head.
+    #[doc(hidden)]
+    pub fn drain_window_subscriptions(
+        &mut self,
+        window: crate::resource::ScopeId,
+    ) -> Result<usize, WindowPublicationError> {
+        self.require_user_dispatch_open()?;
+        let sources = self
+            .runtime()
+            .window_publications
+            .borrow()
+            .current_subscription_sources(window)?;
+        let active_sources = {
+            let subscriptions = self.runtime().window_subscriptions.borrow();
+            sources
+                .into_iter()
+                .filter(|source| subscriptions.is_active(*source))
+                .collect::<Vec<_>>()
+        };
+        let mut drained = 0_usize;
+        for source in active_sources {
+            drained = drained.saturating_add(self.drain_window_subscription_source(source)?);
+        }
+        Ok(drained)
     }
 }

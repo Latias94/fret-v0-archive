@@ -18,8 +18,8 @@ use std::{
 use fret_core::AppWindowId;
 pub use fret_runtime::execution::{
     FutureDrain, FutureDrainClaimed, FutureDriverFailure, FutureSpawnRejectReason,
-    FutureSpawnRejected, FutureSpawner, FutureSpawnerHandle, LocalDriver, SendDriver,
-    SendDriverPermit,
+    FutureSpawnRejected, FutureSpawner, FutureSpawnerHandle, LocalDriver, LocalDriverPermit,
+    SendDriver, SendDriverPermit,
 };
 use fret_runtime::subscription::{SubscriptionTicket, SubscriptionUnregisterError};
 use fret_runtime::task::{TaskCancellation, TaskTicket};
@@ -1702,6 +1702,23 @@ unsafe impl FutureSpawner for WasmSpawner {
         // restart/full-reload result rather than a false quiescence claim.
         Ok(unsafe {
             SendDriverPermit::new(
+                move |driver| {
+                    submitting_drivers.submit_reserved(driver, wasm_bindgen_futures::spawn_local);
+                },
+                move || abandoning_drivers.abandon_reservation(),
+            )
+        })
+    }
+
+    fn reserve_local(&self) -> Result<LocalDriverPermit, FutureSpawnRejectReason> {
+        self.drivers.reserve()?;
+        let submitting_drivers = self.drivers.clone();
+        let abandoning_drivers = self.drivers.clone();
+        // SAFETY: reservation and close linearize under WasmDrivers. The permit remains on the
+        // browser main thread, and a pre-close reservation is submitted exactly once even if close
+        // happens between reservation and submission.
+        Ok(unsafe {
+            LocalDriverPermit::new(
                 move |driver| {
                     submitting_drivers.submit_reserved(driver, wasm_bindgen_futures::spawn_local);
                 },

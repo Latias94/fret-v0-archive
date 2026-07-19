@@ -15,7 +15,7 @@ use crate::application::{Application, RuntimeInner};
 use crate::census::CodeCarrierKind;
 use crate::execution::{
     DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
-    FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+    FutureSpawnRejected, FutureSpawner, LocalDriverPermit, Runnable, SendDriver, SendDriverPermit,
 };
 use crate::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use crate::owner::{OwnerError, OwnerKind, OwnerState};
@@ -26,7 +26,8 @@ use crate::subscription::{SubscriptionError, SubscriptionIngress, SubscriptionSt
 
 use super::{
     PendingWindowSubscription, WindowPublicationError, WindowPublicationId,
-    WindowSubscriptionActivationOutcome, WindowSubscriptionKey, WindowSubscriptionReceiver,
+    WindowSubscriptionActivationOutcome, WindowSubscriptionDriverKind,
+    WindowSubscriptionDriverPermit, WindowSubscriptionKey, WindowSubscriptionReceiver,
     WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
     WindowSubscriptionSourceKindId, WindowSubscriptionSubmitError,
 };
@@ -281,6 +282,46 @@ struct PartiallyRejectingReservationSpawner {
     abandoned: Arc<AtomicUsize>,
 }
 
+#[derive(Default)]
+struct SendThenRejectLocalReservationSpawner {
+    send_reserve_calls: AtomicUsize,
+    local_reserve_calls: AtomicUsize,
+    abandoned_send: Arc<AtomicUsize>,
+}
+
+unsafe impl FutureSpawner for SendThenRejectLocalReservationSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        Err(FutureSpawnRejected::new(
+            FutureSpawnRejectReason::Unavailable,
+            driver,
+        ))
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        self.send_reserve_calls.fetch_add(1, Ordering::SeqCst);
+        let abandoned_send = self.abandoned_send.clone();
+        // SAFETY: the mixed reservation batch is rejected before activation. Dropping this permit
+        // records exactly one release of the reserved send slot.
+        Ok(unsafe {
+            SendDriverPermit::new(
+                |_driver| panic!("a rejected mixed reservation batch must not submit a driver"),
+                move || {
+                    abandoned_send.fetch_add(1, Ordering::SeqCst);
+                },
+            )
+        })
+    }
+
+    fn reserve_local(&self) -> Result<LocalDriverPermit, FutureSpawnRejectReason> {
+        self.local_reserve_calls.fetch_add(1, Ordering::SeqCst);
+        Err(FutureSpawnRejectReason::Unavailable)
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
 unsafe impl FutureSpawner for PartiallyRejectingReservationSpawner {
     fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
         Err(FutureSpawnRejected::new(
@@ -316,6 +357,7 @@ const TEST_SUBSCRIPTION_SOURCE: WindowSubscriptionSourceKindId =
 
 struct TestSubscriptionProbe {
     activations: Rc<Cell<usize>>,
+    activation_order: Rc<RefCell<Vec<&'static str>>>,
     receivers: Rc<RefCell<Vec<WindowSubscriptionReceiver>>>,
     unregisters: Arc<AtomicUsize>,
 }
@@ -324,6 +366,7 @@ impl TestSubscriptionProbe {
     fn new() -> Self {
         Self {
             activations: Rc::new(Cell::new(0)),
+            activation_order: Rc::new(RefCell::new(Vec::new())),
             receivers: Rc::new(RefCell::new(Vec::new())),
             unregisters: Arc::new(AtomicUsize::new(0)),
         }
@@ -342,11 +385,13 @@ fn test_window_subscription(
     probe: &TestSubscriptionProbe,
 ) -> PendingWindowSubscription {
     let activations = probe.activations.clone();
+    let activation_order = probe.activation_order.clone();
     let receivers = probe.receivers.clone();
     let unregisters = probe.unregisters.clone();
     let descriptor = WindowSubscriptionSourceDescriptor::new(
         TEST_SUBSCRIPTION_SOURCE,
         1,
+        WindowSubscriptionDriverKind::Send,
         Arc::<[u8]>::from([descriptor_byte]),
     );
     // SAFETY: the test source submits its unregister driver before reporting activation and
@@ -355,7 +400,10 @@ fn test_window_subscription(
         attempt.window_subscription(
             WindowSubscriptionKey::new(key),
             descriptor,
-            move |receiver, ticket, permit| {
+            move |_window, receiver, ticket, permit| {
+                let WindowSubscriptionDriverPermit::Send(permit) = permit else {
+                    panic!("the test source requires send-driver admission");
+                };
                 let driver = ticket.into_send_driver(
                     move || {
                         let unregisters = unregisters.clone();
@@ -369,6 +417,7 @@ fn test_window_subscription(
                 );
                 permit.submit(driver);
                 receivers.borrow_mut().push(receiver);
+                activation_order.borrow_mut().push(key);
                 activations.set(activations.get() + 1);
                 Ok::<_, WindowSubscriptionSourceError>(())
             },
@@ -399,7 +448,16 @@ impl Drop for CandidatePresenceProbe {
 }
 
 fn window(app: &mut Application) -> ScopeId {
-    app.create_window_scope(ScopeKey::from_u128(0x3444_0001), "window", None)
+    let scope = app
+        .create_window_scope(ScopeKey::from_u128(0x3444_0001), "window", None)
+        .unwrap();
+    app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_0003)), scope)
+        .unwrap();
+    scope
+}
+
+fn unbound_window(app: &mut Application) -> ScopeId {
+    app.create_window_scope(ScopeKey::from_u128(0x3444_0010), "unbound window", None)
         .unwrap()
 }
 

@@ -85,13 +85,17 @@ def is_active_reference_file(
             "vnext_topology",
         }:
             return False
+        is_versioned_surface_allowance = (
+            path.name.startswith("legacy_surface_")
+            and path.name.endswith("_allowance.toml")
+        )
         if path.name.startswith("test_") or path.name in {
             "_legacy_surface_policy.py",
             "check_vnext_topology.py",
             "legacy_surface_allowance.toml",
             "package_disposition.toml",
             "ui_boundary.py",
-        }:
+        } or is_versioned_surface_allowance:
             return False
     return True
 

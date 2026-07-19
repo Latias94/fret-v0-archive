@@ -34,6 +34,7 @@ CONTRACT_RELATIVE_PATH = Path("tools/vnext/legacy_surface_active.toml")
 CHECKPOINT_LEDGER_RELATIVE_PATH = Path(
     "tools/vnext/legacy_surface_v3_allowance.toml"
 )
+PACKAGE_DISPOSITION_RELATIVE_PATH = Path("tools/vnext/package_disposition.toml")
 TRANSITION_ID = "u7-concrete-application-host-shape"
 ACTIVE_CONTRACT_SCHEMA_VERSION = 2
 CHECKPOINT_LEDGER_SCHEMA_VERSION = 1
@@ -1036,6 +1037,35 @@ def _load_toml_at_commit(
     if shown.returncode != 0:
         raise ValueError(f"could not read {relative_path} at {commit}")
     return tomllib.loads(shown.stdout)
+
+
+def required_roots_at_commit(base: Any, repo_root: Path, git_ref: str) -> set[str]:
+    data = _load_toml_at_commit(
+        base, repo_root, git_ref, PACKAGE_DISPOSITION_RELATIVE_PATH
+    )
+    if data is None:
+        raise ValueError(
+            f"commit does not contain {PACKAGE_DISPOSITION_RELATIVE_PATH}"
+        )
+    roots = {
+        entry["path"]
+        for entry in data.get("packages", {}).values()
+        if isinstance(entry, dict) and isinstance(entry.get("path"), str)
+    }
+    roots.update({".", ".github", "docs", "tools"})
+    invalid = sorted(
+        root
+        for root in roots
+        if not root
+        or Path(root).is_absolute()
+        or ".." in Path(root).parts
+        or (root != "." and Path(root).as_posix() != root)
+    )
+    if invalid:
+        raise ValueError(
+            f"package disposition contains invalid scan roots: {invalid}"
+        )
+    return roots
 
 
 def load_active_contract(repo_root: Path) -> dict[str, Any]:

@@ -4,8 +4,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use fret_core::{AppWindowId, NodeId, Rect};
 use fret_runtime::Application;
+use fret_runtime::execution::{
+    FutureDrain, FutureDrainClaimed, FutureSpawnRejected, FutureSpawner, FutureSpawnerHandle,
+    SendDriver,
+};
 use fret_runtime::window_publication::{
-    WindowHandlerBinding, WindowPublicationError, WindowPublicationId, WindowUiAuthority,
+    WindowHandlerBinding, WindowPublicationError, WindowPublicationId,
+    WindowSubscriptionActivationOutcome, WindowUiAuthority,
 };
 
 use crate::action::ActivateReason;
@@ -61,6 +66,24 @@ impl WindowUiSnapshot {
 pub struct WindowUiRuntime {
     authority: Option<WindowUiAuthority>,
     publications: HashMap<WindowPublicationId, WindowUiPublication>,
+    spawner: Option<FutureSpawnerHandle>,
+}
+
+struct NoSubscriptionSpawner;
+
+// SAFETY: this process-lifetime sentinel never accepts a driver. It is used only after lowering has
+// proved that a publication contains no source declarations.
+unsafe impl FutureSpawner for NoSubscriptionSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        Err(FutureSpawnRejected::new(
+            fret_runtime::execution::FutureSpawnRejectReason::Unsupported,
+            driver,
+        ))
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,7 +118,18 @@ impl WindowUiRuntime {
         Ok(Self {
             authority: Some(app.acquire_window_ui_authority()?),
             publications: HashMap::new(),
+            spawner: None,
         })
+    }
+
+    /// Attach the Window UI owner with the executor used for post-commit source activation.
+    pub fn attach_with_spawner(
+        app: &mut Application,
+        spawner: FutureSpawnerHandle,
+    ) -> Result<Self, AuthoringError> {
+        let mut runtime = Self::attach(app)?;
+        runtime.spawner = Some(spawner);
+        Ok(runtime)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -151,8 +185,12 @@ impl WindowUiRuntime {
             placements,
             attempts,
             pending_handlers,
+            pending_subscriptions,
             handler_advertisements,
         } = lowered;
+        if !pending_subscriptions.is_empty() && self.spawner.is_none() {
+            return Err(AuthoringError::SubscriptionExecutorUnavailable);
+        }
         let mut tree = UiTree::new();
         let mut frame = WindowFrame::default();
         let (mounted_root, scroll_bindings) = crate::declarative::mount_detached_root(
@@ -176,11 +214,12 @@ impl WindowUiRuntime {
         handlers
             .try_reserve(handler_advertisements.len())
             .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let runtime = app.prepare_window_publication_with_handlers(
+        let runtime = app.prepare_window_publication_with_handlers_and_subscriptions(
             authority,
             draft,
             attempts,
             pending_handlers,
+            pending_subscriptions,
         )?;
         seal_handler_bindings(
             &mut handlers,
@@ -218,11 +257,37 @@ impl WindowUiRuntime {
                 retirement_panicked = Some(retired_id);
             }
         }
-        drop(runtime);
+        let spawner: &dyn FutureSpawner = self.spawner.as_deref().unwrap_or(&NoSubscriptionSpawner);
+        let activation = runtime.complete(spawner);
         if let Some(retired) = retirement_panicked {
             authority.request_retirement_restart(app, window_scope, retired)?;
         }
+        if matches!(
+            activation,
+            WindowSubscriptionActivationOutcome::RestartRequired
+        ) {
+            return Err(
+                AuthoringError::WindowSubscriptionActivationRestartRequired { publication },
+            );
+        }
         Ok(publication)
+    }
+
+    /// Drain every active placement-local source for the current Window publication.
+    #[doc(hidden)]
+    pub fn drain_subscriptions(
+        &self,
+        app: &mut Application,
+        window: AppWindowId,
+    ) -> Result<usize, AuthoringError> {
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        authority.validate(app)?;
+        let window_scope = app.window_scope_for_platform_window(window)?;
+        app.drain_window_subscriptions(window_scope)
+            .map_err(Into::into)
     }
 
     /// Invoke the activation advertised by one element in the current Window publication.

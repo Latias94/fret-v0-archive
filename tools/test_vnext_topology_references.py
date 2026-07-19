@@ -44,6 +44,9 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             checker_implementation = root / "tools/vnext_topology/ledger.py"
             ui_boundary_checker = root / "tools/vnext/ui_boundary.py"
             frozen_surface_ledger = root / "tools/vnext/legacy_surface_allowance.toml"
+            versioned_surface_ledger = (
+                root / "tools/vnext/legacy_surface_v3_allowance.toml"
+            )
             frozen_surface_scanner = root / "tools/_legacy_surface_policy.py"
             write(active, "active = true\n")
             write(fixture, "ignored = true\n")
@@ -51,6 +54,7 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             write(checker_implementation, "ignored = true\n")
             write(ui_boundary_checker, "ignored = true\n")
             write(frozen_surface_ledger, "ignored = true\n")
+            write(versioned_surface_ledger, "ignored = true\n")
             write(frozen_surface_scanner, "ignored = true\n")
 
             blocked = {
@@ -79,6 +83,7 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             self.assertNotIn(checker_implementation, observed)
             self.assertNotIn(ui_boundary_checker, observed)
             self.assertNotIn(frozen_surface_ledger, observed)
+            self.assertNotIn(versioned_surface_ledger, observed)
             self.assertNotIn(frozen_surface_scanner, observed)
             self.assertEqual([], entered)
 

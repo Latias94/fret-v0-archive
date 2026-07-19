@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::application::RuntimeInner;
 use crate::census::{CarrierId, CodeCarrierKind};
-use crate::execution::SendDriverPermit;
+use crate::execution::{LocalDriverPermit, SendDriverPermit};
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
 use crate::subscription::SubscriptionTicket;
@@ -21,10 +21,18 @@ use super::contract::{
     WindowSubscriptionReceiver, WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
 };
 
+/// Reserved executor capability selected by a source descriptor.
+#[doc(hidden)]
+pub enum WindowSubscriptionDriverPermit {
+    Send(SendDriverPermit),
+    Local(LocalDriverPermit),
+}
+
 type WindowSubscriptionActivator = dyn FnOnce(
+        fret_core::AppWindowId,
         WindowSubscriptionReceiver,
         SubscriptionTicket,
-        SendDriverPermit,
+        WindowSubscriptionDriverPermit,
     ) -> Result<(), WindowSubscriptionSourceError>
     + 'static;
 
@@ -62,9 +70,10 @@ impl WindowSubscriptionActivation {
 
     pub(super) fn run(
         mut self,
+        window: fret_core::AppWindowId,
         receiver: WindowSubscriptionReceiver,
         ticket: SubscriptionTicket,
-        permit: SendDriverPermit,
+        permit: WindowSubscriptionDriverPermit,
     ) -> Result<(), WindowSubscriptionSourceError> {
         let runtime = self.runtime.upgrade().ok_or_else(|| {
             WindowSubscriptionSourceError::new("the Application runtime was released")
@@ -86,7 +95,9 @@ impl WindowSubscriptionActivation {
             .activation
             .take()
             .expect("a source activation can run exactly once");
-        let result = catch_unwind(AssertUnwindSafe(|| activation(receiver, ticket, permit)));
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            activation(window, receiver, ticket, permit)
+        }));
         let accounting_failed = runtime.unregister_static_carrier(carrier).is_err();
         if accounting_failed {
             runtime.poison_owner(self.origin.owner());
@@ -245,15 +256,16 @@ impl ViewRenderAttempt {
     /// The activator must retain a complete unregister path in the submitted driver before it
     /// makes the receiver reachable by an external source. If it returns or panics before driver
     /// submission, it must not have installed any external side effect.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) unsafe fn window_subscription<V: 'static>(
+    #[doc(hidden)]
+    pub unsafe fn window_subscription<V: 'static>(
         &self,
         key: WindowSubscriptionKey,
         descriptor: WindowSubscriptionSourceDescriptor,
         activate: impl FnOnce(
+            fret_core::AppWindowId,
             WindowSubscriptionReceiver,
             SubscriptionTicket,
-            SendDriverPermit,
+            WindowSubscriptionDriverPermit,
         ) -> Result<(), WindowSubscriptionSourceError>
         + 'static,
         callback: impl for<'a> FnMut(&mut V, Arc<[u8]>, &mut crate::entity::UpdateCx<'a, V>) + 'static,

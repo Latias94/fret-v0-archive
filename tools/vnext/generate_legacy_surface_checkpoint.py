@@ -20,24 +20,6 @@ from _gate_lib import atomic_write_text
 from vnext import legacy_surface_v3 as active
 
 
-PACKAGE_DISPOSITION = Path("tools/vnext/package_disposition.toml")
-
-
-def _required_roots_at_commit(repo_root: Path, checkpoint_commit: str) -> set[str]:
-    data = active._load_toml_at_commit(
-        base, repo_root, checkpoint_commit, PACKAGE_DISPOSITION
-    )
-    if data is None:
-        raise ValueError(f"checkpoint commit does not contain {PACKAGE_DISPOSITION}")
-    roots = {
-        entry["path"]
-        for entry in data.get("packages", {}).values()
-        if isinstance(entry, dict) and isinstance(entry.get("path"), str)
-    }
-    roots.update({".", ".github", "docs", "tools"})
-    return roots
-
-
 def _observation_key(item: active.ActiveObservation) -> tuple[str, str, str]:
     return item.root, item.path.as_posix(), item.rule
 
@@ -196,7 +178,7 @@ def main(argv: list[str]) -> int:
         )
     if not active._is_ancestor(root, checkpoint_commit, head):
         raise SystemExit("checkpoint commit must be an ancestor of HEAD")
-    roots = _required_roots_at_commit(root, checkpoint_commit)
+    roots = active.required_roots_at_commit(base, root, checkpoint_commit)
     if roots != base.required_roots_from_disposition(root):
         raise SystemExit("package disposition drifted after checkpoint_commit")
     allowance_budgets, v2_violations = base.committed_transition_allowance_budgets(

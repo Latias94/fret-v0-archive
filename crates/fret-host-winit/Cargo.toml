@@ -1,0 +1,17 @@
+[package]
+name = "fret-host-winit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+description = "Winit-based native host integration for the Fret UI framework."
+
+[dependencies]
+fret-core = { version = "0.1.0", path = "../fret-core" }
+fret-runtime = { version = "0.1.0", path = "../fret-runtime" }
+fret-ui = { version = "0.1.0", path = "../fret-ui" }
+winit.workspace = true

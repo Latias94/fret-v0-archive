@@ -774,7 +774,7 @@ the rest of U8 and U9.
 | 5. ViewCx listener and scoped UpdateCx | Green for the typed activation bridge | `ViewCx::listener` creates a move-only pending owner/epoch carrier; typed Pressable lowering installs it into an inactive segment, retains only a sealed binding advertisement, activates it through immutable current-publication membership, derives Window scope internally, and opens one checked `UpdateCx<V>`. Compile-fail cases reject broader Application/scope authority, borrow escape, Clone, and Send. Pointer, keyboard, accessibility, and specialized-context migration remains U9 work rather than a second raw callback path. |
 | 6. Parent/two-child tear-out journey | Green for the authoring/publication contract | A real parent View stores and directly embeds two child Entities. The test updates one child, publishes the same tear-out Entity in a second Window, omits its source occurrence in the next source publication, re-resolves Window Resources, rejects both retired placements as stale, and proves parent/stationary/final tear-out weak release. The harness consumes exact placement invalidations with explicit whole-Window republishes; this does not claim a production selective-rerender scheduler. |
 | 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains U10 scenario 7 work. |
-| 8. Same-epoch Window move and placement Subscription | Partial end to end; runtime transaction green | Entity identity, independent source/target placements, Window Resource rebinding, and the placement child-owner substrate are proven. Owners survive same-placement republication and close exactly on new candidate-owned placement abort/omission, source retirement, Window close, or ancestor Entity close without closing the target placement. The internal declaration transaction proves stable-key/full-descriptor reuse, distinct source identity across placements, replacement, removal, duplicate rejection, current-head managed ingress, all-source executor reservation with zero-activation partial failure, exclusive post-commit Application authority, activation/reaper panic fencing after cancellation reachability, exact affected-Window retirement, unregister/census reaping, and Window-Resource/shutdown ordering. The remaining U8 work is the safe typed `ViewCx` author API and real native/web source adapters; typed Entity destruction/recreation from explicit code-free state remains U10 scenario 7. |
+| 8. Same-epoch Window move and placement Subscription | Partial end to end; safe typed path green | Entity identity, independent source/target placements, Window Resource rebinding, and the placement child-owner substrate are proven. Owners survive same-placement republication and close exactly on new candidate-owned placement abort/omission, source retirement, Window close, or ancestor Entity close without closing the target placement. Safe `ViewCx::subscribe` lowers through the sole declaration transaction, which proves stable-key/full-descriptor reuse, distinct source identity across placements, replacement, removal, duplicate rejection, current-head managed ingress, mixed-lane all-source executor reservation with zero-activation partial failure, exclusive post-commit Application authority, activation/reaper panic fencing after cancellation reachability, exact affected-Window retirement, unregister/census reaping, and Window-Resource/shutdown ordering. Native focus registration executes end to end; the browser visibility journey is wasm-linked pending a supported WebDriver. Complete production source families and legacy event-path deletion remain U8/U9/U13/U19 work; typed Entity destruction/recreation from explicit code-free state remains U10 scenario 7. |
 | 9. Exact default facade | Partial | `fret` precisely re-exports the twelve vNext control-plane nouns and places AuthoringError/Fragment/ParentElement under `fret::authoring`; a facade-only crate names the error and composes Entity, RenderOnce, and Fragment. Legacy `AppUi`, `UiChild`, `IntoUiElement`, and consumer teaching remain until U15/U16/U21/U22 migration and deletion. |
 
 ### Publication and shutdown contracts
@@ -812,8 +812,9 @@ the rest of U8 and U9.
   current-head membership and the exact runtime-issued managed Subscription capability both pass.
   Same identity/full descriptor reuses one source and swaps the callback; changed or removed
   sources are stale at the head swap and unregister asynchronously. Every new source obtains a
-  `SendDriverPermit` before the first activator runs, so executor admission failure cannot leave a
-  partially exposed source.
+  permit for its exact Send or Local lane before the first activator runs, so executor admission
+  failure cannot leave a partially exposed source. Stable placement/key source order is prepared
+  once with the publication rather than recomputed on every drain.
 - Single- and multi-Window shutdown use the same stable preflight and persisted structural close
   transaction. All placement roots are fenced before reaping; a pending unregister keeps the
   transaction retryable and blocks Window Resource teardown; sibling cleanup continues after a
@@ -907,3 +908,98 @@ with exact retained-publication lookup. The invalid repo-reference link audit wa
 of preserving a passing script that proved no useful contract.
 Actual UI-product field panic injection remains a test gap; U9 still owns recursive retention proof
 rather than extending the U8 lexical guard.
+
+## U8 typed Window source evidence (partial checkpoint 2026-07-19)
+
+U8 remains open. This checkpoint advances scenario 8 from a runtime-internal transaction to safe
+ordinary authoring, one UI publication path, exact Send/Local executor lanes, and two narrow
+target-backed adapters. It does not claim complete production event ingress, a complete native/web host,
+legacy event-path deletion, complete retained products, structural epoch rebuild, final facade
+migration, or the R29 author scorecard.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `python3 tools/test_vnext_authoring.py` | Pass: 8/8 production-backed downstream policy cases | `tools/fixtures/vnext-authoring/`; safe `ViewCx::subscribe` is positive while `ComponentCx::subscribe` remains rejected |
+| `python3 tools/test_vnext_facade_authoring.py` | Pass | The ordinary facade remains the twelve-noun surface; source-adapter protocol stays namespaced |
+| `cargo nextest run -p fret-runtime --no-fail-fast` | Pass: 467/467 across 19 binaries | Runtime publication reconciliation, mixed Send/Local reservation, source lifecycle, shutdown, handler, Resource, and owner/epoch regressions |
+| `cargo nextest run -p fret-runtime --lib -E 'test(/window_publication::tests/)' --no-fail-fast` | Pass: 31/31 | Reversed declaration order, middle-activation tail cleanup, unbound Window cleanup, and the complete focused publication lifecycle matrix |
+| `cargo nextest run -p fret-ui --no-fail-fast --status-level fail` | Pass: 1,279/1,279 across 12 binaries | Complete UI regression suite, including `view_subscription_publication` |
+| `cargo nextest run -p fret-ui --test view_subscription_publication --no-fail-fast` | Pass: 2/2 | Safe authoring journey plus exact committed-publication error after post-commit activation failure |
+| `cargo nextest run -p fret-executor --features tokio --no-fail-fast` | Pass: 29/29 across three binaries | Managed reservation and quiescence regressions |
+| `cargo nextest run -p fret-executor --features wasm --no-fail-fast` | Pass: 18/18 across three binaries | Wasm admission reservations, pre-close submission, abandonment, and single drain-claim state machine |
+| `cargo check -p fret-executor --features wasm --target wasm32-unknown-unknown --all-targets` | Pass | Production `WasmSpawner`, including Local-driver reservation, compiles for its real target |
+| `cargo clippy -p fret-executor --features wasm --target wasm32-unknown-unknown --all-targets -- -D warnings` | Pass | Production wasm executor lane is warning-free |
+| `cargo nextest run -p fret-host-winit --no-fail-fast` | Pass: 5/5 across two binaries | Real `WindowEvent::Focused(true/false)` mapping, registration, delivery, exact unregister, and late-ingress fencing |
+| `cargo check -p fret-host-web --target wasm32-unknown-unknown --all-targets` | Pass | Browser-local adapter plus all wasm test code type-checks |
+| `cargo test -p fret-host-web --target wasm32-unknown-unknown --no-run` | Pass: wasm test executable linked | Real `document.visibilitychange` registration/removal and publication journey are buildable for the browser target |
+| `cargo clippy -p fret-runtime -p fret-ui -p fret-executor -p fret-host-winit -p fret-host-web --all-targets -- -D warnings` | Pass | Changed native target surfaces |
+| `cargo clippy -p fret-host-web --target wasm32-unknown-unknown --all-targets -- -D warnings` | Pass | Web adapter and browser tests |
+| `python3 tools/check_layering.py` | Pass: 103 package roles | Host adapters do not leak target or ecosystem dependencies into portable layers |
+| `python3 tools/check_vnext_topology.py` | Pass: 104 classified packages, 22 app-only profiles | Both target host tracer crates are present in the package ledger |
+| `python3 tools/test_vnext_topology_references.py -v` | Pass: 12/12 | Versioned generated surface-allowance manifests are excluded from active product-reference scans |
+| `python3 tools/test_check_vnext_topology.py -v` | Pass: 4/4 | Topology CLI behavior remains stable |
+| `python3 tools/test_vnext_ci_wiring.py` | Pass: 15/15 | Existing U8 release/CI contract remains connected |
+| `python3 tools/check_adr_supersession.py` | Pass | Frozen replacement/amendment edges remain coherent |
+| `python3 tools/check_workstream_catalog.py` | Pass: 544 dedicated directories and 47 standalone notes | Workstream indexes remain coherent |
+| `python3 -m unittest tools.test_legacy_surface_policy -v` | Pass: 78/78 | Active checkpoint replay uses checkpoint-era scan roots while clean packages added later remain covered by the current scan |
+| `python3 -m unittest tools.test_check_surface_policy -v` | Pass: 131/131 | Full surface-policy orchestration remains fail-closed around the active checkpoint scanner |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The two new host roots enter migrated and zero without rebinding the immutable U7 transition/checkpoint |
+
+The browser wasm test binary was linked but not executed: this machine has Safari only, while the
+configured `wasm-bindgen-test` browser runner requires an available supported WebDriver/browser.
+This is recorded as an environment gap, not a passing runtime result.
+
+### Scenario 8 advancement
+
+- `ViewCx::subscribe(key, source, callback)` records desired placement-local state only. It returns
+  no handle and exposes no receiver, permit, source ID, placement, scope, origin, publication ID, or
+  Application authority.
+- UI lowering collects typed declarations with the View attempt, prepares handlers and sources in
+  one candidate, swaps one Window head, then explicitly completes post-commit activation. The
+  public UI journey proves activation-after-commit, exact descriptor reuse with a new callback
+  generation, current-membership delivery, runtime-derived Window Resource scope, exact
+  committed-publication error reporting after activation failure, and shutdown.
+- Driver kind is complete descriptor state. Mixed Send/Local batches reserve every executor slot
+  before any activator can expose external ingress; partial reservation failure activates none.
+  Adapters construct that lane into the descriptor once; no second trait constant can disagree with
+  reconciliation identity. Stable publication source order is also prepared once rather than
+  re-ranked and re-sorted on every drain. Reversed placement/attempt/declaration input proves that
+  order, and a three-source middle failure proves the complete unstarted tail and unused permits are
+  abandoned. An unbound Window aborts prepared sources before restart; a source-free publication
+  completes without a platform binding.
+- `fret-host-winit` owns a Send focus source over real winit events. `fret-host-web` owns a Local
+  document-visibility source over a real DOM callback. Each installs a cancellation-reachable
+  unregister driver before registration can publish ingress. The web cleanup retains exact hub
+  identity and quarantines a still-registered fenced closure if DOM removal fails. The production
+  wasm executor implements the same Local reservation lane used by that adapter.
+- Complete pointer, keyboard, accessibility, IME, focus-policy, and Window lifecycle source
+  families remain U8/U9/U13/U19 work. U9 also owns an empty-to-ready source index so idle Window
+  drains visit only ready sources without a full current-source scan. Typed Entity reconstruction
+  remains U10 scenario 7.
+
+### Debt and evidence decision
+
+- Removed five obsolete legacy-surface allowance callsites after replacing an ADR list of deleted
+  API spellings with domain-level migration language; the immutable U7 checkpoint was not rebound.
+- Fixed the topology scanner's self-reference bug so every versioned generated
+  `legacy_surface_*_allowance.toml` manifest is excluded from active product-reference scanning.
+- Fixed the surface gate's root time boundary: current packages use the current disposition, while
+  historical transition/checkpoint replay derives roots from the checkpoint commit. New clean crates
+  therefore cannot retroactively become requirements of the immutable U7 transition ledger.
+- No additional authoritative ADR, closed workstream, authority/prepare compile-fail test, panic
+  lifecycle test, or source failure-matrix test was deleted. Each still carries unique contract or
+  recovery evidence.
+
+### Review closure
+
+- Formal correctness, API-contract, reliability, maintainability, performance, standards, and test
+  review identified two release-blocking gaps: prepared sources could survive a failed
+  platform-Window lookup, and `WindowUiRuntime` discarded the post-commit activation outcome. Both
+  now have typed behavior and focused regressions.
+- The same review tightened the unsafe adapter cancellation handshake, exact web hub identity
+  lifetime, DOM removal-failure quarantine, internal descriptor API visibility, negative native/web
+  payload evidence, stable-order evidence, batch-tail cleanup, and production wasm executor gates.
+- Post-fix validation rejected the stale pre-fix findings against the current tree. Browser
+  execution remains an explicit environment gap rather than a review waiver.

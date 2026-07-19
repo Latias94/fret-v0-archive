@@ -26,7 +26,7 @@ Alignment: Not implemented
 
 Date: 2026-07-15
 
-Last amended: 2026-07-18
+Last amended: 2026-07-19
 
 Decision owner: UI handler context authority, owner-bound View listeners, typed UI invocation,
 handler signature validation, and the callback-code/retained-product boundary.
@@ -300,6 +300,13 @@ path now erases a typed `P -> R` callback behind a checked `HandlerInvocation`, 
 and payload/result types, and keeps that erasure in the counted runtime registry. It still lacks the
 semantic request accumulator and the specialized action contexts required by this ADR. Any erasure
 remains a frame-local or registry-owned code carrier and cannot enter a retained product.
+
+U8's placement-local source callback uses the same inactive handler installation, immutable
+current-publication membership, typed invocation, and runtime-derived Window scope before it opens
+`UpdateCx<V>`. `ViewCx::subscribe` itself runs during rendering and only declares desired source
+state; it is not a UI handler context and grants no event-time, platform, application, scope, or raw
+dispatcher authority. The namespaced source adapter receives only the narrow activation capabilities
+needed to install and unregister target ingress.
 
 A typed application action value is owned by one synchronous invocation. It is delivered directly
 to its validated HandlerId and destroyed before return. The current pending payload store using

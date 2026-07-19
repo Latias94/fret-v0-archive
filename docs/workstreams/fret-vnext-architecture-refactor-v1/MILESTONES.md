@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-18
+Last updated: 2026-07-19
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -83,10 +83,24 @@ reachability before owner reaping; reuses, replaces, retires, reaps, and shutdow
 sources without scanning unrelated Window heads; and normalizes activation or reaper failures to a
 sticky restart without rolling back the head.
 Production-backed downstream fixtures lock the direct child, advanced parent, listener, facade
-error/import, and composition surfaces. This does not close U8 or M2: complete
-production event ingress, the safe typed `ViewCx` Window source declaration and native/web source
-adapters, complete publication products, consumer/facade deletion, U9 retention proof, U25
-manifests, and U10 structural epoch coordination remain open.
+error/import, and composition surfaces. This does not close U8 or M2: complete production event
+ingress, complete publication products, consumer/facade deletion, U9 retention proof, U25 manifests,
+and U10 structural epoch coordination remain open.
+
+U8 typed Window source checkpoint (2026-07-19): ordinary Views now declare typed placement-local
+sources with `ViewCx::subscribe`; lowering feeds the existing atomic Window publication transaction,
+and delivery opens only the current View plus a runtime-derived Window-scoped `UpdateCx`. Source
+descriptors include an exact Send/Local driver lane, and the runtime reserves a mixed batch in full
+before any activator can register external callbacks. `fret-host-winit` maps real focus events into
+a Send source; `fret-host-web` maps real document visibility changes into a Local source and owns
+exact DOM listener removal. These are narrow U13/U19 tracers, not alternate hosts or a second event
+system. Stable placement/key activation order is now proven under reversed input; unbound-Window
+preflight and middle-activation failure clean every source that never started; the UI reports the
+committed publication ID when post-commit activation requires restart. The production wasm Local
+executor lane is target-compiled and linted, while browser execution remains unavailable without a
+supported WebDriver. U8 and M2 remain open for complete pointer/keyboard/accessibility/IME source families,
+legacy event-path deletion, complete publication products, consumer/facade migration, the R29
+scorecard, U9 retention proof, U25 manifests, and U10 structural epoch coordination.
 
 ## M3 - Renderers, hosts, and live adapter
 

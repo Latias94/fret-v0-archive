@@ -2327,6 +2327,73 @@ class LegacySurfaceAllowanceTests(unittest.TestCase):
 
             self.assertEqual([], violations)
 
+    def test_active_v3_checkpoint_uses_historical_roots_after_new_clean_package(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _transition_compare, checkpoint, _observations = (
+                prepare_active_checkpoint_repository(root)
+            )
+            disposition_path = root / "tools/vnext/package_disposition.toml"
+            write(
+                disposition_path,
+                disposition_path.read_text(encoding="utf-8")
+                + '''
+
+                [packages.future]
+                path = "crates/future"
+                ''',
+            )
+            write(root / "crates/future/src/lib.rs", "pub struct FuturePackage;")
+            ledger_path = root / POLICY.legacy_surface.LEDGER_RELATIVE_PATH
+            ledger_text = ledger_path.read_text(encoding="utf-8")
+            write(
+                ledger_path,
+                ledger_text.replace(
+                    "\n[[allowances]]",
+                    '''
+
+                    [[roots]]
+                    path = "crates/future"
+                    state = "migrated"
+
+                    [[allowances]]''',
+                    1,
+                ),
+            )
+            ledger = POLICY.legacy_surface.load_ledger(ledger_path)
+            compare_ledger = POLICY.legacy_surface.load_ledger_at_ref(root, checkpoint)
+            assert compare_ledger is not None
+
+            violations = POLICY.legacy_surface.check_ledger(
+                root,
+                ledger,
+                required_roots=POLICY.legacy_surface.required_roots_from_disposition(
+                    root
+                ),
+                compare_ledger=compare_ledger,
+                compare_commit=checkpoint,
+            )
+
+            self.assertEqual([], violations)
+            write(
+                root / "crates/future/src/lib.rs",
+                "use fret_ui::AppUi;\nfn legacy<T: AppUi<u8>>() {}",
+            )
+
+            growth = POLICY.legacy_surface.check_ledger(
+                root,
+                ledger,
+                required_roots=POLICY.legacy_surface.required_roots_from_disposition(
+                    root
+                ),
+                compare_ledger=compare_ledger,
+                compare_commit=checkpoint,
+            )
+            growth_rules = {violation.rule for violation in growth}
+
+            self.assertIn("legacy-surface-v3-checkpoint-growth", growth_rules)
+            self.assertIn("legacy-surface-migrated-root", growth_rules)
+
     def test_active_v3_checkpoint_accepts_the_pre_transition_pr_base(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

@@ -156,6 +156,8 @@ impl std::error::Error for FutureDrainClaimed {}
 
 type SubmitSendDriver = Box<dyn FnOnce(SendDriver) + Send + 'static>;
 type AbandonSendReservation = Box<dyn FnOnce() + Send + 'static>;
+type SubmitLocalDriver = Box<dyn FnOnce(LocalDriver) + 'static>;
+type AbandonLocalReservation = Box<dyn FnOnce() + 'static>;
 
 /// One executor reservation whose eventual driver submission cannot be rejected.
 ///
@@ -217,6 +219,70 @@ impl Drop for SendDriverPermit {
     }
 }
 
+/// One main-thread executor reservation whose eventual local driver submission cannot be rejected.
+///
+/// This is the local counterpart to [`SendDriverPermit`]. It is intentionally `!Send`: browser and
+/// native event-loop registrations may retain thread-affine target handles in their unregister
+/// driver.
+#[must_use = "submit one managed local driver or release the reserved executor slot"]
+pub struct LocalDriverPermit {
+    submit: Option<SubmitLocalDriver>,
+    abandon: Option<AbandonLocalReservation>,
+    _not_send: std::marker::PhantomData<std::rc::Rc<()>>,
+}
+
+impl LocalDriverPermit {
+    /// Construct a process-lifetime local executor reservation.
+    ///
+    /// # Safety
+    ///
+    /// `submit` must accept exactly one local driver without failure or panic, including after
+    /// executor admission closes, and `abandon` must release the same reservation exactly once.
+    /// Both closures and everything they retain must stay outside patch domains and on the target
+    /// thread selected by the executor implementation.
+    #[doc(hidden)]
+    pub unsafe fn new(
+        submit: impl FnOnce(LocalDriver) + 'static,
+        abandon: impl FnOnce() + 'static,
+    ) -> Self {
+        Self {
+            submit: Some(Box::new(submit)),
+            abandon: Some(Box::new(abandon)),
+            _not_send: std::marker::PhantomData,
+        }
+    }
+
+    pub fn submit(mut self, driver: LocalDriver) {
+        let submit = self
+            .submit
+            .take()
+            .expect("a local driver permit can submit exactly one driver");
+        self.abandon.take();
+        submit(driver);
+    }
+}
+
+impl std::fmt::Debug for LocalDriverPermit {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LocalDriverPermit")
+            .field("active", &self.submit.is_some())
+            .finish()
+    }
+}
+
+impl Drop for LocalDriverPermit {
+    fn drop(&mut self) {
+        self.submit.take();
+        let Some(abandon) = self.abandon.take() else {
+            return;
+        };
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(abandon)) {
+            let _ = crate::task::dispose_panic_payload(panic);
+        }
+    }
+}
+
 /// Runtime-facing executor port for owner-bound drivers.
 ///
 /// # Safety
@@ -239,6 +305,11 @@ pub unsafe trait FutureSpawner: Send + Sync + 'static {
 
     /// Reserve infallible admission before installing an external side effect.
     fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        Err(FutureSpawnRejectReason::Unsupported)
+    }
+
+    /// Reserve infallible main-thread admission before installing a thread-affine external source.
+    fn reserve_local(&self) -> Result<LocalDriverPermit, FutureSpawnRejectReason> {
         Err(FutureSpawnRejectReason::Unsupported)
     }
 
