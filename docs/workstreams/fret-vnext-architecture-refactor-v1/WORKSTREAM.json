@@ -29,7 +29,7 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary plus the current U8 production authoring, fallible render Resource propagation, parent/two-child tear-out, per-placement lifetime owner, pollable Window retirement, owner-bound listener, safe typed ViewCx Window sources, mixed Send/Local publication reconciliation, and narrow native/web target tracers. U8 remains open for complete production source families, legacy event-path deletion, complete publication products, final migration, and the R29 scorecard; structural epoch rebuild remains U10 work.",
+    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths, and U9's first code-free retained carrier plus exact debt ledger. U8 remains open for complete production source families, legacy event-path deletion, complete publication products, final migration, and the R29 scorecard. U9 remains open for exhaustive retained-owner coverage, debt deletion, scan-free indexes, and interaction snapshots; structural epoch rebuild remains U10 work.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
       "python3 tools/test_vnext_facade_authoring.py",
@@ -49,6 +49,10 @@
       "cargo test -p fret-host-web --target wasm32-unknown-unknown --no-run",
       "cargo clippy -p fret-host-web --target wasm32-unknown-unknown --all-targets -- -D warnings",
       "cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication",
+      "python3 tools/test_check_code_retention_zones.py",
+      "python3 tools/check_code_retention_zones.py",
+      "cargo nextest run -p fret-ui -E 'test(/^text::input::tests::text_input_filter_spec/) or test(/^text::input::tests::rejected_ime_commit/) or test(/^text::input::tests::rejected_platform_ime_commit/)' --no-fail-fast",
+      "cargo nextest run -p fret-imui -E 'test(input_text_named_filters) | test(input_text_numeric_filters)' --no-fail-fast",
       "cargo nextest run --workspace --no-fail-fast",
       "cargo clippy --workspace --all-targets -- -D warnings",
       "python3 tools/report_largest_files.py --top 30 --min-lines 800",
@@ -162,6 +166,18 @@
     {
       "name": "u8-module-size",
       "command": "python3 tools/report_largest_files.py --top 30 --min-lines 800"
+    },
+    {
+      "name": "u9-code-retention-checker-tests",
+      "command": "python3 tools/test_check_code_retention_zones.py"
+    },
+    {
+      "name": "u9-code-retention-zones",
+      "command": "python3 tools/check_code_retention_zones.py"
+    },
+    {
+      "name": "u9-text-filter-ingress",
+      "command": "cargo nextest run -p fret-ui -E 'test(/^text::input::tests::text_input_filter_spec/) or test(/^text::input::tests::rejected_ime_commit/) or test(/^text::input::tests::rejected_platform_ime_commit/)' --no-fail-fast"
     },
     {
       "name": "u7-ui-boundary-tests",
@@ -300,6 +316,9 @@
     "tools/fixtures/vnext-facade-authoring/",
     "tools/test_vnext_authoring.py",
     "tools/test_vnext_facade_authoring.py",
+    "tools/check_code_retention_zones.py",
+    "tools/test_check_code_retention_zones.py",
+    "tools/vnext/code_retention_zones.toml",
     "tools/vnext_topology/references.py",
     "tools/test_vnext_topology_references.py"
   ],
@@ -311,6 +330,7 @@
     "docs/adr/0338-vnext-crate-topology-and-host-boundaries.md",
     "docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md",
     "docs/adr/0341-capability-scoped-ui-handler-contexts.md",
+    "docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md",
     "docs/adr/0344-view-placements-and-atomic-window-publication.md",
     "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
   ],

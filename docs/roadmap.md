@@ -210,15 +210,14 @@ Tracker highlights:
   `docs/workstreams/imui-models-text-final-test-split-v1/DESIGN.md`,
   `docs/workstreams/imui-models-text-final-test-split-v1/EVIDENCE_AND_GATES.md`, and
   `docs/workstreams/imui-models-text-final-test-split-v1/CLOSEOUT_AUDIT_2026-05-04.md`.
-- ImUi text input filter policy follow-on (closed narrow P1 lane adding Dear ImGui-style named
-  character filters to single-line `InputTextOptions`, backed by a generic runtime insertion
-  filter while keeping callback-heavy mutable-buffer behavior separate):
+- ImUi text input filter policy follow-on (historical closed P1 lane; vNext U9 preserves the named
+  outcomes through a closed value descriptor and supersedes its generic retained callback
+  mechanism):
   `docs/workstreams/imui-text-input-filter-policy-v1/DESIGN.md`,
   `docs/workstreams/imui-text-input-filter-policy-v1/EVIDENCE_AND_GATES.md`, and
   `docs/workstreams/imui-text-input-filter-policy-v1/CLOSEOUT_AUDIT_2026-05-04.md`.
-- ImUi text input custom filter policy follow-on (closed narrow P1 lane adding a Fret-native
-  insertion-filter equivalent for Dear ImGui `CallbackCharFilter`, composed after named filters
-  without exposing mutable-buffer callbacks):
+- ImUi text input custom filter policy follow-on (historical closed P1 lane superseded by ADRs
+  0336/0342 and vNext U9; its retained callback API was deleted and is not current functionality):
   `docs/workstreams/imui-text-input-custom-filter-policy-v1/DESIGN.md`,
   `docs/workstreams/imui-text-input-custom-filter-policy-v1/EVIDENCE_AND_GATES.md`, and
   `docs/workstreams/imui-text-input-custom-filter-policy-v1/CLOSEOUT_AUDIT_2026-05-04.md`.

@@ -1,0 +1,1764 @@
+#!/usr/bin/env python3
+"""Enforce exact, code-free Rust fields in cross-frame retention zones."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import os
+import re
+import sys
+import tomllib
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+from typing import Iterable, Sequence
+
+from vnext.rust_source import mask_comments_literals_and_cfg_test_items
+from vnext_mechanism_baseline.manifest_contract import (
+    canonical_repo_relative_posix_path,
+    resolve_repo_relative_path,
+)
+from vnext_mechanism_baseline.rust_tests import lex_rust
+
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_POLICY = "tools/vnext/code_retention_zones.toml"
+
+_IDENTIFIER_RE = re.compile(r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*\Z")
+_FIELD_RE = re.compile(
+    r"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*)(?:\.(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*|[0-9]+))?\Z"
+)
+_TOKEN_RE = re.compile(
+    r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*"
+    r"|'[A-Za-z_][A-Za-z0-9_]*"
+    r"|::|->|=>|\.\.=|\.\."
+    r"|[0-9][A-Za-z0-9_.]*"
+    r"|[^\s]"
+)
+_OPEN_TO_CLOSE = {"(": ")", "[": "]", "{": "}"}
+_CLOSING = frozenset(_OPEN_TO_CLOSE.values())
+
+_PRIMITIVES = frozenset(
+    {
+        "bool",
+        "char",
+        "f32",
+        "f64",
+        "i8",
+        "i16",
+        "i32",
+        "i64",
+        "i128",
+        "isize",
+        "str",
+        "u8",
+        "u16",
+        "u32",
+        "u64",
+        "u128",
+        "usize",
+    }
+)
+_STABLE_CONTAINERS = frozenset(
+    {
+        "Arc",
+        "ArrayVec",
+        "BTreeMap",
+        "BTreeSet",
+        "BinaryHeap",
+        "Box",
+        "Cow",
+        "HashMap",
+        "HashSet",
+        "LinkedList",
+        "Option",
+        "PhantomData",
+        "Range",
+        "RangeInclusive",
+        "Rc",
+        "Result",
+        "SmallVec",
+        "String",
+        "Vec",
+        "VecDeque",
+    }
+)
+_TYPE_SYNTAX_WORDS = frozenset(
+    {
+        "as",
+        "const",
+        "crate",
+        "dyn",
+        "extern",
+        "for",
+        "impl",
+        "in",
+        "mut",
+        "self",
+        "Self",
+        "static",
+        "std",
+        "super",
+        "where",
+    }
+)
+_AUTO_TRAITS = frozenset({"Send", "Sized", "Sync", "Unpin"})
+_TRUSTED_CONTAINER_ROOTS = frozenset(
+    {"alloc", "arrayvec", "core", "hashbrown", "smallvec", "std"}
+)
+_DIRECT_HAZARDS = {
+    "Any": "typed-any",
+    "AnyElement": "any-element",
+    "Future": "future",
+    "TypeId": "type-id",
+    "Waker": "waker",
+}
+_CALLBACK_TRAITS = frozenset({"Fn", "FnMut", "FnOnce"})
+_SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
+
+
+class PolicyError(ValueError):
+    """The policy cannot be interpreted safely."""
+
+
+class RustParseError(ValueError):
+    """A selected Rust source cannot be parsed by this source gate."""
+
+
+@dataclass(frozen=True, order=True)
+class Selector:
+    path: str
+    item: str
+    field: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.path}:{self.item}.{self.field}"
+
+
+@dataclass(frozen=True)
+class Debt:
+    selector: Selector
+    type_signature: str
+    hazards: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class FrameLocalAllowance:
+    selector: Selector
+    category: str
+    type_signature: str
+    hazards: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
+class SealedType:
+    path: str
+    item: str
+
+
+@dataclass(frozen=True, order=True)
+class RetainedOwnerKey:
+    path: str
+    item: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.path}:{self.item}"
+
+
+@dataclass(frozen=True)
+class RetainedOwner:
+    key: RetainedOwnerKey
+    field_inventory_sha256: str
+    fully_analyzed_fields: tuple[str, ...]
+    temporary_coverage_debt: str | None
+
+
+@dataclass(frozen=True)
+class RemovedSymbolPolicy:
+    production_rust_roots: tuple[str, ...]
+    identifiers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class Policy:
+    retained_zones: tuple[Selector, ...]
+    temporary_debts: tuple[Debt, ...]
+    frame_local_allowances: tuple[FrameLocalAllowance, ...]
+    sealed_types: tuple[SealedType, ...]
+    retained_owners: tuple[RetainedOwner, ...]
+    removed_symbols: RemovedSymbolPolicy
+
+
+@dataclass(frozen=True)
+class Violation:
+    rule: str
+    message: str
+    path: str | None = None
+    line: int | None = None
+
+
+@dataclass(frozen=True)
+class Finding:
+    selector: Selector
+    type_signature: str
+    hazards: tuple[str, ...]
+    line: int
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    violations: tuple[Violation, ...]
+    accepted_debts: tuple[Debt, ...]
+    retained_field_count: int
+    frame_local_allowance_count: int
+    production_rust_file_count: int
+    removed_identifier_count: int
+    retained_owner_count: int
+    accepted_owner_coverage_debts: tuple[RetainedOwner, ...]
+
+
+@dataclass(frozen=True)
+class Token:
+    text: str
+    start: int
+    line: int
+
+
+@dataclass(frozen=True)
+class Field:
+    name: str
+    tokens: tuple[Token, ...]
+    line: int
+
+
+@dataclass(frozen=True)
+class RustItem:
+    name: str
+    kind: str
+    generics: tuple[str, ...]
+    fields: tuple[Field, ...]
+    alias_tokens: tuple[Token, ...]
+    line: int
+
+
+@dataclass(frozen=True)
+class RustUnit:
+    path: str
+    items: dict[str, tuple[RustItem, ...]]
+    drop_targets: frozenset[tuple[str, ...]]
+
+
+def _exact_repo_path(value: object, *, field: str) -> str:
+    canonical = canonical_repo_relative_posix_path(value)
+    if canonical is None:
+        raise PolicyError(f"{field} must be a canonical path inside --root: {value!r}")
+    if any(char in canonical for char in "*?[]{}"):
+        raise PolicyError(f"{field} must not contain glob, regex, or platform escape syntax")
+    return canonical
+
+
+def _required_string(entry: dict[str, object], key: str, *, context: str) -> str:
+    value = entry.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise PolicyError(f"{context}.{key} must be a non-empty string")
+    return value
+
+
+def _selector(entry: dict[str, object], *, context: str) -> Selector:
+    path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
+    item = _required_string(entry, "item", context=context)
+    field = _required_string(entry, "field", context=context)
+    if _IDENTIFIER_RE.fullmatch(item) is None:
+        raise PolicyError(f"{context}.item must be one exact Rust item name")
+    if _FIELD_RE.fullmatch(field) is None:
+        raise PolicyError(f"{context}.field must be one exact Rust field selector")
+    return Selector(path, item.removeprefix("r#"), field.replace("r#", ""))
+
+
+def _table_list(data: dict[str, object], key: str) -> list[dict[str, object]]:
+    value = data.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(entry, dict) for entry in value):
+        raise PolicyError(f"{key} must be an array of TOML tables")
+    return value  # type: ignore[return-value]
+
+
+def _hazards(entry: dict[str, object], *, context: str) -> tuple[str, ...]:
+    value = entry.get("hazards")
+    if not isinstance(value, list) or not value or not all(isinstance(item, str) for item in value):
+        raise PolicyError(f"{context}.hazards must be a non-empty string array")
+    normalized = tuple(sorted(set(value)))
+    if len(normalized) != len(value):
+        raise PolicyError(f"{context}.hazards must not contain duplicates")
+    return normalized
+
+
+def _string_array(entry: dict[str, object], key: str, *, context: str) -> tuple[str, ...]:
+    value = entry.get(key)
+    if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
+        raise PolicyError(f"{context}.{key} must be a non-empty string array")
+    if not value:
+        raise PolicyError(f"{context}.{key} must be a non-empty string array")
+    if len(set(value)) != len(value):
+        raise PolicyError(f"{context}.{key} must not contain duplicates")
+    return tuple(value)
+
+
+def _field_name_array(entry: dict[str, object], key: str, *, context: str) -> tuple[str, ...]:
+    value = entry.get(key)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise PolicyError(f"{context}.{key} must be an explicit string array")
+    if len(set(value)) != len(value):
+        raise PolicyError(f"{context}.{key} must not contain duplicates")
+    for field in value:
+        if _FIELD_RE.fullmatch(field) is None:
+            raise PolicyError(f"{context}.{key} must contain exact Rust field names")
+    return tuple(value)
+
+
+def load_policy(path: Path) -> Policy:
+    with path.open("rb") as handle:
+        data = tomllib.load(handle)
+    if data.get("schema_version") != 1:
+        raise PolicyError("schema_version must be exactly 1")
+
+    retained = tuple(
+        _selector(entry, context=f"retained_zone[{index}]")
+        for index, entry in enumerate(_table_list(data, "retained_zone"))
+    )
+    debts: list[Debt] = []
+    for index, entry in enumerate(_table_list(data, "temporary_debt")):
+        context = f"temporary_debt[{index}]"
+        debts.append(
+            Debt(
+                selector=_selector(entry, context=context),
+                type_signature=_required_string(entry, "type_signature", context=context),
+                hazards=_hazards(entry, context=context),
+                reason=_required_string(entry, "reason", context=context),
+            )
+        )
+
+    allowances: list[FrameLocalAllowance] = []
+    for index, entry in enumerate(_table_list(data, "frame_local_allowance")):
+        context = f"frame_local_allowance[{index}]"
+        category = _required_string(entry, "category", context=context)
+        if category != "panic_payload":
+            raise PolicyError(
+                f"{context}.category must be 'panic_payload'; "
+                "broad frame-local exemptions are forbidden"
+            )
+        allowances.append(
+            FrameLocalAllowance(
+                selector=_selector(entry, context=context),
+                category=category,
+                type_signature=_required_string(entry, "type_signature", context=context),
+                hazards=_hazards(entry, context=context),
+                reason=_required_string(entry, "reason", context=context),
+            )
+        )
+
+    sealed: list[SealedType] = []
+    for index, entry in enumerate(_table_list(data, "sealed_type")):
+        context = f"sealed_type[{index}]"
+        source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
+        item = _required_string(entry, "item", context=context)
+        if _IDENTIFIER_RE.fullmatch(item) is None:
+            raise PolicyError(f"{context}.item must be one exact Rust item name")
+        sealed.append(SealedType(source_path, item.removeprefix("r#")))
+
+    owner_entries = _table_list(data, "retained_owner")
+    if not owner_entries:
+        raise PolicyError("at least one exact retained_owner table is required")
+    owners: list[RetainedOwner] = []
+    for index, entry in enumerate(owner_entries):
+        context = f"retained_owner[{index}]"
+        source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
+        item = _required_string(entry, "item", context=context)
+        if _IDENTIFIER_RE.fullmatch(item) is None:
+            raise PolicyError(f"{context}.item must be one exact Rust item name")
+        inventory_digest = _required_string(
+            entry,
+            "field_inventory_sha256",
+            context=context,
+        )
+        if _SHA256_RE.fullmatch(inventory_digest) is None:
+            raise PolicyError(f"{context}.field_inventory_sha256 must be lowercase SHA-256")
+        coverage_debt = entry.get("temporary_coverage_debt")
+        if coverage_debt is not None and (
+            not isinstance(coverage_debt, str) or not coverage_debt.strip()
+        ):
+            raise PolicyError(f"{context}.temporary_coverage_debt must be a non-empty string")
+        owners.append(
+            RetainedOwner(
+                key=RetainedOwnerKey(source_path, item.removeprefix("r#")),
+                field_inventory_sha256=inventory_digest,
+                fully_analyzed_fields=_field_name_array(
+                    entry,
+                    "fully_analyzed_fields",
+                    context=context,
+                ),
+                temporary_coverage_debt=coverage_debt,
+            )
+        )
+
+    removed_entry = data.get("removed_symbols")
+    if removed_entry is None:
+        raise PolicyError("removed_symbols must be one TOML table")
+    if not isinstance(removed_entry, dict):
+        raise PolicyError("removed_symbols must be one TOML table")
+    roots = tuple(
+        _exact_repo_path(value, field="removed_symbols.production_rust_roots")
+        for value in _string_array(
+            removed_entry,
+            "production_rust_roots",
+            context="removed_symbols",
+        )
+    )
+    identifiers = _string_array(
+        removed_entry,
+        "identifiers",
+        context="removed_symbols",
+    )
+    for identifier in identifiers:
+        if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
+            raise PolicyError(
+                "removed_symbols.identifiers must contain canonical exact Rust identifiers"
+            )
+    removed = RemovedSymbolPolicy(roots, identifiers)
+
+    return Policy(
+        retained,
+        tuple(debts),
+        tuple(allowances),
+        tuple(sealed),
+        tuple(owners),
+        removed,
+    )
+
+
+def _tokens(source: str) -> list[Token]:
+    result: list[Token] = []
+    line = 1
+    cursor = 0
+    for match in _TOKEN_RE.finditer(source):
+        line += source.count("\n", cursor, match.start())
+        result.append(Token(match.group(), match.start(), line))
+        cursor = match.end()
+    return result
+
+
+def _delimiter_pairs(tokens: Sequence[Token], *, path: str) -> dict[int, int]:
+    stack: list[tuple[str, int]] = []
+    pairs: dict[int, int] = {}
+    for index, token in enumerate(tokens):
+        if token.text in _OPEN_TO_CLOSE:
+            stack.append((_OPEN_TO_CLOSE[token.text], index))
+        elif token.text in _CLOSING:
+            if not stack or stack[-1][0] != token.text:
+                raise RustParseError(f"{path}:{token.line}: mismatched delimiter {token.text!r}")
+            _, opening = stack.pop()
+            pairs[opening] = index
+    if stack:
+        expected, opening = stack[-1]
+        token = tokens[opening]
+        raise RustParseError(
+            f"{path}:{token.line}: unterminated delimiter {token.text!r}; expected {expected!r}"
+        )
+    return pairs
+
+
+def _angle_end(tokens: Sequence[Token], start: int, *, path: str) -> int:
+    depth = 0
+    for index in range(start, len(tokens)):
+        if tokens[index].text == "<":
+            depth += 1
+        elif tokens[index].text == ">":
+            depth -= 1
+            if depth == 0:
+                return index
+    raise RustParseError(f"{path}:{tokens[start].line}: unterminated generic argument list")
+
+
+def _split_top_level(tokens: Sequence[Token], separator: str) -> list[tuple[Token, ...]]:
+    parts: list[tuple[Token, ...]] = []
+    start = 0
+    delimiter_stack: list[str] = []
+    angle_depth = 0
+    for index, token in enumerate(tokens):
+        text = token.text
+        if text in _OPEN_TO_CLOSE:
+            delimiter_stack.append(_OPEN_TO_CLOSE[text])
+        elif text in _CLOSING:
+            if delimiter_stack and delimiter_stack[-1] == text:
+                delimiter_stack.pop()
+        elif not delimiter_stack and text == "<":
+            angle_depth += 1
+        elif not delimiter_stack and text == ">" and angle_depth:
+            angle_depth -= 1
+        elif text == separator and not delimiter_stack and angle_depth == 0:
+            parts.append(tuple(tokens[start:index]))
+            start = index + 1
+    parts.append(tuple(tokens[start:]))
+    return parts
+
+
+def _strip_field_prefix(tokens: Sequence[Token]) -> tuple[Token, ...]:
+    index = 0
+    while index < len(tokens) and tokens[index].text == "#":
+        if index + 1 >= len(tokens) or tokens[index + 1].text != "[":
+            break
+        depth = 1
+        index += 2
+        while index < len(tokens) and depth:
+            depth += tokens[index].text == "["
+            depth -= tokens[index].text == "]"
+            index += 1
+    if index < len(tokens) and tokens[index].text == "pub":
+        index += 1
+        if index < len(tokens) and tokens[index].text == "(":
+            depth = 1
+            index += 1
+            while index < len(tokens) and depth:
+                depth += tokens[index].text == "("
+                depth -= tokens[index].text == ")"
+                index += 1
+    return tuple(tokens[index:])
+
+
+def _named_fields(tokens: Sequence[Token], *, prefix: str = "") -> tuple[Field, ...]:
+    fields: list[Field] = []
+    for segment in _split_top_level(tokens, ","):
+        segment = _strip_field_prefix(segment)
+        if not segment:
+            continue
+        colon = next((index for index, token in enumerate(segment) if token.text == ":"), None)
+        if colon is None or colon == 0 or colon + 1 >= len(segment):
+            continue
+        name_token = segment[colon - 1]
+        if _IDENTIFIER_RE.fullmatch(name_token.text) is None:
+            continue
+        name = name_token.text.removeprefix("r#")
+        fields.append(Field(prefix + name, tuple(segment[colon + 1 :]), name_token.line))
+    return tuple(fields)
+
+
+def _tuple_fields(tokens: Sequence[Token], *, prefix: str = "") -> tuple[Field, ...]:
+    fields: list[Field] = []
+    for index, segment in enumerate(_split_top_level(tokens, ",")):
+        segment = _strip_field_prefix(segment)
+        if segment:
+            fields.append(Field(f"{prefix}{index}", segment, segment[0].line))
+    return tuple(fields)
+
+
+def _generic_parameters(tokens: Sequence[Token]) -> tuple[str, ...]:
+    parameters: list[str] = []
+    for segment in _split_top_level(tokens, ","):
+        if not segment or segment[0].text.startswith("'"):
+            continue
+        if segment[0].text == "const":
+            continue
+        first = segment[0].text.removeprefix("r#")
+        if _IDENTIFIER_RE.fullmatch(first):
+            parameters.append(first)
+    return tuple(parameters)
+
+
+def _enum_fields(tokens: Sequence[Token]) -> tuple[Field, ...]:
+    fields: list[Field] = []
+    for variant in _split_top_level(tokens, ","):
+        variant = _strip_field_prefix(variant)
+        if not variant or _IDENTIFIER_RE.fullmatch(variant[0].text) is None:
+            continue
+        name = variant[0].text.removeprefix("r#")
+        if len(variant) > 1 and variant[1].text == "(":
+            fields.extend(_tuple_fields(variant[2:-1], prefix=f"{name}."))
+        elif len(variant) > 1 and variant[1].text == "{":
+            fields.extend(_named_fields(variant[2:-1], prefix=f"{name}."))
+    return tuple(fields)
+
+
+def _drop_impl_type_paths(tokens: Sequence[Token]) -> frozenset[tuple[str, ...]]:
+    drop_targets: set[tuple[str, ...]] = set()
+    for index, token in enumerate(tokens):
+        if token.text != "impl":
+            continue
+        cursor = index + 1
+        if cursor < len(tokens) and tokens[cursor].text == "<":
+            depth = 0
+            while cursor < len(tokens):
+                depth += tokens[cursor].text == "<"
+                depth -= tokens[cursor].text == ">"
+                cursor += 1
+                if depth == 0:
+                    break
+
+        angle_depth = 0
+        delimiter_depth = 0
+        for_index = None
+        end = None
+        for scan in range(cursor, len(tokens)):
+            text = tokens[scan].text
+            if text in {"(", "["}:
+                delimiter_depth += 1
+            elif text in {")", "]"} and delimiter_depth:
+                delimiter_depth -= 1
+            elif not delimiter_depth and text == "<":
+                angle_depth += 1
+            elif not delimiter_depth and text == ">" and angle_depth:
+                angle_depth -= 1
+            elif not delimiter_depth and angle_depth == 0 and text == "for":
+                for_index = scan
+                break
+            elif not delimiter_depth and angle_depth == 0 and text in {"{", ";"}:
+                end = scan
+                break
+        if for_index is None or end is not None:
+            continue
+        trait_identifiers: list[str] = []
+        angle_depth = 0
+        delimiter_depth = 0
+        for candidate in tokens[cursor:for_index]:
+            text = candidate.text
+            if text in {"(", "["}:
+                delimiter_depth += 1
+            elif text in {")", "]"} and delimiter_depth:
+                delimiter_depth -= 1
+            elif not delimiter_depth and text == "<":
+                angle_depth += 1
+            elif not delimiter_depth and text == ">" and angle_depth:
+                angle_depth -= 1
+            elif (
+                not delimiter_depth
+                and angle_depth == 0
+                and _IDENTIFIER_RE.fullmatch(text)
+            ):
+                trait_identifiers.append(text.removeprefix("r#"))
+        if not trait_identifiers or trait_identifiers[-1] != "Drop":
+            continue
+
+        target_identifiers: list[str] = []
+        for scan in range(for_index + 1, len(tokens)):
+            text = tokens[scan].text
+            if text in {"<", "where", "{"}:
+                break
+            if _IDENTIFIER_RE.fullmatch(text):
+                target_identifiers.append(text.removeprefix("r#"))
+        if target_identifiers:
+            drop_targets.add(tuple(target_identifiers))
+    return frozenset(drop_targets)
+
+
+def parse_rust(path: str, source: str) -> RustUnit:
+    try:
+        lex_rust(source)
+    except ValueError as error:
+        raise RustParseError(f"{path}: {error}") from error
+    masked = mask_comments_literals_and_cfg_test_items(source)
+    tokens = _tokens(masked)
+    pairs = _delimiter_pairs(tokens, path=path)
+    items: dict[str, list[RustItem]] = {}
+
+    for index, token in enumerate(tokens):
+        if token.text not in {"struct", "enum", "type"} or index + 1 >= len(tokens):
+            continue
+        name_token = tokens[index + 1]
+        if _IDENTIFIER_RE.fullmatch(name_token.text) is None:
+            continue
+        name = name_token.text.removeprefix("r#")
+        cursor = index + 2
+        generics: tuple[str, ...] = ()
+        if cursor < len(tokens) and tokens[cursor].text == "<":
+            end = _angle_end(tokens, cursor, path=path)
+            generics = _generic_parameters(tokens[cursor + 1 : end])
+            cursor = end + 1
+
+        if token.text == "type":
+            equals = None
+            terminator = None
+            delimiter_stack: list[str] = []
+            angle_depth = 0
+            for scan in range(cursor, len(tokens)):
+                text = tokens[scan].text
+                if text in _OPEN_TO_CLOSE:
+                    delimiter_stack.append(_OPEN_TO_CLOSE[text])
+                elif text in _CLOSING and delimiter_stack:
+                    delimiter_stack.pop()
+                elif not delimiter_stack and text == "<":
+                    angle_depth += 1
+                elif not delimiter_stack and text == ">" and angle_depth:
+                    angle_depth -= 1
+                elif not delimiter_stack and angle_depth == 0 and text == "=":
+                    equals = scan
+                elif not delimiter_stack and angle_depth == 0 and text == ";":
+                    terminator = scan
+                    break
+                elif not delimiter_stack and angle_depth == 0 and text == "{" and equals is None:
+                    break
+            if equals is None or terminator is None or equals + 1 >= terminator:
+                continue
+            item = RustItem(
+                name,
+                "type",
+                generics,
+                (),
+                tuple(tokens[equals + 1 : terminator]),
+                name_token.line,
+            )
+            items.setdefault(name, []).append(item)
+            continue
+
+        body_index = None
+        for scan in range(cursor, len(tokens)):
+            if tokens[scan].text in {"{", "(", ";"}:
+                body_index = scan
+                break
+        if body_index is None:
+            raise RustParseError(f"{path}:{name_token.line}: missing body for {token.text} {name}")
+        opening = tokens[body_index].text
+        fields: tuple[Field, ...] = ()
+        if opening in {"{", "("}:
+            end = pairs[body_index]
+            body = tokens[body_index + 1 : end]
+            if token.text == "enum":
+                fields = _enum_fields(body)
+            elif opening == "{":
+                fields = _named_fields(body)
+            else:
+                fields = _tuple_fields(body)
+        item = RustItem(name, token.text, generics, fields, (), name_token.line)
+        items.setdefault(name, []).append(item)
+
+    return RustUnit(
+        path,
+        {name: tuple(entries) for name, entries in items.items()},
+        _drop_impl_type_paths(tokens),
+    )
+
+
+def canonical_type_signature(tokens: Sequence[Token]) -> str:
+    return " ".join(token.text for token in tokens)
+
+
+def retained_owner_inventory_sha256(item: RustItem) -> str:
+    payload = "\n".join(
+        f"{field.name}\0{canonical_type_signature(field.tokens)}" for field in item.fields
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _crate_type_path(path: str, item: str) -> tuple[str, ...]:
+    parts = PurePosixPath(path).parts
+    try:
+        src_index = max(index for index, part in enumerate(parts) if part == "src")
+    except ValueError as error:
+        raise PolicyError(f"Rust source path has no src component: {path!r}") from error
+    source_parts = list(parts[src_index + 1 :])
+    if not source_parts or not source_parts[-1].endswith(".rs"):
+        raise PolicyError(f"Rust source path must end in .rs: {path!r}")
+    filename = source_parts.pop()
+    if filename not in {"lib.rs", "main.rs", "mod.rs"}:
+        source_parts.append(filename.removesuffix(".rs"))
+    return ("crate", *source_parts, item)
+
+
+def _crate_source_root(path: str) -> str:
+    parts = PurePosixPath(path).parts
+    try:
+        src_index = max(index for index, part in enumerate(parts) if part == "src")
+    except ValueError as error:
+        raise PolicyError(f"Rust source path has no src component: {path!r}") from error
+    return PurePosixPath(*parts[: src_index + 1]).as_posix()
+
+
+def _canonical_local_type_path(
+    source_path: str,
+    type_path: tuple[str, ...],
+) -> tuple[str, ...] | None:
+    if not type_path:
+        return None
+    if type_path[0] == "crate":
+        return type_path
+
+    module_path = list(_crate_type_path(source_path, "__item__")[:-1])
+    cursor = 0
+    if type_path[0] == "self":
+        cursor = 1
+    else:
+        while cursor < len(type_path) and type_path[cursor] == "super":
+            if len(module_path) == 1:
+                return None
+            module_path.pop()
+            cursor += 1
+        if cursor == 0:
+            return None
+    return (*module_path, *type_path[cursor:])
+
+
+def _qualified_type_path(tokens: Sequence[Token], index: int) -> tuple[str, ...]:
+    parts = [tokens[index].text.removeprefix("r#")]
+    cursor = index
+    while (
+        cursor >= 2
+        and tokens[cursor - 1].text == "::"
+        and _IDENTIFIER_RE.fullmatch(tokens[cursor - 2].text) is not None
+    ):
+        parts.append(tokens[cursor - 2].text.removeprefix("r#"))
+        cursor -= 2
+    parts.reverse()
+    return tuple(parts)
+
+
+def _is_trusted_stable_container(type_path: tuple[str, ...]) -> bool:
+    if not type_path or type_path[-1] not in _STABLE_CONTAINERS:
+        return False
+    return len(type_path) == 1 or type_path[0] in _TRUSTED_CONTAINER_ROOTS
+
+
+def _generic_arguments(tokens: Sequence[Token], index: int) -> tuple[tuple[Token, ...], ...]:
+    if index + 1 >= len(tokens) or tokens[index + 1].text != "<":
+        return ()
+    depth = 0
+    end = None
+    for scan in range(index + 1, len(tokens)):
+        if tokens[scan].text == "<":
+            depth += 1
+        elif tokens[scan].text == ">":
+            depth -= 1
+            if depth == 0:
+                end = scan
+                break
+    if end is None:
+        return ()
+    return tuple(_split_top_level(tokens[index + 2 : end], ","))
+
+
+def _substitute(
+    tokens: Sequence[Token],
+    substitutions: dict[str, tuple[Token, ...]],
+) -> tuple[Token, ...]:
+    result: list[Token] = []
+    for token in tokens:
+        replacement = substitutions.get(token.text.removeprefix("r#"))
+        result.extend(replacement if replacement is not None else (token,))
+    return tuple(result)
+
+
+@dataclass(frozen=True)
+class TypeDefinition:
+    key: RetainedOwnerKey
+    unit: RustUnit
+    item: RustItem
+
+
+@dataclass(frozen=True)
+class DropIndex:
+    exact: frozenset[tuple[str, tuple[str, ...]]]
+    ambiguous_terminals: frozenset[tuple[str, str]]
+
+    def contains(self, key: RetainedOwnerKey) -> bool:
+        crate_root = _crate_source_root(key.path)
+        rust_path = _crate_type_path(key.path, key.item)
+        return (crate_root, rust_path) in self.exact or (
+            crate_root,
+            key.item,
+        ) in self.ambiguous_terminals
+
+
+class TypeGraph:
+    def __init__(
+        self,
+        units: dict[str, RustUnit],
+        sealed_types: Sequence[SealedType],
+        retained_owners: Sequence[RetainedOwner],
+        drop_index: DropIndex,
+    ) -> None:
+        self.units = units
+        self.sealed_keys = frozenset(
+            RetainedOwnerKey(entry.path, entry.item) for entry in sealed_types
+        )
+        self.owner_keys = frozenset(owner.key for owner in retained_owners)
+        self.drop_index = drop_index
+        by_name: dict[str, list[TypeDefinition]] = {}
+        for path, unit in units.items():
+            for name, items in unit.items.items():
+                for item in items:
+                    by_name.setdefault(name, []).append(
+                        TypeDefinition(RetainedOwnerKey(path, name), unit, item)
+                    )
+        self.by_name = {
+            name: tuple(sorted(entries, key=lambda entry: (entry.key.path, entry.item.line)))
+            for name, entries in by_name.items()
+        }
+        self.rust_paths = {
+            definition.key: _crate_type_path(definition.key.path, definition.key.item)
+            for definitions in self.by_name.values()
+            for definition in definitions
+        }
+
+    def exact(self, key: RetainedOwnerKey) -> tuple[TypeDefinition, ...]:
+        return tuple(
+            definition
+            for definition in self.by_name.get(key.item, ())
+            if definition.key == key
+        )
+
+    def has_drop(self, definition: TypeDefinition) -> bool:
+        return self.drop_index.contains(definition.key)
+
+
+class TypeAnalyzer:
+    def __init__(self, graph: TypeGraph, unit: RustUnit) -> None:
+        self.graph = graph
+        self.unit = unit
+
+    def analyze(
+        self,
+        tokens: Sequence[Token],
+        owner: RustItem,
+        *,
+        full: bool = True,
+    ) -> tuple[str, ...]:
+        angle_depth = 0
+        for token in tokens:
+            if token.text == "<":
+                angle_depth += 1
+            elif token.text == ">":
+                angle_depth -= 1
+                if angle_depth < 0:
+                    raise RustParseError(
+                        f"{self.unit.path}:{token.line}: unmatched '>' in retained field type"
+                    )
+        if angle_depth:
+            line = tokens[0].line if tokens else owner.line
+            raise RustParseError(
+                f"{self.unit.path}:{line}: unterminated '<' in retained field type"
+            )
+        root_key = RetainedOwnerKey(self.unit.path, owner.name)
+        return tuple(
+            sorted(
+                self._analyze(
+                    tuple(tokens),
+                    self.unit,
+                    frozenset(owner.generics),
+                    (),
+                    root_key,
+                    full,
+                )
+            )
+        )
+
+    def analyze_item(self, definition: TypeDefinition) -> tuple[str, ...]:
+        item = definition.item
+        hazards: set[str] = set()
+        if item.generics:
+            hazards.add("unsealed-generic")
+        if self.graph.has_drop(definition):
+            hazards.add("drop-glue")
+        stack = (definition.key,)
+        if item.kind == "type":
+            hazards.update(
+                self._analyze(
+                    item.alias_tokens,
+                    definition.unit,
+                    frozenset(item.generics),
+                    stack,
+                    definition.key,
+                    True,
+                )
+            )
+        else:
+            for field in item.fields:
+                hazards.update(
+                    self._analyze(
+                        field.tokens,
+                        definition.unit,
+                        frozenset(item.generics),
+                        stack,
+                        definition.key,
+                        True,
+                    )
+                )
+        return tuple(sorted(hazards))
+
+    def _analyze(
+        self,
+        tokens: tuple[Token, ...],
+        unit: RustUnit,
+        generic_names: frozenset[str],
+        stack: tuple[RetainedOwnerKey, ...],
+        root_key: RetainedOwnerKey,
+        full: bool,
+    ) -> set[str]:
+        hazards: set[str] = set()
+        for index, token in enumerate(tokens):
+            text = token.text.removeprefix("r#")
+            if text == "dyn":
+                hazards.add("trait-object")
+            if text in _CALLBACK_TRAITS:
+                hazards.add("callback")
+            if text == "fn":
+                hazards.add("function-pointer")
+            direct = _DIRECT_HAZARDS.get(text)
+            if direct is not None:
+                hazards.add(direct)
+            if (
+                text == "*"
+                and index + 1 < len(tokens)
+                and tokens[index + 1].text in {"const", "mut"}
+            ):
+                hazards.add("raw-pointer")
+
+        unknown_type = False
+        for index, token in enumerate(tokens):
+            if _IDENTIFIER_RE.fullmatch(token.text) is None:
+                continue
+            name = token.text.removeprefix("r#")
+            if index + 1 < len(tokens) and tokens[index + 1].text == "::":
+                continue
+            if name in generic_names:
+                hazards.add("unsealed-generic")
+                continue
+            if name in _PRIMITIVES:
+                continue
+            if name in _TYPE_SYNTAX_WORDS:
+                continue
+
+            candidates = self.graph.by_name.get(name, ())
+            qualified_path = _qualified_type_path(tokens, index)
+            sealed_candidates = tuple(
+                definition
+                for definition in candidates
+                if definition.key in self.graph.sealed_keys
+            )
+            if len(qualified_path) > 1:
+                canonical_path = _canonical_local_type_path(unit.path, qualified_path)
+                match_path = canonical_path or qualified_path
+                path_candidates = tuple(
+                    definition
+                    for definition in candidates
+                    if self.graph.rust_paths[definition.key] == match_path
+                )
+                if sealed_candidates and len(path_candidates) != 1:
+                    hazards.add("unbound-sealed-type")
+                    continue
+                candidates = path_candidates
+            elif sealed_candidates:
+                local_candidates = tuple(
+                    definition
+                    for definition in sealed_candidates
+                    if definition.unit.path == unit.path
+                )
+                if len(local_candidates) != 1:
+                    hazards.add("unbound-sealed-type")
+                    continue
+                candidates = local_candidates
+
+            if name in _AUTO_TRAITS and len(qualified_path) == 1 and not candidates:
+                continue
+            if len(candidates) > 1:
+                hazards.add("ambiguous-type")
+                continue
+            if not candidates:
+                if _is_trusted_stable_container(qualified_path):
+                    continue
+                unknown_type = True
+                continue
+
+            definition = candidates[0]
+            item = definition.item
+            if self.graph.has_drop(definition):
+                hazards.add("drop-glue")
+            if definition.key in stack:
+                continue
+            if definition.key in self.graph.owner_keys and definition.key != root_key:
+                continue
+
+            arguments = _generic_arguments(tokens, index)
+            substitutions = {
+                parameter: arguments[position]
+                for position, parameter in enumerate(item.generics)
+                if position < len(arguments)
+            }
+            missing = set(item.generics).difference(substitutions)
+            if missing:
+                hazards.add("unsealed-generic")
+            next_stack = (*stack, definition.key)
+            nested_full = True if definition.key in self.graph.sealed_keys else full
+            if item.kind == "type":
+                expanded = _substitute(item.alias_tokens, substitutions)
+                hazards.update(
+                    self._analyze(
+                        expanded,
+                        definition.unit,
+                        frozenset(missing),
+                        next_stack,
+                        root_key,
+                        nested_full,
+                    )
+                )
+            else:
+                for field in item.fields:
+                    expanded = _substitute(field.tokens, substitutions)
+                    hazards.update(
+                        self._analyze(
+                            expanded,
+                            definition.unit,
+                            frozenset(missing),
+                            next_stack,
+                            root_key,
+                            nested_full,
+                        )
+                    )
+
+        if full and unknown_type and not hazards:
+            hazards.add("unknown-type")
+        return hazards
+
+
+def _resolve_inside_root(root: Path, relative: str) -> Path:
+    candidate = resolve_repo_relative_path(root, relative)
+    if candidate is None:
+        raise PolicyError(f"source path escapes --root: {relative!r}")
+    return candidate
+
+
+def _production_rust_files(root: Path, roots: Sequence[str]) -> tuple[Path, ...]:
+    root = root.resolve()
+    files: set[Path] = set()
+
+    def raise_walk_error(error: OSError) -> None:
+        raise error
+
+    for relative in roots:
+        declared = root / relative
+        if declared.is_symlink():
+            raise PolicyError(f"production Rust root must not be a symlink: {relative!r}")
+        production_root = _resolve_inside_root(root, relative)
+        if not production_root.exists():
+            raise PolicyError(f"production Rust root does not exist: {relative!r}")
+        if not production_root.is_dir():
+            raise PolicyError(f"production Rust root is not a directory: {relative!r}")
+
+        for current, directories, filenames in os.walk(
+            production_root,
+            followlinks=False,
+            onerror=raise_walk_error,
+        ):
+            current_path = Path(current)
+            try:
+                current_path.resolve().relative_to(production_root)
+            except ValueError as error:
+                raise PolicyError(
+                    f"production Rust traversal escaped root {relative!r}: {current_path}"
+                ) from error
+
+            for name in (*directories, *filenames):
+                candidate = current_path / name
+                if not candidate.is_symlink():
+                    continue
+                try:
+                    candidate.resolve().relative_to(production_root)
+                except ValueError as error:
+                    rendered = candidate.relative_to(root).as_posix()
+                    raise PolicyError(
+                        f"production Rust symlink escapes declared root: {rendered}"
+                    ) from error
+                rendered = candidate.relative_to(root).as_posix()
+                raise PolicyError(
+                    "production Rust traversal rejects symlinks to remain cycle-complete: "
+                    f"{rendered}"
+                )
+
+            for name in filenames:
+                if not name.endswith(".rs"):
+                    continue
+                candidate = current_path / name
+                if candidate.is_file():
+                    files.add(candidate.resolve())
+    return tuple(sorted(files))
+
+
+def _load_drop_index(root: Path, units: dict[str, RustUnit]) -> DropIndex:
+    crate_roots = sorted({_crate_source_root(path) for path in units})
+    exact: set[tuple[str, tuple[str, ...]]] = set()
+    ambiguous_terminals: set[tuple[str, str]] = set()
+    resolved_root = root.resolve()
+
+    for path in _production_rust_files(root, crate_roots):
+        relative = path.relative_to(resolved_root).as_posix()
+        source = path.read_text(encoding="utf-8")
+        try:
+            lex_rust(source)
+        except ValueError as error:
+            raise RustParseError(f"{relative}: {error}") from error
+        masked = mask_comments_literals_and_cfg_test_items(source)
+        targets = _drop_impl_type_paths(_tokens(masked))
+        crate_root = _crate_source_root(relative)
+        module_path = _crate_type_path(relative, "__item__")[:-1]
+        for target in targets:
+            canonical = _canonical_local_type_path(relative, target)
+            if canonical is None:
+                canonical = (*module_path, *target)
+                ambiguous_terminals.add((crate_root, target[-1]))
+            exact.add((crate_root, canonical))
+
+    return DropIndex(frozenset(exact), frozenset(ambiguous_terminals))
+
+
+def _removed_symbol_violations(
+    root: Path,
+    policy: RemovedSymbolPolicy,
+) -> tuple[tuple[Violation, ...], int]:
+    if not policy.production_rust_roots:
+        return (), 0
+    files = _production_rust_files(root, policy.production_rust_roots)
+    identifiers = frozenset(policy.identifiers)
+    violations: list[Violation] = []
+    root = root.resolve()
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        if not any(identifier in source for identifier in identifiers):
+            continue
+        relative = path.relative_to(root).as_posix()
+        try:
+            lex_rust(source)
+        except ValueError as error:
+            raise RustParseError(f"{relative}: {error}") from error
+        masked = mask_comments_literals_and_cfg_test_items(source)
+        for token in _tokens(masked):
+            identifier = token.text.removeprefix("r#")
+            if identifier not in identifiers or _IDENTIFIER_RE.fullmatch(token.text) is None:
+                continue
+            violations.append(
+                Violation(
+                    "removed-production-rust-symbol",
+                    f"removed Rust identifier {identifier!r} must not be reintroduced",
+                    relative,
+                    token.line,
+                )
+            )
+    return tuple(violations), len(files)
+
+
+def _load_units(root: Path, policy: Policy) -> dict[str, RustUnit]:
+    paths = {selector.path for selector in policy.retained_zones}
+    paths.update(debt.selector.path for debt in policy.temporary_debts)
+    paths.update(allowance.selector.path for allowance in policy.frame_local_allowances)
+    paths.update(entry.path for entry in policy.sealed_types)
+    paths.update(owner.key.path for owner in policy.retained_owners)
+    units: dict[str, RustUnit] = {}
+    for relative in sorted(paths):
+        path = _resolve_inside_root(root, relative)
+        source = path.read_text(encoding="utf-8")
+        units[relative] = parse_rust(relative, source)
+    return units
+
+
+def _field_for(
+    selector: Selector,
+    units: dict[str, RustUnit],
+) -> tuple[RustItem, Field] | Violation:
+    unit = units[selector.path]
+    items = unit.items.get(selector.item, ())
+    if not items:
+        return Violation(
+            "stale-selector",
+            f"item {selector.item!r} no longer exists for exact selector {selector.label}",
+            selector.path,
+        )
+    if len(items) != 1:
+        return Violation(
+            "ambiguous-selector",
+            f"item {selector.item!r} appears {len(items)} times; exact selector is ambiguous",
+            selector.path,
+            items[0].line,
+        )
+    item = items[0]
+    fields = [field for field in item.fields if field.name == selector.field]
+    if not fields:
+        return Violation(
+            "stale-selector",
+            f"field {selector.field!r} no longer exists for exact selector {selector.label}",
+            selector.path,
+            item.line,
+        )
+    if len(fields) != 1:
+        return Violation(
+            "ambiguous-selector",
+            f"field {selector.field!r} appears {len(fields)} times",
+            selector.path,
+            fields[0].line,
+        )
+    return item, fields[0]
+
+
+def _duplicates(values: Iterable[Selector]) -> set[Selector]:
+    return {value for value, count in Counter(values).items() if count > 1}
+
+
+def _sealed_type_violations(graph: TypeGraph, policy: Policy) -> list[Violation]:
+    violations: list[Violation] = []
+    sealed_keys = [RetainedOwnerKey(entry.path, entry.item) for entry in policy.sealed_types]
+    for key, count in Counter(sealed_keys).items():
+        if count > 1:
+            violations.append(
+                Violation(
+                    "duplicate-sealed-type",
+                    f"sealed type is listed more than once: {key.label}",
+                    key.path,
+                )
+            )
+    for key in dict.fromkeys(sealed_keys):
+        exact = graph.exact(key)
+        if len(exact) != 1:
+            violations.append(
+                Violation(
+                    "stale-sealed-type",
+                    f"sealed type must resolve to exactly one exact item: {key.label}",
+                    key.path,
+                )
+            )
+            continue
+        same_name = graph.by_name.get(key.item, ())
+        if len(same_name) != 1:
+            locations = ", ".join(definition.key.label for definition in same_name)
+            violations.append(
+                Violation(
+                    "ambiguous-sealed-type",
+                    f"sealed type name {key.item!r} is ambiguous across loaded units: {locations}",
+                    key.path,
+                    exact[0].item.line,
+                )
+            )
+            continue
+        definition = exact[0]
+        hazards = TypeAnalyzer(graph, definition.unit).analyze_item(definition)
+        if hazards:
+            violations.append(
+                Violation(
+                    "sealed-type-code-bearing",
+                    f"sealed type definition carries {list(hazards)!r}",
+                    key.path,
+                    definition.item.line,
+                )
+            )
+    return violations
+
+
+def _retained_owner_findings(
+    graph: TypeGraph,
+    policy: Policy,
+) -> tuple[list[Violation], dict[Selector, Finding], list[RetainedOwner]]:
+    violations: list[Violation] = []
+    findings: dict[Selector, Finding] = {}
+    accepted_coverage_debts: list[RetainedOwner] = []
+    owner_counts = Counter(owner.key for owner in policy.retained_owners)
+    for key, count in owner_counts.items():
+        if count > 1:
+            violations.append(
+                Violation(
+                    "duplicate-retained-owner",
+                    f"retained owner is listed {count} times: {key.label}",
+                    key.path,
+                )
+            )
+
+    owners_by_key: dict[RetainedOwnerKey, RetainedOwner] = {}
+    for owner in policy.retained_owners:
+        owners_by_key.setdefault(owner.key, owner)
+    for key, owner in sorted(owners_by_key.items()):
+        exact = graph.exact(key)
+        if len(exact) != 1:
+            violations.append(
+                Violation(
+                    "stale-retained-owner",
+                    f"retained owner must resolve to exactly one item: {key.label}",
+                    key.path,
+                )
+            )
+            continue
+        definition = exact[0]
+        item = definition.item
+        observed_digest = retained_owner_inventory_sha256(item)
+        if observed_digest != owner.field_inventory_sha256:
+            violations.append(
+                Violation(
+                    "retained-owner-inventory-drift",
+                    f"expected {owner.field_inventory_sha256}, observed {observed_digest}",
+                    key.path,
+                    item.line,
+                )
+            )
+        if graph.has_drop(definition):
+            violations.append(
+                Violation(
+                    "retained-owner-code-bearing",
+                    f"{key.label} carries ['drop-glue'] through its Drop implementation",
+                    key.path,
+                    item.line,
+                )
+            )
+
+        fields_by_name = {field.name: field for field in item.fields}
+        fully_analyzed = set(owner.fully_analyzed_fields)
+        missing = sorted(fully_analyzed.difference(fields_by_name))
+        for field_name in missing:
+            violations.append(
+                Violation(
+                    "retained-owner-fully-analyzed-field-missing",
+                    f"fully analyzed field no longer exists: {key.label}.{field_name}",
+                    key.path,
+                    item.line,
+                )
+            )
+        partial_fields = [
+            field for field in item.fields if field.name not in fully_analyzed
+        ]
+        if partial_fields and owner.temporary_coverage_debt is None:
+            violations.append(
+                Violation(
+                    "missing-retained-owner-coverage-debt",
+                    f"{key.label} has {len(partial_fields)} field(s) outside full analysis",
+                    key.path,
+                    item.line,
+                )
+            )
+        elif not partial_fields and owner.temporary_coverage_debt is not None:
+            violations.append(
+                Violation(
+                    "stale-retained-owner-coverage-debt",
+                    f"{key.label} is fully analyzed and must not retain coverage debt",
+                    key.path,
+                    item.line,
+                )
+            )
+        elif partial_fields:
+            accepted_coverage_debts.append(owner)
+
+        analyzer = TypeAnalyzer(graph, definition.unit)
+        for field in item.fields:
+            hazards = analyzer.analyze(
+                field.tokens,
+                item,
+                full=field.name in fully_analyzed,
+            )
+            if not hazards:
+                continue
+            selector = Selector(key.path, key.item, field.name)
+            findings[selector] = Finding(
+                selector,
+                canonical_type_signature(field.tokens),
+                hazards,
+                field.line,
+            )
+    return violations, findings, accepted_coverage_debts
+
+
+def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = False) -> CheckResult:
+    units = _load_units(root, policy)
+    drop_index = _load_drop_index(root, units)
+    graph = TypeGraph(units, policy.sealed_types, policy.retained_owners, drop_index)
+    violations: list[Violation] = []
+    removed_symbol_violations, production_rust_file_count = _removed_symbol_violations(
+        root,
+        policy.removed_symbols,
+    )
+    violations.extend(removed_symbol_violations)
+    violations.extend(_sealed_type_violations(graph, policy))
+    owner_violations, findings, accepted_owner_coverage_debts = (
+        _retained_owner_findings(graph, policy)
+    )
+    violations.extend(owner_violations)
+    # A debt entry is itself an exact retained-field declaration. Keeping it in one table avoids
+    # duplicating every migration coordinate while still requiring clean retained fields to be
+    # listed under ``retained_zone``.
+    retained_unique = tuple(
+        dict.fromkeys(
+            (*policy.retained_zones, *(debt.selector for debt in policy.temporary_debts))
+        )
+    )
+    for selector in sorted(_duplicates(policy.retained_zones)):
+        violations.append(
+            Violation(
+                "duplicate-retained-zone",
+                f"retained zone is listed more than once: {selector.label}",
+            )
+        )
+    for selector in sorted(_duplicates(debt.selector for debt in policy.temporary_debts)):
+        violations.append(
+            Violation(
+                "duplicate-temporary-debt",
+                f"temporary debt is listed more than once: {selector.label}",
+            )
+        )
+    for selector in sorted(
+        _duplicates(allowance.selector for allowance in policy.frame_local_allowances)
+    ):
+        violations.append(
+            Violation(
+                "duplicate-frame-local-allowance",
+                f"frame-local allowance is listed more than once: {selector.label}",
+            )
+        )
+
+    retained_set = set(retained_unique)
+    for allowance in policy.frame_local_allowances:
+        if allowance.selector in retained_set:
+            violations.append(
+                Violation(
+                    "overlapping-zone-classification",
+                    f"field cannot be both retained and frame-local: {allowance.selector.label}",
+                )
+            )
+
+    owners_by_key = {owner.key: owner for owner in policy.retained_owners}
+
+    for selector in retained_unique:
+        owner = owners_by_key.get(RetainedOwnerKey(selector.path, selector.item))
+        if owner is not None and selector.field not in owner.fully_analyzed_fields:
+            violations.append(
+                Violation(
+                    "retained-zone-not-fully-analyzed",
+                    f"exact retained field must be in fully_analyzed_fields: {selector.label}",
+                    selector.path,
+                )
+            )
+        resolved = _field_for(selector, units)
+        if isinstance(resolved, Violation):
+            violations.append(resolved)
+            continue
+        item, field = resolved
+        hazards = TypeAnalyzer(graph, units[selector.path]).analyze(field.tokens, item)
+        if hazards:
+            findings[selector] = Finding(
+                selector,
+                canonical_type_signature(field.tokens),
+                hazards,
+                field.line,
+            )
+
+    for allowance in dict.fromkeys(policy.frame_local_allowances):
+        resolved = _field_for(allowance.selector, units)
+        if isinstance(resolved, Violation):
+            violations.append(resolved)
+            continue
+        item, field = resolved
+        hazards = TypeAnalyzer(graph, units[allowance.selector.path]).analyze(
+            field.tokens,
+            item,
+        )
+        signature = canonical_type_signature(field.tokens)
+        if not hazards:
+            violations.append(
+                Violation(
+                    "stale-frame-local-allowance",
+                    "frame-local panic payload allowance no longer guards a code-bearing field",
+                    allowance.selector.path,
+                    field.line,
+                )
+            )
+        elif signature != allowance.type_signature or hazards != allowance.hazards:
+            violations.append(
+                Violation(
+                    "frame-local-allowance-drift",
+                    f"expected {allowance.type_signature!r} {list(allowance.hazards)!r}, "
+                    f"observed {signature!r} {list(hazards)!r}",
+                    allowance.selector.path,
+                    field.line,
+                )
+            )
+
+    debt_by_selector: dict[Selector, Debt] = {}
+    for debt in policy.temporary_debts:
+        debt_by_selector.setdefault(debt.selector, debt)
+
+    accepted: list[Debt] = []
+    for selector, finding in sorted(findings.items()):
+        debt = debt_by_selector.get(selector)
+        if debt is None:
+            violations.append(
+                Violation(
+                    "unclassified-retained-code",
+                    f"{finding.type_signature!r} carries {list(finding.hazards)!r} "
+                    "without exact debt",
+                    selector.path,
+                    finding.line,
+                )
+            )
+            continue
+        if debt.type_signature != finding.type_signature or debt.hazards != finding.hazards:
+            violations.append(
+                Violation(
+                    "temporary-debt-drift",
+                    f"ledger expected {debt.type_signature!r} {list(debt.hazards)!r}, "
+                    f"observed {finding.type_signature!r} {list(finding.hazards)!r}",
+                    selector.path,
+                    finding.line,
+                )
+            )
+            continue
+        accepted.append(debt)
+
+    for selector, debt in sorted(debt_by_selector.items()):
+        if selector not in findings:
+            violations.append(
+                Violation(
+                    "stale-temporary-debt",
+                    f"ledger entry has no matching code-bearing retained field: {selector.label}",
+                    selector.path,
+                )
+            )
+
+    if require_zero_debt:
+        for debt in accepted:
+            violations.append(
+                Violation(
+                    "temporary-debt-remains",
+                    f"zero-debt mode rejects {debt.selector.label}: {debt.reason}",
+                    debt.selector.path,
+                )
+            )
+        for owner in accepted_owner_coverage_debts:
+            violations.append(
+                Violation(
+                    "retained-owner-coverage-debt-remains",
+                    f"zero-debt mode rejects {owner.key.label}: "
+                    f"{owner.temporary_coverage_debt}",
+                    owner.key.path,
+                )
+            )
+
+    return CheckResult(
+        tuple(violations),
+        tuple(sorted(accepted, key=lambda debt: debt.selector)),
+        len(retained_unique),
+        len(policy.frame_local_allowances),
+        production_rust_file_count,
+        len(policy.removed_symbols.identifiers),
+        len(dict.fromkeys(owner.key for owner in policy.retained_owners)),
+        tuple(sorted(accepted_owner_coverage_debts, key=lambda owner: owner.key)),
+    )
+
+
+def _format_violation(violation: Violation) -> str:
+    location = ""
+    if violation.path is not None:
+        location = violation.path
+        if violation.line is not None:
+            location += f":{violation.line}"
+        location += ": "
+    return f"{location}{violation.rule}: {violation.message}"
+
+
+def _parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--policy", default=DEFAULT_POLICY)
+    parser.add_argument(
+        "--print-owner-inventory",
+        action="append",
+        default=[],
+        metavar="PATH:ITEM",
+        help="Print the exact retained-owner field inventory digest and exit.",
+    )
+    parser.add_argument(
+        "--require-zero-debt",
+        action="store_true",
+        help="Fail while any exact temporary debt entry still matches production source.",
+    )
+    return parser
+
+
+def _print_owner_inventories(root: Path, coordinates: Sequence[str]) -> None:
+    for coordinate in coordinates:
+        path_value, separator, item_value = coordinate.rpartition(":")
+        if not separator or not path_value or _IDENTIFIER_RE.fullmatch(item_value) is None:
+            raise PolicyError(
+                "--print-owner-inventory must use canonical PATH:ITEM coordinates"
+            )
+        relative = _exact_repo_path(path_value, field="--print-owner-inventory path")
+        item_name = item_value.removeprefix("r#")
+        source = _resolve_inside_root(root, relative).read_text(encoding="utf-8")
+        unit = parse_rust(relative, source)
+        items = unit.items.get(item_name, ())
+        if len(items) != 1:
+            raise PolicyError(
+                f"--print-owner-inventory must resolve exactly one item: "
+                f"{relative}:{item_name}"
+            )
+        print(
+            f"{relative}:{item_name} "
+            f"{retained_owner_inventory_sha256(items[0])}"
+        )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    root = args.root.resolve()
+    try:
+        if args.print_owner_inventory:
+            _print_owner_inventories(root, args.print_owner_inventory)
+            return 0
+        policy_relative = _exact_repo_path(args.policy, field="--policy")
+        policy_path = _resolve_inside_root(root, policy_relative)
+        policy = load_policy(policy_path)
+        result = check_repository(root, policy, require_zero_debt=args.require_zero_debt)
+    except (OSError, PolicyError, RustParseError, tomllib.TOMLDecodeError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+    if result.violations:
+        print(
+            f"[code-retention-zones] FAIL: {len(result.violations)} violation(s)",
+            file=sys.stderr,
+        )
+        for violation in result.violations:
+            print(f"  - {_format_violation(violation)}", file=sys.stderr)
+        return 1
+
+    print(
+        f"[code-retention-zones] ok: {result.retained_field_count} exact retained field(s); "
+        f"{len(result.accepted_debts)} temporary debt item(s); "
+        f"{result.retained_owner_count} retained owner(s); "
+        f"{len(result.accepted_owner_coverage_debts)} owner coverage debt item(s); "
+        f"{result.frame_local_allowance_count} exact frame-local panic allowance(s); "
+        f"{result.removed_identifier_count} removed identifier(s) absent from "
+        f"{result.production_rust_file_count} production Rust file(s)"
+    )
+    for debt in result.accepted_debts:
+        print(
+            f"  DEBT {debt.selector.label} [{', '.join(debt.hazards)}]: {debt.reason}"
+        )
+    for owner in result.accepted_owner_coverage_debts:
+        print(
+            f"  COVERAGE-DEBT {owner.key.label} "
+            f"[{len(owner.fully_analyzed_fields)} fully analyzed]: "
+            f"{owner.temporary_coverage_debt}"
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
+
+__all__ = [
+    "CheckResult",
+    "Finding",
+    "Policy",
+    "PolicyError",
+    "RustParseError",
+    "Selector",
+    "Violation",
+    "canonical_type_signature",
+    "check_repository",
+    "load_policy",
+    "main",
+    "parse_rust",
+    "retained_owner_inventory_sha256",
+]

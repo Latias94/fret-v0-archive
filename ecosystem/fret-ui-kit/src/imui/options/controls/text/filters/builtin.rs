@@ -1,5 +1,3 @@
-mod filtering;
-
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct InputTextFilters {
     pub decimal: bool,
@@ -21,38 +19,23 @@ impl InputTextFilters {
     }
 
     pub const fn decimal() -> Self {
-        Self {
-            decimal: true,
-            ..Self::none()
-        }
+        Self::none().with_decimal()
     }
 
     pub const fn hexadecimal() -> Self {
-        Self {
-            hexadecimal: true,
-            ..Self::none()
-        }
+        Self::none().with_hexadecimal()
     }
 
     pub const fn scientific() -> Self {
-        Self {
-            scientific: true,
-            ..Self::none()
-        }
+        Self::none().with_scientific()
     }
 
     pub const fn uppercase() -> Self {
-        Self {
-            uppercase: true,
-            ..Self::none()
-        }
+        Self::none().with_uppercase()
     }
 
     pub const fn no_blank() -> Self {
-        Self {
-            no_blank: true,
-            ..Self::none()
-        }
+        Self::none().with_no_blank()
     }
 
     pub const fn with_decimal(mut self) -> Self {
@@ -82,5 +65,32 @@ impl InputTextFilters {
 
     pub const fn is_empty(self) -> bool {
         !self.decimal && !self.hexadecimal && !self.scientific && !self.uppercase && !self.no_blank
+    }
+
+    pub(in crate::imui) const fn into_filter_spec(self) -> fret_ui::element::TextInputFilterSpec {
+        let Self {
+            decimal,
+            hexadecimal,
+            scientific,
+            uppercase,
+            no_blank,
+        } = self;
+        let mut spec = fret_ui::element::TextInputFilterSpec::none();
+        if decimal {
+            spec = spec.with_decimal();
+        }
+        if hexadecimal {
+            spec = spec.with_hexadecimal();
+        }
+        if scientific {
+            spec = spec.with_scientific();
+        }
+        if uppercase {
+            spec = spec.with_uppercase();
+        }
+        if no_blank {
+            spec = spec.with_no_blank();
+        }
+        spec
     }
 }

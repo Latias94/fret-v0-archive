@@ -112,6 +112,20 @@ partial-candidate placement reclamation. Failed candidates do not retain an auto
 interest; that remains U9 scheduling work. This closes the render-failure ergonomics debt, but does
 not close U8's event-family, retained-product, migration, or R29 work.
 
+U9 initial code-free carrier checkpoint (2026-07-19): the retained text-input filter is now the
+closed `TextInputFilterSpec` value, shared by declarative props and the kernel-owned editor state.
+The arbitrary `TextInputInsertFilter` and IMUI `InputTextCustomFilter` callbacks are deleted rather
+than adapted. Direct text, normalized clipboard and primary-selection ingress, IME commits, and
+platform UTF-16 replacement all use the same transform, including rejection without unintended
+selection deletion; accessibility mutations use the same policy, and rejected marked commits
+retire the active composition. The new exact retained-zone checker is active in consistency CI and
+pre-release, binds five retained owners to exact field inventories, recursively classifies ten
+selected fields, scans owning crates for hidden `Drop` glue, rejects qualified-name shadow
+bypasses, and prevents removed-symbol resurrection. It reports eight exact code-bearing field debts
+plus four incomplete-owner coverage debts; zero-debt mode rejects all twelve. This does not complete
+U9 or M2: retained-owner coverage is still incomplete, scan counters and membership indexes remain
+incomplete, and interaction snapshots remain unimplemented.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

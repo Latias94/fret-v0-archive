@@ -10,8 +10,6 @@ use crate::{Invalidation, TextInputStyle};
 
 pub use bound::BoundTextInput;
 
-pub type TextInputInsertFilter = std::sync::Arc<dyn Fn(&str) -> String + 'static>;
-
 const OBSCURE_MASK: &str = "•";
 const OBSCURE_MASK_BYTES: usize = OBSCURE_MASK.len();
 
@@ -47,7 +45,7 @@ pub struct TextInput {
     read_only: bool,
     focus_ring_always_paint: bool,
     obscure_text: bool,
-    insert_filter: Option<TextInputInsertFilter>,
+    insert_filter: crate::element::TextInputFilterSpec,
     obscure_text_cache: ObscureTextCache,
     text: String,
     base_text_revision: u64,
@@ -104,7 +102,7 @@ impl std::fmt::Debug for TextInput {
             .field("read_only", &self.read_only)
             .field("focus_ring_always_paint", &self.focus_ring_always_paint)
             .field("obscure_text", &self.obscure_text)
-            .field("insert_filter", &self.insert_filter.is_some())
+            .field("insert_filter", &self.insert_filter)
             .field("text", &self.text)
             .field("caret", &self.caret)
             .field("selection_anchor", &self.selection_anchor)

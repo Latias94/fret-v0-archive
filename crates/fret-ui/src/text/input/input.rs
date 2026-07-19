@@ -1,10 +1,13 @@
+use std::borrow::Cow;
+
 use fret_core::{
     FontId, Px, Rect, SemanticsRole, Size, TextConstraints, TextMetrics, TextOverflow, TextStyle,
     TextWrap,
 };
 
+use super::TextInput;
 use super::cx::TextInputUiCx;
-use super::{TextInput, TextInputInsertFilter};
+use crate::element::TextInputFilterSpec;
 use crate::widget::{EventCx, PaintCx};
 use crate::{Invalidation, TextInputStyle};
 use unicode_segmentation::UnicodeSegmentation as _;
@@ -18,7 +21,7 @@ impl TextInput {
             read_only: false,
             focus_ring_always_paint: false,
             obscure_text: false,
-            insert_filter: None,
+            insert_filter: TextInputFilterSpec::none(),
             obscure_text_cache: Default::default(),
             text: String::new(),
             base_text_revision: 0,
@@ -102,7 +105,7 @@ impl TextInput {
         self.mark_text_blobs_dirty();
     }
 
-    pub fn set_insert_filter(&mut self, filter: Option<TextInputInsertFilter>) {
+    pub fn set_insert_filter(&mut self, filter: TextInputFilterSpec) {
         self.insert_filter = filter;
     }
 
@@ -110,13 +113,11 @@ impl TextInput {
         self.text_change_invalidation = invalidation;
     }
 
-    pub(super) fn filter_insert_text(&self, text: &str) -> String {
-        self.insert_filter
-            .as_ref()
-            .map_or_else(|| text.to_string(), |filter| filter(text))
+    pub(super) fn filter_insert_text<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        self.insert_filter.filter_text(text)
     }
 
-    pub(super) fn non_empty_filtered_insert_text(&self, text: &str) -> Option<String> {
+    pub(super) fn non_empty_filtered_insert_text<'a>(&self, text: &'a str) -> Option<Cow<'a, str>> {
         let filtered = self.filter_insert_text(text);
         (!filtered.is_empty()).then_some(filtered)
     }

@@ -1,7 +1,4 @@
 use super::*;
-use fret_ui_kit::imui::InputTextCustomFilter;
-use fret_ui_kit::imui::InputTextFilters;
-use fret_ui_kit::imui::InputTextOptions;
 
 #[test]
 fn input_text_named_filters_transform_and_reject_text_input() {
@@ -27,7 +24,10 @@ fn input_text_named_filters_transform_and_reject_text_input() {
                 ui.input_text_model_with_options(
                     &model,
                     InputTextOptions {
-                        filters: InputTextFilters::uppercase().with_no_blank(),
+                        filters: InputTextOptions::default()
+                            .filters
+                            .with_uppercase()
+                            .with_no_blank(),
                         test_id: Some(Arc::from("imui-input-text-filter-uppercase")),
                         ..Default::default()
                     },
@@ -93,7 +93,7 @@ fn input_text_numeric_filters_match_imgui_named_sets() {
                 let _ = ui.input_text_model_with_options(
                     &decimal,
                     InputTextOptions {
-                        filters: InputTextFilters::decimal(),
+                        filters: InputTextOptions::default().filters.with_decimal(),
                         test_id: Some(Arc::from("imui-input-text-filter-decimal")),
                         ..Default::default()
                     },
@@ -101,7 +101,7 @@ fn input_text_numeric_filters_match_imgui_named_sets() {
                 let _ = ui.input_text_model_with_options(
                     &scientific,
                     InputTextOptions {
-                        filters: InputTextFilters::scientific(),
+                        filters: InputTextOptions::default().filters.with_scientific(),
                         test_id: Some(Arc::from("imui-input-text-filter-scientific")),
                         ..Default::default()
                     },
@@ -109,7 +109,10 @@ fn input_text_numeric_filters_match_imgui_named_sets() {
                 let _ = ui.input_text_model_with_options(
                     &hexadecimal,
                     InputTextOptions {
-                        filters: InputTextFilters::hexadecimal().with_uppercase(),
+                        filters: InputTextOptions::default()
+                            .filters
+                            .with_hexadecimal()
+                            .with_uppercase(),
                         test_id: Some(Arc::from("imui-input-text-filter-hexadecimal")),
                         ..Default::default()
                     },
@@ -169,52 +172,4 @@ fn input_text_numeric_filters_match_imgui_named_sets() {
         app.models().get_cloned(&hexadecimal).as_deref(),
         Some("19AF")
     );
-}
-
-#[test]
-fn input_text_custom_filter_runs_after_named_filters() {
-    let window = AppWindowId::default();
-    let bounds = Rect::new(
-        Point::new(Px(0.0), Px(0.0)),
-        Size::new(Px(320.0), Px(140.0)),
-    );
-
-    let mut ui = UiTree::new();
-    ui.set_window(window);
-
-    let mut app = Application::new();
-    app.set_global(PlatformCapabilities::default());
-    let mut services = FakeTextService::default();
-
-    let model = app.models_mut().insert(String::new());
-
-    let root = run_frame(
-        &mut ui,
-        &mut app,
-        &mut services,
-        window,
-        bounds,
-        "imui-input-text-custom-filter",
-        |cx| {
-            crate::imui_raw(cx, |ui| {
-                let _ = ui.input_text_model_with_options(
-                    &model,
-                    InputTextOptions {
-                        filters: InputTextFilters::uppercase().with_no_blank(),
-                        custom_filter: Some(InputTextCustomFilter::new(|text| {
-                            text.chars().filter(|c| *c != 'B').collect()
-                        })),
-                        test_id: Some(Arc::from("imui-input-text-custom-filter")),
-                        ..Default::default()
-                    },
-                );
-            })
-        },
-    );
-
-    let at = first_child_point(&ui, root);
-    click_at(&mut ui, &mut app, &mut services, at);
-    text_input_event(&mut ui, &mut app, &mut services, "ab c\tD1");
-
-    assert_eq!(app.models().get_cloned(&model).as_deref(), Some("ACD1"));
 }

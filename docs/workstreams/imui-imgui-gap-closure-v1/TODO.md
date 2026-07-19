@@ -1,7 +1,12 @@
 # ImUi Dear ImGui Gap Closure v1 - TODO
 
-Status: Active
-Last updated: 2026-06-12
+Status: Active (text-filter tasks partially superseded by vNext U9)
+Last updated: 2026-07-19
+
+Status note (2026-07-19): ADR 0336 and the vNext architecture-refactor workstream replace the
+text-filter tasks that mention `InputTextCustomFilter`, public `filter_text(...)`,
+`filters/custom.rs`, or `filters/builtin/filtering.rs`; those callback surfaces were deleted.
+Remaining product-chain, diagnostics, docking, multi-window, and public-surface tasks stay active.
 
 ## Current Dear ImGui Capability Rebase - 2026-06-12
 

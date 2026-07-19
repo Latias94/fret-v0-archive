@@ -152,6 +152,10 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/test_check_vnext_async_lifecycle.py")],
     )
     _run_checked(
+        "vNext code-retention checker tests",
+        [py, str(repo_root / "tools/test_check_code_retention_zones.py")],
+    )
+    _run_checked(
         "vNext UI boundary checker tests",
         [py, str(repo_root / "tools/test_check_vnext_ui_boundary.py")],
     )
@@ -273,6 +277,10 @@ def main(argv: list[str]) -> int:
     _run_checked(
         "vNext asynchronous lifecycle policy",
         [py, str(repo_root / "tools/check_vnext_async_lifecycle.py")],
+    )
+    _run_checked(
+        "vNext code-retention zones",
+        [py, str(repo_root / "tools/check_code_retention_zones.py")],
     )
     _run_checked(
         "vNext UI boundary policy",

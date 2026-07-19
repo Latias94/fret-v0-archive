@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [],
   "supersedes": [],
   "amends": [],
@@ -16,7 +16,7 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-15
 
@@ -429,6 +429,16 @@ changing the clean user-facing element lifecycle.
 | Exhaustive dispatch regresses a specialized hot path. | Benchmark per-phase p50/p95 and retain specialized direct branches inside the static dispatcher when evidence justifies them. |
 
 ## Required Evidence and Acceptance Gates
+
+The first U9 carrier conversion is implemented: text-input insertion filters are now the closed
+`TextInputFilterSpec` descriptor in both declarative props and retained `TextInput` state. The
+former `TextInputInsertFilter` and IMUI `InputTextCustomFilter` callback surfaces are deleted, and
+normal text, clipboard, primary-selection, IME commit, and platform UTF-16 replacement paths share
+the same value transform. `tools/check_code_retention_zones.py` binds five retained owners to exact
+field inventories, recursively classifies ten selected fields, and reports eight erased-state field
+debts plus four incomplete-owner coverage debts. This justifies partial alignment only; retained
+`Widget`, `ElementHostWidget`, Canvas hooks, ManagedSurface, typed boundary outputs, and
+element-local `Any` state still keep the target static-dispatch architecture open.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 

@@ -1,0 +1,131 @@
+schema_version = 1
+
+[removed_symbols]
+production_rust_roots = ["crates", "ecosystem", "apps"]
+identifiers = ["TextInputInsertFilter", "InputTextCustomFilter"]
+
+# Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
+# replaces these carriers. A debt table also declares its exact field as a retained zone.
+
+[[sealed_type]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputFilterSpec"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/tree/paint_cache.rs"
+item = "PaintCacheKey"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field_inventory_sha256 = "08a44ec36839d6e550ce845f7e5204d374c14fe1d68653b0e7400e419e18327e"
+fully_analyzed_fields = ["insert_filter"]
+temporary_coverage_debt = "U9 must recursively classify every remaining TextInputProps field as sealed kernel data or owner state"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field_inventory_sha256 = "3f7c4b4e76b65913fd903904d20e4ae4651df70ee52228695a3335efda2adcec"
+fully_analyzed_fields = ["insert_filter"]
+temporary_coverage_debt = "U9 must recursively classify every remaining retained TextInput field and external kernel DTO"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field_inventory_sha256 = "4926ad848272abaabd93b59dd521cda41e70dffe507f97ea285c62e1b52ba541"
+fully_analyzed_fields = [
+    "rendered_state",
+    "next_state",
+    "lag_state",
+    "observed_globals_rendered",
+    "observed_globals_next",
+    "scratch_element_children_vec_pool",
+]
+temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ViewCacheBuildBoundaryFrame"
+field_inventory_sha256 = "9f1e7e8542b825bb92e2820dc7afcb45ab09299dd04c333a185d496cda35af1d"
+fully_analyzed_fields = ["state_keys"]
+temporary_coverage_debt = "U9 must fully classify the remaining cached view-boundary membership fields"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/tree/view_boundary.rs"
+item = "BoundaryTypedOutputs"
+field_inventory_sha256 = "a8039f255813314d99bd90ede0b1ed2a9435fae2fb218b988b012a88e2d03742"
+fully_analyzed_fields = ["key", "values"]
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "insert_filter"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "insert_filter"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "rendered_state"
+type_signature = "HashMap < ( GlobalElementId , TypeId ) , Box < dyn Any > >"
+hazards = ["trait-object", "type-id", "typed-any"]
+reason = "U9 must replace rendered element-local typed state with owner state or sealed kernel state"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "next_state"
+type_signature = "HashMap < ( GlobalElementId , TypeId ) , Box < dyn Any > >"
+hazards = ["trait-object", "type-id", "typed-any"]
+reason = "U9 must prevent candidate frame state from becoming a cross-frame typed carrier"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "lag_state"
+type_signature = "Vec < HashMap < ( GlobalElementId , TypeId ) , Box < dyn Any > > >"
+hazards = ["trait-object", "type-id", "typed-any"]
+reason = "U9 must delete lag-frame retention of arbitrary typed values and their drop glue"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ViewCacheBuildBoundaryFrame"
+field = "state_keys"
+type_signature = "Option < Vec < ( GlobalElementId , TypeId ) > >"
+hazards = ["type-id"]
+reason = "U9 must replace cached typed-state membership with sealed state-kind or owner identifiers"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "observed_globals_rendered"
+type_signature = "HashMap < GlobalElementId , Vec < ( TypeId , Invalidation ) > >"
+hazards = ["type-id"]
+reason = "U9 must move legacy TypeId observations to exact Resource dependency products"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "observed_globals_next"
+type_signature = "HashMap < GlobalElementId , Vec < ( TypeId , Invalidation ) > >"
+hazards = ["type-id"]
+reason = "U9 must keep candidate observation products code-free before publication"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "scratch_element_children_vec_pool"
+type_signature = "Vec < Vec < AnyElement > >"
+hazards = ["any-element", "unknown-type"]
+reason = "U9 must make advanced element storage provably frame-local instead of pooling its carrier type across frames"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/tree/view_boundary.rs"
+item = "BoundaryTypedOutputs"
+field = "values"
+type_signature = "Vec < ( TypeId , Box < dyn Any > , BoundaryTypedOutputDebugMetadata ) >"
+hazards = ["trait-object", "type-id", "typed-any", "unknown-type"]
+reason = "U9 must lower boundary outputs to sealed code-free DTOs before they enter the retained cache"

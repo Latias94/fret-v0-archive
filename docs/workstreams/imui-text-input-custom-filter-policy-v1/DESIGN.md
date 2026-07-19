@@ -3,6 +3,11 @@
 Status: Closed
 Last updated: 2026-05-04
 
+Historical status: Superseded on 2026-07-19 by ADRs 0336/0342 and vNext U9. The retained
+`TextInputInsertFilter`, `InputTextCustomFilter`, and `InputTextOptions::custom_filter` surfaces
+were deleted because arbitrary callbacks cannot enter cross-frame UI products. This document is
+decision history, not current API guidance.
+
 ## Problem
 
 Dear ImGui exposes `ImGuiInputTextFlags_CallbackCharFilter`, where user code can replace or discard

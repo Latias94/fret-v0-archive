@@ -5,11 +5,12 @@ use super::TextInput;
 use crate::accessibility::{
     AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
 };
+use crate::element::TextInputFilterSpec;
 use crate::widget::{
     CommandAvailability, CommandAvailabilityCx, CommandCx, EventCx, LayoutCx, PaintCx,
     PlatformTextInputCx, Widget,
 };
-use crate::{Invalidation, TextInputInsertFilter, TextInputStyle};
+use crate::{Invalidation, TextInputStyle};
 
 pub struct BoundTextInput {
     model: Model<String>,
@@ -119,7 +120,7 @@ impl BoundTextInput {
         self.input.set_obscure_text(obscure);
     }
 
-    pub fn set_insert_filter(&mut self, filter: Option<TextInputInsertFilter>) {
+    pub fn set_insert_filter(&mut self, filter: TextInputFilterSpec) {
         self.input.set_insert_filter(filter);
     }
 

@@ -1284,12 +1284,14 @@ impl Widget for TextArea {
                     tick,
                     true,
                     &mut self.ime_deduper,
-                    &mut self.text,
-                    &mut self.caret,
-                    &mut self.selection_anchor,
-                    &mut self.preedit,
-                    &mut self.preedit_cursor,
-                    &mut self.ime_replace_range,
+                    crate::text_edit::ime::ImeEditState::new(
+                        &mut self.text,
+                        &mut self.caret,
+                        &mut self.selection_anchor,
+                        &mut self.preedit,
+                        &mut self.preedit_cursor,
+                        &mut self.ime_replace_range,
+                    ),
                 );
                 if matches!(
                     result,

@@ -3,6 +3,11 @@
 Status: Closed
 Last updated: 2026-05-04
 
+Historical status: Amended on 2026-07-19 by ADRs 0336/0342 and vNext U9. The five named outcomes
+remain supported through the closed `TextInputFilterSpec` descriptor, but the generic retained
+callback mechanism described below was deleted. This document records the original decision and
+must not be read as current API guidance.
+
 ## Problem
 
 Dear ImGui's `InputText` has lightweight named character filters:

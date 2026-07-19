@@ -1,7 +1,13 @@
 # ImUi Dear ImGui Gap Closure v1 - Evidence & Gates
 
-Status: Active
-Last updated: 2026-06-12
+Status: Active (text-filter evidence partially superseded by vNext U9)
+Last updated: 2026-07-19
+
+Status note (2026-07-19): ADR 0336 and the vNext architecture-refactor workstream now own the
+current text-input filtering contract. References below to `InputTextCustomFilter`, public
+`filter_text(...)`, `filters/custom.rs`, and `filters/builtin/filtering.rs` are historical evidence
+for deleted callback surfaces, not current implementation guidance. This workstream remains active
+for its product-chain, diagnostics, docking, multi-window, and public-surface evidence.
 
 ## Current Dear ImGui Capability Rebase Evidence - 2026-06-12
 

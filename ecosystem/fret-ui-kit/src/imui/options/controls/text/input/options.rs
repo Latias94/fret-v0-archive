@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::SemanticsRole;
 
-use super::super::filters::{InputTextCustomFilter, InputTextFilters};
+use super::super::filters::InputTextFilters;
 use super::mode::InputTextMode;
 
 #[derive(Debug, Clone)]
@@ -13,11 +13,6 @@ pub struct InputTextOptions {
     pub select_all_on_focus: bool,
     pub mode: InputTextMode,
     pub filters: InputTextFilters,
-    /// Optional Fret-native equivalent of Dear ImGui's `CallbackCharFilter`.
-    ///
-    /// Named filters run first; this filter receives the named-filtered insertion text and may
-    /// replace or discard it. It intentionally does not expose mutable buffer callbacks.
-    pub custom_filter: Option<InputTextCustomFilter>,
     pub a11y_label: Option<Arc<str>>,
     pub a11y_role: Option<SemanticsRole>,
     pub placeholder: Option<Arc<str>>,

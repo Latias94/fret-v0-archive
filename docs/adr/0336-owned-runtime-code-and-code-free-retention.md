@@ -556,6 +556,19 @@ code-free: retained callbacks and legacy tree/frame/state carriers remain outsid
 owner/epoch classification and single-head transaction. ADR 0344 is only partially aligned, and U9
 still owns the exhaustive retained-zone proof and deletion.
 
+U9 now has an exact retained-field checker and debt ledger in
+`tools/check_code_retention_zones.py` and `tools/vnext/code_retention_zones.toml`. The first
+production conversion deletes the retained `TextInputInsertFilter` / `InputTextCustomFilter`
+callback path and replaces it with the exhaustive, code-free `TextInputFilterSpec` value. Both the
+declarative props product and retained text-input state are classified by the checker, while a Rust
+exhaustive-destructure assertion closes the descriptor itself. The checker binds five exact retained
+owners to field-inventory digests, recursively analyzes ten selected fields, validates exact
+cross-file sealed definitions and custom `Drop` implementations, and rejects signature, hazard,
+selector, inventory, or removed-symbol drift. Normal mode currently accepts eight exact
+code-bearing field debts plus four explicit incomplete-owner coverage debts;
+`--require-zero-debt` intentionally rejects all twelve. This is migration evidence, not a complete
+retained-product or safe-point proof.
+
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime
   owners, and descendants-first owner teardown in

@@ -344,22 +344,17 @@ fn text_input_obscure_text_maps_caret_queries_to_paint_indices() {
 }
 
 #[test]
-fn text_input_insert_filter_transforms_text_input_before_insert() {
+fn text_input_filter_spec_transforms_text_input_before_insert() {
     let window = AppWindowId::default();
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
     let mut app = Application::new();
-    app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
 
     let mut input = TextInput::new();
-    input.set_insert_filter(Some(Arc::new(|text| {
-        text.chars()
-            .filter(|c| c.is_ascii_digit())
-            .collect::<String>()
-    })));
+    input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
 
     input.event(
         &mut event_cx(
@@ -377,25 +372,31 @@ fn text_input_insert_filter_transforms_text_input_before_insert() {
 }
 
 #[test]
-fn text_input_insert_filter_applies_after_single_line_clipboard_normalization() {
+fn text_input_filter_spec_character_contract_is_explicit_and_composable() {
+    let decimal = crate::element::TextInputFilterSpec::decimal();
+    assert_eq!(decimal.filter_text("1e.+-*/"), "1.+-*/");
+
+    let ascii_transforms = crate::element::TextInputFilterSpec::uppercase().with_no_blank();
+    assert_eq!(ascii_transforms.filter_text("a e\t\u{2003}"), "AE\u{2003}");
+
+    let intersection = decimal.with_hexadecimal();
+    assert_eq!(intersection.filter_text("1a.+"), "1");
+}
+
+#[test]
+fn text_input_filter_spec_applies_after_single_line_clipboard_normalization() {
     let window = AppWindowId::default();
     let node = fret_core::NodeId::default();
     let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
 
     let mut app = Application::new();
-    app.set_global(PlatformCapabilities::default());
     let mut services = FakeTextService::default();
     let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
 
     let token = fret_runtime::ClipboardToken(7);
     let mut input = TextInput::new();
     input.pending_clipboard_token = Some(token);
-    input.set_insert_filter(Some(Arc::new(|text| {
-        text.chars()
-            .filter(|c| *c != ' ')
-            .flat_map(char::to_uppercase)
-            .collect::<String>()
-    })));
+    input.set_insert_filter(crate::element::TextInputFilterSpec::uppercase().with_no_blank());
 
     input.event(
         &mut event_cx(
@@ -413,6 +414,241 @@ fn text_input_insert_filter_applies_after_single_line_clipboard_normalization() 
     );
 
     assert_eq!(input.text(), "ABCD");
+}
+
+#[test]
+fn text_input_filter_spec_applies_to_primary_selection_text() {
+    let window = AppWindowId::default();
+    let node = fret_core::NodeId::default();
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
+
+    let mut app = Application::new();
+    let mut services = FakeTextService::default();
+    let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
+
+    let token = fret_runtime::ClipboardToken(8);
+    let mut input = TextInput::new();
+    input.pending_primary_selection_token = Some(token);
+    input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
+
+    input.event(
+        &mut event_cx(
+            &mut app,
+            &mut services,
+            node,
+            window,
+            bounds,
+            &mut prevented_default_actions,
+        ),
+        &Event::PrimarySelectionText {
+            token,
+            text: "a1 b2".to_string(),
+        },
+    );
+
+    assert_eq!(input.text(), "12");
+}
+
+#[test]
+fn text_input_filter_spec_transforms_ime_commit_without_breaking_deduplication() {
+    let window = AppWindowId::default();
+    let node = fret_core::NodeId::default();
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
+
+    let mut app = Application::new();
+    let mut services = FakeTextService::default();
+    let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
+    let mut input = TextInput::new();
+    input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
+    let mut cx = event_cx(
+        &mut app,
+        &mut services,
+        node,
+        window,
+        bounds,
+        &mut prevented_default_actions,
+    );
+
+    input.event(&mut cx, &Event::Ime(ImeEvent::Commit("a1".to_string())));
+    input.event(&mut cx, &Event::TextInput("a1".to_string()));
+
+    assert_eq!(input.text(), "1");
+}
+
+#[test]
+fn rejected_ime_commit_clears_composition_without_deleting_selection() {
+    let window = AppWindowId::default();
+    let node = fret_core::NodeId::default();
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
+
+    let mut app = Application::new();
+    let mut services = FakeTextService::default();
+    let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
+    let mut input = TextInput::new();
+    input.text = "keep".to_string();
+    input.selection_anchor = 0;
+    input.caret = input.text.len();
+    input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
+
+    let mut cx = event_cx(
+        &mut app,
+        &mut services,
+        node,
+        window,
+        bounds,
+        &mut prevented_default_actions,
+    );
+    input.event(
+        &mut cx,
+        &Event::Ime(ImeEvent::Preedit {
+            text: "abc".to_string(),
+            cursor: Some((0, 3)),
+        }),
+    );
+    assert_eq!((input.selection_anchor, input.caret), (0, 0));
+
+    input.event(&mut cx, &Event::Ime(ImeEvent::Commit("abc".to_string())));
+
+    assert_eq!(input.text(), "keep");
+    assert_eq!((input.selection_anchor, input.caret), (0, 4));
+    assert!(!input.is_ime_composing());
+    assert!(input.ime_replace_range.is_none());
+}
+
+#[test]
+fn text_input_filter_spec_applies_to_accessibility_value_mutations() {
+    let window = AppWindowId::default();
+    let node = fret_core::NodeId::default();
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(40.0)));
+    let mut app = Application::new();
+    let mut input = TextInput::new();
+    input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
+
+    let set_value = fret_core::SemanticsAction::SetValue(fret_core::SemanticsActionValue::Text(
+        "a1 b2".to_string(),
+    ));
+    assert_eq!(
+        <TextInput as Widget>::validate_accessibility_action(&input, &set_value),
+        Ok(())
+    );
+    <TextInput as Widget>::accessibility_action(
+        &mut input,
+        &mut crate::accessibility::AccessibilityActionCx::new(&mut app, node, window, None, bounds),
+        &set_value,
+    );
+    assert_eq!(input.text(), "12");
+
+    input.selection_anchor = 0;
+    input.caret = input.text.len();
+    let replace = fret_core::SemanticsAction::ReplaceSelectedText("c3 d4".to_string());
+    assert_eq!(
+        <TextInput as Widget>::validate_accessibility_action(&input, &replace),
+        Ok(())
+    );
+    <TextInput as Widget>::accessibility_action(
+        &mut input,
+        &mut crate::accessibility::AccessibilityActionCx::new(&mut app, node, window, None, bounds),
+        &replace,
+    );
+    assert_eq!(input.text(), "34");
+}
+
+#[test]
+fn text_input_filter_spec_rejects_empty_accessibility_payload_without_mutation() {
+    let mut input = TextInput::new();
+    input.text = "keep".to_string();
+    input.selection_anchor = 0;
+    input.caret = input.text.len();
+    input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
+
+    for action in [
+        fret_core::SemanticsAction::SetValue(fret_core::SemanticsActionValue::Text(
+            "abc".to_string(),
+        )),
+        fret_core::SemanticsAction::ReplaceSelectedText("abc".to_string()),
+    ] {
+        assert_eq!(
+            <TextInput as Widget>::validate_accessibility_action(&input, &action),
+            Err(fret_core::SemanticsActionRejectReason::InvalidPayload)
+        );
+        assert_eq!(input.text(), "keep");
+        assert_eq!((input.selection_anchor, input.caret), (0, 4));
+    }
+}
+
+#[test]
+fn text_input_filter_spec_applies_to_platform_replacement() {
+    let mut app = Application::new();
+    let mut services = FakeTextService::default();
+    let mut input = TextInput::new();
+    input.text = "xx".to_string();
+    input.caret = input.text.len();
+    input.selection_anchor = input.caret;
+    input.set_insert_filter(crate::element::TextInputFilterSpec::uppercase().with_no_blank());
+    let mut cx = crate::widget::PlatformTextInputCx {
+        app: &mut app,
+        services: &mut services,
+        window: Some(AppWindowId::default()),
+        node: fret_core::NodeId::default(),
+        bounds: Rect::default(),
+        scale_factor: 1.0,
+    };
+
+    assert!(
+        <TextInput as Widget>::platform_text_input_replace_text_in_range_utf16(
+            &mut input,
+            &mut cx,
+            fret_runtime::Utf16Range::new(0, 2),
+            "a b",
+        )
+    );
+    assert_eq!(input.text(), "AB");
+}
+
+#[test]
+fn rejected_platform_ime_commit_clears_composition_and_restores_selection() {
+    let mut app = Application::new();
+    let mut services = FakeTextService::default();
+    let mut input = TextInput::new();
+    input.text = "keep".to_string();
+    input.caret = input.text.len();
+    input.selection_anchor = 0;
+    input.set_insert_filter(crate::element::TextInputFilterSpec::decimal());
+    let mut cx = crate::widget::PlatformTextInputCx {
+        app: &mut app,
+        services: &mut services,
+        window: Some(AppWindowId::default()),
+        node: fret_core::NodeId::default(),
+        bounds: Rect::default(),
+        scale_factor: 1.0,
+    };
+
+    assert!(
+        <TextInput as Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(
+            &mut input,
+            &mut cx,
+            fret_runtime::Utf16Range::new(0, 4),
+            "1",
+            Some(fret_runtime::Utf16Range::new(0, 1)),
+            None,
+        )
+    );
+    assert!(input.is_ime_composing());
+
+    assert!(
+        <TextInput as Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(
+            &mut input,
+            &mut cx,
+            fret_runtime::Utf16Range::new(0, 1),
+            "abc",
+            None,
+            None,
+        )
+    );
+    assert_eq!(input.text(), "keep");
+    assert_eq!((input.selection_anchor, input.caret), (0, 4));
+    assert!(!input.is_ime_composing());
+    assert!(input.ime_replace_range.is_none());
 }
 
 #[test]

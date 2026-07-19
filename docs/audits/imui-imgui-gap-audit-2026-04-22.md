@@ -3,6 +3,11 @@
 Status: Snapshot audit (current-code evidence). This note is intended to complement, and in a few
 places correct, older pre-reset parity notes.
 
+Historical note (2026-07-19): this snapshot predates the vNext U9 code-free retention migration.
+Its claims about `TextInputInsertFilter`, `InputTextCustomFilter`, and custom insertion-filter
+coverage are superseded by ADRs 0336/0342; those callback surfaces were deleted. Retain this audit
+only as dated gap evidence, not current API guidance.
+
 Local Dear ImGui snapshot used for reference: `repo-ref/imgui` @ `d7b40ab9a`
 
 ## Scope

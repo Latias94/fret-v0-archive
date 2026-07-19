@@ -138,10 +138,10 @@ impl Widget for TextInput {
             SemanticsAction::SetValue(SemanticsActionValue::Text(value)) => {
                 let normalized = value.replace(['\r', '\n'], " ");
                 let filtered = self.filter_insert_text(&normalized);
-                if self.text == filtered {
+                if self.text == filtered.as_ref() {
                     false
                 } else {
-                    self.set_text(filtered);
+                    self.set_text(filtered.into_owned());
                     true
                 }
             }
@@ -559,12 +559,14 @@ impl Widget for TextInput {
         }
         let normalized_insert = text.replace(['\r', '\n'], " ");
         let insert = self.filter_insert_text(normalized_insert.as_str());
-        if !normalized_insert.is_empty() && insert.is_empty() {
-            return false;
-        }
+        let rejected = !normalized_insert.is_empty() && insert.is_empty();
 
         let commit_composition = |this: &mut Self, insert: &str| -> bool {
             if insert.is_empty() {
+                if let Some((start, end)) = this.ime_replace_range.take() {
+                    this.selection_anchor = start;
+                    this.caret = end;
+                }
                 this.clear_ime_composition();
                 this.mark_text_blobs_dirty();
                 return true;
@@ -582,7 +584,10 @@ impl Widget for TextInput {
 
         let Some(marked) = marked else {
             if self.is_ime_composing() {
-                return commit_composition(self, insert.as_str());
+                return commit_composition(self, insert.as_ref());
+            }
+            if rejected {
+                return false;
             }
             return self.platform_text_input_replace_text_in_range_utf16(cx, range, text);
         };
@@ -590,9 +595,16 @@ impl Widget for TextInput {
         let marked = marked.normalized();
         if marked.start == marked.end {
             if self.is_ime_composing() {
-                return commit_composition(self, insert.as_str());
+                return commit_composition(self, insert.as_ref());
+            }
+            if rejected {
+                return false;
             }
             return self.platform_text_input_replace_text_in_range_utf16(cx, range, text);
+        }
+
+        if rejected {
+            return false;
         }
 
         let r = range.normalized();
@@ -618,7 +630,7 @@ impl Widget for TextInput {
             let _ = r;
         }
 
-        self.preedit = insert;
+        self.preedit = insert.into_owned();
         let preedit_len = self.preedit.len();
         self.preedit_cursor = selected
             .map(|selected| {
@@ -1163,7 +1175,7 @@ impl Widget for TextInput {
                     let Some(insert) = self.non_empty_filtered_insert_text(text.as_str()) else {
                         return;
                     };
-                    let changed = self.replace_selection_changed(insert.as_str());
+                    let changed = self.replace_selection_changed(insert.as_ref());
                     let outcome = crate::text_edit::commands::Outcome {
                         handled: true,
                         invalidate_paint: false,
@@ -1194,16 +1206,12 @@ impl Widget for TextInput {
 
                 self.reset_caret_blink(cx);
 
-                let insert_filter = self.insert_filter.clone();
+                let insert_filter = self.insert_filter;
                 let outcome = crate::text_edit::commands::apply_clipboard_text_with_filter(
                     &mut self.edit_state(),
                     crate::text_edit::commands::ClipboardTextPolicy::SingleLine,
                     text.as_str(),
-                    |text| {
-                        insert_filter
-                            .as_ref()
-                            .map_or_else(|| text.to_string(), |filter| filter(text))
-                    },
+                    |text| insert_filter.filter_text(text),
                 );
                 if outcome.invalidate_layout {
                     self.mark_text_blobs_dirty();
@@ -1237,16 +1245,12 @@ impl Widget for TextInput {
 
                 self.reset_caret_blink(cx);
 
-                let insert_filter = self.insert_filter.clone();
+                let insert_filter = self.insert_filter;
                 let outcome = crate::text_edit::commands::apply_clipboard_text_with_filter(
                     &mut self.edit_state(),
                     crate::text_edit::commands::ClipboardTextPolicy::SingleLine,
                     text.as_str(),
-                    |text| {
-                        insert_filter
-                            .as_ref()
-                            .map_or_else(|| text.to_string(), |filter| filter(text))
-                    },
+                    |text| insert_filter.filter_text(text),
                 );
                 if outcome.invalidate_layout {
                     self.mark_text_blobs_dirty();
@@ -1269,17 +1273,21 @@ impl Widget for TextInput {
                 }
                 self.reset_caret_blink(cx);
                 let tick = cx.app.tick_id();
-                let result = crate::text_edit::ime::apply_event(
+                let insert_filter = self.insert_filter;
+                let result = crate::text_edit::ime::apply_event_with_commit_filter(
                     ime,
                     tick,
                     false,
                     &mut self.ime_deduper,
-                    &mut self.text,
-                    &mut self.caret,
-                    &mut self.selection_anchor,
-                    &mut self.preedit,
-                    &mut self.preedit_cursor,
-                    &mut self.ime_replace_range,
+                    crate::text_edit::ime::ImeEditState::new(
+                        &mut self.text,
+                        &mut self.caret,
+                        &mut self.selection_anchor,
+                        &mut self.preedit,
+                        &mut self.preedit_cursor,
+                        &mut self.ime_replace_range,
+                    ),
+                    |text| insert_filter.filter_text(text),
                 );
                 if matches!(
                     result,

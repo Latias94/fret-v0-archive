@@ -1,7 +1,13 @@
 # ImUi Dear ImGui Gap Closure v1 - Milestones
 
-Status: Active
-Last updated: 2026-06-12
+Status: Active (text-filter milestones partially superseded by vNext U9)
+Last updated: 2026-07-19
+
+Status note (2026-07-19): ADR 0336 and the vNext architecture-refactor workstream are authoritative
+for current text-input filtering. Milestones below that cite `InputTextCustomFilter`, public
+`filter_text(...)`, `filters/custom.rs`, or `filters/builtin/filtering.rs` describe deleted
+callback surfaces and are retained only as historical evidence. Other capability milestones remain
+active.
 
 2026-06-12 Dear ImGui capability rebase result:
 `P5_CURRENT_IMGUI_CAPABILITY_REBASE_2026-06-12.md` is now the first-open note for the current

@@ -12,7 +12,6 @@ fn input_text_option_defaults_compile() {
     assert!(!options.select_all_on_focus);
     assert_eq!(options.mode, InputTextMode::PlainText);
     assert!(options.filters.is_empty());
-    assert!(options.custom_filter.is_none());
     assert!(options.a11y_label.is_none());
     assert_eq!(options.a11y_role, Some(SemanticsRole::TextField));
     assert!(options.placeholder.is_none());

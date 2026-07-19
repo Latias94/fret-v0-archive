@@ -840,7 +840,7 @@ impl BoundarySceneFragmentState {
 
 #[derive(Default)]
 struct BoundaryTypedOutputs {
-    key: Option<PaintCacheKey>,
+    key: Option<crate::tree::paint_cache::PaintCacheKey>,
     values: Vec<(TypeId, Box<dyn Any>, BoundaryTypedOutputDebugMetadata)>,
 }
 

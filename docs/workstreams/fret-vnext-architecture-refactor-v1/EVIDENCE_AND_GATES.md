@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-18
+Last updated: 2026-07-19
 
 ## Baseline
 
@@ -1058,3 +1058,63 @@ false-green risks in the new regressions; all three were fixed, the focused suit
 the follow-up returned no remaining findings. A different-provider cross-model route was not
 installed on this host, so the adversarial fallback ran locally and this limitation remains explicit
 review coverage rather than an independence claim.
+
+## U9 code-free text-input carrier evidence (partial checkpoint 2026-07-19)
+
+U9 remains open. This slice removes one real cross-frame callback family and introduces the first
+inventory-bound retained-owner ledger without claiming that the full retained owner graph is
+classified.
+
+### Outcome
+
+- `TextInputFilterSpec` is an exhaustive five-boolean descriptor under the advanced element
+  namespace. An exhaustive Rust destructure makes adding a field fail compilation until its
+  code-free proof is updated.
+- `TextInputProps` and retained `TextInput` store the descriptor by value. The former
+  `TextInputInsertFilter`, `InputTextCustomFilter`, and `InputTextOptions::custom_filter` surfaces
+  are deleted with no compatibility alias.
+- The mechanism owns one implementation of the transform. IMUI retains only the named
+  `InputTextFilters` component policy and lowers it into the descriptor.
+- The filter runs after single-line clipboard normalization and on primary selection, IME commit,
+  accessibility value mutation, and platform UTF-16 replacement. A rejected IME commit clears
+  composition and restores the saved selection without consuming the replacement range, while
+  duplicate suppression remains keyed to the original platform text. The platform marked-text
+  path also retires an active composition when the final commit is rejected.
+- `tools/check_code_retention_zones.py` binds five exact owners to field-inventory digests, fully
+  analyzes ten selected fields, recursively validates exact cross-file sealed definitions, detects
+  custom `Drop` glue anywhere in each selected type's owning crate, and scans production Rust for
+  removed symbols. Qualified local types cannot evade analysis by borrowing an auto-trait or stable
+  container terminal name. Unanalyzed sibling fields are still checked for direct and known-local
+  recursive code carriers and require an explicit owner coverage debt. Normal mode reports eight
+  exact field debts plus four coverage debts; `--require-zero-debt` rejects all twelve by design.
+- Maintainers can print a replacement inventory digest with
+  `python3 tools/check_code_retention_zones.py --print-owner-inventory PATH:ITEM`. A digest update is
+  valid only after the changed fields are added to `fully_analyzed_fields` or the remaining
+  incomplete coverage is kept explicit.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 45/45 | Parser, owner inventory, exact cross-file sealed paths, owning-crate `Drop` glue, qualified-name shadow resistance, carrier-family, exact-ledger, removed-symbol, path/symlink, policy, and CLI regressions |
+| `python3 tools/check_code_retention_zones.py` | Pass: 5 owners, 10 exact retained fields, 8 field debts, 4 coverage debts, and 2 removed identifiers absent from 6,841 production Rust files | Two clean text-filter fields plus the exact U9 field/owner ledger and deletion gate |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations (8 `temporary-debt-remains` + 4 `retained-owner-coverage-debt-remains`) | U9 closeout cannot pass while any code-bearing field or incomplete owner classification remains |
+| `cargo check -p fret-ui -p fret-ui-kit -p fret-imui --all-targets` | Pass | Mechanism, policy adapter, and immediate-mode facade compile |
+| `cargo clippy -p fret-ui -p fret-ui-kit -p fret-imui --all-targets -- -D warnings` | Pass | All directly affected targets remain warning-free |
+| `cargo nextest run -p fret-ui -p fret-ui-kit -p fret-imui --all-features --no-fail-fast` | Pass: 2,300/2,300 across 46 binaries | Full affected mechanism, policy, and facade regression suite |
+| `cargo nextest run -p fret-ui -E 'test(/^text::input::tests::text_input_filter_spec/) or test(/^text::input::tests::rejected_ime_commit/) or test(/^text::input::tests::rejected_platform_ime_commit/)' --no-fail-fast` | Pass: 10/10 | Explicit character policy, direct text, clipboard, primary selection, accessibility mutation, IME transform/dedupe/rejection with selection restoration, and marked platform replacement |
+| `cargo nextest run -p fret-imui -E 'test(input_text_named_filters) \| test(input_text_numeric_filters)' --no-fail-fast` | Pass: 2/2 | Named and numeric IMUI policy behavior |
+| `cargo nextest run -p fret-ui-kit --test imui_input_text_options_smoke --features imui --no-fail-fast` | Pass: 2/2 | Public IMUI defaults after custom callback deletion |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py --write` followed by `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: 5 rows and 10 callsites removed (`38,064 -> 38,054`), then idempotent | U7 baseline and scanner contract remain immutable; U9 only shrinks the legacy allowance |
+
+The custom-filter behavior test was deleted because the public behavior itself was deliberately
+removed. Named-filter and mechanism regressions were retained and broadened across every ingress.
+The custom-filter workstream design and current roadmap/tracker entries are marked superseded
+rather than left as current architecture guidance. The legacy 79k-line
+`tools/gate_imui_workstream_source.py` remains globally red from pre-existing source-marker drift;
+this slice removes only its requirements for the two deleted filter implementation files and does
+not use that monolithic snapshot as U9 evidence. It should be deleted with the old generation in
+U23 after focused structural gates own its still-valid contracts. Complete retained-owner coverage,
+all eight field-debt removals, all four coverage-debt removals, callback-to-
+HandlerId migration outside this slice, frame-carrier census, scan elimination, ready-source
+indexing, and interaction snapshots remain U9 work.

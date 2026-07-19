@@ -13,7 +13,6 @@ impl Default for InputTextOptions {
             select_all_on_focus: false,
             mode: InputTextMode::PlainText,
             filters: InputTextFilters::default(),
-            custom_filter: None,
             a11y_label: None,
             a11y_role: Some(SemanticsRole::TextField),
             placeholder: None,

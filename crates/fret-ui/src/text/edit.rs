@@ -419,6 +419,8 @@ pub(crate) mod state {
 }
 
 pub(crate) mod commands {
+    use std::borrow::Cow;
+
     use super::clipboard;
     use super::state::TextEditState;
     use fret_runtime::TextBoundaryMode;
@@ -592,7 +594,7 @@ pub(crate) mod commands {
         edit: &mut TextEditState<'_>,
         policy: ClipboardTextPolicy,
         text: &str,
-        filter: impl FnOnce(&str) -> String,
+        filter: impl FnOnce(&str) -> Cow<'_, str>,
     ) -> Outcome {
         let normalized = match policy {
             ClipboardTextPolicy::SingleLine => clipboard::normalize_single_line(text),
@@ -658,6 +660,8 @@ pub(crate) mod commands {
 }
 
 pub(crate) mod ime {
+    use std::borrow::Cow;
+
     use super::buffer;
     use super::{ImeEvent, TickId};
     use fret_core::utf::{UtfIndexClamp, utf8_byte_offset_to_utf16_offset};
@@ -702,6 +706,35 @@ pub(crate) mod ime {
         CommitApplied,
         CommitDuplicate,
         DeleteSurroundingApplied,
+    }
+
+    pub(crate) struct ImeEditState<'a> {
+        text: &'a mut String,
+        caret: &'a mut usize,
+        selection_anchor: &'a mut usize,
+        preedit: &'a mut String,
+        preedit_cursor: &'a mut Option<(usize, usize)>,
+        ime_replace_range: &'a mut Option<(usize, usize)>,
+    }
+
+    impl<'a> ImeEditState<'a> {
+        pub(crate) fn new(
+            text: &'a mut String,
+            caret: &'a mut usize,
+            selection_anchor: &'a mut usize,
+            preedit: &'a mut String,
+            preedit_cursor: &'a mut Option<(usize, usize)>,
+            ime_replace_range: &'a mut Option<(usize, usize)>,
+        ) -> Self {
+            Self {
+                text,
+                caret,
+                selection_anchor,
+                preedit,
+                preedit_cursor,
+                ime_replace_range,
+            }
+        }
     }
 
     pub(crate) fn is_composing(preedit: &str, preedit_cursor: Option<(usize, usize)>) -> bool {
@@ -833,19 +866,37 @@ pub(crate) mod ime {
         (start.min(end), end.max(start))
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn apply_event(
         ime: &ImeEvent,
         tick: TickId,
         normalize_newlines: bool,
         deduper: &mut Deduper,
-        text: &mut String,
-        caret: &mut usize,
-        selection_anchor: &mut usize,
-        preedit: &mut String,
-        preedit_cursor: &mut Option<(usize, usize)>,
-        ime_replace_range: &mut Option<(usize, usize)>,
+        edit: ImeEditState<'_>,
     ) -> ApplyResult {
+        fn identity(text: &str) -> Cow<'_, str> {
+            Cow::Borrowed(text)
+        }
+
+        apply_event_with_commit_filter(ime, tick, normalize_newlines, deduper, edit, identity)
+    }
+
+    pub(crate) fn apply_event_with_commit_filter(
+        ime: &ImeEvent,
+        tick: TickId,
+        normalize_newlines: bool,
+        deduper: &mut Deduper,
+        edit: ImeEditState<'_>,
+        filter_commit: impl FnOnce(&str) -> Cow<'_, str>,
+    ) -> ApplyResult {
+        let ImeEditState {
+            text,
+            caret,
+            selection_anchor,
+            preedit,
+            preedit_cursor,
+            ime_replace_range,
+        } = edit;
+
         match ime {
             ImeEvent::Enabled => ApplyResult::Noop,
             ImeEvent::Disabled => {
@@ -853,28 +904,37 @@ pub(crate) mod ime {
                 ApplyResult::Cleared
             }
             ImeEvent::Commit(text_in) => {
-                let committed = if normalize_newlines && text_in.contains('\r') {
-                    super::normalize::newlines_to_lf(text_in)
+                let dedupe_text = if normalize_newlines && text_in.contains('\r') {
+                    Cow::Owned(super::normalize::newlines_to_lf(text_in))
                 } else {
-                    text_in.clone()
+                    Cow::Borrowed(text_in.as_str())
                 };
 
                 let (last_text_input_tick, last_text_input_text) = deduper.last_text_input();
                 if last_text_input_tick == Some(tick)
-                    && last_text_input_text == Some(committed.as_str())
+                    && last_text_input_text == Some(dedupe_text.as_ref())
                 {
                     clear_state(preedit, preedit_cursor, ime_replace_range);
                     return ApplyResult::CommitDuplicate;
                 }
 
-                deduper.record_ime_commit(tick, committed.as_str());
+                deduper.record_ime_commit(tick, dedupe_text.as_ref());
+                let committed = filter_commit(dedupe_text.as_ref());
+                if !dedupe_text.is_empty() && committed.is_empty() {
+                    if let Some((start, end)) = ime_replace_range.take() {
+                        *selection_anchor = start;
+                        *caret = end;
+                    }
+                    clear_state(preedit, preedit_cursor, ime_replace_range);
+                    return ApplyResult::Cleared;
+                }
 
                 if let Some((start, end)) = ime_replace_range.take() {
                     *selection_anchor = start;
                     *caret = end;
                 }
 
-                buffer::replace_selection(text, caret, selection_anchor, &committed);
+                buffer::replace_selection(text, caret, selection_anchor, committed.as_ref());
                 clear_state(preedit, preedit_cursor, ime_replace_range);
                 ApplyResult::CommitApplied
             }
@@ -1408,12 +1468,14 @@ mod ime_tests {
             TickId(1),
             false,
             &mut deduper,
-            &mut text,
-            &mut caret,
-            &mut anchor,
-            &mut preedit,
-            &mut preedit_cursor,
-            &mut ime_replace_range,
+            ime::ImeEditState::new(
+                &mut text,
+                &mut caret,
+                &mut anchor,
+                &mut preedit,
+                &mut preedit_cursor,
+                &mut ime_replace_range,
+            ),
         );
 
         assert_eq!(result, ime::ApplyResult::DeleteSurroundingApplied);
@@ -1443,12 +1505,14 @@ mod ime_tests {
             TickId(1),
             false,
             &mut deduper,
-            &mut text,
-            &mut caret,
-            &mut anchor,
-            &mut preedit,
-            &mut preedit_cursor,
-            &mut ime_replace_range,
+            ime::ImeEditState::new(
+                &mut text,
+                &mut caret,
+                &mut anchor,
+                &mut preedit,
+                &mut preedit_cursor,
+                &mut ime_replace_range,
+            ),
         );
 
         assert_eq!(result, ime::ApplyResult::DeleteSurroundingApplied);

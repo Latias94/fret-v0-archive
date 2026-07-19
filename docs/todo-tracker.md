@@ -338,14 +338,16 @@ It complements (but does not replace) ADRs:
   - `docs/workstreams/imui-models-text-final-test-split-v1/EVIDENCE_AND_GATES.md`
   - `docs/workstreams/imui-models-text-final-test-split-v1/WORKSTREAM.json`
   - `docs/workstreams/imui-models-text-final-test-split-v1/CLOSEOUT_AUDIT_2026-05-04.md`
-- Closed narrow follow-on for IMUI text input named character filters:
+- Historical closed follow-on for IMUI text input named character filters; its callback mechanism
+  is superseded by the vNext U9 closed descriptor:
   - `docs/workstreams/imui-text-input-filter-policy-v1/DESIGN.md`
   - `docs/workstreams/imui-text-input-filter-policy-v1/TODO.md`
   - `docs/workstreams/imui-text-input-filter-policy-v1/MILESTONES.md`
   - `docs/workstreams/imui-text-input-filter-policy-v1/EVIDENCE_AND_GATES.md`
   - `docs/workstreams/imui-text-input-filter-policy-v1/WORKSTREAM.json`
   - `docs/workstreams/imui-text-input-filter-policy-v1/CLOSEOUT_AUDIT_2026-05-04.md`
-- Closed narrow follow-on for IMUI text input custom insertion filters:
+- Historical closed follow-on for IMUI text input custom insertion filters, superseded and deleted
+  by ADRs 0336/0342 plus vNext U9:
   - `docs/workstreams/imui-text-input-custom-filter-policy-v1/DESIGN.md`
   - `docs/workstreams/imui-text-input-custom-filter-policy-v1/TODO.md`
   - `docs/workstreams/imui-text-input-custom-filter-policy-v1/MILESTONES.md`

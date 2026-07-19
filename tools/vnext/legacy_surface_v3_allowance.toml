@@ -42716,7 +42716,7 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/text/input/tests.rs"
 rule = "state.global-api"
 baseline = 29
-allowance = 29
+allowance = 27
 baseline_fingerprints = [
   "0091f3c7347b4cc2ad97a6979f89575e90b08403ad76618c4cfc705d51cc4326",
   "01714a7260400c0ca3ec07d2364ae21472f3d5fb14b038cb53b43ade8d78f14b",
@@ -42768,14 +42768,12 @@ allowance_fingerprints = [
   "7f723bd2156362c6bf79a5a150bff3949e88f5b6d2dd0a5edc69cc2bba0dc427",
   "8330e5cf5499d174df9af4837d1c40f3510a85e27f1057ff50f08e6ef7c004ac",
   "87a7a9fae912417c8981a97868737e83ae217d2357b3900bf5eea53f042fec1f",
-  "8dd557f19f7b48951325b8ca67be00766d84e841737b53e667c631fea1109a7e",
   "a784dccf6410ef3481a7a121c2fe2c348ee9c5f230cfd987a55655399d2a87c6",
   "ad668849d43d257ab5583feead487f590a06e18f379d86f78086740650e01e92",
   "b36861048d7aab61fa804be5e363049874d521741ebed4ac07b3429fe7fa53a2",
   "b99ab4d729aac03578eede2dae2b76883c09788fe7a29d912e640a230dc8d3ed",
   "ba6612ec3c7fb2696f7c606f79e62ff7d6ec6af4aa5711daadfe0245341a8979",
   "c5171d9c612956adaff58bf0ad6d9cb62c9755d9cdd6bd0abf1fee9adae7080e",
-  "d0254e7ff6b6411935c3cf9287cd9163d74e53cc839366223f85c971ea046df4",
   "e84216612ce7c1f7deae3d57874f76f8802068c0a0a413bcb922ec255a766cf7",
   "f4ab9d76347ae4e0e1b0db696ee1e4803a820620fbc57a11b6103a8a117aa586",
 ]
@@ -90479,7 +90477,7 @@ root = "docs"
 path = "docs/workstreams/imui-imgui-gap-closure-v1/WORKSTREAM.json"
 rule = "compat.fret-ui-kit"
 baseline = 1012
-allowance = 1012
+allowance = 1010
 baseline_fingerprints = [
   "00495bb8e7aee7e7b72ade79395b4d0aba9d82b65cf9f9c9b7feda70d5ca8a1f",
   "00514195503ce8505b012caa7869b319fe29aeeb7b36d05574d6aec17c284db0",
@@ -91939,7 +91937,6 @@ allowance_fingerprints = [
   "764c5b1663e7b9c041bebe52cdc30d5cb1e4f3681af6eeb06dcbad8adbc351ba",
   "7662db8dc2b12f17199f3b1573147c55d080a94bce9951e68d2470b4f2954922",
   "768cf22f1b67766599b500b582d12817c56660da837534d27b2ed0cc18592398",
-  "768f30b284899819b6463a388f6acb57af6382fc68568f88dec8493ef64a2f6b",
   "76c21e09f88803147a61e5cce3f649c0645b46a209fa16f2765c05606e2f50b2",
   "7792a2c689687c373831e093453b15ee13e181a41d618fda10ef4077ff7596a3",
   "77b2b7a2122f952cc9736e8f96c4786a78e31ad74e507829f2217e99bf7b6765",
@@ -92444,7 +92441,6 @@ allowance_fingerprints = [
   "f0cac3dc22ab6357f840ec24f3f9a6df47a65229c90f585a8eb998e331446e02",
   "f12aa8243891b0dc33719e1fcccca362509c6d6f0c317413c8fa80291ae23796",
   "f1a53fcbf7a1e5eb1a7b9b6c45a3a27a112b1aeb4be0a1d75db16c684cbdf3e4",
-  "f1e1d30f8a4f736bbe7da822a5501d06c8c714e3e433791a2b3a2d1aeedf52bc",
   "f1eb14d7aaeb0398cf73dcc3e0b5e4072412f9edfdc8dec10c2b09cd2f1a3333",
   "f1eb14d7aaeb0398cf73dcc3e0b5e4072412f9edfdc8dec10c2b09cd2f1a3333",
   "f25f7030b9572fcf1b0de45427af3f161544d0f1ac0a71bfd7e097d4faf27a4a",
@@ -113818,16 +113814,13 @@ root = "ecosystem/fret-imui"
 path = "ecosystem/fret-imui/src/tests/models_text_filters.rs"
 rule = "compat.fret-ui-kit"
 baseline = 3
-allowance = 3
+allowance = 0
 baseline_fingerprints = [
   "3a8a604d3107cbe2b6b51fbd3ac29a500b1d749e805a387947b4a31ccd29f92e",
   "7a679ef52aa5c85e086c10ba989ca5f6ec355b645dc42ed22b1c23b28eaa8434",
   "a17b9605683edc930964b08f2f2d65c7c989571c63d1c3299594e5c6e6fc68ae",
 ]
 allowance_fingerprints = [
-  "3a8a604d3107cbe2b6b51fbd3ac29a500b1d749e805a387947b4a31ccd29f92e",
-  "7a679ef52aa5c85e086c10ba989ca5f6ec355b645dc42ed22b1c23b28eaa8434",
-  "a17b9605683edc930964b08f2f2d65c7c989571c63d1c3299594e5c6e6fc68ae",
 ]
 
 [[allowances]]
@@ -113835,14 +113828,13 @@ root = "ecosystem/fret-imui"
 path = "ecosystem/fret-imui/src/tests/models_text_filters.rs"
 rule = "state.global-api"
 baseline = 3
-allowance = 3
+allowance = 2
 baseline_fingerprints = [
   "30273e524c2e78ffea27522bafde81f155cd10ecc4713113cff981b723ef635d",
   "adc16f328c1a3041be02ac236f05d9bf9aa172f6b33fa72f4b7a53613fe7da5c",
   "f05443416964539b50d334f99112ce7bc03499784abbcd652cfb1b04f3c2d4c0",
 ]
 allowance_fingerprints = [
-  "30273e524c2e78ffea27522bafde81f155cd10ecc4713113cff981b723ef635d",
   "adc16f328c1a3041be02ac236f05d9bf9aa172f6b33fa72f4b7a53613fe7da5c",
   "f05443416964539b50d334f99112ce7bc03499784abbcd652cfb1b04f3c2d4c0",
 ]
@@ -147684,7 +147676,7 @@ root = "tools"
 path = "tools/gate_imui_workstream_source.py"
 rule = "compat.fret-ui-kit"
 baseline = 2428
-allowance = 2428
+allowance = 2426
 baseline_fingerprints = [
   "001d6dae37f68ff4b016493e54ebd57870dcb960be3f4f9160a68c181b3bc695",
   "003152261537dcf8ecacae46b4bace3ae65a20da0ae77419914f648113a2dd6d",
@@ -150417,8 +150409,6 @@ allowance_fingerprints = [
   "1f8f6325dd04be5f69d04e94c1dd179569785ab4230dc73ef1aa275bbdf710f9",
   "201a6fc1db8938df99b40cad38ecb515c84d9ed26d1f124d5fe8b802a2c7cb18",
   "20243c031a469ee2007f436986f3fc87cc3bbae905faaba4f0a89020043fa822",
-  "20d9fe1f8edb4d072c2a114584218fe7f067dfad9d9145588769c0782473bb8e",
-  "20d9fe1f8edb4d072c2a114584218fe7f067dfad9d9145588769c0782473bb8e",
   "20d9fe1f8edb4d072c2a114584218fe7f067dfad9d9145588769c0782473bb8e",
   "20d9fe1f8edb4d072c2a114584218fe7f067dfad9d9145588769c0782473bb8e",
   "20d9fe1f8edb4d072c2a114584218fe7f067dfad9d9145588769c0782473bb8e",

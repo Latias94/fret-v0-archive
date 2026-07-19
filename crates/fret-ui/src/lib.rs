@@ -94,7 +94,7 @@ pub use frame_cx::{UiFrameContext, UiFrameCx};
 pub use pending_shortcut::PendingShortcutOverlayState;
 pub use scroll::{ScrollHandle, ScrollStrategy, VirtualListScrollHandle};
 pub use svg_source::SvgSource;
-pub use text::{TextAreaStyle, TextInputInsertFilter, TextInputStyle};
+pub use text::{TextAreaStyle, TextInputStyle};
 pub use theme::{Theme, ThemeConfig, ThemeSnapshot};
 pub use theme_keys::{ThemeColorKey, ThemeMetricKey, ThemeNamedColorKey};
 pub use tree::{

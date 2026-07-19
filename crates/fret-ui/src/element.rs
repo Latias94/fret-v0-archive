@@ -8,6 +8,7 @@ use fret_core::{
     TextStyleRefinement, TextWrap, UvRect, ViewportFit,
 };
 use fret_runtime::{CommandId, DragKindId, Model};
+use std::borrow::Cow;
 use std::sync::Arc;
 
 use crate::resizable_panel_group::ResizablePanelGroupStyle;
@@ -2042,6 +2043,145 @@ impl Default for SelectableTextState {
     }
 }
 
+/// Code-free character filter applied uniformly at every text insertion ingress.
+///
+/// This is an insertion character policy, not whole-value validation: intermediate values such as
+/// `-`, `1.`, or `1e` may remain valid input. Enabled filters compose as an intersection in the
+/// order documented by their builders. Newline normalization is owned by each input ingress before
+/// this filter runs. This closed value replaces retained user callbacks; custom value validation
+/// belongs in an owner-bound text-edit handler rather than in cross-frame text-input state.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct TextInputFilterSpec {
+    decimal: bool,
+    hexadecimal: bool,
+    scientific: bool,
+    uppercase: bool,
+    no_blank: bool,
+}
+
+const fn assert_text_input_filter_spec_is_code_free(spec: TextInputFilterSpec) {
+    let TextInputFilterSpec {
+        decimal,
+        hexadecimal,
+        scientific,
+        uppercase,
+        no_blank,
+    } = spec;
+    let _: [bool; 5] = [decimal, hexadecimal, scientific, uppercase, no_blank];
+}
+
+const _: fn(TextInputFilterSpec) = assert_text_input_filter_spec_is_code_free;
+
+impl TextInputFilterSpec {
+    /// Leaves inserted text unchanged.
+    pub const fn none() -> Self {
+        Self {
+            decimal: false,
+            hexadecimal: false,
+            scientific: false,
+            uppercase: false,
+            no_blank: false,
+        }
+    }
+
+    /// Accepts ASCII digits plus `.`, `-`, `+`, `*`, and `/`.
+    pub const fn decimal() -> Self {
+        Self::none().with_decimal()
+    }
+
+    /// Accepts ASCII hexadecimal digits (`0-9`, `a-f`, and `A-F`).
+    pub const fn hexadecimal() -> Self {
+        Self::none().with_hexadecimal()
+    }
+
+    /// Accepts [`Self::decimal`] characters plus `e` and `E`.
+    pub const fn scientific() -> Self {
+        Self::none().with_scientific()
+    }
+
+    /// Converts ASCII lowercase letters to uppercase and leaves other characters unchanged.
+    pub const fn uppercase() -> Self {
+        Self::none().with_uppercase()
+    }
+
+    /// Rejects ASCII space and tab; other Unicode whitespace is unchanged.
+    pub const fn no_blank() -> Self {
+        Self::none().with_no_blank()
+    }
+
+    /// Intersects the current policy with [`Self::decimal`].
+    pub const fn with_decimal(mut self) -> Self {
+        self.decimal = true;
+        self
+    }
+
+    /// Intersects the current policy with [`Self::hexadecimal`].
+    pub const fn with_hexadecimal(mut self) -> Self {
+        self.hexadecimal = true;
+        self
+    }
+
+    /// Intersects the current policy with [`Self::scientific`].
+    pub const fn with_scientific(mut self) -> Self {
+        self.scientific = true;
+        self
+    }
+
+    /// Adds the ASCII lowercase-to-uppercase transformation after character rejection.
+    pub const fn with_uppercase(mut self) -> Self {
+        self.uppercase = true;
+        self
+    }
+
+    /// Rejects ASCII space and tab after the other enabled character filters.
+    pub const fn with_no_blank(mut self) -> Self {
+        self.no_blank = true;
+        self
+    }
+
+    /// Returns `true` when no filtering or transformation is enabled.
+    pub const fn is_empty(self) -> bool {
+        !self.decimal && !self.hexadecimal && !self.scientific && !self.uppercase && !self.no_blank
+    }
+
+    pub(crate) fn filter_text<'a>(self, text: &'a str) -> Cow<'a, str> {
+        if self.is_empty() {
+            return Cow::Borrowed(text);
+        }
+
+        let mut filtered = String::with_capacity(text.len());
+        filtered.extend(text.chars().filter_map(|c| self.filter_char(c)));
+        Cow::Owned(filtered)
+    }
+
+    fn filter_char(self, mut c: char) -> Option<char> {
+        if self.decimal && !is_decimal_input_char(c) {
+            return None;
+        }
+        if self.scientific && !is_scientific_input_char(c) {
+            return None;
+        }
+        if self.hexadecimal && !c.is_ascii_hexdigit() {
+            return None;
+        }
+        if self.uppercase && c.is_ascii_lowercase() {
+            c = c.to_ascii_uppercase();
+        }
+        if self.no_blank && matches!(c, ' ' | '\t') {
+            return None;
+        }
+        Some(c)
+    }
+}
+
+fn is_decimal_input_char(c: char) -> bool {
+    c.is_ascii_digit() || matches!(c, '.' | '-' | '+' | '*' | '/')
+}
+
+fn is_scientific_input_char(c: char) -> bool {
+    is_decimal_input_char(c) || matches!(c, 'e' | 'E')
+}
+
 #[derive(Clone)]
 pub struct TextInputProps {
     pub layout: LayoutStyle,
@@ -2058,10 +2198,8 @@ pub struct TextInputProps {
     /// When true, visually obscures the rendered text (e.g. password fields) while keeping the
     /// underlying model value unchanged.
     pub obscure_text: bool,
-    /// Mechanism-level filter for text about to be inserted through text input, paste, or platform
-    /// text replacement paths. Component policy should construct the filter; the runtime only
-    /// applies the returned insertion text.
-    pub insert_filter: Option<crate::TextInputInsertFilter>,
+    /// Closed, code-free transform for text input, paste, and platform replacement paths.
+    pub insert_filter: TextInputFilterSpec,
     pub a11y_required: bool,
     pub a11y_invalid: Option<fret_core::SemanticsInvalid>,
     pub active_descendant: Option<NodeId>,
@@ -2116,7 +2254,7 @@ impl TextInputProps {
             placeholder: None,
             read_only: false,
             obscure_text: false,
-            insert_filter: None,
+            insert_filter: TextInputFilterSpec::none(),
             a11y_required: false,
             a11y_invalid: None,
             active_descendant: None,
@@ -2154,7 +2292,7 @@ impl std::fmt::Debug for TextInputProps {
             )
             .field("read_only", &self.read_only)
             .field("obscure_text", &self.obscure_text)
-            .field("insert_filter", &self.insert_filter.is_some())
+            .field("insert_filter", &self.insert_filter)
             .field("labelled_by_element", &self.labelled_by_element)
             .field("described_by_element", &self.described_by_element)
             .field("active_descendant_element", &self.active_descendant_element)

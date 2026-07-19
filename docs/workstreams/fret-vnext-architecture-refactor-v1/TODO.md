@@ -97,3 +97,13 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   remain. U9 still owns the exhaustive code-free
   retained-product and scan-free proof; later units still own renderers, hosts, and the live-code
   coordinator.
+- U9 has an initial partial checkpoint. Text-input insertion policy is now a closed value retained
+  in props and kernel state; the arbitrary runtime/IMUI callback surfaces and their behavior test
+  are deleted. An exact source/type checker is wired into consistency CI and pre-release. It
+  binds five retained owners to inventory digests, recursively classifies ten selected fields,
+  scans each selected owner's crate for hidden `Drop` glue, rejects qualified-name shadow bypasses
+  and resurrection of the removed symbols, and carries eight signature-bound field debts plus four
+  owner-coverage debts. Focused behavior tests cover accessibility ingress and rejected IME/marked
+  commits restoring selection and retiring composition. U9 remains open for complete owner-graph
+  coverage, all twelve debt removals, truthful membership indexes, zero-scan gates, and interaction
+  epoch snapshots.

@@ -51,6 +51,9 @@ jobs:
       - name: Test vNext asynchronous lifecycle checker
         run: python3 tools/test_check_vnext_async_lifecycle.py
 
+      - name: Test vNext code-retention checker
+        run: python3 tools/test_check_code_retention_zones.py
+
       - name: Test vNext UI boundary checker
         run: python3 tools/test_check_vnext_ui_boundary.py
 
@@ -175,6 +178,9 @@ jobs:
 
       - name: Check vNext asynchronous lifecycle
         run: python3 tools/check_vnext_async_lifecycle.py
+
+      - name: Check vNext code-retention zones
+        run: python3 tools/check_code_retention_zones.py
 
       - name: Check vNext UI boundary
         run: python3 tools/check_vnext_ui_boundary.py

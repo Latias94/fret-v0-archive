@@ -1,0 +1,1161 @@
+#!/usr/bin/env python3
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import tempfile
+import textwrap
+import unittest
+from pathlib import Path
+from types import ModuleType
+
+
+def load_checker() -> ModuleType:
+    path = Path(__file__).with_name("check_code_retention_zones.py")
+    spec = importlib.util.spec_from_file_location("check_code_retention_zones", path)
+    assert spec is not None
+    module = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    import sys
+
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+CHECKER = load_checker()
+
+
+def retained(path: str, item: str, field: str) -> str:
+    return textwrap.dedent(
+        f"""
+        [[retained_zone]]
+        path = {path!r}
+        item = {item!r}
+        field = {field!r}
+        """
+    )
+
+
+def debt(
+    path: str,
+    item: str,
+    field: str,
+    signature: str,
+    hazards: list[str],
+    *,
+    reason: str = "U9 migration debt",
+) -> str:
+    rendered_hazards = ", ".join(repr(value) for value in hazards)
+    return textwrap.dedent(
+        f"""
+        [[temporary_debt]]
+        path = {path!r}
+        item = {item!r}
+        field = {field!r}
+        type_signature = {signature!r}
+        hazards = [{rendered_hazards}]
+        reason = {reason!r}
+        """
+    )
+
+
+def allowance(
+    path: str,
+    item: str,
+    field: str,
+    signature: str,
+    hazards: list[str],
+) -> str:
+    rendered_hazards = ", ".join(repr(value) for value in hazards)
+    return textwrap.dedent(
+        f"""
+        [[frame_local_allowance]]
+        path = {path!r}
+        item = {item!r}
+        field = {field!r}
+        category = "panic_payload"
+        type_signature = {signature!r}
+        hazards = [{rendered_hazards}]
+        reason = "Caught and disposed before the frame safe point"
+        """
+    )
+
+
+def removed_symbols(
+    roots: tuple[str, ...] = ("src",),
+    identifiers: tuple[str, ...] = ("TextInputInsertFilter", "InputTextCustomFilter"),
+) -> str:
+    rendered_roots = ", ".join(repr(value) for value in roots)
+    rendered_identifiers = ", ".join(repr(value) for value in identifiers)
+    return textwrap.dedent(
+        f"""
+        [removed_symbols]
+        production_rust_roots = [{rendered_roots}]
+        identifiers = [{rendered_identifiers}]
+        """
+    )
+
+
+def retained_owner(
+    path: str,
+    item: str,
+    inventory_sha256: str,
+    fully_analyzed_fields: tuple[str, ...],
+    coverage_debt: str | None = None,
+) -> str:
+    rendered_fields = ", ".join(repr(value) for value in fully_analyzed_fields)
+    rendered_debt = (
+        f"temporary_coverage_debt = {coverage_debt!r}\n" if coverage_debt else ""
+    )
+    return textwrap.dedent(
+        f"""
+        [[retained_owner]]
+        path = {path!r}
+        item = {item!r}
+        field_inventory_sha256 = {inventory_sha256!r}
+        fully_analyzed_fields = [{rendered_fields}]
+        {rendered_debt}
+        """
+    )
+
+
+def sealed_type(path: str, item: str) -> str:
+    return textwrap.dedent(
+        f"""
+        [[sealed_type]]
+        path = {path!r}
+        item = {item!r}
+        """
+    )
+
+
+def owner_inventory(source: str, *, path: str, item: str) -> str:
+    unit = CHECKER.parse_rust(path, textwrap.dedent(source))
+    return CHECKER.retained_owner_inventory_sha256(unit.items[item][0])
+
+
+class Fixture:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        (root / "src").mkdir(parents=True)
+        (root / "production/src").mkdir(parents=True)
+        (root / "tools/vnext").mkdir(parents=True)
+        (root / "production/src/owner.rs").write_text(
+            "struct FixtureOwner { marker: u64 }\n",
+            encoding="utf-8",
+        )
+
+    @property
+    def policy_path(self) -> Path:
+        return self.root / "tools/vnext/code_retention_zones.toml"
+
+    def write_source(self, source: str, path: str = "src/lib.rs") -> None:
+        target = self.root / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(textwrap.dedent(source), encoding="utf-8")
+
+    def write_policy(self, body: str) -> None:
+        if "[removed_symbols]" not in body:
+            body += removed_symbols(("production",))
+        if "[[retained_owner]]" not in body:
+            source = (self.root / "production/src/owner.rs").read_text(encoding="utf-8")
+            unit = CHECKER.parse_rust("production/src/owner.rs", source)
+            item = unit.items["FixtureOwner"][0]
+            body += retained_owner(
+                "production/src/owner.rs",
+                "FixtureOwner",
+                CHECKER.retained_owner_inventory_sha256(item),
+                ("marker",),
+            )
+        self.policy_path.write_text("schema_version = 1\n" + body, encoding="utf-8")
+
+    def check(self, *, zero: bool = False):
+        policy = CHECKER.load_policy(self.policy_path)
+        return CHECKER.check_repository(self.root, policy, require_zero_debt=zero)
+
+
+class RetentionZoneAnalysisTests(unittest.TestCase):
+    def test_primitive_and_recursively_closed_local_types_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                struct KernelId(u64);
+                struct KernelDto { id: KernelId, flags: Vec<bool> }
+                struct Retained { product: Option<KernelDto> }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "product"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+            self.assertEqual(0, len(result.accepted_debts))
+
+    def test_all_forbidden_carrier_families_are_classified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                use std::any::{Any, TypeId};
+                use std::future::Future;
+                use std::task::Waker;
+                struct Retained {
+                    carriers: (
+                        Box<dyn Fn()>,
+                        Box<dyn Any>,
+                        TypeId,
+                        Box<dyn Future<Output = ()>>,
+                        Waker,
+                        AnyElement,
+                        *const u8,
+                        fn(),
+                    ),
+                }
+                """
+            )
+            hazards = [
+                "any-element",
+                "callback",
+                "function-pointer",
+                "future",
+                "raw-pointer",
+                "trait-object",
+                "type-id",
+                "typed-any",
+                "waker",
+            ]
+            signature = (
+                "( Box < dyn Fn ( ) > , Box < dyn Any > , TypeId , Box < dyn Future < "
+                "Output = ( ) > > , Waker , AnyElement , * const u8 , fn ( ) , )"
+            )
+            fixture.write_policy(
+                retained("src/lib.rs", "Retained", "carriers")
+                + debt("src/lib.rs", "Retained", "carriers", signature, hazards)
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+            self.assertEqual(tuple(hazards), result.accepted_debts[0].hazards)
+
+    def test_multiline_nested_alias_cannot_hide_callback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                type Callback = std::sync::Arc<
+                    dyn for<'a> Fn(&'a mut u64) -> bool
+                        + Send
+                        + Sync
+                >;
+                type Nested = Option<Callback>;
+                struct Retained { callback: Nested }
+                """
+            )
+            fixture.write_policy(
+                retained("src/lib.rs", "Retained", "callback")
+                + debt(
+                    "src/lib.rs",
+                    "Retained",
+                    "callback",
+                    "Nested",
+                    ["callback", "trait-object"],
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+            self.assertEqual(1, len(result.accepted_debts))
+
+    def test_comments_strings_and_pure_cfg_test_items_are_not_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                r'''
+                // struct Retained { value: Box<dyn Fn()> }
+                const BAIT: &str = "Box<dyn Any> TypeId Future Waker AnyElement";
+                const RAW_BAIT: &str = r#"*const u8 Box<dyn FnMut()>"#;
+                /* nested /* Box<dyn Fn()> */ comment */
+                #[cfg(test)]
+                struct Retained { value: Box<dyn Fn()> }
+                struct Retained { value: u64 }
+                '''
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "value"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_unknown_nominal_type_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("struct Retained { product: ForeignProduct }")
+            fixture.write_policy(retained("src/lib.rs", "Retained", "product"))
+
+            result = fixture.check()
+
+            self.assertEqual(["unclassified-retained-code"], [v.rule for v in result.violations])
+            self.assertIn("unknown-type", result.violations[0].message)
+
+    def test_unsealed_generic_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("struct Retained<T> { product: Option<T> }")
+            fixture.write_policy(retained("src/lib.rs", "Retained", "product"))
+
+            result = fixture.check()
+
+            self.assertEqual(["unclassified-retained-code"], [v.rule for v in result.violations])
+            self.assertIn("unsealed-generic", result.violations[0].message)
+
+    def test_exact_frame_local_panic_payload_is_allowed_while_other_arenas_are_out_of_zone(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                use std::any::Any;
+                struct FramePanic { payload: Box<dyn Any + Send> }
+                struct RuntimeHandlerInvocation { payload: Box<dyn Any> }
+                struct OwnerArena { value: Box<dyn Any> }
+                """
+            )
+            fixture.write_policy(
+                allowance(
+                    "src/lib.rs",
+                    "FramePanic",
+                    "payload",
+                    "Box < dyn Any + Send >",
+                    ["trait-object", "typed-any"],
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+            self.assertEqual(1, result.frame_local_allowance_count)
+
+
+class ExactLedgerTests(unittest.TestCase):
+    SOURCE = "use std::any::Any; struct Retained { value: Box<dyn Any> }"
+    ZONE = retained("src/lib.rs", "Retained", "value")
+    DEBT = debt(
+        "src/lib.rs",
+        "Retained",
+        "value",
+        "Box < dyn Any >",
+        ["trait-object", "typed-any"],
+    )
+
+    def test_exact_debt_passes_normal_mode_and_fails_zero_mode(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(self.SOURCE)
+            fixture.write_policy(self.ZONE + self.DEBT)
+
+            normal = fixture.check()
+            zero = fixture.check(zero=True)
+
+            self.assertEqual((), normal.violations)
+            self.assertEqual(1, len(normal.accepted_debts))
+            self.assertEqual(["temporary-debt-remains"], [v.rule for v in zero.violations])
+
+    def test_new_unledgered_finding_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(self.SOURCE)
+            fixture.write_policy(self.ZONE)
+
+            result = fixture.check()
+
+            self.assertEqual(["unclassified-retained-code"], [v.rule for v in result.violations])
+
+    def test_duplicate_debt_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(self.SOURCE)
+            fixture.write_policy(self.ZONE + self.DEBT + self.DEBT)
+
+            result = fixture.check()
+
+            self.assertIn("duplicate-temporary-debt", [v.rule for v in result.violations])
+
+    def test_stale_debt_fails_after_field_becomes_code_free(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("struct Retained { value: u64 }")
+            fixture.write_policy(self.ZONE + self.DEBT)
+
+            result = fixture.check()
+
+            self.assertEqual(["stale-temporary-debt"], [v.rule for v in result.violations])
+
+    def test_debt_type_or_hazard_drift_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(self.SOURCE)
+            fixture.write_policy(
+                self.ZONE
+                + debt(
+                    "src/lib.rs",
+                    "Retained",
+                    "value",
+                    "Box < dyn Any + Send >",
+                    ["trait-object", "typed-any"],
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(["temporary-debt-drift"], [v.rule for v in result.violations])
+
+    def test_dangling_selector_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("struct Retained { value: u64 }")
+            fixture.write_policy(retained("src/lib.rs", "Retained", "removed"))
+
+            result = fixture.check()
+
+            self.assertEqual(["stale-selector"], [v.rule for v in result.violations])
+
+
+class RetainedOwnerContractTests(unittest.TestCase):
+    def test_inventory_digest_detects_add_delete_rename_and_signature_drift(self) -> None:
+        baseline = "struct Owner { first: u64, second: u32 }"
+        mutations = (
+            "struct Owner { first: u64, second: u32, third: bool }",
+            "struct Owner { first: u64 }",
+            "struct Owner { renamed: u64, second: u32 }",
+            "struct Owner { first: usize, second: u32 }",
+        )
+        digest = owner_inventory(baseline, path="src/lib.rs", item="Owner")
+        for source in mutations:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source(source)
+                fixture.write_policy(
+                    retained_owner(
+                        "src/lib.rs",
+                        "Owner",
+                        digest,
+                        (),
+                        "Owner fields await full recursive classification",
+                    )
+                )
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    "retained-owner-inventory-drift",
+                    result.violations[0].rule,
+                )
+
+    def test_partial_sibling_cannot_hide_direct_callback(self) -> None:
+        source = """
+            struct Owner {
+                stable: u64,
+                callback: Box<dyn Fn()>,
+            }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("stable",),
+                    "The callback sibling is not fully classified yet",
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
+    def test_fully_analyzed_field_fails_closed_on_unknown_external_type(self) -> None:
+        source = "struct Owner { product: ExternalProduct }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unknown-type", result.violations[0].message)
+
+    def test_partial_owner_requires_coverage_debt(self) -> None:
+        source = "struct Owner { stable: u64, pending: u32 }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("stable",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["missing-retained-owner-coverage-debt"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_fully_analyzed_owner_rejects_stale_coverage_debt(self) -> None:
+        source = "struct Owner { stable: u64 }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("stable",),
+                    "No field actually remains outside full analysis",
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["stale-retained-owner-coverage-debt"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_coverage_debt_passes_normal_mode_and_fails_zero_mode_once(self) -> None:
+        source = "struct Owner { stable: u64, pending: u32 }"
+        policy = retained_owner(
+            "src/lib.rs",
+            "Owner",
+            owner_inventory(source, path="src/lib.rs", item="Owner"),
+            ("stable",),
+            "The pending field awaits full recursive classification",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(policy)
+
+            normal = fixture.check()
+            zero = fixture.check(zero=True)
+
+            self.assertEqual((), normal.violations)
+            self.assertEqual(1, len(normal.accepted_owner_coverage_debts))
+            self.assertEqual(
+                ["retained-owner-coverage-debt-remains"],
+                [violation.rule for violation in zero.violations],
+            )
+
+
+class SealedTypeGraphTests(unittest.TestCase):
+    def test_exact_cross_file_sealed_type_is_recursively_accepted(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
+        sealed_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_cross_file_sealed_type_rejects_a_different_qualified_path(self) -> None:
+        owner_source = "struct Owner { product: crate::other::SealedProduct }"
+        sealed_source = "struct SealedProduct { id: u64 }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unbound-sealed-type", result.violations[0].message)
+
+    def test_same_name_in_two_loaded_files_makes_sealed_resolution_ambiguous(self) -> None:
+        owner_source = "struct Owner { product: SealedProduct }"
+        sealed_source = "struct SealedProduct { id: u64 }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed_a.rs")
+            fixture.write_source(sealed_source, "src/sealed_b.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed_a.rs", "SealedProduct")
+                + retained("src/sealed_b.rs", "SealedProduct", "id")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertIn(
+                "ambiguous-sealed-type",
+                [violation.rule for violation in result.violations],
+            )
+            self.assertTrue(
+                any(
+                    "unbound-sealed-type" in violation.message
+                    for violation in result.violations
+                )
+            )
+
+    def test_generic_parameter_takes_precedence_over_same_named_sealed_type(self) -> None:
+        owner_source = "struct Owner<SealedProduct> { product: SealedProduct }"
+        sealed_source = "struct SealedProduct { id: u64 }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unsealed-generic", result.violations[0].message)
+
+    def test_code_bearing_sealed_definition_is_rejected(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
+        sealed_source = "struct SealedProduct { callback: Box<dyn Fn()> }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertIn(
+                "sealed-type-code-bearing",
+                [violation.rule for violation in result.violations],
+            )
+
+
+class NominalTypeResolutionTests(unittest.TestCase):
+    def test_qualified_type_named_like_auto_trait_is_analyzed(self) -> None:
+        source = """
+            struct Send { callback: Box<dyn Fn()> }
+            struct Owner { product: crate::Send }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
+    def test_qualified_custom_stable_container_name_is_not_trusted(self) -> None:
+        source = """
+            struct Vec { callback: Box<dyn Fn()> }
+            struct Owner { product: crate::Vec }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
+
+class DropGlueAnalysisTests(unittest.TestCase):
+    def test_drop_named_generic_argument_does_not_fake_a_drop_impl(self) -> None:
+        source = """
+            struct Drop;
+            trait SomeTrait<T> {}
+            struct Product(u64);
+            impl SomeTrait<Drop> for Product {}
+            struct Owner { value: Product }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("value",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_direct_local_drop_type_is_code_bearing(self) -> None:
+        source = """
+            struct Local(u64);
+            impl Drop for Local { fn drop(&mut self) {} }
+            struct Owner { value: Local }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("value",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("drop-glue", result.violations[0].message)
+
+    def test_generic_local_drop_impl_is_indexed(self) -> None:
+        source = """
+            struct Local<T>(T);
+            impl<T> Drop for Local<T> { fn drop(&mut self) {} }
+            struct Owner { value: Local<u64> }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("value",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("drop-glue", result.violations[0].message)
+
+    def test_partial_sibling_recursively_detects_local_drop_type(self) -> None:
+        source = """
+            struct Local(u64);
+            impl Drop for Local { fn drop(&mut self) {} }
+            struct Owner { stable: u64, pending: Option<Local> }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("stable",),
+                    "The pending sibling awaits full recursive classification",
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("drop-glue", result.violations[0].message)
+
+    def test_cross_file_sealed_drop_type_is_rejected(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
+        sealed_source = """
+            struct SealedProduct(u64);
+            impl std::ops::Drop for SealedProduct { fn drop(&mut self) {} }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
+    def test_drop_impl_in_an_unselected_crate_file_is_rejected(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
+        sealed_source = "struct SealedProduct(u64);"
+        impl_source = "impl Drop for crate::sealed::SealedProduct { fn drop(&mut self) {} }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_source(impl_source, "src/drop_impl.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
+    def test_retained_owner_drop_impl_is_rejected(self) -> None:
+        source = """
+            struct Owner { stable: u64 }
+            impl Drop for Owner { fn drop(&mut self) {} }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("stable",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["retained-owner-code-bearing"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("drop-glue", result.violations[0].message)
+
+
+class RemovedProductionRustSymbolTests(unittest.TestCase):
+    def test_removed_identifier_in_new_nested_rust_file_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("pub struct Safe;", "src/lib.rs")
+            fixture.write_source(
+                "pub type InputTextCustomFilter = fn(&str) -> bool;",
+                "src/new/nested/filter.rs",
+            )
+            fixture.write_source("TextInputInsertFilter", "src/ignored.txt")
+            fixture.write_policy(removed_symbols())
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["removed-production-rust-symbol"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertEqual("src/new/nested/filter.rs", result.violations[0].path)
+            self.assertEqual(2, result.production_rust_file_count)
+
+    def test_comments_literals_and_pure_cfg_test_items_are_false_positive_free(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                r'''
+                // TextInputInsertFilter InputTextCustomFilter
+                const BAIT: &str = "TextInputInsertFilter";
+                const RAW_BAIT: &str = r#"InputTextCustomFilter"#;
+                #[cfg(test)]
+                type TextInputInsertFilter = InputTextCustomFilter;
+                pub struct ProductionType;
+                '''
+            )
+            fixture.write_policy(removed_symbols())
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_non_test_cfg_branch_is_still_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                #[cfg(feature = "legacy-input")]
+                pub struct TextInputInsertFilter;
+                """
+            )
+            fixture.write_policy(removed_symbols())
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["removed-production-rust-symbol"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_identifier_matching_uses_exact_rust_token_boundaries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                struct MyTextInputInsertFilter;
+                struct TextInputInsertFilterV2;
+                fn build_InputTextCustomFilter_value() {}
+                """
+            )
+            fixture.write_policy(removed_symbols())
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+            fixture.write_source("struct r#TextInputInsertFilter;")
+            raw_identifier = fixture.check()
+            self.assertEqual(
+                ["removed-production-rust-symbol"],
+                [violation.rule for violation in raw_identifier.violations],
+            )
+
+    def test_removed_symbol_root_escape_and_missing_root_fail_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("pub struct Safe;")
+            fixture.write_policy(removed_symbols(("../outside",)))
+            with self.assertRaises(CHECKER.PolicyError):
+                CHECKER.load_policy(fixture.policy_path)
+
+            fixture.write_policy(removed_symbols(("missing",)))
+            with self.assertRaisesRegex(CHECKER.PolicyError, "does not exist"):
+                fixture.check()
+
+    def test_symlink_cannot_escape_production_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("pub struct Safe;")
+            outside_source = Path(outside) / "revived.rs"
+            outside_source.write_text("struct TextInputInsertFilter;", encoding="utf-8")
+            (fixture.root / "src/escaped.rs").symlink_to(outside_source)
+            fixture.write_policy(removed_symbols())
+
+            with self.assertRaisesRegex(CHECKER.PolicyError, "symlink escapes"):
+                fixture.check()
+
+
+class PolicyAndCliTests(unittest.TestCase):
+    def test_cli_prints_exact_owner_inventory_without_loading_policy(self) -> None:
+        source = "struct Owner { first: u64, second: Option<bool> }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            stdout = io.StringIO()
+
+            with contextlib.redirect_stdout(stdout):
+                result = CHECKER.main(
+                    [
+                        "--root",
+                        str(fixture.root),
+                        "--print-owner-inventory",
+                        "src/lib.rs:Owner",
+                    ]
+                )
+
+            self.assertEqual(0, result)
+            self.assertEqual(
+                f"src/lib.rs:Owner "
+                f"{owner_inventory(source, path='src/lib.rs', item='Owner')}\n",
+                stdout.getvalue(),
+            )
+
+    def test_removed_symbol_policy_table_is_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            source = (fixture.root / "production/src/owner.rs").read_text(encoding="utf-8")
+            item = CHECKER.parse_rust("production/src/owner.rs", source).items["FixtureOwner"][0]
+            fixture.policy_path.write_text(
+                "schema_version = 1\n"
+                + retained_owner(
+                    "production/src/owner.rs",
+                    "FixtureOwner",
+                    CHECKER.retained_owner_inventory_sha256(item),
+                    ("marker",),
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(CHECKER.PolicyError, "removed_symbols"):
+                CHECKER.load_policy(fixture.policy_path)
+
+    def test_retained_owner_policy_table_is_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.policy_path.write_text(
+                "schema_version = 1\n" + removed_symbols(("production",)),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(CHECKER.PolicyError, "retained_owner"):
+                CHECKER.load_policy(fixture.policy_path)
+
+    def test_path_escape_and_pattern_paths_are_input_errors(self) -> None:
+        for path in ("../outside.rs", "src/**/*.rs", "/tmp/outside.rs"):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source("struct Retained { value: u64 }")
+                fixture.write_policy(retained(path, "Retained", "value"))
+
+                with self.assertRaises(CHECKER.PolicyError):
+                    CHECKER.load_policy(fixture.policy_path)
+
+    def test_malformed_selected_rust_is_parse_error(self) -> None:
+        malformed_sources = (
+            "struct Retained { value: Box<dyn Any>,",
+            "struct Retained { value: Vec<u64 }",
+        )
+        for source in malformed_sources:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source(source)
+                fixture.write_policy(retained("src/lib.rs", "Retained", "value"))
+
+                with self.assertRaises(CHECKER.RustParseError):
+                    fixture.check()
+
+    def test_cli_uses_zero_one_two_exit_contract_and_prints_debt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(ExactLedgerTests.SOURCE)
+            fixture.write_policy(ExactLedgerTests.ZONE + ExactLedgerTests.DEBT)
+            stdout = io.StringIO()
+            with contextlib.redirect_stdout(stdout):
+                success = CHECKER.main(["--root", str(fixture.root)])
+
+            stderr = io.StringIO()
+            with contextlib.redirect_stderr(stderr):
+                contract_failure = CHECKER.main(
+                    ["--root", str(fixture.root), "--require-zero-debt"]
+                )
+
+            fixture.write_source("struct Retained { value: Box<dyn Any>,")
+            parse_stderr = io.StringIO()
+            with contextlib.redirect_stderr(parse_stderr):
+                input_failure = CHECKER.main(["--root", str(fixture.root)])
+
+            self.assertEqual((0, 1, 2), (success, contract_failure, input_failure))
+            self.assertIn("DEBT src/lib.rs:Retained.value", stdout.getvalue())
+            self.assertIn("temporary-debt-remains", stderr.getvalue())
+            self.assertTrue(parse_stderr.getvalue().startswith("error: src/lib.rs:"))
+
+
+if __name__ == "__main__":
+    unittest.main()

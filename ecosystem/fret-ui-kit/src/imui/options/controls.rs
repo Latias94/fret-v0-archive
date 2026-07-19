@@ -16,7 +16,7 @@ pub use disclosure::{CollapsingHeaderOptions, TreeNodeOptions};
 pub use selection::SelectableOptions;
 pub use tab::TabItemOptions;
 pub use text::{
-    InputTextCustomFilter, InputTextFilters, InputTextMode, InputTextOptions,
-    InputTextPickerFilter, InputTextPickerOptions, TextAreaOptions, TextAreaSubmitKey,
+    InputTextFilters, InputTextMode, InputTextOptions, InputTextPickerFilter,
+    InputTextPickerOptions, TextAreaOptions, TextAreaSubmitKey,
 };
 pub use value::SliderOptions;

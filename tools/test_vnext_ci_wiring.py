@@ -132,6 +132,8 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertIn("python3 tools/test_vnext_topology_references.py", workflow)
         self.assertIn("python3 tools/test_check_vnext_async_lifecycle.py", workflow)
         self.assertIn("python3 tools/check_vnext_async_lifecycle.py", workflow)
+        self.assertIn("python3 tools/test_check_code_retention_zones.py", workflow)
+        self.assertIn("python3 tools/check_code_retention_zones.py", workflow)
         self.assertIn("python3 tools/test_check_vnext_ui_boundary.py", workflow)
         self.assertIn("python3 tools/check_vnext_ui_boundary.py", workflow)
         self.assertIn(
@@ -411,6 +413,10 @@ class VnextCiWiringTests(unittest.TestCase):
             by_name["vNext async lifecycle checker tests"],
         )
         self.assertEqual(
+            [py, str(ROOT / "tools/test_check_code_retention_zones.py")],
+            by_name["vNext code-retention checker tests"],
+        )
+        self.assertEqual(
             [py, str(ROOT / "tools/test_check_vnext_ui_boundary.py")],
             by_name["vNext UI boundary checker tests"],
         )
@@ -429,6 +435,10 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertEqual(
             [py, str(ROOT / "tools/check_vnext_async_lifecycle.py")],
             by_name["vNext asynchronous lifecycle policy"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/check_code_retention_zones.py")],
+            by_name["vNext code-retention zones"],
         )
         self.assertEqual(
             [py, str(ROOT / "tools/check_vnext_ui_boundary.py")],

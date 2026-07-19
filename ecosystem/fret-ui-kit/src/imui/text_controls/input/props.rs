@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use fret_core::NodeId;
 use fret_ui::element::TextInputProps;
 
@@ -36,17 +34,7 @@ pub(in crate::imui::text_controls) fn input_text_props(
     props.placeholder = options.placeholder.clone();
     props.submit_command = options.submit_command.clone();
     props.cancel_command = options.cancel_command.clone();
-    if !options.filters.is_empty() || options.custom_filter.is_some() {
-        let filters = options.filters;
-        let custom_filter = options.custom_filter.clone();
-        props.insert_filter = Some(Arc::new(move |text| {
-            let filtered = filters.filter_text(text);
-            match custom_filter.as_ref() {
-                Some(filter) => filter.filter_text(&filtered),
-                None => filtered,
-            }
-        }));
-    }
+    props.insert_filter = options.filters.into_filter_spec();
     let theme = fret_ui::Theme::global(&*cx.app);
     props.chrome = super::super::style::imui_text_input_style_from_theme(theme);
     props.text_style = super::super::style::default_input_text_style_from_theme(theme);
