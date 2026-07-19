@@ -4,9 +4,10 @@ use std::rc::Rc;
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_runtime::Application;
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, ScopeKey};
+use fret_runtime::window_publication::WindowPublicationError;
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
-use fret_ui::{ComponentCx, IntoElement, RenderOnce, View, ViewCx};
+use fret_ui::{AuthoringError, ComponentCx, IntoElement, RenderOnce, View, ViewCx};
 use slotmap::KeyData;
 
 #[derive(Debug)]
@@ -54,11 +55,9 @@ struct InnerBadge {
 
 impl RenderOnce for InnerBadge {
     fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
-        let required = cx
-            .read_resource(NESTED_REQUIRED, |counter| counter.0)
-            .unwrap();
+        let required = cx.read_resource(NESTED_REQUIRED, |counter| counter.0)?;
         self.required_seen.set(required);
-        TextProps::new("inner")
+        Ok(TextProps::new("inner"))
     }
 }
 
@@ -69,13 +68,11 @@ struct OuterBadge {
 
 impl RenderOnce for OuterBadge {
     fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
-        let optional = cx
-            .read_optional_resource(OPTIONAL, |counter| counter.0)
-            .unwrap();
+        let optional = cx.read_optional_resource(OPTIONAL, |counter| counter.0)?;
         self.optional_seen.set(optional);
-        InnerBadge {
+        Ok(InnerBadge {
             required_seen: self.required_seen,
-        }
+        })
     }
 }
 
@@ -85,16 +82,26 @@ struct ResourceView {
     optional_seen: Rc<Cell<Option<u32>>>,
 }
 
+struct FallibleResourceView {
+    seen: Rc<Cell<u32>>,
+}
+
+impl View for FallibleResourceView {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let value = cx.read_resource(VIEW_REQUIRED, |counter| counter.0)?;
+        self.seen.set(value);
+        Ok(TextProps::new(format!("value:{value}")))
+    }
+}
+
 impl View for ResourceView {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-        let required = cx
-            .read_resource(VIEW_REQUIRED, |counter| counter.0)
-            .unwrap();
+        let required = cx.read_resource(VIEW_REQUIRED, |counter| counter.0)?;
         self.view_required_seen.set(required);
-        OuterBadge {
+        Ok(OuterBadge {
             required_seen: self.nested_required_seen.clone(),
             optional_seen: self.optional_seen.clone(),
-        }
+        })
     }
 }
 
@@ -190,4 +197,145 @@ fn optional_absence_is_isolated_by_window_scope() {
     assert_eq!(invalidated[0].window_scope(), first_scope);
     assert_ne!(invalidated[0].window_scope(), second_scope);
     windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn fallible_resource_render_uses_question_mark_and_preserves_previous_publication() {
+    let mut app = Application::new();
+    let (window, scope) = bind_window(&mut app, 0x8306);
+    app.provide_resource(scope, VIEW_REQUIRED, Counter(5))
+        .unwrap();
+    let seen = Rc::new(Cell::new(0));
+    let view = app
+        .new_entity(FallibleResourceView { seen: seen.clone() })
+        .unwrap();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+
+    let published = windows
+        .publish_window(&mut app, window, bounds(), "fallible-root", view.clone())
+        .unwrap();
+    assert_eq!(seen.get(), 5);
+
+    app.remove_resource(scope, VIEW_REQUIRED).unwrap();
+    let error = windows
+        .publish_window(&mut app, window, bounds(), "fallible-root", view)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        AuthoringError::WindowPublication(WindowPublicationError::Resource(
+            fret_runtime::resource::ResourceError::Missing { resource, scope: missing_scope }
+        )) if resource == VIEW_REQUIRED.id() && missing_scope == scope
+    ));
+    assert_eq!(
+        windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .publication_id(),
+        published
+    );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn nested_component_resource_failure_preserves_previous_publication() {
+    let mut app = Application::new();
+    let (window, scope) = bind_window(&mut app, 0x8307);
+    app.provide_resource(scope, VIEW_REQUIRED, Counter(5))
+        .unwrap();
+    app.provide_resource(scope, NESTED_REQUIRED, Counter(7))
+        .unwrap();
+    let view = app
+        .new_entity(ResourceView {
+            view_required_seen: Rc::new(Cell::new(0)),
+            nested_required_seen: Rc::new(Cell::new(0)),
+            optional_seen: Rc::new(Cell::new(None)),
+        })
+        .unwrap();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+
+    let published = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds(),
+            "nested-fallible-root",
+            view.clone(),
+        )
+        .unwrap();
+    app.remove_resource(scope, NESTED_REQUIRED).unwrap();
+
+    let error = windows
+        .publish_window(&mut app, window, bounds(), "nested-fallible-root", view)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        AuthoringError::WindowPublication(WindowPublicationError::Resource(
+            fret_runtime::resource::ResourceError::Missing { resource, scope: missing_scope }
+        )) if resource == NESTED_REQUIRED.id() && missing_scope == scope
+    ));
+    assert_eq!(
+        windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .publication_id(),
+        published
+    );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn failed_first_resource_publication_can_be_retried_explicitly() {
+    let mut app = Application::new();
+    let (window, scope) = bind_window(&mut app, 0x8308);
+    let seen = Rc::new(Cell::new(0));
+    let view = app
+        .new_entity(FallibleResourceView { seen: seen.clone() })
+        .unwrap();
+    let weak = view.downgrade();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds(),
+            "initial-fallible-root",
+            view.clone(),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        AuthoringError::WindowPublication(WindowPublicationError::Resource(
+            fret_runtime::resource::ResourceError::Missing { resource, scope: missing_scope }
+        )) if resource == VIEW_REQUIRED.id() && missing_scope == scope
+    ));
+    assert!(windows.current_snapshot(&app, window).unwrap().is_none());
+
+    app.provide_resource(scope, VIEW_REQUIRED, Counter(11))
+        .unwrap();
+    assert!(app.take_invalidated_view_placements().is_empty());
+    let publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds(),
+            "initial-fallible-root",
+            view.clone(),
+        )
+        .unwrap();
+
+    assert_eq!(seen.get(), 11);
+    assert_eq!(
+        windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .publication_id(),
+        publication
+    );
+    windows.shutdown(&mut app).unwrap();
+    drop(view);
+    assert!(weak.upgrade().is_none());
 }

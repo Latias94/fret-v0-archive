@@ -12,6 +12,17 @@ impl View for ExampleView {
     }
 }
 
+pub struct ResourceView {
+    resource: Resource<String>,
+}
+
+impl View for ResourceView {
+    fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        let label = cx.read_resource(self.resource, Clone::clone)?;
+        Ok(label)
+    }
+}
+
 pub struct Badge;
 
 impl RenderOnce for Badge {

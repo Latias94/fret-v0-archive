@@ -70,9 +70,11 @@ adds the production `View`, `ViewCx`, `RenderOnce`, `ComponentCx`, and blanket `
 explicit Fragment roots, placement-local observations, a minimal Window publication owner, the
 first owner-bound `ViewCx::listener` path with a fixed Window-scoped `UpdateCx`, and safe typed
 placement-local source declaration through `ViewCx::subscribe`. Source declarations lower into the
-same Window transaction and activate only after commit. The old facade and consumer generation
-still coexist during migration, and complete event ingress, retention, and final author-journey
-evidence remain open. Implementation evidence is tracked separately in
+same Window transaction and activate only after commit. Fallible View and Component renders may
+propagate `AuthoringError` with `?` through a transparent `Result` output instead of unwrapping a
+framework failure or panicking. The old facade and consumer generation still coexist during
+migration, and complete event ingress, retention, and final author-journey evidence remain open.
+Implementation evidence is tracked separately in
 `IMPLEMENTATION_ALIGNMENT.md`.
 
 ## Decision
@@ -315,6 +317,39 @@ task spawning, persistent local state, arbitrary Entity reads or mutation, or an
 Nested RenderOnce components aggregate their Resource observations into the same enclosing
 placement attempt. A stateless component never gains a hidden observation identity.
 
+#### Fallible render output
+
+The ordinary signatures remain `-> impl IntoElement`. A render that performs a fallible framework
+operation may let the opaque return type be `Result<T, AuthoringError>`:
+
+```rust,ignore
+fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+    let counter = cx.read_resource(COUNTER, |counter| counter.value)?;
+    Ok(counter_label(counter))
+}
+```
+
+`Result<T, AuthoringError>` lowers through a hidden frame-local carrier. `Ok(T)` continues through
+the sole `IntoElement` path. `Err(error)` records the first candidate error and emits no partial
+root. Child accumulators stop lowering and stop consuming batch iterators after that first error;
+detached preparation fails, the current Window publication stays authoritative, and no default
+Resource value is invented. The same envelope works for nested `RenderOnce` output, so a component
+failure reaches the enclosing View transaction.
+
+Only a committed publication owns live dependency interests. A required Resource observation that
+fails before candidate commit does not attach a missing-resource dependency to the current head.
+After the provider appears, the current U8 recovery contract is an explicit new publication
+attempt; any code-free automatic retry interest is a U9 scheduling decision. Transactional abort
+covers Fret-owned placements, render attempts, handlers, subscriptions, and detached element
+products. It does not roll back arbitrary interior mutations or other side effects performed by
+user render code, and a user panic still unwinds through the existing draft guard rather than
+becoming `AuthoringError`.
+
+Simple infallible renders still return an element directly. `AuthoringError` stays in the focused
+`authoring` namespace and the hidden carrier is not a thirteenth taught control-plane noun. Required
+and optional Resource lookup remain distinct: optional absence is `Ok(None)`, while runtime,
+scope, type, ownership, and required-absence failures propagate through `Err`.
+
 ### 8. Require exactly one root
 
 `View::render` and `RenderOnce::render_once` each return one value implementing `IntoElement`.
@@ -346,7 +381,7 @@ Entity state.
 Fret adopts GPUI's dense `IntoElement` child pipeline, typed Entity/View relationship, stateless
 RenderOnce concept, and frame-local advanced Element machinery.
 
-Fret deliberately differs in four places:
+Fret deliberately differs in five places:
 
 - RenderOnce-only components need no derive because the literal blanket is reserved by the
   framework.
@@ -355,6 +390,9 @@ Fret deliberately differs in four places:
   freezes their concrete event-time family and the owner-bound `ViewCx::listener` path.
 - retained callbacks and frame products obey explicit owner/epoch and code-free rules so live-code
   safety is testable.
+- GPUI's required Global accessor panics when a value is absent; Fret render-time Resource failures
+  can instead propagate as `AuthoringError`, aborting only the detached candidate while preserving
+  the current Window publication.
 
 The comparison target is the pinned Zed checkout recorded in `docs/repo-ref.md`, not moving
 upstream `main`.
@@ -408,6 +446,7 @@ It amends:
 - Advanced custom elements must respect a stricter frame-local and epoch-lease contract.
 - Rust coherence reserves `IntoElement` for all downstream RenderOnce types; dual implementations
   are intentionally impossible.
+- A fallible render wraps its final root in `Ok(...)`; infallible renders pay no result ceremony.
 
 ## Rejected Alternatives
 
@@ -441,6 +480,8 @@ The production-backed fixture proves:
 - a type that implements both lanes fails with E0119;
 - a multi-root View tuple fails to compile while an explicit Fragment preserves every root;
 - `ComponentCx` cannot read an Entity or recover broader runtime authority;
+- View and nested Component Resource reads use `?`; missing required Resources return a structured
+  authoring error without replacing the current Window publication;
 - no derive, host generic, ID, raw context, or user adapter appears at the component call site.
 
 The contract is `Partially aligned`. Current evidence is:
@@ -476,15 +517,17 @@ The contract is `Partially aligned`. Current evidence is:
   lowering, independent placements, Fragment behavior, nested observations, invalidation, runtime
   and composed-UI tear-out, placement lifetime owners, mergeable parent/child closure, pollable
   Window retirement, listener/source reachability, callback-generation replacement, scope
-  derivation, stable source order, batch-tail cleanup, unbound-Window cleanup, stale rejection, and
-  publication failure/retirement behavior);
+  derivation, fallible View/nested-Component Resource propagation with current-head preservation,
+  first-error batch stop, partial-candidate placement reclamation, explicit retry after initial
+  Resource absence, stable source order, batch-tail cleanup, unbound-Window cleanup, stale
+  rejection, and publication failure/retirement behavior);
 - `crates/fret-host-winit/src/window_sources/focus.rs`,
   `crates/fret-host-web/src/document_visibility/`, and `ecosystem/fret-executor/src/lib.rs` (narrow
   safe target source values, Send/Local registration fences, exact descriptor identity, and the
   production wasm executor lane; browser tests are linked but not executed on the current host);
 - `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
-  listener invocation and compile-fail capability, overlap, multiple-root, move-only listener, and
-  transaction-serialization contracts);
+  fallible Resource render, listener invocation, and compile-fail capability, overlap,
+  multiple-root, move-only listener, and transaction-serialization contracts);
 - `ecosystem/fret/src/lib.rs` and `tools/test_vnext_facade_authoring.py` (positive re-export of the
   twelve control-plane nouns plus the namespaced `AuthoringError`/composition helpers through the
   `fret` package while the old consumer surface remains a migration-only lane).

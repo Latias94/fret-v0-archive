@@ -22,6 +22,20 @@ The target does not include `fret-framework`, `fret-bootstrap`, `fret-ui-kit`, `
 `AppUi`, `LocalState`, raw Model/Global, `IntoUiElement`, or app-driver assembly. They receive no
 vNext compatibility facade.
 
+Simple `View` and `RenderOnce` implementations return an element directly. When render-time
+Resource lookup can fail, use the same return signature with `?` and `Ok(...)`:
+
+```rust,ignore
+fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+    let settings = cx.read_resource(SETTINGS, Settings::snapshot)?;
+    Ok(settings_page(settings))
+}
+```
+
+The fallible output still lowers through `IntoElement`. A framework error rejects only the detached
+candidate and preserves the current Window publication; it does not require an author-side
+`unwrap`, panic, or default value.
+
 ## Current 0.1 Operational Guide (Migration Evidence)
 
 Everything below this heading documents the runnable 0.1 checkout until its owning migration unit

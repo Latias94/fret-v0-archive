@@ -21,14 +21,14 @@ struct CounterView {
 
 impl View for CounterView {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-        let current = cx.read_resource(COUNTER, |value| *value).unwrap();
-        pressable(PressableProps::default())
+        let current = cx.read_resource(COUNTER, |value| *value)?;
+        Ok(pressable(PressableProps::default())
             .on_activate(cx.listener(|view, reason, cx| {
                 assert_eq!(reason, ActivateReason::Pointer);
                 view.total += 1;
                 cx.update_resource(COUNTER, |value| *value += 1).unwrap();
             }))
-            .child(TextProps::new(format!("{current}")))
+            .child(TextProps::new(format!("{current}"))))
     }
 }
 

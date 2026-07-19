@@ -137,6 +137,33 @@ pub trait Element: Sized {
     fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>);
 }
 
+/// Hidden frame-local carrier for a fallible render output.
+#[doc(hidden)]
+pub struct FallibleElement<T>(Result<T, AuthoringError>);
+
+impl<T> IntoElement for Result<T, AuthoringError>
+where
+    T: IntoElement,
+{
+    type Element = FallibleElement<T>;
+
+    fn into_element(self) -> Self::Element {
+        FallibleElement(self)
+    }
+}
+
+impl<T> Element for FallibleElement<T>
+where
+    T: IntoElement,
+{
+    fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>) {
+        match self.0 {
+            Ok(value) => cx.lower_forward(value, output),
+            Err(error) => cx.fail(error),
+        }
+    }
+}
+
 /// A one-element output sink for advanced frame-local [`Element`] implementations.
 ///
 /// Call [`Self::emit`] exactly once. Multi-root output is reserved for [`Fragment`], which keeps
@@ -224,6 +251,14 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
     pub fn element(&mut self, kind: ElementKind, children: Vec<AnyElement>) -> AnyElement {
         let id = self.current_id();
         self.elements.new_any_element(id, kind, children)
+    }
+
+    fn fail(&mut self, error: AuthoringError) {
+        self.build.fail(error);
+    }
+
+    fn has_failed(&self) -> bool {
+        self.build.error.is_some()
     }
 
     pub(crate) fn bind_activate_listener(
@@ -728,7 +763,8 @@ where
 
 /// Typed child accumulators for advanced [`super::ParentElement`] implementations.
 ///
-/// Component and primitive libraries normally name only [`Empty`] and [`Children`]; the remaining
+/// Component and primitive libraries normally name only [`children::Empty`] and
+/// [`children::Children`]; the remaining
 /// accumulator types appear as the return types of `ParentElement` composition methods.
 pub mod children {
     use super::*;
@@ -782,7 +818,9 @@ pub mod children {
     {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
             self.previous.lower(cx, out);
-            self.entry.lower(cx, out);
+            if !cx.has_failed() {
+                self.entry.lower(cx, out);
+            }
         }
     }
 
@@ -803,6 +841,9 @@ pub mod children {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
             for value in self.values {
                 cx.lower_at(self.callsite, value, out);
+                if cx.has_failed() {
+                    break;
+                }
             }
         }
     }
@@ -826,6 +867,9 @@ pub mod children {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
             for (key, value) in self.values {
                 cx.lower_keyed_at(self.callsite, key, value, out);
+                if cx.has_failed() {
+                    break;
+                }
             }
         }
     }

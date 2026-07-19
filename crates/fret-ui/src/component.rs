@@ -29,6 +29,9 @@ impl<'a> ComponentCx<'a> {
             .ok_or(AuthoringError::ComponentOutsideView)
     }
 
+    /// Read one required scoped Resource against the enclosing View transaction.
+    ///
+    /// Propagate failures with `?` and return `Ok(element)` from [`RenderOnce::render_once`].
     pub fn read_resource<T: 'static, R>(
         &mut self,
         resource: Resource<T>,
@@ -37,6 +40,10 @@ impl<'a> ComponentCx<'a> {
         self.core()?.read_resource(resource, read)
     }
 
+    /// Read one optional scoped Resource against the enclosing View transaction.
+    ///
+    /// A missing Resource is `Ok(None)`; a component without an enclosing View and other framework
+    /// failures remain `Err` for propagation through the fallible render output.
     pub fn read_optional_resource<T: 'static, R>(
         &mut self,
         resource: Resource<T>,
@@ -47,6 +54,10 @@ impl<'a> ComponentCx<'a> {
 }
 
 /// Stateless component authoring contract.
+///
+/// Infallible components return an element directly. A component that uses fallible context
+/// operations may propagate with `?` and return `Ok(element)` through the same [`IntoElement`]
+/// lowering path.
 pub trait RenderOnce: Sized + 'static {
     fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<Self>;
 }

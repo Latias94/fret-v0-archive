@@ -14,6 +14,10 @@ use crate::authoring::{
 use crate::window_subscription::{WindowSubscriptionSource, declare};
 
 /// Immutable render contract for state owned by an `Entity<V>`.
+///
+/// Infallible renders return an element directly. A render that uses fallible context operations
+/// may propagate with `?` and return `Ok(element)`; `Result<T, AuthoringError>` lowers through the
+/// same [`IntoElement`] path.
 pub trait View: 'static {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<Self>;
 }
@@ -119,6 +123,10 @@ impl<V: ?Sized> ViewCx<V> {
         self.core.read_entity(entity, read)
     }
 
+    /// Read one required scoped Resource and record its resolved dependency.
+    ///
+    /// Propagate failures with `?` and return `Ok(element)` from [`View::render`]. A failed read
+    /// rejects the detached candidate without replacing the current Window publication.
     pub fn read_resource<T: 'static, R>(
         &mut self,
         resource: Resource<T>,
@@ -127,6 +135,10 @@ impl<V: ?Sized> ViewCx<V> {
         self.core.read_resource(resource, read)
     }
 
+    /// Read one optional scoped Resource and record either its slot or observed absence.
+    ///
+    /// A missing Resource is `Ok(None)`; runtime and contract failures remain `Err` and may be
+    /// propagated through the fallible render output.
     pub fn read_optional_resource<T: 'static, R>(
         &mut self,
         resource: Resource<T>,

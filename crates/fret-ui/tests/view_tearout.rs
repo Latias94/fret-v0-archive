@@ -26,9 +26,9 @@ struct ChildView {
 
 impl View for ChildView {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-        let counter = cx.read_resource(COUNTER, |value| *value).unwrap();
+        let counter = cx.read_resource(COUNTER, |value| *value)?;
         self.resource_reads.borrow_mut().push(counter);
-        TextProps::new(format!("{}:{counter}", self.value))
+        Ok(TextProps::new(format!("{}:{counter}", self.value)))
     }
 }
 

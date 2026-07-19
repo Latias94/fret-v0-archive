@@ -84,6 +84,12 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   DOM cleanup and quarantines a still-registered callback if removal fails. Native registration is
   executed; the browser journey and production wasm Local executor are target-compiled, but the
   browser journey remains unexecuted pending a supported WebDriver.
+- Render-time Resource failures now use a transparent `Result<T, AuthoringError>` lowering carrier:
+  ordinary View and nested RenderOnce code can use `?` plus `Ok(...)`, while a failed detached
+  candidate leaves the current Window publication unchanged. Required absence remains an error;
+  optional absence remains `Ok(None)`. Child and batch lowering stop after the first error, and an
+  initially missing provider can recover through an explicit publication retry. Automatic
+  failed-candidate retry interests remain U9 scheduling work.
 - U8 remains open. The narrow tracers do not complete pointer, keyboard, accessibility, IME, or
   full Window lifecycle source families, nor do they migrate the legacy callback paths. Structural
   epoch rebuild is explicitly U10 acceptance rather than an overloaded U8 API. Complete

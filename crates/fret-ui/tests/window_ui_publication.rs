@@ -103,6 +103,18 @@ impl View for Label {
     }
 }
 
+struct ObservedLabel {
+    text: &'static str,
+    renders: Rc<Cell<u32>>,
+}
+
+impl View for ObservedLabel {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        self.renders.set(self.renders.get() + 1);
+        TextProps::new(self.text)
+    }
+}
+
 struct PanickingView {
     entered: Rc<Cell<bool>>,
 }
@@ -340,6 +352,162 @@ fn multiple_advanced_outputs_are_rejected_without_replacing_the_current_publicat
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn fallible_batch_stops_consuming_after_the_first_error() {
+    let (mut app, window, mut windows, bounds) = setup();
+    windows
+        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .unwrap();
+    let before = windows.current_snapshot(&app, window).unwrap().unwrap();
+    let consumed = Rc::new(Cell::new(0_u32));
+    let values = {
+        let consumed = consumed.clone();
+        (0..3).map(move |index| {
+            consumed.set(consumed.get() + 1);
+            if index == 1 {
+                Err(AuthoringError::ComponentOutsideView)
+            } else {
+                Ok(TextProps::new(format!("item:{index}")))
+            }
+        })
+    };
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "root",
+            Fragment::new().children(values),
+        )
+        .unwrap_err();
+
+    assert!(matches!(error, AuthoringError::ComponentOutsideView));
+    assert_eq!(consumed.get(), 2);
+    assert_eq!(
+        windows.current_snapshot(&app, window).unwrap(),
+        Some(before)
+    );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn fallible_child_stops_consuming_later_child_entries() {
+    let (mut app, window, mut windows, bounds) = setup();
+    windows
+        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .unwrap();
+    let before = windows.current_snapshot(&app, window).unwrap().unwrap();
+    let consumed = Rc::new(Cell::new(0_u32));
+    let values = {
+        let consumed = consumed.clone();
+        (0..3).map(move |index| {
+            consumed.set(consumed.get() + 1);
+            TextProps::new(format!("item:{index}"))
+        })
+    };
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "root",
+            Fragment::new()
+                .child(Err::<TextProps, _>(AuthoringError::ComponentOutsideView))
+                .children(values),
+        )
+        .unwrap_err();
+
+    assert!(matches!(error, AuthoringError::ComponentOutsideView));
+    assert_eq!(consumed.get(), 0);
+    assert_eq!(
+        windows.current_snapshot(&app, window).unwrap(),
+        Some(before)
+    );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn fallible_keyed_batch_stops_consuming_after_the_first_error() {
+    let (mut app, window, mut windows, bounds) = setup();
+    windows
+        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .unwrap();
+    let before = windows.current_snapshot(&app, window).unwrap().unwrap();
+    let consumed = Rc::new(Cell::new(0_u32));
+    let values = {
+        let consumed = consumed.clone();
+        (0..3).map(move |index| {
+            consumed.set(consumed.get() + 1);
+            let value = if index == 1 {
+                Err(AuthoringError::ComponentOutsideView)
+            } else {
+                Ok(TextProps::new(format!("item:{index}")))
+            };
+            (index, value)
+        })
+    };
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "root",
+            Fragment::new().keyed_children(values),
+        )
+        .unwrap_err();
+
+    assert!(matches!(error, AuthoringError::ComponentOutsideView));
+    assert_eq!(consumed.get(), 2);
+    assert_eq!(
+        windows.current_snapshot(&app, window).unwrap(),
+        Some(before)
+    );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn a_fallible_sibling_reclaims_an_earlier_candidate_view_placement() {
+    let (mut app, window, mut windows, bounds) = setup();
+    windows
+        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .unwrap();
+    let before = windows.current_snapshot(&app, window).unwrap().unwrap();
+    let renders = Rc::new(Cell::new(0_u32));
+    let candidate = app
+        .new_entity(ObservedLabel {
+            text: "candidate",
+            renders: renders.clone(),
+        })
+        .unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "root",
+            Fragment::new()
+                .child(candidate.clone())
+                .child(Err::<TextProps, _>(AuthoringError::ComponentOutsideView)),
+        )
+        .unwrap_err();
+
+    assert!(matches!(error, AuthoringError::ComponentOutsideView));
+    assert_eq!(renders.get(), 1);
+    assert_eq!(
+        windows.current_snapshot(&app, window).unwrap(),
+        Some(before)
+    );
+    candidate
+        .update(&mut app, |label, _| label.text = "updated")
+        .unwrap();
+    assert!(app.take_invalidated_view_placements().is_empty());
     windows.shutdown(&mut app).unwrap();
 }
 

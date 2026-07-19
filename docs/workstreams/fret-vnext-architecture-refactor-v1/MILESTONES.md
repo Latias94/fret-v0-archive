@@ -102,6 +102,16 @@ supported WebDriver. U8 and M2 remain open for complete pointer/keyboard/accessi
 legacy event-path deletion, complete publication products, consumer/facade migration, the R29
 scorecard, U9 retention proof, U25 manifests, and U10 structural epoch coordination.
 
+U8 render-failure ergonomics checkpoint (2026-07-19): `View::render` and nested `RenderOnce`
+components may propagate framework failures with `?` and `Ok(...)` without changing the ordinary
+`impl IntoElement` signature. `Result<T, AuthoringError>` is a hidden frame-local carrier in the
+same lowering pipeline; an `Err` rejects only detached preparation, preserves the current Window
+head, stops later child/batch consumption, and never invents a default Resource value.
+Production-backed tests cover direct and nested reads, explicit retry after initial absence, and
+partial-candidate placement reclamation. Failed candidates do not retain an automatic retry
+interest; that remains U9 scheduling work. This closes the render-failure ergonomics debt, but does
+not close U8's event-family, retained-product, migration, or R29 work.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

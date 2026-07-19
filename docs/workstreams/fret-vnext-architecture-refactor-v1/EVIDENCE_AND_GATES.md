@@ -773,7 +773,7 @@ the rest of U8 and U9.
 | 4. ComponentCx capability matrix | Green | Compile-fail cases reject Entity reads, application mutation, persistent local state, Task/Subscription creation, Extension mutation, renderer/platform access, raw ElementContext access, deref, and mutable escape hatches. |
 | 5. ViewCx listener and scoped UpdateCx | Green for the typed activation bridge | `ViewCx::listener` creates a move-only pending owner/epoch carrier; typed Pressable lowering installs it into an inactive segment, retains only a sealed binding advertisement, activates it through immutable current-publication membership, derives Window scope internally, and opens one checked `UpdateCx<V>`. Compile-fail cases reject broader Application/scope authority, borrow escape, Clone, and Send. Pointer, keyboard, accessibility, and specialized-context migration remains U9 work rather than a second raw callback path. |
 | 6. Parent/two-child tear-out journey | Green for the authoring/publication contract | A real parent View stores and directly embeds two child Entities. The test updates one child, publishes the same tear-out Entity in a second Window, omits its source occurrence in the next source publication, re-resolves Window Resources, rejects both retired placements as stale, and proves parent/stationary/final tear-out weak release. The harness consumes exact placement invalidations with explicit whole-Window republishes; this does not claim a production selective-rerender scheduler. |
-| 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains U10 scenario 7 work. |
+| 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; View and nested RenderOnce code propagate failures with `?` through the same IntoElement pipeline; a missing required Resource rejects detached preparation while preserving the current publication. Slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains U10 scenario 7 work. |
 | 8. Same-epoch Window move and placement Subscription | Partial end to end; safe typed path green | Entity identity, independent source/target placements, Window Resource rebinding, and the placement child-owner substrate are proven. Owners survive same-placement republication and close exactly on new candidate-owned placement abort/omission, source retirement, Window close, or ancestor Entity close without closing the target placement. Safe `ViewCx::subscribe` lowers through the sole declaration transaction, which proves stable-key/full-descriptor reuse, distinct source identity across placements, replacement, removal, duplicate rejection, current-head managed ingress, mixed-lane all-source executor reservation with zero-activation partial failure, exclusive post-commit Application authority, activation/reaper panic fencing after cancellation reachability, exact affected-Window retirement, unregister/census reaping, and Window-Resource/shutdown ordering. Native focus registration executes end to end; the browser visibility journey is wasm-linked pending a supported WebDriver. Complete production source families and legacy event-path deletion remain U8/U9/U13/U19 work; typed Entity destruction/recreation from explicit code-free state remains U10 scenario 7. |
 | 9. Exact default facade | Partial | `fret` precisely re-exports the twelve vNext control-plane nouns and places AuthoringError/Fragment/ParentElement under `fret::authoring`; a facade-only crate names the error and composes Entity, RenderOnce, and Fragment. Legacy `AppUi`, `UiChild`, `IntoUiElement`, and consumer teaching remain until U15/U16/U21/U22 migration and deletion. |
 
@@ -864,9 +864,9 @@ the rest of U8 and U9.
   registry, transaction, store, and Application-integration modules own the implementation. The
   sealed/doc-hidden sibling-crate contract is an advanced integration seam, not a public
   compatibility promise.
-- Define render failure ergonomics before broad consumer migration; ordinary View/Component
-  resource reads should not force authors to unwrap framework-fatal errors that their render trait
-  cannot return.
+- Closed render failure ergonomics before broad consumer migration: ordinary View/Component
+  Resource reads propagate through a transparent `Result<T, AuthoringError>` output, so authors use
+  `?` rather than unwrap while the existing publication remains authoritative on failure.
 - Expose the implemented Window Subscription transaction through one safe typed `ViewCx`
   declaration API and real native/web source adapters. Do not leak the internal activator,
   `SendDriverPermit`, raw byte receiver, placement origin, or source ID into ordinary authoring; do
@@ -1003,3 +1003,58 @@ This is recorded as an environment gap, not a passing runtime result.
   payload evidence, stable-order evidence, batch-tail cleanup, and production wasm executor gates.
 - Post-fix validation rejected the stale pre-fix findings against the current tree. Browser
   execution remains an explicit environment gap rather than a review waiver.
+
+## U8 fallible render output evidence (partial checkpoint 2026-07-19)
+
+U8 remains open. This slice closes the render-failure ergonomics prerequisite for broad consumer
+migration without adding a second render trait, a panic-based control flow, a default Resource
+value, or another taught control-plane noun.
+
+### Outcome and wiring
+
+- Infallible View and RenderOnce implementations still return an element directly.
+- A fallible implementation may use `?` and return `Ok(element)` behind its existing
+  `impl IntoElement` signature. The opaque concrete type is `Result<T, AuthoringError>`.
+- The Result lowers through one hidden frame-local carrier. `Ok(T)` forwards into the existing
+  lowering path; `Err` records the first candidate error, stops later child/batch consumption, and
+  emits no partial root.
+- Required Resource absence remains a structured error. Optional absence remains `Ok(None)`.
+  Direct View and nested Component failures both reject detached preparation and leave the current
+  Window publication authoritative.
+- Failed candidates do not become live dependency interests. An initially missing required
+  Resource can be provided and the same View can be published successfully by an explicit retry;
+  automatic code-free retry remains a U9 scheduling decision.
+- Candidate abort reclaims a View placement lowered by an earlier sibling. The transaction covers
+  Fret-owned publication products, not arbitrary user render side effects or user panics.
+- The downstream `fret-ui` fixture executes this path, while the facade-only fixture proves the
+  author does not need to name a second return trait or import an advanced carrier.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --test component_resource_observation --test window_ui_publication --no-fail-fast` | Pass: 28/28 | Direct/nested `?` propagation, initial explicit retry and release, first-error batch/child-entry stop, partial-candidate placement reclamation, and current-head preservation |
+| `python3 tools/test_vnext_authoring.py` | Pass: 8/8 | Real downstream View uses `? + Ok(...)`; direct RenderOnce and advanced lanes remain unchanged |
+| `python3 tools/test_vnext_facade_authoring.py` | Pass | Facade-only Resource View compiles with the fallible output and only taught/namespaced imports |
+| `cargo check -p fret-ui --all-targets` | Pass | The new carrier and every UI target compile |
+| `cargo nextest run -p fret-ui --no-fail-fast --status-level fail` | Pass: 1286/1286 | Complete mechanism-crate regression suite after review-driven fail-stop hardening |
+| `cargo clippy -p fret-ui -p fret --all-targets -- -D warnings` | Pass | Mechanism and default facade targets remain warning-free |
+| `RUSTDOCFLAGS='-Dwarnings' cargo doc -p fret-ui --no-deps` and `cargo doc -p fret --no-deps` | Pass | Public and facade documentation links resolve under strict warnings |
+| `python3 tools/check_layering.py` | Pass: 103 package roles | No crate-boundary regression |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | No forbidden public-surface growth against the bound U7 checkpoint |
+
+The initial focused compile was red with E0277 because `Result<TextProps, AuthoringError>` did not
+implement `IntoElement`. Review-driven red tests then showed finite batch iterators consumed their
+tail after the first error; both unkeyed and keyed lowering now stop at the error boundary. Adding
+the transparent carrier and fail-stop behavior made the same author-owned source compile and all
+focused failure, cleanup, and retry tests pass. Final facade deletion, consumer migration, retained
+product closure, automatic failed-candidate retry policy, and the R29 scorecard remain separate
+U8/U9/U15/U16/U21/U22 work.
+
+`ce-simplify-code` ran three independent reuse, quality, and efficiency passes with no findings.
+The subsequent seven-lens correctness, standards, testing, maintainability, API-contract,
+reliability, and adversarial review found no blocking defect. Its testing follow-up identified three
+false-green risks in the new regressions; all three were fixed, the focused suite stayed green, and
+the follow-up returned no remaining findings. A different-provider cross-model route was not
+installed on this host, so the adversarial fallback ran locally and this limitation remains explicit
+review coverage rather than an independence claim.

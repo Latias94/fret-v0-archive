@@ -44,14 +44,14 @@ struct InteractiveView {
 
 impl View for InteractiveView {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
-        let counter = cx.read_resource(COUNTER, |value| *value).unwrap();
-        pressable(PressableProps::default())
+        let counter = cx.read_resource(COUNTER, |value| *value)?;
+        Ok(pressable(PressableProps::default())
             .on_activate(cx.listener(|view, reason, cx| {
                 assert_eq!(reason, ActivateReason::Pointer);
                 view.activations += 1;
                 cx.update_resource(COUNTER, |value| *value += 1).unwrap();
             }))
-            .child(TextProps::new(format!("activate {counter}")))
+            .child(TextProps::new(format!("activate {counter}"))))
     }
 }
 
