@@ -549,20 +549,6 @@ impl UiTree {
         }
     }
 
-    pub(crate) fn debug_set_element_children_vec_pool_stats(
-        &mut self,
-        reuses: u32,
-        misses: u32,
-        grow_events: u32,
-    ) {
-        if !self.debug_enabled {
-            return;
-        }
-        self.debug_stats.element_children_vec_pool_reuses = reuses;
-        self.debug_stats.element_children_vec_pool_misses = misses;
-        self.debug_stats.element_children_vec_pool_grow_events = grow_events;
-    }
-
     #[cfg(test)]
     pub(crate) fn debug_measure_child_calls_for_parent(&self, parent: NodeId) -> u64 {
         self.debug_measure_children

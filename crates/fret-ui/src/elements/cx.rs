@@ -177,11 +177,7 @@ impl<'a> ElementContext<'a> {
         &mut self,
         children: impl IntoIterator<Item = AnyElement>,
     ) -> Vec<AnyElement> {
-        let iter = children.into_iter();
-        let (min, _) = iter.size_hint();
-        let mut out = self.window_state.take_scratch_element_children_vec(min);
-        out.extend(iter);
-        out
+        children.into_iter().collect()
     }
 
     pub(crate) fn retained_virtual_list_row_any_element(

@@ -40,13 +40,6 @@ pub(crate) fn push_perf_json_row(
         .map(|r| r.frame_arena_capacity_estimate_bytes)
         .unwrap_or(0);
     let top_frame_arena_grow_events = top.map(|r| r.frame_arena_grow_events).unwrap_or(0);
-    let top_element_children_vec_pool_reuses =
-        top.map(|r| r.element_children_vec_pool_reuses).unwrap_or(0);
-    let top_element_children_vec_pool_misses =
-        top.map(|r| r.element_children_vec_pool_misses).unwrap_or(0);
-    let top_element_children_vec_pool_grow_events = top
-        .map(|r| r.element_children_vec_pool_grow_events)
-        .unwrap_or(0);
     let top_tick = top.map(|r| r.tick_id).unwrap_or(0);
     let top_frame = top.map(|r| r.frame_id).unwrap_or(0);
 
@@ -309,9 +302,6 @@ pub(crate) fn push_perf_json_row(
         "top_hit_test_bounds_tree_candidate_rejected": top_hit_test_bounds_tree_candidate_rejected,
         "top_frame_arena_capacity_estimate_bytes": top_frame_arena_capacity_estimate_bytes,
         "top_frame_arena_grow_events": top_frame_arena_grow_events,
-        "top_element_children_vec_pool_reuses": top_element_children_vec_pool_reuses,
-        "top_element_children_vec_pool_misses": top_element_children_vec_pool_misses,
-        "top_element_children_vec_pool_grow_events": top_element_children_vec_pool_grow_events,
         "top_tick_id": top_tick,
         "top_frame_id": top_frame,
         "top_view_cache_contained_relayouts": top_view_cache_contained_relayouts,

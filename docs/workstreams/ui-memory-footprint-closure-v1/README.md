@@ -956,6 +956,10 @@ These runs are **not** suitable for absolute memory gates (stack logging perturb
 
 Key deltas from the saved local heap summaries (`/tmp/simple.heap.txt`, `/tmp/scaffold.heap.txt`, `/tmp/preview.heap.txt`, `/tmp/full.heap.txt`):
 
+The symbol names below identify the sampled historical build. Fret vNext U9 removed
+`WindowElementState::take_scratch_element_children_vec` and its Window-owned `AnyElement` pool on 2026-07-19; the
+measurements remain useful attribution evidence but do not describe a current API.
+
 - `scaffold` vs `simple` is already dominated by framework-side retained structures:
   - `UiTree::create_node`: **+196 KiB**
   - `RawVecInner::finish_grow` families: **+240 KiB**, **+105 KiB**, **+84 KiB**, **+64 KiB**
@@ -973,7 +977,7 @@ Key deltas from the saved local heap summaries (`/tmp/simple.heap.txt`, `/tmp/sc
 
 Interpretation:
 
-- The dominant live-heap growth is in **framework-owned nodes, vectors, and hash tables** (`UiTree::create_node`, `RawVec`, `hashbrown`) plus some `WindowElementState` scratch vector retention, not in raw snippet strings.
+- The dominant live-heap growth was in **framework-owned nodes, vectors, and hash tables** (`UiTree::create_node`, `RawVec`, `hashbrown`) plus some now-retired `WindowElementState` scratch vector retention, not in raw snippet strings.
 - Fonts do **not** look like the main floor driver in these samples: `TextMeasureCaches::new` is a roughly flat **~592 KiB** item, and `fontique::family::FamilyInfo::new` stays around **~166 KiB** across modes.
 - Text preparation is real but secondary: `TextSystem::prepare_with_key` grows by only a few hundred KiB between `simple/scaffold` and `preview/full`, which is far smaller than the node/vector/table growth.
 - This aligns with the earlier payload counters: the remaining `card` residual is much more likely to be **retained UI/runtime structure capacity** than fonts or visible code/text.

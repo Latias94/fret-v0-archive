@@ -17,7 +17,6 @@ use slotmap::Key as _;
 #[cfg(feature = "diagnostics")]
 use std::sync::Arc as StdArc;
 
-use crate::element::AnyElement;
 #[cfg(feature = "diagnostics")]
 use crate::overlay_placement::{AnchoredPanelLayoutTrace, Side};
 use crate::widget::Invalidation;
@@ -90,10 +89,6 @@ pub struct WindowElementDiagnosticsSnapshot {
     pub view_cache_element_roots_count: u64,
     pub view_cache_element_entries_total: u64,
     pub view_cache_key_mismatch_roots_count: u64,
-    pub scratch_element_children_vec_pool_len: u64,
-    pub scratch_element_children_vec_pool_capacity_total: u64,
-    pub scratch_element_children_vec_pool_bytes_estimate_total: u64,
-    pub scratch_element_children_vec_pool_grow_events: u64,
     /// Detached-but-retained node roots kept alive by retained virtual surfaces (ADR 0177).
     ///
     /// This is part of the window's explicit liveness root set under view-cache reuse (ADR 0176).
@@ -823,10 +818,6 @@ pub struct WindowElementState {
     scratch_view_cache_keep_alive_elements: HashSet<GlobalElementId>,
     scratch_view_cache_keep_alive_visited_roots: HashSet<GlobalElementId>,
     scratch_view_cache_keep_alive_stack: Vec<GlobalElementId>,
-    scratch_element_children_vec_pool: Vec<Vec<AnyElement>>,
-    element_children_vec_pool_reuses: u32,
-    element_children_vec_pool_misses: u32,
-    element_children_vec_pool_grow_events: u32,
     transient_events: HashMap<(GlobalElementId, u64), FrameId>,
     authoring_identities_current_frame: HashSet<GlobalElementId>,
     nodes: HashMap<GlobalElementId, NodeEntry>,
@@ -956,57 +947,6 @@ impl WindowElementState {
         self.prepare_for_frame(frame_id, 0);
     }
 
-    pub(crate) fn element_children_vec_pool_reuses(&self) -> u32 {
-        self.element_children_vec_pool_reuses
-    }
-
-    pub(crate) fn element_children_vec_pool_misses(&self) -> u32 {
-        self.element_children_vec_pool_misses
-    }
-
-    pub(crate) fn element_children_vec_pool_grow_events(&self) -> u32 {
-        self.element_children_vec_pool_grow_events
-    }
-
-    pub(crate) fn take_scratch_element_children_vec(
-        &mut self,
-        min_capacity: usize,
-    ) -> Vec<AnyElement> {
-        if let Some(mut out) = self.scratch_element_children_vec_pool.pop() {
-            self.element_children_vec_pool_reuses =
-                self.element_children_vec_pool_reuses.saturating_add(1);
-            out.clear();
-            let capacity_before = out.capacity();
-            if capacity_before < min_capacity {
-                out.reserve(min_capacity - capacity_before);
-                if out.capacity() > capacity_before {
-                    self.element_children_vec_pool_grow_events =
-                        self.element_children_vec_pool_grow_events.saturating_add(1);
-                }
-            }
-            return out;
-        }
-        self.element_children_vec_pool_misses =
-            self.element_children_vec_pool_misses.saturating_add(1);
-        Vec::with_capacity(min_capacity)
-    }
-
-    pub(crate) fn restore_scratch_element_children_vec(&mut self, mut scratch: Vec<AnyElement>) {
-        const POOL_MAX: usize = 2048;
-        const MAX_RETAIN_BYTES: usize = 64 * 1024;
-        if self.scratch_element_children_vec_pool.len() >= POOL_MAX {
-            return;
-        }
-        let bytes = scratch
-            .capacity()
-            .saturating_mul(std::mem::size_of::<AnyElement>());
-        if bytes > MAX_RETAIN_BYTES {
-            return;
-        }
-        scratch.clear();
-        self.scratch_element_children_vec_pool.push(scratch);
-    }
-
     pub(crate) fn command_action_availability_demand(
         &self,
     ) -> Option<&WindowCommandActionAvailabilityDemand> {
@@ -1086,10 +1026,6 @@ impl WindowElementState {
         self.raf_notify_roots_debug.clear();
         self.view_cache_build_boundaries.prepare_for_frame();
         self.command_action_availability_demand = None;
-        self.element_children_vec_pool_reuses = 0;
-        self.element_children_vec_pool_misses = 0;
-        self.element_children_vec_pool_grow_events = 0;
-
         std::mem::swap(
             &mut self.prev_unkeyed_fingerprints,
             &mut self.cur_unkeyed_fingerprints,
@@ -2789,24 +2725,6 @@ impl WindowElementState {
             self.view_cache_build_boundaries.element_entries_total();
         let view_cache_key_mismatch_roots_count =
             self.view_cache_build_boundaries.key_mismatch_roots_count();
-        let scratch_element_children_vec_pool_len =
-            self.scratch_element_children_vec_pool.len() as u64;
-        let scratch_element_children_vec_pool_capacity_total = self
-            .scratch_element_children_vec_pool
-            .iter()
-            .fold(0u64, |acc, vec| acc.saturating_add(vec.capacity() as u64));
-        let scratch_element_children_vec_pool_bytes_estimate_total = self
-            .scratch_element_children_vec_pool
-            .iter()
-            .fold(0u64, |acc, vec| {
-                acc.saturating_add(
-                    (vec.capacity() as u64)
-                        .saturating_mul(std::mem::size_of::<AnyElement>() as u64),
-                )
-            });
-        let scratch_element_children_vec_pool_grow_events =
-            self.element_children_vec_pool_grow_events as u64;
-
         const KEEP_ALIVE_ROOT_SAMPLE: usize = 16;
         let mut retained_keep_alive_roots: Vec<NodeId> = self
             .retained_virtual_list_keep_alive_roots
@@ -2901,10 +2819,6 @@ impl WindowElementState {
             view_cache_element_roots_count,
             view_cache_element_entries_total,
             view_cache_key_mismatch_roots_count,
-            scratch_element_children_vec_pool_len,
-            scratch_element_children_vec_pool_capacity_total,
-            scratch_element_children_vec_pool_bytes_estimate_total,
-            scratch_element_children_vec_pool_grow_events,
             retained_keep_alive_roots_len,
             retained_keep_alive_roots_head,
             retained_keep_alive_roots_tail,
@@ -3357,20 +3271,6 @@ mod tests {
             runtime.selectable_text_interactive_span_bounds_for_element(window, element),
             Some(vec![expected])
         );
-    }
-
-    #[test]
-    fn scratch_element_children_vec_pool_grow_events_increment_when_reused_vec_expands() {
-        let mut state = WindowElementState::default();
-        state.prepare_for_frame(FrameId(1), 0);
-
-        state.restore_scratch_element_children_vec(Vec::new());
-
-        let scratch = state.take_scratch_element_children_vec(1);
-        assert!(scratch.capacity() >= 1);
-        assert_eq!(state.element_children_vec_pool_reuses(), 1);
-        assert_eq!(state.element_children_vec_pool_misses(), 0);
-        assert_eq!(state.element_children_vec_pool_grow_events(), 1);
     }
 
     #[test]

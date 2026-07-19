@@ -99,9 +99,11 @@ without claiming U9 closure:
   snapshot until ADR 0342 associated frame state lands. Minimap reads laid-out child bounds without
   a retained phase product. Failed product construction clears the retained slot explicitly,
   preventing same-key reuse of stale boundary data.
-- The retained-zone gate records 9 exact retained fields, 7 temporary field debts, 10 retained
-  owners, 6 owner-coverage debts, and 14 removed production identifiers across 6,841 Rust files.
-  Zero-debt mode rejects all 13 remaining debts. ADRs 0327, 0336, and 0342 therefore remain
+- Element child vectors are frame-local; the Window-owned `AnyElement` vector pool and its current
+  diagnostics/analysis contract are deleted. Any replacement must be an epoch-bounded frame arena.
+- The retained-zone gate records 8 exact retained fields, 6 temporary field debts, 10 retained
+  owners, 6 owner-coverage debts, and 17 removed production identifiers across 6,841 Rust files.
+  Zero-debt mode rejects all 12 remaining debts. ADRs 0327, 0336, and 0342 therefore remain
   partially aligned.
 
 The convergence target is GPUI-aligned but Fret-owned:

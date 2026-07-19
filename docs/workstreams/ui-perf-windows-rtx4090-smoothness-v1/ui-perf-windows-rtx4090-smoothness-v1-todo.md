@@ -42,7 +42,9 @@
 ## Instrumentation gaps (candidate fearless refactor items)
 
 - [ ] Inventory “hot scratch structures” that can reallocate in spikes; add cheap grow counters (opt-in or always-on).
-  - [x] `scratch_element_children_vec_pool` now reports `grow_events` through `UiDebugFrameStats`, `ElementDiagnosticsSnapshotV1`, `diag stats`, and `memory_summary`; the new `fret-diag` stats parser test passes.
+  - [x] Historical experiment: `scratch_element_children_vec_pool` reported `grow_events` through diagnostics. Fret
+    vNext U9 retired the Window-owned, code-bearing pool and its diagnostic/test surface on 2026-07-19; any replacement
+    must be an epoch-bounded frame carrier with a proven reset safe point.
 - [x] Add renderer encode family attribution behind `FRET_DIAG_RENDERER_ENCODE_FAMILY_PROFILE=1` so
   `renderer_encode_scene_us` can be split into stack/clip/mask/effect/quad/image/text/path/viewport/flush buckets in
   `diag stats` and triage JSON.
@@ -81,9 +83,10 @@
   - 2026-05-10 detailed paint probe note:
     `target/fret-diag/perf-code-editor-paint-detail-probe-v1/1778455020350/bundle.schema2.json` still replays
     `rows_scene_replayed=288/289` visible rows, stores 1 row, and reports
-    `ns_row_scene_fast_path=243900`, `ns_row_content_resolve=396500`, `ns_text_draw=64700`, and
-    `scratch_element_children_vec_pool_grow_events=57`. That keeps `RowGeomKey` / `RowSceneKey` splitting off the
-    table unless a fresh low-overhead probe changes the shape of the bottleneck.
+    `ns_row_scene_fast_path=243900`, `ns_row_content_resolve=396500`, `ns_text_draw=64700`, and the now-retired
+    `scratch_element_children_vec_pool_grow_events=57` metric. This is historical attribution evidence, not a current
+    diagnostics contract. It keeps `RowGeomKey` / `RowSceneKey` splitting off the table unless a fresh low-overhead
+    probe changes the shape of the bottleneck.
   - 2026-05-11 Zed/GPUI reference pass:
     `repo-ref/zed/crates/gpui/src/elements/canvas.rs` keeps Canvas thin (`prepaint` returns frame-local state and
     `paint` only emits low-level primitives), while `repo-ref/zed/crates/gpui/src/text_system/line_layout.rs`

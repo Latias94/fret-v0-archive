@@ -1215,10 +1215,9 @@ Hypotheses to validate:
 Candidate actions (small → large):
 
 - tighten capacity reuse for known hot scratch structures (avoid occasional rehash/grow)
-- `scratch_element_children_vec_pool` now exports `grow_events` through `UiDebugFrameStats`,
-  `ElementDiagnosticsSnapshotV1`, `diag stats`, and `memory_summary`; the runtime growth path is covered by the
-  `fret-ui` unit test `scratch_element_children_vec_pool_grow_events_increment_when_reused_vec_expands`, and the
-  `fret-diag` bundle parser has a regression test for `element_children_vec_pool_grow_events`.
+- do not restore `scratch_element_children_vec_pool`: Fret vNext U9 retired that Window-owned, code-bearing pool and
+  its diagnostics/tests on 2026-07-19. If child-vector allocation remains material, replace it only with an
+  epoch-bounded frame carrier whose reset has an explicit safe-point proof.
 - make “layout request → build roots → solve → apply” phase boundaries visible by default in traces
 - add a small set of churn counters (“bytes allocated”, “vec grow events”) for the worst offenders
 

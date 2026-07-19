@@ -1297,13 +1297,6 @@ impl ElementDiagnosticsSnapshotV1 {
             view_cache_element_roots_count: snapshot.view_cache_element_roots_count,
             view_cache_element_entries_total: snapshot.view_cache_element_entries_total,
             view_cache_key_mismatch_roots_count: snapshot.view_cache_key_mismatch_roots_count,
-            scratch_element_children_vec_pool_len: snapshot.scratch_element_children_vec_pool_len,
-            scratch_element_children_vec_pool_capacity_total: snapshot
-                .scratch_element_children_vec_pool_capacity_total,
-            scratch_element_children_vec_pool_bytes_estimate_total: snapshot
-                .scratch_element_children_vec_pool_bytes_estimate_total,
-            scratch_element_children_vec_pool_grow_events: snapshot
-                .scratch_element_children_vec_pool_grow_events,
             retained_keep_alive_roots_len: snapshot.retained_keep_alive_roots_len,
             retained_keep_alive_roots_head: snapshot
                 .retained_keep_alive_roots_head

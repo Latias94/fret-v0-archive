@@ -14,15 +14,6 @@ pub struct UiDebugFrameStats {
     /// This is a proxy for allocator churn in hot paths that should ideally stabilize after
     /// warmup.
     pub frame_arena_grow_events: u32,
-    /// Number of child-element vectors reused from the per-window pool during element build.
-    ///
-    /// This is a proxy for “element tree arena” progress: higher reuse implies less allocator churn
-    /// while building the ephemeral declarative element tree.
-    pub element_children_vec_pool_reuses: u32,
-    /// Number of child-element vectors that had to be newly allocated during element build.
-    pub element_children_vec_pool_misses: u32,
-    /// Number of reused child-element vectors that had to grow capacity to satisfy a request.
-    pub element_children_vec_pool_grow_events: u32,
     /// Seeded element-to-node resolves that found a live attached node without scanning.
     pub identity_resolve_seeded_hits: u32,
     /// Seeded element-to-node resolves where the seed was missing, stale, or detached.

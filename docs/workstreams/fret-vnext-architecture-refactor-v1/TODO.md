@@ -109,13 +109,18 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   storable scratch carrier. VirtualList uses a concrete frame slot with production key/reset/removal
   coverage, while docking, minimap, and ManagedSurface use direct or specialized state instead of a
   generic phase bus.
-- The exact retention gate now binds ten retained owners, analyzes nine exact retained fields,
-  reports seven exact field debts plus six owner-coverage debts, and prevents resurrection of fourteen
-  removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode rejects all
-  thirteen remaining debts. The mechanism baseline now protects 997 tests above its unchanged
-  995-test minimum and records contract digest
-  `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` after the resource and
-  production-lifecycle gates passed.
+- Element child collection is frame-local again: the Window-owned `Vec<Vec<AnyElement>>` pool,
+  its restore/take API, retained-memory diagnostics, frame counters, parser/report projections, and
+  implementation-only growth tests are deleted. Historical captures remain historical evidence;
+  current code cannot recreate the cross-frame carrier. Any future allocation optimization must
+  use an epoch-bounded frame arena rather than Window state.
+- The exact retention gate now binds ten retained owners, analyzes eight exact retained fields,
+  reports six exact field debts plus six owner-coverage debts, and prevents resurrection of
+  seventeen removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode
+  rejects all twelve remaining debts. The mechanism baseline still protects 997 tests above its
+  unchanged 995-test minimum and retains contract digest
+  `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` because the two deleted
+  implementation tests were outside the protected mechanism domains.
 - U9 remains open. `SceneChunk` and `VirtualListPrepaintWindowOutput` are explicitly partial owner
   graphs until the six coverage debts are eliminated. The boundary-local scene product is not a
   complete Window frame manifest, so ordinary UI intentionally remains on FlatCompat; U12/U18 own

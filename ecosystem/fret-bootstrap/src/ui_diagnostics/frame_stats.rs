@@ -6,12 +6,6 @@ pub struct UiFrameStatsV1 {
     #[serde(default)]
     pub frame_arena_grow_events: u32,
     #[serde(default)]
-    pub element_children_vec_pool_reuses: u32,
-    #[serde(default)]
-    pub element_children_vec_pool_misses: u32,
-    #[serde(default)]
-    pub element_children_vec_pool_grow_events: u32,
-    #[serde(default)]
     pub identity_resolve_seeded_hits: u32,
     #[serde(default)]
     pub identity_resolve_seeded_stale: u32,
@@ -1163,9 +1157,6 @@ impl UiFrameStatsV1 {
         let mut out = Self {
             frame_arena_capacity_estimate_bytes: stats.frame_arena_capacity_estimate_bytes,
             frame_arena_grow_events: stats.frame_arena_grow_events,
-            element_children_vec_pool_reuses: stats.element_children_vec_pool_reuses,
-            element_children_vec_pool_misses: stats.element_children_vec_pool_misses,
-            element_children_vec_pool_grow_events: stats.element_children_vec_pool_grow_events,
             identity_resolve_seeded_hits: stats.identity_resolve_seeded_hits,
             identity_resolve_seeded_stale: stats.identity_resolve_seeded_stale,
             identity_resolve_index_hits: stats.identity_resolve_index_hits,

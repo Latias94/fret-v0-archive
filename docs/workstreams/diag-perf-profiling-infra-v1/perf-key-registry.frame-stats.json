@@ -1610,27 +1610,6 @@
       "unit": "bool"
     },
     {
-      "key": "element_children_vec_pool_grow_events",
-      "kind": "counter",
-      "scope": "frame",
-      "suggested_aggregate": "max",
-      "unit": "count"
-    },
-    {
-      "key": "element_children_vec_pool_misses",
-      "kind": "counter",
-      "scope": "frame",
-      "suggested_aggregate": "max",
-      "unit": "count"
-    },
-    {
-      "key": "element_children_vec_pool_reuses",
-      "kind": "counter",
-      "scope": "frame",
-      "suggested_aggregate": "max",
-      "unit": "count"
-    },
-    {
       "key": "frame_arena_capacity_estimate_bytes",
       "kind": "counter",
       "scope": "frame",

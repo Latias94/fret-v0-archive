@@ -1282,12 +1282,6 @@ pub(crate) const REGISTERED_FRAME_STATS_KEYS: &[PerfKey] = &[
     count_key("barrier_relayouts_scheduled", PerfKeyAggregate::Max),
     id_key("dispatch_timer_slowest_token"),
     flag_key("dispatch_timer_slowest_was_broadcast"),
-    count_key(
-        "element_children_vec_pool_grow_events",
-        PerfKeyAggregate::Max,
-    ),
-    count_key("element_children_vec_pool_misses", PerfKeyAggregate::Max),
-    count_key("element_children_vec_pool_reuses", PerfKeyAggregate::Max),
     byte_key("frame_arena_capacity_estimate_bytes", PerfKeyAggregate::Max),
     count_key("frame_arena_grow_events", PerfKeyAggregate::Max),
     count_key(
@@ -2659,7 +2653,6 @@ mod tests {
             "total_time_us",
             "layout_time_us",
             "frame_arena_capacity_estimate_bytes",
-            "element_children_vec_pool_grow_events",
             "identity_resolve_index_hits",
             "identity_resolve_index_duplicate_live",
             "live_topology_epoch",

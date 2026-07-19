@@ -33,8 +33,6 @@ impl UiTree {
         self.debug_stats.frame_arena_capacity_estimate_bytes =
             self.frame_arena.capacity_estimate_bytes();
         self.debug_stats.frame_arena_grow_events = 0;
-        self.debug_stats.element_children_vec_pool_reuses = 0;
-        self.debug_stats.element_children_vec_pool_misses = 0;
         self.debug_stats.identity_resolve_seeded_hits = 0;
         self.debug_stats.identity_resolve_seeded_stale = 0;
         self.debug_stats.identity_resolve_index_hits = 0;

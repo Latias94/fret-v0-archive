@@ -150,11 +150,14 @@ Current U8 partial closure state:
 - The library-level `WindowUiRuntime` builds detached tree/frame/element-state/scroll products and
   coordinates them with the runtime head. Single- and multi-Window close use panic-isolated
   structural cleanup and preserve the first restart reason.
-- `UiTree::publish_window_runtime_snapshots` remains a legacy local boundary. Handlers, semantics,
-  accessibility, focus, dispatch, cache, virtual membership, Query observers, and interaction
-  state still do not share the Window head, and production runner/host wiring is absent.
-- ADR 0344 is therefore `Partially aligned`; ADR 0341 remains `Not implemented` because inactive
-  handler membership, `ViewCx::listener`, and code-free retained bindings are absent.
+- `ViewCx::listener` and typed Window source callbacks install inactive runtime handlers, publish
+  immutable code-free membership/bindings with the Window head, and invoke only through current
+  membership. `UiTree::publish_window_runtime_snapshots` remains a legacy local boundary for
+  semantics, accessibility, focus, dispatch, cache, virtual membership, Query observers, and
+  interaction state; those products still do not share the Window head.
+- ADR 0344 is therefore `Partially aligned`; ADR 0341 remains `Not implemented` because semantic
+  request commit, specialized event contexts, complete legacy callback/Model-state removal, and
+  final typed-payload deletion are absent as one integrated contract.
 
 Current U9 partial closure state:
 
@@ -173,9 +176,13 @@ Current U9 partial closure state:
   into the sealed product and the first exact-ID replay consumer. Replay proves the selected
   chunk's resource closure is complete before emitting any retained op, then evicts and rebuilds
   the precise row when a Canvas resource has been released.
-- The retained-zone gate currently records 9 exact retained fields, 7 temporary debts, 10 retained
-  owners, 6 owner-coverage debts, and 14 removed production identifiers across 6,841 Rust files.
-  Zero-debt mode rejects all 13 remaining debts, so ADRs 0327, 0336, and 0342 stay partially
+- Element child collection no longer borrows capacity from a Window-owned `AnyElement` vector
+  pool. The vectors are frame-local values, and the obsolete pool diagnostics and analysis keys are
+  removed with the carrier. A future allocation optimization must use a bounded frame arena/epoch
+  lease rather than retained Window state.
+- The retained-zone gate currently records 8 exact retained fields, 6 temporary debts, 10 retained
+  owners, 6 owner-coverage debts, and 17 removed production identifiers across 6,841 Rust files.
+  Zero-debt mode rejects all 12 remaining debts, so ADRs 0327, 0336, and 0342 stay partially
   aligned.
 - No complete Window render-product producer exists. Ordinary UI remains explicit `FlatCompat`;
   U12/U18 own full-frame authority and chunk-native performance closure.

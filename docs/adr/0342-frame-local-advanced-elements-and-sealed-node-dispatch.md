@@ -479,9 +479,16 @@ rather than the erased carrier. The boundary product remains local replay eviden
 Window-frame coverage;
 ordinary UI therefore stays on explicit `FlatCompat` until U12/U18.
 
-`tools/check_code_retention_zones.py` now validates nine exact retained fields, ten retained owners,
-seven exact temporary debts, six incomplete-owner coverage debts, and fourteen removed production
-identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the thirteen remaining debts.
+Element child collection now allocates its `Vec<AnyElement>` on the active authoring call stack.
+The former Window-owned vector pool, take/restore methods, retained-memory diagnostics, frame
+counters, bundle-analysis projections, and implementation-only pool tests are deleted. This is an
+intentional correctness-first allocation tradeoff: a future optimization must use the typed,
+epoch-bounded frame arena required by this ADR and prove carrier destruction before safe point. It
+must not recreate a Window-owned advanced-element container.
+
+`tools/check_code_retention_zones.py` now validates eight exact retained fields, ten retained owners,
+six exact temporary debts, six incomplete-owner coverage debts, and seventeen removed production
+identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the twelve remaining debts.
 This justifies partial alignment only: retained `Widget`, `ElementHostWidget`, `CanvasPaintHooks`,
 the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
 and a complete Window-level render product remain open.
@@ -545,7 +552,8 @@ full alignment:
   focused protocols.
 - `crates/fret-ui/src/tree/view_boundary.rs` owns the sealed indexed boundary product and dedicated
   VirtualList slot. `crates/fret-ui/src/elements/runtime.rs` still contains the wider element-local
-  typed-state/`TypeId` debts recorded by the retained-zone ledger.
+  typed-state/`TypeId` debts recorded by the retained-zone ledger, but no longer owns an
+  `AnyElement` vector pool.
 - `ecosystem/fret-code-editor/src/editor/{state.rs,mod.rs,paint/}` provides the first production
   lowering and indexed replay consumer, including fail-closed recovery after Canvas resource
   eviction. Docking and node minimap consumers prove that generic output transport is no longer

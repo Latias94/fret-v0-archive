@@ -1061,9 +1061,10 @@ review coverage rather than an independence claim.
 
 ## U9 code-free retained-product evidence (partial checkpoint 2026-07-19)
 
-U9 remains open. These slices remove one real cross-frame callback family plus the generic
-boundary-output family, then expand the inventory-bound retained-owner ledger without claiming
-that the full retained owner graph is classified.
+U9 remains open. These slices remove one real cross-frame callback family, the generic
+boundary-output family, and one Window-owned advanced-element allocation pool, then expand the
+inventory-bound retained-owner ledger without claiming that the full retained owner graph is
+classified.
 
 ### Outcome
 
@@ -1095,13 +1096,18 @@ that the full retained owner graph is classified.
   entries expose no boundary-to-`SceneChunkManifest` projection and cannot authorize chunk-native
   frame execution. Ordinary UI therefore remains explicitly on FlatCompat until U12/U18 establish
   a complete Window-level render product.
+- Element child vectors are now built as frame-local values. The Window-owned
+  `Vec<Vec<AnyElement>>` pool, take/restore methods, retained-memory diagnostics, frame counters,
+  bundle-analysis projections, and two implementation-only tests are deleted. The old symbols are
+  resurrection-gated. Historical captures still explain the allocation cost, but any replacement
+  optimization must be an epoch-bounded frame carrier with a safe-point proof.
 - `tools/check_code_retention_zones.py` binds ten exact owners to field-inventory digests, fully
-  analyzes nine selected fields, recursively validates exact cross-file sealed definitions, detects
+  analyzes eight selected fields, recursively validates exact cross-file sealed definitions, detects
   custom `Drop` glue anywhere in each selected type's owning crate, and scans production Rust for
   removed symbols. Qualified local types cannot evade analysis by borrowing an auto-trait or stable
   container terminal name. Unanalyzed sibling fields are still checked for direct and known-local
-  recursive code carriers and require an explicit owner coverage debt. Normal mode reports seven
-  exact field debts plus six coverage debts; `--require-zero-debt` rejects all thirteen by design.
+  recursive code carriers and require an explicit owner coverage debt. Normal mode reports six
+  exact field debts plus six coverage debts; `--require-zero-debt` rejects all twelve by design.
 - Maintainers can print a replacement inventory digest with
   `python3 tools/check_code_retention_zones.py --print-owner-inventory PATH:ITEM`. A digest update is
   valid only after the changed fields are added to `fully_analyzed_fields` or the remaining
@@ -1117,8 +1123,14 @@ that the full retained owner graph is classified.
 | Command | Result | Evidence |
 | --- | --- | --- |
 | `python3 tools/test_check_code_retention_zones.py` | Pass: 60/60 | Parser, owner inventory, explicit/grouped/chained aliases, glob and inline-root shadow resistance, exact cross-file sealed paths, aliased owning-crate `Drop` glue, carrier-family, exact-ledger, removed-symbol, path/symlink, policy, and CLI regressions |
-| `python3 tools/check_code_retention_zones.py` | Pass: 10 owners, 9 exact retained fields, 7 field debts, 6 coverage debts, and 14 removed identifiers absent from 6,841 production Rust files | Exact U9 owner/field ledger, nested-owner aliases, and deleted-surface gate |
-| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 13 violations (7 `temporary-debt-remains` + 6 `retained-owner-coverage-debt-remains`) | U9 closeout cannot pass while any code-bearing field or incomplete owner classification remains |
+| `python3 tools/check_code_retention_zones.py` | Pass: 10 owners, 8 exact retained fields, 6 field debts, 6 coverage debts, and 17 removed identifiers absent from 6,841 production Rust files | Exact U9 owner/field ledger, nested-owner aliases, deleted-surface gate, and advanced-element pool resurrection guard |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations (6 `temporary-debt-remains` + 6 `retained-owner-coverage-debt-remains`) | U9 closeout cannot pass while any code-bearing field or incomplete owner classification remains |
+| `cargo check -p fret-ui -p fret-bootstrap -p fret-diag --all-targets --all-features` | Pass | Frame-local child collection plus the complete producer/bootstrap/parser diagnostic deletion compiles |
+| `cargo nextest run -p fret-ui -p fret-bootstrap -p fret-diag -E 'test(/element|children|bundle_stats|perf_key|memory_summary/)'` | Pass: 179/179 across 16 binaries | Child-tree behavior, element state, identity, diagnostics registry, bundle stats, and memory-summary paths remain coherent after retiring the pool contract |
+| `cargo nextest run -p fret-ui --all-features --no-fail-fast` | Pass: 1,301/1,301 | Full UI mechanism and publication regression suite after deleting the pool and its implementation-only test |
+| `cargo nextest run -p fret-bootstrap --all-features --no-fail-fast` | Pass: 220/220 | Full bootstrap diagnostic serialization and integration suite after removing the retired fields |
+| `cargo nextest run -p fret-diag --all-features --no-fail-fast` | Pass: 907/907 | Full diagnostic parser, report, registry, evidence-index, and memory-summary suite after deleting the retired metric family |
+| `cargo clippy -p fret-ui -p fret-bootstrap -p fret-diag --all-targets --all-features -- -D warnings` | Pass | All targets directly changed by the frame-local child-vector slice remain warning-free |
 | `cargo check -p fret-ui -p fret-ui-kit -p fret-imui --all-targets` | Pass | Mechanism, policy adapter, and immediate-mode facade compile |
 | `cargo clippy -p fret-ui -p fret-ui-kit -p fret-imui --all-targets -- -D warnings` | Pass | All directly affected targets remain warning-free |
 | `cargo nextest run -p fret-ui -p fret-ui-kit -p fret-imui --all-features --no-fail-fast` | Pass: 2,300/2,300 across 46 binaries | Full affected mechanism, policy, and facade regression suite |
@@ -1130,7 +1142,7 @@ that the full retained owner graph is classified.
 | `cargo nextest run -p fret-ui -E 'test(scene_fragment_product_rejects_invalid_build_inputs) or test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary) or test(canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage)' --no-fail-fast` | Pass: 4/4 | Strict product construction, key-change reset, boundary-removal destruction, and explicit non-authoritative local coverage |
 | `cargo nextest run -p fret-ui -E 'test(virtual_list_prepaint_product_follows_production_key_and_node_lifecycle) or test(scene_chunk_resource_touch_reports_required_and_found_completeness)' --no-fail-fast` | Pass: 2/2 | Real interaction-cache/key lifecycle, slot-local clearing, node removal, and fail-closed Canvas resource accounting |
 | `cargo nextest run -p fret-code-editor --all-features -E 'test(released_canvas_resources_reject_row_scene_replay_and_rebuild_once)' --no-fail-fast` | Pass: 1/1 | Real Canvas teardown, stale resource rejection, direct fallback, fresh prepaint, and stable replay recovery |
-| Independent full `cargo nextest run --all-features --no-fail-fast` passes for `fret-ui`, `fret-code-editor`, `fret-docking`, and `fret-node` | Pass: 1,995/1,995 (`1,302 + 151 + 171 + 371`) | Full affected mechanism and production-consumer suites; separate package enumeration avoids a local multi-package macOS dyld stall |
+| Earlier independent full `cargo nextest run --all-features --no-fail-fast` passes for `fret-ui`, `fret-code-editor`, `fret-docking`, and `fret-node` | Pass: 1,995/1,995 (`1,302 + 151 + 171 + 371`) | Previous sealed-boundary-product checkpoint; separate package enumeration avoided a local multi-package macOS dyld stall. The current frame-local-vector slice has its own 1,301-test `fret-ui` result above. |
 | `cargo check -p fret-code-editor --all-targets --no-default-features` | Pass | The unified cache-store request compiles without syntax-only fields or dead conditional helpers |
 | `cargo clippy -p fret-ui -p fret-code-editor -p fret-docking -p fret-node -p fret-bootstrap --all-targets --all-features -- -D warnings` | Pass | All directly affected mechanism, consumer, and bootstrap targets remain warning-free |
 | `python3 tools/check_vnext_mechanism_baseline.py` and `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 95b7dff231` | Pass: 997 tracked tests, 995 minimum, contract digest `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` | Six obsolete generic/partial-frame tests are replaced by five valid sealed-product and lifecycle gates under ADR 0342 change control |
@@ -1143,6 +1155,6 @@ rather than left as current architecture guidance. The legacy 79k-line
 this slice removes only its requirements for the two deleted filter implementation files and does
 not use that monolithic snapshot as U9 evidence. It should be deleted with the old generation in
 U23 after focused structural gates own its still-valid contracts. Complete retained-owner coverage,
-all seven field-debt removals, all six coverage-debt removals, callback-to-HandlerId migration
+all six field-debt removals, all six coverage-debt removals, callback-to-HandlerId migration
 outside this slice, a complete Window-frame product, frame-carrier census, scan elimination,
 ready-source indexing, and interaction snapshots remain U9 work.

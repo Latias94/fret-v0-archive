@@ -582,13 +582,19 @@ hook are deleted rather than allowing a partial product to masquerade as authori
 input. Ordinary UI currently uses explicit `FlatCompat`; U12/U18 own the complete Window-level
 producer and chunk-native performance closure.
 
-At this checkpoint the checker validates nine exact retained fields, binds ten retained owners to
-field-inventory digests, records seven exact temporary field debts plus six incomplete-owner
-coverage debts, and rejects drift across fourteen removed production identifiers while scanning 6,841
-Rust files. Normal mode accepts those thirteen explicitly named migration debts;
-`--require-zero-debt` rejects all thirteen. The sealed scene product and its nested `SceneChunk`
+At this checkpoint the checker validates eight exact retained fields, binds ten retained owners to
+field-inventory digests, records six exact temporary field debts plus six incomplete-owner coverage
+debts, and rejects drift across seventeen removed production identifiers while scanning 6,841 Rust
+files. Normal mode accepts those twelve explicitly named migration debts;
+`--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk`
 graph are registered owners, but the latter still has an explicit recursive-coverage debt. This is
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
+
+The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
+Element child vectors now die with the active frame path instead of crossing frames solely to reuse
+capacity. Retired diagnostics and parsers for that pool are not compatibility contracts. A future
+allocation optimization must be a classified epoch-local carrier whose lease reaches zero before
+patch authorization.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime

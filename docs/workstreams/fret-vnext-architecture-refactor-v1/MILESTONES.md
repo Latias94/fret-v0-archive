@@ -124,12 +124,18 @@ Canvas prepaint creates sealed entries directly. VirtualList uses a concrete fra
 production key/reset/removal coverage; docking, minimap, and ManagedSurface now use direct or
 specialized state.
 
-The retention gate binds ten retained owners, analyzes nine exact retained fields, scans 6,841 Rust
-files, and rejects resurrection of fourteen removed identifiers. Seven exact field debts plus six
-owner-coverage debts remain, so zero-debt mode intentionally rejects thirteen findings. The
-mechanism baseline protects 997 tests above its unchanged 995-test minimum and records contract
-digest `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` after the resource and
-production-lifecycle gates passed.
+Element child vectors are now ordinary frame-local values. The Window-owned
+`Vec<Vec<AnyElement>>` pool and its diagnostic/analysis surface are deleted, so an ephemeral
+authoring tree can no longer be retained merely to reuse allocation capacity. Historical perf
+captures remain evidence for the allocation tradeoff; a replacement optimization must be an
+epoch-bounded frame carrier with a safe-point proof.
+
+The retention gate binds ten retained owners, analyzes eight exact retained fields, scans 6,841
+Rust files, and rejects resurrection of seventeen removed identifiers. Six exact field debts plus
+six owner-coverage debts remain, so zero-debt mode intentionally rejects twelve findings. The
+mechanism baseline still protects 997 tests above its unchanged 995-test minimum and retains
+contract digest `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea`;
+the deleted implementation-only tests were outside the protected mechanism domains.
 
 This does not complete U9 or M2. The boundary scene product is local replay/diagnostic state, not a
 complete Window frame manifest; ordinary UI therefore remains explicitly on FlatCompat until

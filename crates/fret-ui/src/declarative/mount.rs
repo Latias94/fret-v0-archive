@@ -511,11 +511,6 @@ where
             let cutoff = frame_id.0.saturating_sub(lag);
 
             let window_state = runtime.for_window_mut(window);
-            ui.debug_set_element_children_vec_pool_stats(
-                window_state.element_children_vec_pool_reuses(),
-                window_state.element_children_vec_pool_misses(),
-                window_state.element_children_vec_pool_grow_events(),
-            );
             let root_id = crate::elements::global_root(window, root_name);
             let mut scroll_bindings: Vec<crate::declarative::frame::ScrollHandleBinding> =
                 Vec::new();
@@ -615,8 +610,6 @@ where
                 if inserted {
                     window_frame.revision = window_frame.revision.saturating_add(1);
                 }
-                window_state.restore_scratch_element_children_vec(children);
-
                 let retained_virtual_lists = window_state.take_retained_virtual_list_reconciles();
                 if !retained_virtual_lists.is_empty() {
                     reconcile_retained_virtual_list_hosts(
@@ -1053,11 +1046,6 @@ where
             let cutoff = frame_id.0.saturating_sub(lag);
 
             let window_state = runtime.for_window_mut(window);
-            ui.debug_set_element_children_vec_pool_stats(
-                window_state.element_children_vec_pool_reuses(),
-                window_state.element_children_vec_pool_misses(),
-                window_state.element_children_vec_pool_grow_events(),
-            );
             let root_id = crate::elements::global_root(window, root_name);
             let mut scroll_bindings: Vec<crate::declarative::frame::ScrollHandleBinding> =
                 Vec::new();
@@ -1145,7 +1133,6 @@ where
                     ));
                 }
                 ui.set_children(root_node, mounted_children);
-                window_state.restore_scratch_element_children_vec(children);
             });
 
             if ui.view_cache_enabled() {
@@ -1532,7 +1519,6 @@ pub(crate) fn mount_detached_root(
     }
     ui.set_children(root_node, mounted_children);
     sync_window_frame_children(window_frame, root_node, ui.children_ref(root_node));
-    window_state.restore_scratch_element_children_vec(children);
     apply_pending_invalidations(ui, &mut pending_invalidations);
     ui.restore_scratch_pending_invalidations(pending_invalidations);
     window_state.set_root_bounds(root_id, bounds);
@@ -1952,7 +1938,6 @@ fn mount_element(
             scroll_bindings,
             node,
         );
-        window_state.restore_scratch_element_children_vec(children);
         return node;
     }
 
@@ -2035,7 +2020,6 @@ fn mount_element(
         sync_window_frame_children(window_frame, node, ui.children_ref(node));
     }
 
-    window_state.restore_scratch_element_children_vec(children);
     node
 }
 
