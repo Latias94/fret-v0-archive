@@ -6,7 +6,6 @@ use fret_runtime::{Application, CommandId};
 
 use crate::Theme;
 use crate::layout_constraints::LayoutConstraints;
-use crate::layout_pass::LayoutPassKind;
 use crate::widget::{
     CommandAvailability, CommandAvailabilityCx, CommandCx, EventCx, Invalidation, LayoutCx,
     PaintCx, PrepaintCx,
@@ -137,20 +136,6 @@ impl<'a, 'b> ManagedSurfaceLayoutCx<'a, 'b> {
         self.hit_test_rects
     }
 
-    pub fn set_output<T: Any>(&mut self, value: T) {
-        if self.cx.pass_kind == LayoutPassKind::Final {
-            self.cx.tree.set_prepaint_output(self.cx.node, value);
-        }
-    }
-
-    pub fn output<T: Any>(&mut self) -> Option<&T> {
-        self.cx.tree.prepaint_output(self.cx.node)
-    }
-
-    pub fn output_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.cx.tree.prepaint_output_mut(self.cx.node)
-    }
-
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {
         self.cx.observe_global::<T>(invalidation);
     }
@@ -206,18 +191,6 @@ impl<'a, 'b> ManagedSurfacePrepaintCx<'a, 'b> {
 
     pub fn theme(&self) -> &Theme {
         self.cx.theme()
-    }
-
-    pub fn set_output<T: Any>(&mut self, value: T) {
-        self.cx.set_output(value);
-    }
-
-    pub fn output<T: Any>(&mut self) -> Option<&T> {
-        self.cx.output()
-    }
-
-    pub fn output_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.cx.output_mut()
     }
 
     pub fn invalidate_self(&mut self, invalidation: Invalidation) {
@@ -465,14 +438,6 @@ impl<'a, 'b> ManagedSurfacePaintCx<'a, 'b> {
 
     pub fn paint_child(&mut self, child: NodeId, bounds: Rect) {
         self.cx.paint(child, bounds);
-    }
-
-    pub fn output<T: Any>(&mut self) -> Option<&T> {
-        self.cx.prepaint_output()
-    }
-
-    pub fn output_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.cx.prepaint_output_mut()
     }
 
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {

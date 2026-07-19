@@ -507,32 +507,6 @@ struct RowRichPrefetchKey {
 
 #[cfg(feature = "syntax")]
 impl RowRichPrefetchKey {
-    fn new(
-        doc: DocId,
-        rev: fret_code_editor_buffer::Revision,
-        language: Arc<str>,
-        row: usize,
-        row_range: Range<usize>,
-        theme_revision: u64,
-        code_font_feature_policy_rev: u64,
-        line: Arc<str>,
-        syntax_spans: Arc<[SyntaxSpan]>,
-        row_spans: Arc<[fret_code_editor_view::DisplayRowSpan]>,
-    ) -> Self {
-        Self {
-            doc,
-            rev,
-            language,
-            row,
-            row_range,
-            theme_revision,
-            code_font_feature_policy_rev,
-            line,
-            syntax_spans,
-            row_spans,
-        }
-    }
-
     fn matches(&self, other: &Self) -> bool {
         self.doc == other.doc
             && self.rev == other.rev
@@ -682,6 +656,27 @@ impl RowSceneTextConstraintsKey {
 }
 
 #[cfg(feature = "syntax")]
+#[derive(Clone, Copy)]
+struct RowSceneReplayContext<'a> {
+    text_style: &'a TextStyle,
+    constraints: CanvasTextConstraints,
+    font_stack_key: fret_runtime::TextFontStackKey,
+    scale_factor: f32,
+    theme_revision: u64,
+    code_font_feature_policy_rev: u64,
+    fg: Color,
+}
+
+#[cfg(feature = "syntax")]
+struct RowSceneSyntaxReplayInput<'a> {
+    row_range: &'a Range<usize>,
+    line: &'a Arc<str>,
+    row_spans: &'a Arc<[fret_code_editor_view::DisplayRowSpan]>,
+    syntax_spans: &'a Arc<[SyntaxSpan]>,
+    context: RowSceneReplayContext<'a>,
+}
+
+#[cfg(feature = "syntax")]
 #[derive(Debug, Clone)]
 struct RowSceneSyntaxReplayKey {
     row_range: Range<usize>,
@@ -699,88 +694,62 @@ struct RowSceneSyntaxReplayKey {
 
 #[cfg(feature = "syntax")]
 impl RowSceneSyntaxReplayKey {
-    #[allow(clippy::too_many_arguments)]
     fn new(
         row_range: Range<usize>,
         line: Arc<str>,
         row_spans: Arc<[fret_code_editor_view::DisplayRowSpan]>,
         syntax_spans: Arc<[SyntaxSpan]>,
-        text_style: &TextStyle,
-        constraints: CanvasTextConstraints,
-        font_stack_key: fret_runtime::TextFontStackKey,
-        scale_factor: f32,
-        theme_revision: u64,
-        code_font_feature_policy_rev: u64,
-        fg: Color,
+        context: &RowSceneReplayContext<'_>,
     ) -> Self {
         Self {
             row_range,
             line,
             row_spans,
             syntax_spans,
-            text_style: RowSceneTextStyleKey::from_style(text_style),
-            constraints: RowSceneTextConstraintsKey::from_constraints(constraints),
-            font_stack_key: font_stack_key.0,
-            scale_bits: scale_factor.max(1.0).to_bits(),
-            theme_revision,
-            code_font_feature_policy_rev,
-            fg: fg.into(),
+            text_style: RowSceneTextStyleKey::from_style(context.text_style),
+            constraints: RowSceneTextConstraintsKey::from_constraints(context.constraints),
+            font_stack_key: context.font_stack_key.0,
+            scale_bits: context.scale_factor.max(1.0).to_bits(),
+            theme_revision: context.theme_revision,
+            code_font_feature_policy_rev: context.code_font_feature_policy_rev,
+            fg: context.fg.into(),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn matches_current(
-        &self,
-        row_range: &Range<usize>,
-        line: &Arc<str>,
-        row_spans: &Arc<[fret_code_editor_view::DisplayRowSpan]>,
-        syntax_spans: &Arc<[SyntaxSpan]>,
-        text_style: &TextStyle,
-        constraints: CanvasTextConstraints,
-        font_stack_key: fret_runtime::TextFontStackKey,
-        scale_factor: f32,
-        theme_revision: u64,
-        code_font_feature_policy_rev: u64,
-        fg: Color,
-    ) -> bool {
-        self.row_range == *row_range
-            && (Arc::ptr_eq(&self.line, line) || self.line.as_ref() == line.as_ref())
-            && (Arc::ptr_eq(&self.row_spans, row_spans)
-                || self.row_spans.as_ref() == row_spans.as_ref())
-            && (Arc::ptr_eq(&self.syntax_spans, syntax_spans)
-                || self.syntax_spans.as_ref() == syntax_spans.as_ref())
-            && self.text_style == RowSceneTextStyleKey::from_style(text_style)
-            && self.constraints == RowSceneTextConstraintsKey::from_constraints(constraints)
-            && self.font_stack_key == font_stack_key.0
-            && self.scale_bits == scale_factor.max(1.0).to_bits()
-            && self.theme_revision == theme_revision
-            && self.code_font_feature_policy_rev == code_font_feature_policy_rev
-            && self.fg == fg.into()
+    fn matches_current(&self, input: &RowSceneSyntaxReplayInput<'_>) -> bool {
+        self.row_range == *input.row_range
+            && (Arc::ptr_eq(&self.line, input.line) || self.line.as_ref() == input.line.as_ref())
+            && (Arc::ptr_eq(&self.row_spans, input.row_spans)
+                || self.row_spans.as_ref() == input.row_spans.as_ref())
+            && (Arc::ptr_eq(&self.syntax_spans, input.syntax_spans)
+                || self.syntax_spans.as_ref() == input.syntax_spans.as_ref())
+            && self.text_style == RowSceneTextStyleKey::from_style(input.context.text_style)
+            && self.constraints
+                == RowSceneTextConstraintsKey::from_constraints(input.context.constraints)
+            && self.font_stack_key == input.context.font_stack_key.0
+            && self.scale_bits == input.context.scale_factor.max(1.0).to_bits()
+            && self.theme_revision == input.context.theme_revision
+            && self.code_font_feature_policy_rev == input.context.code_font_feature_policy_rev
+            && self.fg == input.context.fg.into()
     }
 
     fn matches_cached_replay_context(
         &self,
         content: &RowContentSnapshot,
-        text_style: &TextStyle,
-        constraints: CanvasTextConstraints,
-        font_stack_key: fret_runtime::TextFontStackKey,
-        scale_factor: f32,
-        theme_revision: u64,
-        code_font_feature_policy_rev: u64,
-        fg: Color,
+        context: &RowSceneReplayContext<'_>,
     ) -> bool {
         self.row_range == content.range
             && (Arc::ptr_eq(&self.line, &content.text)
                 || self.line.as_ref() == content.text.as_ref())
             && (Arc::ptr_eq(&self.row_spans, &content.row_spans)
                 || self.row_spans.as_ref() == content.row_spans.as_ref())
-            && self.text_style == RowSceneTextStyleKey::from_style(text_style)
-            && self.constraints == RowSceneTextConstraintsKey::from_constraints(constraints)
-            && self.font_stack_key == font_stack_key.0
-            && self.scale_bits == scale_factor.max(1.0).to_bits()
-            && self.theme_revision == theme_revision
-            && self.code_font_feature_policy_rev == code_font_feature_policy_rev
-            && self.fg == fg.into()
+            && self.text_style == RowSceneTextStyleKey::from_style(context.text_style)
+            && self.constraints == RowSceneTextConstraintsKey::from_constraints(context.constraints)
+            && self.font_stack_key == context.font_stack_key.0
+            && self.scale_bits == context.scale_factor.max(1.0).to_bits()
+            && self.theme_revision == context.theme_revision
+            && self.code_font_feature_policy_rev == context.code_font_feature_policy_rev
+            && self.fg == context.fg.into()
     }
 }
 
@@ -1124,7 +1093,12 @@ impl CodeEditor {
                         theme_revision,
                         cx.scale_factor(),
                     );
-                    cx.set_scene_fragment_debug(plan);
+                    let product = plan.into_boundary_product();
+                    drop(st);
+                    match product {
+                        Ok(product) => cx.publish_scene_fragment_product(product),
+                        Err(_) => cx.clear_scene_fragment_product(),
+                    }
                 });
                 hook
             };

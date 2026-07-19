@@ -221,9 +221,9 @@ fn single_line_edit_preserves_unaffected_row_scene_cache_entries() {
                 "unaffected row scene chunk identity should stay stable"
             );
             assert_eq!(
-                entry.retained.hosted_resources.text_blob_ids(),
+                entry.retained.chunk.closure().resources().text_blobs(),
                 seeded.hosted_text_blobs.as_slice(),
-                "unaffected row scene hosted resources should stay stable"
+                "unaffected row scene resource closure should stay stable"
             );
             #[cfg(feature = "syntax")]
             assert!(entry.syntax_replay_key.is_none());
@@ -370,7 +370,6 @@ fn test_retained_row_scene_fragment(row: usize) -> Arc<RowSceneRetainedFragment>
         },
         is_rich: false,
         chunk: fret_core::SceneChunk::default(),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
     })
 }
 
@@ -418,7 +417,6 @@ fn seed_plain_row_scene_cache_entry(
         outline: None,
         shadow: None,
     }]));
-    let hosted_resources = fret_ui::canvas::CanvasHostedResources::from_scene_ops(chunk.ops());
     let content = Arc::new(RowContentSnapshot {
         text: Arc::clone(&text),
         range: range.clone(),
@@ -442,10 +440,9 @@ fn seed_plain_row_scene_cache_entry(
         },
         is_rich: false,
         chunk,
-        hosted_resources,
     });
     let chunk_fingerprint = retained.chunk.fingerprint();
-    let hosted_text_blobs = retained.hosted_resources.text_blob_ids().to_vec();
+    let hosted_text_blobs = retained.chunk.closure().resources().text_blobs().to_vec();
     st.row_scene_cache.insert(
         row,
         (
@@ -516,7 +513,6 @@ fn retained_row_scene_origin_preserves_bounds_offset() {
         },
         is_rich: false,
         chunk: fret_core::SceneChunk::default(),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
     };
 
     let next = retained.origin_for_local_bounds(Rect::new(
@@ -528,69 +524,18 @@ fn retained_row_scene_origin_preserves_bounds_offset() {
 }
 
 #[test]
-fn row_scene_replay_plan_rejects_stale_frame_and_skipped_rows() {
-    let entry0 = RowSceneReplayPlanEntry {
-        row: 0,
-        retained: test_retained_row_scene_fragment(0),
-        local_bounds: Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(80.0), Px(16.0))),
-    };
-    let entry2 = RowSceneReplayPlanEntry {
-        row: 2,
-        retained: test_retained_row_scene_fragment(2),
-        local_bounds: Rect::new(Point::new(Px(0.0), Px(32.0)), Size::new(Px(80.0), Px(16.0))),
-    };
-
-    let mut stale = RowSceneReplayPlan {
-        frame_seq: 7,
-        entries: std::collections::VecDeque::from([entry0.clone()]),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
-        hosted_resources_touched: false,
-    };
-    let (entry, rejected, reason) = paint::take_row_scene_replay_plan_entry(Some(&mut stale), 8, 0);
-    assert!(entry.is_none());
-    assert_eq!(rejected, 1);
-    assert_eq!(reason, Some("frame_seq_mismatch"));
-    assert!(stale.entries.is_empty());
-
-    let mut advanced = RowSceneReplayPlan {
-        frame_seq: 9,
-        entries: std::collections::VecDeque::from([entry0, entry2]),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
-        hosted_resources_touched: false,
-    };
-    let (entry, rejected, reason) =
-        paint::take_row_scene_replay_plan_entry(Some(&mut advanced), 9, 1);
-    assert!(entry.is_none());
-    assert_eq!(rejected, 1);
-    assert_eq!(reason, Some("row_advanced_past_entry"));
-
-    let (entry, rejected, reason) =
-        paint::take_row_scene_replay_plan_entry(Some(&mut advanced), 9, 2);
-    assert_eq!(entry.as_ref().map(|entry| entry.row), Some(2));
-    assert_eq!(rejected, 0);
-    assert_eq!(reason, None);
-}
-
-#[test]
-fn row_scene_replay_plan_reports_scene_chunk_debug_metadata() {
-    use fret_ui::tree::BoundarySceneFragmentDebug;
-
+fn row_scene_replay_plan_lowers_to_indexed_code_free_product() {
     let empty = RowSceneReplayPlan {
-        frame_seq: 9,
         entries: std::collections::VecDeque::from([RowSceneReplayPlanEntry {
             row: 0,
             retained: test_retained_row_scene_fragment(0),
             local_bounds: Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(80.0), Px(16.0))),
         }]),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
-        hosted_resources_touched: false,
     };
-    assert_eq!(empty.boundary_scene_fragment_entry_count(), 1);
-    assert_eq!(empty.boundary_scene_fragment_chunk_count(), 0);
-    assert_eq!(empty.boundary_scene_fragment_fingerprint(), 0);
-    let mut empty_manifest = fret_ui::tree::BoundarySceneChunkManifest::default();
-    empty.append_boundary_scene_fragment_chunks(&mut empty_manifest);
-    assert!(empty_manifest.is_empty());
+    let empty = empty.into_boundary_product().expect("unique row ID");
+    assert_eq!(empty.planned_entry_count(), 1);
+    assert_eq!(empty.chunk_count(), 0);
+    assert!(empty.entry(row_scene_fragment_id(0)).is_none());
 
     let retained_bounds = Rect::new(Point::new(Px(0.0), Px(16.0)), Size::new(Px(80.0), Px(16.0)));
     let replay_bounds = Rect::new(Point::new(Px(4.0), Px(32.0)), Size::new(Px(80.0), Px(16.0)));
@@ -614,37 +559,33 @@ fn row_scene_replay_plan_reports_scene_chunk_debug_metadata() {
     retained.local_bounds = retained_bounds;
     retained.origin = Point::new(Px(10.0), Px(20.0));
     let plan = RowSceneReplayPlan {
-        frame_seq: 9,
         entries: std::collections::VecDeque::from([RowSceneReplayPlanEntry {
             row: 1,
             retained: Arc::new(retained),
             local_bounds: replay_bounds,
         }]),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
-        hosted_resources_touched: false,
     };
+    let product = plan.into_boundary_product().expect("unique row ID");
 
-    assert_eq!(plan.boundary_scene_fragment_entry_count(), 1);
-    assert_eq!(plan.boundary_scene_fragment_chunk_count(), 1);
-    assert_ne!(plan.boundary_scene_fragment_fingerprint(), 0);
+    assert_eq!(product.planned_entry_count(), 1);
+    assert_eq!(product.chunk_count(), 1);
+    assert_ne!(product.fingerprint(), 0);
     assert_ne!(
-        plan.boundary_scene_fragment_fingerprint(),
+        product.fingerprint(),
         chunk_fingerprint,
-        "row-scene diagnostics include row identity, not only chunk bytes"
+        "the product fingerprint includes stable fragment identity and placement"
     );
-    let mut manifest = fret_ui::tree::BoundarySceneChunkManifest::default();
-    plan.append_boundary_scene_fragment_chunks(&mut manifest);
-    assert_eq!(manifest.len(), 1);
-    assert_ne!(manifest.chunks()[0].fingerprint(), chunk_fingerprint);
-    assert_eq!(manifest.chunks()[0].local_bounds(), replay_bounds);
+    let entry = product
+        .entry(row_scene_fragment_id(1))
+        .expect("row fragment should be directly indexed");
+    assert_eq!(entry.local_bounds(), replay_bounds);
+    assert_eq!(entry.scene_origin(), Point::new(Px(14.0), Px(36.0)));
+    assert_eq!(entry.chunk().fingerprint(), chunk_fingerprint);
+    assert_ne!(entry.fingerprint(), chunk_fingerprint);
     assert_eq!(
-        manifest.chunks()[0].scene_origin(),
-        Point::new(Px(14.0), Px(36.0))
-    );
-    assert_eq!(
-        manifest.chunks()[0].fingerprint(),
+        entry.fingerprint(),
         fret_core::SceneChunkManifestEntry::new(
-            manifest.chunks()[0].chunk().clone(),
+            entry.chunk().clone(),
             replay_bounds,
             Point::new(Px(14.0), Px(36.0)),
         )
@@ -654,7 +595,7 @@ fn row_scene_replay_plan_reports_scene_chunk_debug_metadata() {
 
 #[cfg(feature = "syntax-rust")]
 #[test]
-fn prepaint_row_scene_replay_plan_aggregates_hosted_resources_once() {
+fn prepaint_row_scene_product_owns_resources_per_indexed_fragment() {
     let handle = CodeEditorHandle::new("row0\nrow1\n");
     let mut st = handle.state.borrow_mut();
     st.paint_perf_enabled = true;
@@ -720,7 +661,6 @@ fn prepaint_row_scene_replay_plan_aggregates_hosted_resources_once() {
             outline: None,
             shadow: None,
         }]));
-        let hosted_resources = fret_ui::canvas::CanvasHostedResources::from_scene_ops(chunk.ops());
         st.row_scene_cache.insert(
             row,
             (
@@ -742,7 +682,6 @@ fn prepaint_row_scene_replay_plan_aggregates_hosted_resources_once() {
                         },
                         is_rich: false,
                         chunk,
-                        hosted_resources,
                     }),
                     syntax_replay_key: None,
                 },
@@ -752,7 +691,7 @@ fn prepaint_row_scene_replay_plan_aggregates_hosted_resources_once() {
     }
 
     st.begin_paint_frame(frame);
-    let mut plan = paint::prepaint_row_scene_replay_plan_for_frame(
+    let plan = paint::prepaint_row_scene_replay_plan_for_frame(
         &mut st,
         frame,
         content_bounds,
@@ -765,29 +704,198 @@ fn prepaint_row_scene_replay_plan_aggregates_hosted_resources_once() {
     );
 
     assert_eq!(plan.entries.len(), 2);
+    let product = plan.into_boundary_product().expect("unique row IDs");
+    assert_eq!(product.planned_entry_count(), 2);
+    assert_eq!(product.chunk_count(), 2);
     assert_eq!(
-        plan.hosted_resources.text_blob_ids(),
-        &[test_text_blob_id(1), test_text_blob_id(2)],
-        "planned replay should aggregate retained row text blobs once per plan"
+        product
+            .entry(row_scene_fragment_id(1))
+            .expect("row 1 fragment")
+            .chunk()
+            .closure()
+            .resources()
+            .text_blobs(),
+        &[test_text_blob_id(2)],
+        "each fragment carries only the resources needed by its own chunk"
     );
-
-    let (_entry0, _rejected0, _reason0) =
-        paint::take_row_scene_replay_plan_entry(Some(&mut plan), st.paint_perf_frame.frame_seq, 0);
-    let first_resources = paint::take_row_scene_replay_plan_hosted_resources_once(Some(&mut plan));
     assert_eq!(
-        first_resources
-            .as_ref()
-            .map(|resources| resources.text_blob_ids()),
-        Some(&[test_text_blob_id(1), test_text_blob_id(2)][..]),
-        "the first actual planned replay should carry the aggregate hosted resources"
+        product
+            .entry(row_scene_fragment_id(0))
+            .expect("row 0 fragment")
+            .chunk()
+            .closure()
+            .resources()
+            .text_blobs(),
+        &[test_text_blob_id(1)],
+        "stable IDs support out-of-order direct lookup without consuming a queue"
     );
+}
 
-    let (_entry1, _rejected1, _reason1) =
-        paint::take_row_scene_replay_plan_entry(Some(&mut plan), st.paint_perf_frame.frame_seq, 1);
-    let second_resources = paint::take_row_scene_replay_plan_hosted_resources_once(Some(&mut plan));
+#[cfg(feature = "syntax-rust")]
+#[test]
+fn released_canvas_resources_reject_row_scene_replay_and_rebuild_once() {
+    let text = "fn main() {\n    let value = 1;\n}\n".repeat(64);
+    let handle = CodeEditorHandle::new(text.clone());
+    handle.set_language(Some(Arc::<str>::from("rust")));
+    handle.set_caret(text.len());
+    handle.state.borrow_mut().paint_perf_enabled = true;
+
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
+    ui.set_debug_enabled(true);
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    let bounds = editor_ui_bounds();
+    let mut services = FakeServices::tracking_text_resources();
+
+    app.set_tick_id(TickId(1));
+    app.set_frame_id(FrameId(1));
+    let (_seed_scene, root) = render_code_editor_frame_with_root(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        handle.clone(),
+        bounds,
+    );
+    let (tracked_row, stale_retained, stale_blob) = {
+        let st = handle.state.borrow();
+        st.row_scene_cache
+            .iter()
+            .filter_map(|(row, (entry, _))| {
+                entry
+                    .retained
+                    .chunk
+                    .closure()
+                    .resources()
+                    .text_blobs()
+                    .first()
+                    .copied()
+                    .map(|blob| (*row, Arc::clone(&entry.retained), blob))
+            })
+            .min_by_key(|(row, _, _)| *row)
+            .expect("first frame should retain a row scene with hosted text")
+    };
+
+    ui.cleanup_subtree(&mut services, root);
     assert!(
-        second_resources.is_none(),
-        "later plan entries should not touch plan resources again"
+        services.text_blob_was_released(stale_blob),
+        "cleaning the mounted canvas must release the row scene's hosted text"
+    );
+
+    let evictions_before_fallback = handle.cache_stats().row_scene_evictions;
+    app.set_tick_id(TickId(2));
+    app.set_frame_id(FrameId(2));
+    let fallback_scene = render_code_editor_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        handle.clone(),
+        bounds,
+    );
+    let (rebuilt_retained, rebuilt_blob) = {
+        let st = handle.state.borrow();
+        let (entry, _) = st
+            .row_scene_cache
+            .get(&tracked_row)
+            .expect("direct paint fallback should rebuild the rejected row cache entry");
+        let blob = entry
+            .retained
+            .chunk
+            .closure()
+            .resources()
+            .text_blobs()
+            .first()
+            .copied()
+            .expect("rebuilt row scene should own fresh hosted text");
+        (Arc::clone(&entry.retained), blob)
+    };
+    assert!(
+        !Arc::ptr_eq(&stale_retained, &rebuilt_retained),
+        "resource loss must evict the stale row scene before direct paint rebuilds it"
+    );
+    assert_ne!(
+        rebuilt_blob, stale_blob,
+        "fallback must not retain the released text blob ID"
+    );
+    assert!(
+        !fallback_scene
+            .ops()
+            .iter()
+            .any(|op| matches!(op, SceneOp::Text { text, .. } if *text == stale_blob)),
+        "the released resource must never be replayed into the fallback frame"
+    );
+    assert!(
+        fallback_scene
+            .ops()
+            .iter()
+            .any(|op| matches!(op, SceneOp::Text { text, .. } if *text == rebuilt_blob)),
+        "direct paint fallback should emit the freshly prepared row text"
+    );
+    assert!(
+        handle.cache_stats().row_scene_evictions > evictions_before_fallback,
+        "resource-incomplete replay should be accounted as a precise row cache eviction"
+    );
+    assert!(
+        ui.debug_boundary_stats().iter().any(|boundary| {
+            boundary.scene_fragment_rejected_entries > 0
+                && boundary.scene_fragment_reject_reason == Some("source_unavailable")
+        }),
+        "the sealed boundary should record a fail-closed source-unavailable rejection"
+    );
+
+    let evictions_after_fallback = handle.cache_stats().row_scene_evictions;
+    app.set_tick_id(TickId(3));
+    app.set_frame_id(FrameId(3));
+    let replay_scene = render_code_editor_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        handle.clone(),
+        bounds,
+    );
+    let blob_after_replay = {
+        let st = handle.state.borrow();
+        st.row_scene_cache
+            .get(&tracked_row)
+            .expect("rebuilt row scene should remain reusable")
+            .0
+            .retained
+            .chunk
+            .closure()
+            .resources()
+            .text_blobs()
+            .first()
+            .copied()
+            .expect("rebuilt row scene should retain its hosted text")
+    };
+    assert_eq!(
+        blob_after_replay, rebuilt_blob,
+        "the stable frame should keep using the rebuilt hosted resource"
+    );
+    assert_eq!(
+        handle.cache_stats().row_scene_evictions,
+        evictions_after_fallback,
+        "a live rebuilt resource closure must not be evicted again; stats={:?}, boundaries={:?}",
+        handle.cache_stats(),
+        ui.debug_boundary_stats()
+    );
+    assert!(
+        replay_scene
+            .ops()
+            .iter()
+            .any(|op| matches!(op, SceneOp::Text { text, .. } if *text == rebuilt_blob)),
+        "the next frame should replay the rebuilt hosted resource"
+    );
+    assert!(
+        handle
+            .paint_perf_frame()
+            .expect("paint perf should remain enabled")
+            .rows_scene_replayed
+            > 0,
+        "the stable frame after fallback should return to row-scene replay"
     );
 }
 
@@ -944,9 +1052,9 @@ fn prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint() {
         perf.rows_scene_prepaint_planned > 0,
         "expected prepaint to create row scene replay plans"
     );
-    assert_eq!(
-        perf.rows_scene_prepaint_plan_used, perf.rows_scene_prepaint_planned,
-        "paint should consume the prepaint replay plan for each planned row"
+    assert!(
+        perf.rows_scene_prepaint_plan_used >= perf.rows_scene_prepaint_planned,
+        "paint should replay every published row fragment at least once"
     );
     assert!(
         perf.ns_row_scene_replay_setup > 0,
@@ -1109,9 +1217,6 @@ fn prepaint_row_scene_replay_plan_reuses_stable_window_plan() {
                             preedit: None,
                         },
                         is_rich: false,
-                        hosted_resources: fret_ui::canvas::CanvasHostedResources::from_scene_ops(
-                            chunk.ops(),
-                        ),
                         chunk,
                     }),
                     syntax_replay_key: None,
@@ -1301,9 +1406,9 @@ fn planned_replay_rows_with_selection_still_paint_overlay() {
         perf.rows_scene_prepaint_planned > 0,
         "expected prepaint to plan cached row scene entries"
     );
-    assert_eq!(
-        perf.rows_scene_prepaint_plan_used, perf.rows_scene_prepaint_planned,
-        "paint should consume each planned row scene entry"
+    assert!(
+        perf.rows_scene_prepaint_plan_used >= perf.rows_scene_prepaint_planned,
+        "paint should replay every published row fragment at least once"
     );
     assert!(
         perf.quads_selection > 0,
@@ -1374,9 +1479,9 @@ fn prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows() {
         perf.rows_scene_prepaint_planned > 0,
         "non-preedit rows should still use the prepaint replay plan"
     );
-    assert_eq!(
-        perf.rows_scene_prepaint_plan_used, perf.rows_scene_prepaint_planned,
-        "paint should consume each planned non-preedit row"
+    assert!(
+        perf.rows_scene_prepaint_plan_used >= perf.rows_scene_prepaint_planned,
+        "paint should replay every published non-preedit row fragment at least once"
     );
     assert!(
         after
@@ -1487,9 +1592,6 @@ fn prepaint_row_scene_replay_plan_reuses_cached_non_preedit_rows_during_preedit(
                             preedit: None,
                         },
                         is_rich: false,
-                        hosted_resources: fret_ui::canvas::CanvasHostedResources::from_scene_ops(
-                            chunk.ops(),
-                        ),
                         chunk,
                     }),
                     syntax_replay_key: None,
@@ -1663,18 +1765,21 @@ fn prepaint_row_scene_replay_plan_uses_cached_syntax_replay_context() {
         ),
         st.font_stack_key,
     );
+    let replay_context = RowSceneReplayContext {
+        text_style: &text_style,
+        constraints,
+        font_stack_key: st.font_stack_key,
+        scale_factor,
+        theme_revision,
+        code_font_feature_policy_rev: st.code_font_feature_policy_rev,
+        fg,
+    };
     let syntax_replay_key = RowSceneSyntaxReplayKey::new(
         row_range.clone(),
         Arc::clone(&line),
         Arc::clone(&row_spans),
         Arc::clone(&syntax_spans),
-        &text_style,
-        constraints,
-        st.font_stack_key,
-        scale_factor,
-        theme_revision,
-        st.code_font_feature_policy_rev,
-        fg,
+        &replay_context,
     );
     let row_scene_key = RowSceneKey::syntax(row_geom_key.clone(), fg, theme_revision);
     let geom = RowGeom {
@@ -1695,7 +1800,6 @@ fn prepaint_row_scene_replay_plan_uses_cached_syntax_replay_context() {
         border_paint: fret_core::Paint::TRANSPARENT.into(),
         corner_radii: Corners::all(Px(0.0)),
     }]));
-    let hosted_resources = fret_ui::canvas::CanvasHostedResources::from_scene_ops(chunk.ops());
     st.row_scene_cache.insert(
         0,
         (
@@ -1708,7 +1812,6 @@ fn prepaint_row_scene_replay_plan_uses_cached_syntax_replay_context() {
                     geom,
                     is_rich: true,
                     chunk,
-                    hosted_resources,
                 }),
                 syntax_replay_key: Some(syntax_replay_key),
             },
@@ -1842,7 +1945,6 @@ fn prepaint_row_scene_replay_plan_rejects_plain_rows_when_fg_changes() {
                     },
                     is_rich: false,
                     chunk: fret_core::SceneChunk::default(),
-                    hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
                 }),
                 syntax_replay_key: None,
             },
@@ -1950,9 +2052,9 @@ fn prepaint_row_scene_replay_plan_handles_plain_cached_rows() {
         perf.rows_scene_prepaint_planned > 0,
         "expected prepaint to plan cached plain row scene entries"
     );
-    assert_eq!(
-        perf.rows_scene_prepaint_plan_used, perf.rows_scene_prepaint_planned,
-        "paint should consume each planned plain row scene entry"
+    assert!(
+        perf.rows_scene_prepaint_plan_used >= perf.rows_scene_prepaint_planned,
+        "paint should replay every published plain row fragment at least once"
     );
     assert_eq!(
         row_text_delta, 0,

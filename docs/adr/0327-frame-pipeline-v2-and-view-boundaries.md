@@ -3,15 +3,18 @@
 <!-- fret-adr-metadata
 {
   "schema_version": 1,
+  "alignment": "partially-aligned",
   "amended_by": [
     "0336"
   ]
 }
 -->
 
-vNext amendment note (2026-07-12): ADR 0336 preserves named frame phases and boundary products but
-requires every retained product to be code-free and keeps Boundary identity distinct from Entity
-identity. This vNext amendment is not implemented yet.
+vNext amendment note (2026-07-12, implementation updated 2026-07-19): ADR 0336 preserves named
+frame phases and boundary products but requires every retained product to be code-free and keeps
+Boundary identity distinct from Entity identity. U9 has removed the generic `Any`/`TypeId`
+boundary-output carrier and installed the first sealed scene product, but the retained product
+graph is not yet exhaustively code-free.
 
 Advanced-carrier follow-on (2026-07-15): ADR 0342 makes advanced Element layout/prepaint state
 associated and frame-local, replaces erased retained outputs with sealed kernel product variants,
@@ -26,12 +29,22 @@ dispatch, and cache product a facet of one `WindowPublicationId`. No phase or bo
 independent current truth. Entity state identity, View placement identity, boundary identity, and
 retained node identity remain distinct.
 
+Boundary-product authority amendment (2026-07-19): a `BoundarySceneFragmentProduct` proves only
+boundary-local replay closure. It cannot prove that its chunks cover every ordered contribution to
+one Window frame, so it is never an authoritative renderer input. The former
+`UiTree`/`UiFrameCx` scene-manifest projection and bootstrap UI manifest hook are deleted. Ordinary
+UI rendering therefore remains on explicit `FlatCompat` until U12/U18 provide a complete
+Window-level render product. This preserves pixel semantics while deferring chunk-native
+performance closure; a partial boundary product must never be promoted to complete-frame truth.
+
 In particular, historical node/boundary "observation" below describes layout/paint mechanism
 subscribers only. Entity and Resource render dependencies belong exclusively to a
 `RenderConsumerId` attempt. `EntityId`, `RenderConsumerId`, `ViewId`, `BoundaryId`, and `NodeId` are
 not interchangeable, and storage ownership never grants a product an independent publication head.
 
-Status: Accepted (contract freeze; implementation aligned with known follow-ons)
+Status: Accepted (contract freeze)
+
+Alignment: Partially aligned
 
 Acceptance note (2026-05-14): this ADR is accepted as the target contract for the Frame Pipeline v2
 global refactor after the code-editor vertical slice proved the direction with boundary-owned
@@ -304,16 +317,26 @@ Paint should consume prepaint state and emit or replay scene fragments. It shoul
 model reads, window derivation, or expensive geometry scans except through explicitly documented
 escape hatches.
 
-### 5. Paint replay uses explicit scene fragments
+### 5. Paint replay uses explicit sealed scene products
 
-Paint caching should converge on boundary-owned `SceneFragment` reuse:
+Paint caching should converge on boundary-owned, code-free scene-product reuse:
 
-- a fragment records scene ops plus required side indexes such as text blobs and resources,
+- a product records scene chunks plus their precomputed resource closure and a stable lookup index,
 - replay can translate or transform the fragment when the boundary dependency keys allow it,
 - debug diagnostics report why a fragment was replayed or rejected,
 - and renderer prepare/encode counters remain separate from runtime paint counters.
 
-This preserves Fret's `Scene` contract while making paint reuse a first-class boundary outcome.
+The first U9 implementation is `BoundarySceneFragmentProduct`. Its constructor rejects duplicate
+fragment IDs, empty chunks, and a planned-entry count smaller than the chunk count, and it builds
+the ID index once before paint. Code Editor lowers its frame-local `RowSceneReplayPlan` into this
+product during prepaint; paint resolves rows by ID and touches resources through the selected
+`SceneChunk`'s own closure. `VirtualListPrepaintWindowOutput` remains a dedicated concrete slot
+rather than a generic product bag. A producer clears the retained slot explicitly when replacement
+construction fails, so a same-key frame cannot silently reuse the old product.
+
+This preserves Fret's `Scene` contract while making local paint reuse a first-class boundary
+outcome. It does not make a boundary product a complete Window render product: ordinary UI remains
+on explicit `FlatCompat` until a Window-level producer can prove ordered full-frame coverage.
 
 ### 6. The migration is allowed to delete old internal paths
 

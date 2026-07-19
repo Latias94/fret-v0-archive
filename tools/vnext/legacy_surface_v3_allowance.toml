@@ -46943,7 +46943,7 @@ root = "docs"
 path = "docs/adr/IMPLEMENTATION_ALIGNMENT.md"
 rule = "compat.fret-bootstrap"
 baseline = 72
-allowance = 72
+allowance = 71
 baseline_fingerprints = [
   "016c56c4a734177c4adeb7caa5d0a9410112d43b7c5a84898a7fdb22a0155f80",
   "06850dc0641fd2241a94df7217b3bddcf380760bcc942bc78efb7577987898cf",
@@ -47030,7 +47030,6 @@ allowance_fingerprints = [
   "27c6a35ea320bd6c5b473d7fae4e2fb855c4aea96d3eec91a786fb763cf2d624",
   "2c2857dda1bc2c567deded2b213eea2a6c1faabd03d7680c3706b85505d55962",
   "319101e82a5ca2d2bc0d6482a8408f5a89f5e0f6ce8a7978e0a47be1982b8b7b",
-  "31a65ddc8c047341767c9c089210a0ce7cf126f873aa407c75f826cec7bab7ee",
   "3a2915b82fc125aa2803e4931e2e4015d9d003e0854f6dadb056ffd5f94f5a4b",
   "4573f770a273213a1f9e1c03091de25f7d0ac92b12bba7303c4f7bad6285ff0d",
   "4780e556294febabf6db9c4f04c694fd96870775f4d9b5f48fb1e2cf98fa89b4",
@@ -58572,15 +58571,13 @@ root = "docs"
 path = "docs/runtime-contract-matrix.md"
 rule = "compat.fret-launch"
 baseline = 3
-allowance = 3
+allowance = 1
 baseline_fingerprints = [
   "6d0ce9789096122318b720ac54ab3fc4604a5a88c530158104f19fbbbea8e0e0",
   "bbc7c539f5a8083df855d9b82a6b988026e331f7a93dd666dff372efbdfb6e11",
   "ceb0f3aa3aa8fcb529e1d2af233778affc5912d850f7cde22ece5fd9b510e2e7",
 ]
 allowance_fingerprints = [
-  "6d0ce9789096122318b720ac54ab3fc4604a5a88c530158104f19fbbbea8e0e0",
-  "bbc7c539f5a8083df855d9b82a6b988026e331f7a93dd666dff372efbdfb6e11",
   "ceb0f3aa3aa8fcb529e1d2af233778affc5912d850f7cde22ece5fd9b510e2e7",
 ]
 
@@ -59065,15 +59062,13 @@ root = "docs"
 path = "docs/ui-closure-map.md"
 rule = "compat.fret-launch"
 baseline = 3
-allowance = 3
+allowance = 1
 baseline_fingerprints = [
   "800cb7f1f6ccbfc628d70f8e744bf3ff7200db6de36a28572155d67519286b03",
   "b044660b652206385c4f7aa1377f200c5e1497811457460e1031e2d0509a4895",
   "fa3e1906666196ebc85eef13f7eb510bed128bc0c6fc956eeb9b3fc8bb3815ed",
 ]
 allowance_fingerprints = [
-  "800cb7f1f6ccbfc628d70f8e744bf3ff7200db6de36a28572155d67519286b03",
-  "b044660b652206385c4f7aa1377f200c5e1497811457460e1031e2d0509a4895",
   "fa3e1906666196ebc85eef13f7eb510bed128bc0c6fc956eeb9b3fc8bb3815ed",
 ]
 
@@ -63833,12 +63828,11 @@ root = "docs"
 path = "docs/workstreams/code-editor-row-fragment-replay-contract-v1/WORKSTREAM.json"
 rule = "compat.fret-ui-kit"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "a14738c5db40d6d59db193a0bd6997c21692258e84490e98e0578b11e4289f41",
 ]
 allowance_fingerprints = [
-  "a14738c5db40d6d59db193a0bd6997c21692258e84490e98e0578b11e4289f41",
 ]
 
 [[allowances]]
@@ -109543,7 +109537,7 @@ root = "ecosystem/fret-bootstrap"
 path = "ecosystem/fret-bootstrap/src/ui_app_driver.rs"
 rule = "host.ui-app-driver"
 baseline = 25
-allowance = 25
+allowance = 24
 baseline_fingerprints = [
   "08f6b8a7dfb2349e2529ab2abade9c4093495be58969b40165fbc60d87998f83",
   "10f0ce083a429ae9b21634a30b18b2965bc0acf292f96d5492d7a18616994a8d",
@@ -109572,7 +109566,6 @@ baseline_fingerprints = [
   "f15e20def846bb58fd3be780e0269feb872a8e3f430f114ae5882744c489dd4b",
 ]
 allowance_fingerprints = [
-  "08f6b8a7dfb2349e2529ab2abade9c4093495be58969b40165fbc60d87998f83",
   "10f0ce083a429ae9b21634a30b18b2965bc0acf292f96d5492d7a18616994a8d",
   "10f146436d373f6f12a1934f1afb6caf36c5ca669b97b397c4d50d78f189dd25",
   "1702310db27064ee985c8828aecee89ed18f71065ea6c163b8d9a13d921fde19",

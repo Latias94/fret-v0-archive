@@ -47,6 +47,7 @@ fn managed_surface_places_declarative_child_roots_from_host_layout() {
         "managed-surface-layout-proof",
         move |cx| {
             let proof_for_layout = proof_for_render.clone();
+            let proof_for_paint = proof_for_render.clone();
             vec![cx.managed_surface(
                 crate::element::ManagedSurfaceProps::default(),
                 move |cx| {
@@ -60,13 +61,11 @@ fn managed_surface_places_declarative_child_roots_from_host_layout() {
                 },
                 move |cx| {
                     let children = cx.children().to_vec();
-                    if let Some(frame) = cx.output::<ManagedSurfaceProofFrame>().cloned() {
-                        if let Some(&right) = children.get(1) {
-                            cx.paint_child(right, frame.right);
-                        }
-                        if let Some(&left) = children.first() {
-                            cx.paint_child(left, frame.left);
-                        }
+                    if let Some(&right) = children.get(1) {
+                        cx.paint_child(right, proof_for_paint.right);
+                    }
+                    if let Some(&left) = children.first() {
+                        cx.paint_child(left, proof_for_paint.left);
                     }
                 },
                 |cx| {
@@ -512,10 +511,10 @@ fn managed_surface_paints_child_roots_in_host_selected_order_and_rects() {
         "managed-surface-paint-proof",
         move |cx| {
             let proof_for_layout = proof_for_render.clone();
+            let proof_for_paint = proof_for_render.clone();
             vec![cx.managed_surface(
                 crate::element::ManagedSurfaceProps::default(),
                 move |cx| {
-                    cx.set_output(proof_for_layout.clone());
                     let children = cx.children().to_vec();
                     if let Some(&left) = children.first() {
                         let _ = cx.layout_child_root(left, proof_for_layout.left);
@@ -526,15 +525,11 @@ fn managed_surface_paints_child_roots_in_host_selected_order_and_rects() {
                 },
                 move |cx| {
                     let children = cx.children().to_vec();
-                    let frame = cx
-                        .output::<ManagedSurfaceProofFrame>()
-                        .cloned()
-                        .expect("managed surface frame output");
                     if let Some(&right) = children.get(1) {
-                        cx.paint_child(right, frame.right);
+                        cx.paint_child(right, proof_for_paint.right);
                     }
                     if let Some(&left) = children.first() {
-                        cx.paint_child(left, frame.left);
+                        cx.paint_child(left, proof_for_paint.left);
                     }
                 },
                 |cx| {
@@ -634,20 +629,15 @@ fn managed_surface_prepaint_hook_runs_when_enabled() {
                 },
                 {
                     let prepaint_count_for_hook = Arc::clone(&prepaint_count_for_hook);
-                    move |cx| {
+                    move |_cx| {
                         prepaint_count_for_hook.fetch_add(1, Ordering::Relaxed);
-                        cx.set_output(ManagedSurfaceProofFrame {
-                            left: cx.bounds(),
-                            right: cx.bounds(),
-                        });
                     }
                 },
                 move |cx| {
                     let children = cx.children().to_vec();
-                    if let Some(frame) = cx.output::<ManagedSurfaceProofFrame>().cloned() {
-                        for child in children {
-                            cx.paint_child(child, frame.left);
-                        }
+                    let bounds = cx.bounds();
+                    for child in children {
+                        cx.paint_child(child, bounds);
                     }
                 },
                 |cx| vec![cx.text("child")],

@@ -23,9 +23,9 @@ design-system policy belongs in recipe crates such as `fret-ui-shadcn`.
 
 ADRs 0334-0344 define the accepted target. Their alignment advances independently from current
 code evidence; most of the authoring, retention, and host target remains incomplete. Current code
-paths in this matrix describe characterization or explicitly named U7 migration evidence that U9
-and U18 must preserve or deliberately close; they are not evidence that the complete vNext public
-surface exists.
+paths in this matrix describe characterization or explicitly named U8/U9 migration evidence that
+later units must preserve or deliberately close; they are not evidence that the complete vNext
+public surface exists.
 
 For a closure-oriented, module-by-module index (contracts → code → tests → demos), see:
 
@@ -70,7 +70,8 @@ Public identity and internal mechanism identity are separate:
   focus trap/restore policy, dismissal reason mapping, hover-intent policy, and recipe chrome
   defaults.
 
-Current U8 partial evidence fixes the authoring/publication direction without claiming U9 closure:
+Current U8/U9 partial evidence fixes the authoring/publication and first retained-product direction
+without claiming U9 closure:
 
 - `fret-ui` depends on the concrete portable `fret_runtime::Application`; `UiTree`,
   `ElementContext`, and the concrete action context family no longer propagate an application-host
@@ -87,6 +88,21 @@ Current U8 partial evidence fixes the authoring/publication direction without cl
   tree/accessibility/cache/virtual/query/interaction product remain future work. ADR 0344 is
   partially aligned, and concrete contexts in the unpublished transition are not a second
   supported authoring model.
+- U9 deletes generic boundary `Any`/`TypeId` products and generic Canvas/`ManagedSurface` output
+  transport. `BoundarySceneFragmentProduct` is a sealed indexed product; Canvas prepaint directly
+  produces sealed entries instead of exposing a storable scratch carrier; VirtualList keeps a
+  dedicated concrete slot; and Code Editor lowers its typed row plan before publication and
+  resolves fragments by stable ID during paint. Every replay first proves that its exact
+  `SceneChunk` resource closure is still resident and otherwise fails closed, evicts the stale row,
+  and schedules a new prepaint. Docking keeps only cross-frame panel sizes in Window-owned domain
+  state; its full paint state is now built once per frame, but paint still rebuilds one layout
+  snapshot until ADR 0342 associated frame state lands. Minimap reads laid-out child bounds without
+  a retained phase product. Failed product construction clears the retained slot explicitly,
+  preventing same-key reuse of stale boundary data.
+- The retained-zone gate records 9 exact retained fields, 7 temporary field debts, 10 retained
+  owners, 6 owner-coverage debts, and 14 removed production identifiers across 6,841 Rust files.
+  Zero-debt mode rejects all 13 remaining debts. ADRs 0327, 0336, and 0342 therefore remain
+  partially aligned.
 
 The convergence target is GPUI-aligned but Fret-owned:
 
@@ -125,24 +141,23 @@ The convergence target is GPUI-aligned but Fret-owned:
 - Renderer-facing work should prefer retained scene chunks with closure metadata,
   resource-generation keys, render-plan reuse, and dirty upload ranges over whole-scene
   encode/upload when a local edit is observable. Supported chunk payloads must encode from chunk
-  ops directly; flat replay is a parity oracle, not a hidden production payload bridge.
-- Normal renderer input must not mix flat-scene semantics with diagnostic chunks. The Phase 3 target
-  split is authoritative `ChunkManifest` input for supported frame classes and explicit
-  `FlatCompat` debug/parity oracle runs. Unsupported classes report structured unsupported reasons;
-  they do not silently count as chunk-native launch evidence.
-  Evidence anchors: `crates/fret-render-wgpu/src/renderer/mod.rs`
-  (`RenderSceneSourceSelection`, `select_render_scene_source`) and
-  `crates/fret-render-wgpu/src/renderer/render_scene/frame_assembler.rs`
-  (`FrameAssembler::evaluate_support`, `FrameAssemblyUnsupportedReason`).
-  Native and web launch select `RenderSceneSourcePolicy::chunk_manifest_when_supported()` in
-  `crates/fret-launch/src/runner/desktop/runner/window_redraw_render_scene.rs` and
-  `crates/fret-launch/src/runner/web/render_loop.rs`, so supported manifests render from the
-  authoritative chunk source while unsupported manifests fall back through explicit `FlatCompat`
-  counters.
-  `fret_core::SceneChunkManifestEntry` now carries explicit order identity and manifest-level
-  `assembly_unsupported_reasons()` exposes scope and side-table requirements. The currently
-  authoritative resource-free frame classes are quad and vertex-color; clip/mask/effect/resource
-  classes remain structured unsupported until relocation is proven.
+  ops directly. A complete flat scene may remain an explicit compatibility input during migration,
+  but it is neither a hidden chunk payload bridge nor chunk-native evidence.
+- Normal renderer input must not mix flat-scene semantics with diagnostic or boundary-local chunks.
+  `BoundarySceneFragmentProduct` proves only local replay closure; it cannot prove complete ordered
+  Window-frame coverage. The old `UiTree`/`UiFrameCx` manifest projection and bootstrap UI manifest
+  hook are deleted, so ordinary UI currently submits its complete flat scene through explicit
+  `FlatCompat`. This preserves pixel semantics but is not chunk-native performance evidence.
+- The renderer's explicit source-selection contract remains available to a producer that can prove
+  a complete manifest. Evidence anchors are `RenderSceneSourceSelection` in
+  `crates/fret-render-wgpu/src/renderer/mod.rs` and `FrameAssembler` in
+  `crates/fret-render-wgpu/src/renderer/render_scene/frame_assembler.rs`. Native/web launch may use
+  `RenderSceneSourcePolicy::chunk_manifest_when_supported()` only after such a complete product is
+  supplied. `SceneChunkManifestEntry` order identity and structured unsupported reasons remain part
+  of that target; a boundary-local manifest never satisfies the full-frame precondition.
+- U12/U18 own the complete Window-level producer and ordinary-UI `FlatCompat` retirement. Until
+  then, diagnostics must distinguish explicit compatibility frames from authoritative chunk frames
+  and must not infer coverage from a non-empty boundary product.
 - Text chunk closure must be shaping-aware before full-blob text helpers are retired: WGPU
   `TextShape` residency metadata should preserve cluster/run facts derived from `fret-render-text`
   so ligatures, RTL, combining marks, fallback font runs, selection/caret, decorations, and atlas
@@ -157,15 +172,16 @@ The convergence target is GPUI-aligned but Fret-owned:
 Current 0.1 bridge policy carried into vNext:
 
 - The deleted `ViewId(pub NodeId)` and `BoundaryId(NodeId)` wrappers must not return. Parent repair
-  in normal paths, GC reachability as liveness proof, flat `Scene` as normal launch input,
-  full-blob text helpers in normal chunk/resource paths, stream classes without closure policy, and
-  public-looking raw app seams are Phase 3 deletion targets.
-- Debug/parity and compatibility are allowed only when they are named as such: `FlatCompat` is a
-  renderer oracle, full-blob text helpers are test/debug scaffolding, historical observation-collapse
-  perf keys are compatibility inputs, and raw app/model seams are explicit advanced/raw imports.
-  None of those paths are normal runtime evidence. U10 diagnostics expose
-  `renderer_render_scene_source_*` counters so bundle gates can distinguish authoritative chunk
-  frames from unsupported `FlatCompat` fallbacks.
+  in normal paths, GC reachability as liveness proof, full-blob text helpers in normal
+  chunk/resource paths, stream classes without closure policy, and public-looking raw app seams are
+  deletion targets. Flat `Scene` remains the explicit ordinary-UI source only until U12/U18 provide
+  and prove a complete Window product; it becomes a deletion target at that gate, not before it.
+- Debug/parity and compatibility are allowed only when they are named as such: `FlatCompat` is the
+  current ordinary-UI compatibility source and also supports renderer parity oracles; full-blob text
+  helpers are test/debug scaffolding; historical observation-collapse perf keys are compatibility
+  inputs; and raw app/model seams are explicit advanced/raw imports. None may count as evidence for
+  its intended replacement. `renderer_render_scene_source_*` counters must distinguish authoritative
+  chunk frames, explicit compatibility frames, and structured unsupported fallbacks.
 - Partial upload eligibility is stream-policy governed, not inferred from incidental range
   signatures. `QuadInstances` remain resident-partial capable with unbounded write-budget metadata;
   the only supported non-quad slice is resource-free `VertexColor` viewport vertices with a finite

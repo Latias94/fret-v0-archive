@@ -2888,7 +2888,6 @@ fn clean_geometry_small_resize_keeps_view_cache_root_solve_as_boundary() {
 #[test]
 fn clean_geometry_rejection_reports_descendant_node_attribution() {
     #[derive(Default)]
-    struct Marker;
 
     struct PrecomputeThenResize {
         child: NodeId,
@@ -2955,9 +2954,7 @@ fn clean_geometry_rejection_reports_descendant_node_attribution() {
                     vec![
                         cx.managed_surface(
                             surface,
-                            |layout_cx| {
-                                layout_cx.set_output(Marker);
-                            },
+                            |_layout_cx| {},
                             |_paint_cx| {},
                             |_cx| Vec::<AnyElement>::new(),
                         )

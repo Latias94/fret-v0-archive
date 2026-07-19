@@ -639,7 +639,6 @@ impl<S> UiAppDriver<S> {
             hooks.dock_op = Some(ui_app_dock_op::<S>);
             hooks.record_engine_frame = Some(ui_app_record_engine_frame::<S>);
             hooks.renderer_perf_sample = Some(ui_app_renderer_perf_sample::<S>);
-            hooks.scene_chunk_manifest = Some(ui_app_scene_chunk_manifest::<S>);
         })
     }
 }
@@ -3242,13 +3241,6 @@ fn ui_app_render<S>(
     RENDER_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
 }
 
-fn ui_app_scene_chunk_manifest<S>(
-    _driver: &mut UiAppDriver<S>,
-    state: &mut UiAppWindowState<S>,
-) -> fret_core::SceneChunkManifest {
-    state.ui.scene_chunk_manifest()
-}
-
 fn ui_app_hot_reload_window<S>(
     driver: &mut UiAppDriver<S>,
     context: WinitHotReloadContext<'_, UiAppWindowState<S>>,
@@ -3294,7 +3286,7 @@ fn ui_app_window_create_spec<S>(
     #[cfg(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32")))]
     {
         let mut hot = subsecond::HotFn::current(f);
-        return hot.call((app, request));
+        hot.call((app, request))
     }
 
     #[cfg(not(all(feature = "hotpatch-subsecond", not(target_arch = "wasm32"))))]

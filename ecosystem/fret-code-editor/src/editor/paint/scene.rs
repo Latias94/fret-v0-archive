@@ -1,15 +1,29 @@
 #[cfg(feature = "syntax")]
-use super::syntax::SyntaxSpan;
-#[cfg(feature = "syntax")]
 use crate::editor::syntax::ensure_syntax_row_cache_fresh;
 
 use super::*;
 
+#[cfg(feature = "syntax")]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code)]
 pub(super) enum RowSceneStoreSource {
     Paint,
     PrepaintEdge,
+}
+
+pub(super) struct RowSceneCacheStoreRequest {
+    pub(super) row: usize,
+    pub(super) key: RowSceneKey,
+    pub(super) content: Arc<RowContentSnapshot>,
+    pub(super) local_bounds: Rect,
+    pub(super) origin: Point,
+    pub(super) geom: RowGeom,
+    pub(super) is_rich: bool,
+    pub(super) ops: Vec<SceneOp>,
+    #[cfg(feature = "syntax")]
+    pub(super) syntax_replay_key: Option<RowSceneSyntaxReplayKey>,
+    pub(super) max_entries: usize,
+    #[cfg(feature = "syntax")]
+    pub(super) source: RowSceneStoreSource,
 }
 
 pub(super) fn ensure_row_scene_cache_fresh(st: &mut CodeEditorState) {
@@ -243,39 +257,18 @@ fn replay_plan_cache_key_for_frame(
 #[cfg(feature = "syntax")]
 pub(super) fn row_scene_cached_entry_matches_syntax(
     cached: &RowSceneCacheEntry,
-    row_range: &Range<usize>,
-    line: &Arc<str>,
-    row_spans: &Arc<[fret_code_editor_view::DisplayRowSpan]>,
-    syntax_spans: &Arc<[SyntaxSpan]>,
-    text_style: &TextStyle,
-    constraints: CanvasTextConstraints,
-    font_stack_key: fret_runtime::TextFontStackKey,
-    scale_factor: f32,
-    theme_revision: u64,
-    code_font_feature_policy_rev: u64,
-    fg: Color,
+    input: &RowSceneSyntaxReplayInput<'_>,
 ) -> bool {
-    cached.syntax_replay_key.as_ref().is_some_and(|key| {
-        key.matches_current(
-            row_range,
-            line,
-            row_spans,
-            syntax_spans,
-            text_style,
-            constraints,
-            font_stack_key,
-            scale_factor,
-            theme_revision,
-            code_font_feature_policy_rev,
-            fg,
-        )
-    })
+    cached
+        .syntax_replay_key
+        .as_ref()
+        .is_some_and(|key| key.matches_current(input))
 }
 
 #[cfg(not(feature = "syntax"))]
 #[allow(clippy::too_many_arguments)]
 pub(super) fn replay_row_scene_plan_candidates_for_frame(
-    st: &mut CodeEditorState,
+    _st: &mut CodeEditorState,
     frame: WindowedRowsPaintFrame,
     content_bounds: Rect,
     _max_entries: usize,
@@ -288,10 +281,7 @@ pub(super) fn replay_row_scene_plan_candidates_for_frame(
     let _ = content_bounds;
     let _ = frame;
     RowSceneReplayPlan {
-        frame_seq: st.paint_perf_frame.frame_seq,
         entries: VecDeque::new(),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
-        hosted_resources_touched: false,
     }
 }
 
@@ -308,12 +298,8 @@ pub(super) fn replay_row_scene_plan_candidates_for_frame(
     constraints: CanvasTextConstraints,
     scale_factor: f32,
 ) -> RowSceneReplayPlan {
-    let frame_seq = st.paint_perf_frame.frame_seq;
     let mut plan = RowSceneReplayPlan {
-        frame_seq,
         entries: VecDeque::new(),
-        hosted_resources: fret_ui::canvas::CanvasHostedResources::default(),
-        hosted_resources_touched: false,
     };
 
     ensure_row_scene_cache_fresh(st);
@@ -323,6 +309,15 @@ pub(super) fn replay_row_scene_plan_candidates_for_frame(
     let max_entries = frame_cache_max_entries(st, max_entries);
     let font_stack_key = st.font_stack_key;
     let code_font_feature_policy_rev = st.code_font_feature_policy_rev;
+    let replay_context = RowSceneReplayContext {
+        text_style,
+        constraints,
+        font_stack_key,
+        scale_factor,
+        theme_revision,
+        code_font_feature_policy_rev,
+        fg,
+    };
     let row_count = st.display_map.row_count();
     if row_count == 0 {
         return plan;
@@ -390,8 +385,6 @@ pub(super) fn replay_row_scene_plan_candidates_for_frame(
                 retained: Arc::clone(cached_retained),
                 local_bounds: rect,
             });
-            plan.hosted_resources
-                .extend_resources(&cached_retained.hosted_resources);
             planned = planned.saturating_add(1);
             if st.paint_perf_enabled {
                 st.paint_perf_frame.rows_scene_prepaint_plan_cache_hits = st
@@ -437,16 +430,7 @@ pub(super) fn replay_row_scene_plan_candidates_for_frame(
                 } else {
                     let key_compare_started = st.paint_perf_enabled.then(Instant::now);
                     let matches = if let Some(key) = cached.syntax_replay_key.as_ref() {
-                        key.matches_cached_replay_context(
-                            content.as_ref(),
-                            text_style,
-                            constraints,
-                            font_stack_key,
-                            scale_factor,
-                            theme_revision,
-                            code_font_feature_policy_rev,
-                            fg,
-                        )
+                        key.matches_cached_replay_context(content.as_ref(), &replay_context)
                     } else {
                         cached.key.paint_key == plain_paint_key
                     };
@@ -548,8 +532,6 @@ pub(super) fn replay_row_scene_plan_candidates_for_frame(
             retained: Arc::clone(&retained),
             local_bounds: rect,
         });
-        plan.hosted_resources
-            .extend_resources(&retained.hosted_resources);
         planned = planned.saturating_add(1);
         st.cache_stats.row_scene_fast_hits = st.cache_stats.row_scene_fast_hits.saturating_add(1);
         st.cache_stats.row_scene_get_calls = st.cache_stats.row_scene_get_calls.saturating_add(1);
@@ -594,57 +576,65 @@ pub(super) fn replay_row_scene_plan_candidates_for_frame(
     plan
 }
 
-pub(super) fn replay_row_scene_plan_entry(
+fn replay_row_scene_chunk(
     painter: &mut fret_ui::canvas::CanvasPainter<'_>,
-    st: &mut CodeEditorState,
-    plan_hosted_resources: Option<&fret_ui::canvas::CanvasHostedResources>,
-    entry: &RowSceneReplayPlanEntry,
+    perf_enabled: bool,
+    perf: &mut CodeEditorPaintPerfFrame,
+    chunk: &fret_core::SceneChunk,
+    cached_origin: Point,
     origin: Point,
-) {
-    let replay_delta = row_scene_replay_delta(entry.retained.origin, origin);
-    if let Some(resources) = plan_hosted_resources
-        && !resources.is_empty()
-    {
-        let touch_started = st.paint_perf_enabled.then(Instant::now);
-        painter.touch_hosted_resources(resources);
-        if let Some(started) = touch_started {
-            add_paint_perf_elapsed(
-                &mut st.paint_perf_frame.us_row_scene_replay_touch,
-                &mut st.paint_perf_frame.ns_row_scene_replay_touch,
-                started,
-            );
-        }
-    } else {
-        let touch_started = st.paint_perf_enabled.then(Instant::now);
-        painter.touch_hosted_resources(&entry.retained.hosted_resources);
-        if let Some(started) = touch_started {
-            add_paint_perf_elapsed(
-                &mut st.paint_perf_frame.us_row_scene_replay_touch,
-                &mut st.paint_perf_frame.ns_row_scene_replay_touch,
-                started,
-            );
-        }
-    }
-    let replay_started = st.paint_perf_enabled.then(Instant::now);
-    entry
-        .retained
-        .chunk
-        .replay_translated_into(painter.scene(), replay_delta);
-    if let Some(started) = replay_started {
+) -> bool {
+    let touch_started = perf_enabled.then(Instant::now);
+    let resources = painter.touch_scene_chunk_resources(chunk);
+    if let Some(started) = touch_started {
         add_paint_perf_elapsed(
-            &mut st.paint_perf_frame.us_row_scene_replay_ops,
-            &mut st.paint_perf_frame.ns_row_scene_replay_ops,
+            &mut perf.us_row_scene_replay_touch,
+            &mut perf.ns_row_scene_replay_touch,
             started,
         );
     }
-    if st.paint_perf_enabled {
-        st.paint_perf_frame.rows_scene_replayed =
-            st.paint_perf_frame.rows_scene_replayed.saturating_add(1);
+    if !resources.is_complete() {
+        painter.request_animation_frame();
+        return false;
+    }
+
+    let replay_delta = row_scene_replay_delta(cached_origin, origin);
+    let replay_started = perf_enabled.then(Instant::now);
+    chunk.replay_translated_into(painter.scene(), replay_delta);
+    if let Some(started) = replay_started {
+        add_paint_perf_elapsed(
+            &mut perf.us_row_scene_replay_ops,
+            &mut perf.ns_row_scene_replay_ops,
+            started,
+        );
+    }
+    if perf_enabled {
+        perf.rows_scene_replayed = perf.rows_scene_replayed.saturating_add(1);
+    }
+    true
+}
+
+pub(super) fn replay_row_scene_plan_entry(
+    painter: &mut fret_ui::canvas::CanvasPainter<'_>,
+    st: &mut CodeEditorState,
+    fragment: &fret_ui::tree::BoundarySceneFragmentEntry,
+    origin: Point,
+) -> bool {
+    let replayed = replay_row_scene_chunk(
+        painter,
+        st.paint_perf_enabled,
+        &mut st.paint_perf_frame,
+        fragment.chunk(),
+        fragment.scene_origin(),
+        origin,
+    );
+    if replayed && st.paint_perf_enabled {
         st.paint_perf_frame.rows_scene_prepaint_plan_used = st
             .paint_perf_frame
             .rows_scene_prepaint_plan_used
             .saturating_add(1);
     }
+    replayed
 }
 
 #[cfg(feature = "syntax")]
@@ -663,22 +653,11 @@ pub(super) fn refresh_row_scene_syntax_replay_key(
 }
 
 #[cfg(feature = "syntax")]
-#[allow(clippy::too_many_arguments)]
 pub(super) fn try_replay_row_scene_cache_fast_syntax(
     painter: &mut fret_ui::canvas::CanvasPainter<'_>,
     st: &mut CodeEditorState,
     row: usize,
-    row_range: &Range<usize>,
-    line: &Arc<str>,
-    row_spans: &Arc<[fret_code_editor_view::DisplayRowSpan]>,
-    syntax_spans: &Arc<[SyntaxSpan]>,
-    text_style: &TextStyle,
-    constraints: CanvasTextConstraints,
-    font_stack_key: fret_runtime::TextFontStackKey,
-    scale_factor: f32,
-    theme_revision: u64,
-    code_font_feature_policy_rev: u64,
-    fg: Color,
+    input: &RowSceneSyntaxReplayInput<'_>,
     origin: fret_core::Point,
     max_entries: usize,
 ) -> Option<(RowGeom, bool)> {
@@ -690,24 +669,12 @@ pub(super) fn try_replay_row_scene_cache_fast_syntax(
     let path_started = st.paint_perf_enabled.then(Instant::now);
     let mut probe_started = st.paint_perf_enabled.then(Instant::now);
 
+    let mut resource_unavailable = false;
     let replayed = {
         match st.row_scene_cache.get_mut(&row) {
             Some((cached, last_used)) => {
                 let key_compare_started = st.paint_perf_enabled.then(Instant::now);
-                let matches = row_scene_cached_entry_matches_syntax(
-                    cached,
-                    row_range,
-                    line,
-                    row_spans,
-                    syntax_spans,
-                    text_style,
-                    constraints,
-                    font_stack_key,
-                    scale_factor,
-                    theme_revision,
-                    code_font_feature_policy_rev,
-                    fg,
-                );
+                let matches = row_scene_cached_entry_matches_syntax(cached, input);
                 if let Some(started) = key_compare_started {
                     add_paint_perf_elapsed(
                         &mut st.paint_perf_frame.us_row_scene_fast_key_compare,
@@ -716,7 +683,6 @@ pub(super) fn try_replay_row_scene_cache_fast_syntax(
                     );
                 }
                 if matches {
-                    *last_used = tick;
                     if let Some(started) = probe_started.take() {
                         add_paint_perf_elapsed(
                             &mut st.paint_perf_frame.us_row_scene_fast_probe,
@@ -724,33 +690,20 @@ pub(super) fn try_replay_row_scene_cache_fast_syntax(
                             started,
                         );
                     }
-                    let replay_delta = row_scene_replay_delta(cached.retained.origin, origin);
-                    let touch_started = st.paint_perf_enabled.then(Instant::now);
-                    painter.touch_hosted_resources(&cached.retained.hosted_resources);
-                    if let Some(started) = touch_started {
-                        add_paint_perf_elapsed(
-                            &mut st.paint_perf_frame.us_row_scene_replay_touch,
-                            &mut st.paint_perf_frame.ns_row_scene_replay_touch,
-                            started,
-                        );
+                    if replay_row_scene_chunk(
+                        painter,
+                        st.paint_perf_enabled,
+                        &mut st.paint_perf_frame,
+                        &cached.retained.chunk,
+                        cached.retained.origin,
+                        origin,
+                    ) {
+                        *last_used = tick;
+                        Some((cached.retained.geom.clone(), cached.retained.is_rich))
+                    } else {
+                        resource_unavailable = true;
+                        None
                     }
-                    let replay_started = st.paint_perf_enabled.then(Instant::now);
-                    cached
-                        .retained
-                        .chunk
-                        .replay_translated_into(painter.scene(), replay_delta);
-                    if let Some(started) = replay_started {
-                        add_paint_perf_elapsed(
-                            &mut st.paint_perf_frame.us_row_scene_replay_ops,
-                            &mut st.paint_perf_frame.ns_row_scene_replay_ops,
-                            started,
-                        );
-                    }
-                    if st.paint_perf_enabled {
-                        st.paint_perf_frame.rows_scene_replayed =
-                            st.paint_perf_frame.rows_scene_replayed.saturating_add(1);
-                    }
-                    Some((cached.retained.geom.clone(), cached.retained.is_rich))
                 } else {
                     if st.paint_perf_enabled {
                         st.paint_perf_frame.rows_scene_fast_miss_key_mismatch = st
@@ -786,6 +739,9 @@ pub(super) fn try_replay_row_scene_cache_fast_syntax(
             }
         }
     };
+    if resource_unavailable {
+        st.evict_row_scene_cache_entry(row);
+    }
 
     let out = if let Some(out) = replayed {
         st.row_scene_cache_queue.push_back((row, tick));
@@ -813,7 +769,6 @@ pub(super) fn try_replay_row_scene_cache_fast_syntax(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn try_replay_row_scene_cache(
     painter: &mut fret_ui::canvas::CanvasPainter<'_>,
     st: &mut CodeEditorState,
@@ -829,6 +784,7 @@ pub(super) fn try_replay_row_scene_cache(
     let path_started = st.paint_perf_enabled.then(Instant::now);
     let mut probe_started = st.paint_perf_enabled.then(Instant::now);
 
+    let mut resource_unavailable = false;
     let replayed = {
         match st.row_scene_cache.get_mut(&row) {
             Some((cached, last_used)) => {
@@ -842,7 +798,6 @@ pub(super) fn try_replay_row_scene_cache(
                     );
                 }
                 if matches {
-                    *last_used = tick;
                     if let Some(started) = probe_started.take() {
                         add_paint_perf_elapsed(
                             &mut st.paint_perf_frame.us_row_scene_full_probe,
@@ -850,33 +805,20 @@ pub(super) fn try_replay_row_scene_cache(
                             started,
                         );
                     }
-                    let replay_delta = row_scene_replay_delta(cached.retained.origin, origin);
-                    let touch_started = st.paint_perf_enabled.then(Instant::now);
-                    painter.touch_hosted_resources(&cached.retained.hosted_resources);
-                    if let Some(started) = touch_started {
-                        add_paint_perf_elapsed(
-                            &mut st.paint_perf_frame.us_row_scene_replay_touch,
-                            &mut st.paint_perf_frame.ns_row_scene_replay_touch,
-                            started,
-                        );
+                    if replay_row_scene_chunk(
+                        painter,
+                        st.paint_perf_enabled,
+                        &mut st.paint_perf_frame,
+                        &cached.retained.chunk,
+                        cached.retained.origin,
+                        origin,
+                    ) {
+                        *last_used = tick;
+                        Some((cached.retained.geom.clone(), cached.retained.is_rich))
+                    } else {
+                        resource_unavailable = true;
+                        None
                     }
-                    let replay_started = st.paint_perf_enabled.then(Instant::now);
-                    cached
-                        .retained
-                        .chunk
-                        .replay_translated_into(painter.scene(), replay_delta);
-                    if let Some(started) = replay_started {
-                        add_paint_perf_elapsed(
-                            &mut st.paint_perf_frame.us_row_scene_replay_ops,
-                            &mut st.paint_perf_frame.ns_row_scene_replay_ops,
-                            started,
-                        );
-                    }
-                    if st.paint_perf_enabled {
-                        st.paint_perf_frame.rows_scene_replayed =
-                            st.paint_perf_frame.rows_scene_replayed.saturating_add(1);
-                    }
-                    Some((cached.retained.geom.clone(), cached.retained.is_rich))
                 } else {
                     if st.paint_perf_enabled {
                         st.paint_perf_frame.rows_scene_full_miss_key_mismatch = st
@@ -912,6 +854,9 @@ pub(super) fn try_replay_row_scene_cache(
             }
         }
     };
+    if resource_unavailable {
+        st.evict_row_scene_cache_entry(row);
+    }
 
     let out = if let Some(out) = replayed {
         st.row_scene_cache_queue.push_back((row, tick));
@@ -936,21 +881,26 @@ pub(super) fn try_replay_row_scene_cache(
     out
 }
 
-#[cfg(feature = "syntax")]
 pub(super) fn store_row_scene_cache(
     st: &mut CodeEditorState,
-    row: usize,
-    key: RowSceneKey,
-    content: Arc<RowContentSnapshot>,
-    local_bounds: Rect,
-    origin: fret_core::Point,
-    geom: RowGeom,
-    is_rich: bool,
-    ops: Vec<SceneOp>,
-    syntax_replay_key: Option<RowSceneSyntaxReplayKey>,
-    max_entries: usize,
-    source: RowSceneStoreSource,
+    request: RowSceneCacheStoreRequest,
 ) -> Option<Arc<RowSceneRetainedFragment>> {
+    let RowSceneCacheStoreRequest {
+        row,
+        key,
+        content,
+        local_bounds,
+        origin,
+        geom,
+        is_rich,
+        ops,
+        #[cfg(feature = "syntax")]
+        syntax_replay_key,
+        max_entries,
+        #[cfg(feature = "syntax")]
+        source,
+    } = request;
+
     if max_entries == 0 || ops.is_empty() {
         return None;
     }
@@ -961,7 +911,6 @@ pub(super) fn store_row_scene_cache(
     let tick = st.row_scene_cache_tick;
     let ops_len = ops.len() as u64;
     let chunk = fret_core::SceneChunk::from_ops(Arc::from(ops));
-    let hosted_resources = fret_ui::canvas::CanvasHostedResources::from_scene_ops(chunk.ops());
     let retained = Arc::new(RowSceneRetainedFragment {
         content,
         local_bounds,
@@ -969,7 +918,6 @@ pub(super) fn store_row_scene_cache(
         geom,
         is_rich,
         chunk,
-        hosted_resources,
     });
 
     let replaced = st.row_scene_cache.insert(
@@ -978,6 +926,7 @@ pub(super) fn store_row_scene_cache(
             RowSceneCacheEntry {
                 key,
                 retained: Arc::clone(&retained),
+                #[cfg(feature = "syntax")]
                 syntax_replay_key,
             },
             tick,
@@ -1016,138 +965,27 @@ pub(super) fn store_row_scene_cache(
                 st.cache_stats.row_scene_evictions.saturating_add(1);
         }
     }
+    #[cfg(feature = "syntax")]
     match source {
         RowSceneStoreSource::Paint => {
-            if let Some(started) = store_started {
-                add_paint_perf_elapsed(
-                    &mut st.paint_perf_frame.us_row_scene_store,
-                    &mut st.paint_perf_frame.ns_row_scene_store,
-                    started,
-                );
-            }
-            if st.paint_perf_enabled {
-                st.paint_perf_frame.rows_scene_stored =
-                    st.paint_perf_frame.rows_scene_stored.saturating_add(1);
-                if row == st.paint_perf_frame.visible_start as usize {
-                    st.paint_perf_frame.rows_scene_stored_at_visible_start = st
-                        .paint_perf_frame
-                        .rows_scene_stored_at_visible_start
-                        .saturating_add(1);
-                }
-                if row == st.paint_perf_frame.visible_end as usize {
-                    st.paint_perf_frame.rows_scene_stored_at_visible_end = st
-                        .paint_perf_frame
-                        .rows_scene_stored_at_visible_end
-                        .saturating_add(1);
-                }
-                st.paint_perf_frame.row_scene_ops_stored = st
-                    .paint_perf_frame
-                    .row_scene_ops_stored
-                    .saturating_add(ops_len);
-            }
+            record_row_scene_paint_store(st, row, ops_len, store_started);
         }
         RowSceneStoreSource::PrepaintEdge => {
-            if let Some(started) = store_started {
-                add_paint_perf_elapsed(
-                    &mut st.paint_perf_frame.us_row_scene_prepaint_edge_store,
-                    &mut st.paint_perf_frame.ns_row_scene_prepaint_edge_store,
-                    started,
-                );
-            }
-            if st.paint_perf_enabled {
-                st.paint_perf_frame.rows_scene_prepaint_edge_stored = st
-                    .paint_perf_frame
-                    .rows_scene_prepaint_edge_stored
-                    .saturating_add(1);
-                st.paint_perf_frame.row_scene_prepaint_edge_ops_stored = st
-                    .paint_perf_frame
-                    .row_scene_prepaint_edge_ops_stored
-                    .saturating_add(ops_len);
-            }
+            record_row_scene_prepaint_edge_store(st, ops_len, store_started);
         }
     }
+    #[cfg(not(feature = "syntax"))]
+    record_row_scene_paint_store(st, row, ops_len, store_started);
 
     Some(retained)
 }
 
-#[cfg(not(feature = "syntax"))]
-#[allow(clippy::too_many_arguments)]
-pub(super) fn store_row_scene_cache(
+fn record_row_scene_paint_store(
     st: &mut CodeEditorState,
     row: usize,
-    key: RowSceneKey,
-    content: Arc<RowContentSnapshot>,
-    local_bounds: Rect,
-    origin: fret_core::Point,
-    geom: RowGeom,
-    is_rich: bool,
-    ops: Vec<SceneOp>,
-    max_entries: usize,
-) -> Option<Arc<RowSceneRetainedFragment>> {
-    if max_entries == 0 || ops.is_empty() {
-        return None;
-    }
-
-    ensure_row_scene_cache_fresh(st);
-    let store_started = st.paint_perf_enabled.then(Instant::now);
-    st.row_scene_cache_tick = st.row_scene_cache_tick.saturating_add(1);
-    let tick = st.row_scene_cache_tick;
-    let ops_len = ops.len() as u64;
-    let chunk = fret_core::SceneChunk::from_ops(Arc::from(ops));
-    let hosted_resources = fret_ui::canvas::CanvasHostedResources::from_scene_ops(chunk.ops());
-    let retained = Arc::new(RowSceneRetainedFragment {
-        content,
-        local_bounds,
-        origin,
-        geom,
-        is_rich,
-        chunk,
-        hosted_resources,
-    });
-
-    let replaced = st.row_scene_cache.insert(
-        row,
-        (
-            RowSceneCacheEntry {
-                key,
-                retained: Arc::clone(&retained),
-            },
-            tick,
-        ),
-    );
-    if let Some((old, _)) = replaced {
-        st.row_scene_cache_scene_ops_len_total = st
-            .row_scene_cache_scene_ops_len_total
-            .saturating_sub(old.retained.chunk.ops_len() as u64);
-    }
-    st.row_scene_cache_scene_ops_len_total = st
-        .row_scene_cache_scene_ops_len_total
-        .saturating_add(ops_len);
-    st.row_scene_cache_queue.push_back((row, tick));
-    compact_row_lru_queue_if_needed(
-        &st.row_scene_cache,
-        &mut st.row_scene_cache_queue,
-        max_entries,
-    );
-
-    while st.row_scene_cache.len() > max_entries {
-        let Some((victim, victim_tick)) = st.row_scene_cache_queue.pop_front() else {
-            break;
-        };
-        let remove = st
-            .row_scene_cache
-            .get(&victim)
-            .is_some_and(|(_, last_used)| *last_used == victim_tick);
-        if remove {
-            if let Some((old, _)) = st.row_scene_cache.remove(&victim) {
-                st.row_scene_cache_scene_ops_len_total = st
-                    .row_scene_cache_scene_ops_len_total
-                    .saturating_sub(old.retained.chunk.ops_len() as u64);
-            }
-            st.cache_stats.row_scene_evictions =
-                st.cache_stats.row_scene_evictions.saturating_add(1);
-        }
-    }
+    ops_len: u64,
+    store_started: Option<Instant>,
+) {
     if let Some(started) = store_started {
         add_paint_perf_elapsed(
             &mut st.paint_perf_frame.us_row_scene_store,
@@ -1175,6 +1013,29 @@ pub(super) fn store_row_scene_cache(
             .row_scene_ops_stored
             .saturating_add(ops_len);
     }
+}
 
-    Some(retained)
+#[cfg(feature = "syntax")]
+fn record_row_scene_prepaint_edge_store(
+    st: &mut CodeEditorState,
+    ops_len: u64,
+    store_started: Option<Instant>,
+) {
+    if let Some(started) = store_started {
+        add_paint_perf_elapsed(
+            &mut st.paint_perf_frame.us_row_scene_prepaint_edge_store,
+            &mut st.paint_perf_frame.ns_row_scene_prepaint_edge_store,
+            started,
+        );
+    }
+    if st.paint_perf_enabled {
+        st.paint_perf_frame.rows_scene_prepaint_edge_stored = st
+            .paint_perf_frame
+            .rows_scene_prepaint_edge_stored
+            .saturating_add(1);
+        st.paint_perf_frame.row_scene_prepaint_edge_ops_stored = st
+            .paint_perf_frame
+            .row_scene_prepaint_edge_ops_stored
+            .saturating_add(ops_len);
+    }
 }

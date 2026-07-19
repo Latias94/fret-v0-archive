@@ -1059,11 +1059,11 @@ the follow-up returned no remaining findings. A different-provider cross-model r
 installed on this host, so the adversarial fallback ran locally and this limitation remains explicit
 review coverage rather than an independence claim.
 
-## U9 code-free text-input carrier evidence (partial checkpoint 2026-07-19)
+## U9 code-free retained-product evidence (partial checkpoint 2026-07-19)
 
-U9 remains open. This slice removes one real cross-frame callback family and introduces the first
-inventory-bound retained-owner ledger without claiming that the full retained owner graph is
-classified.
+U9 remains open. These slices remove one real cross-frame callback family plus the generic
+boundary-output family, then expand the inventory-bound retained-owner ledger without claiming
+that the full retained owner graph is classified.
 
 ### Outcome
 
@@ -1080,32 +1080,60 @@ classified.
   composition and restores the saved selection without consuming the replacement range, while
   duplicate suppression remains keyed to the original platform text. The platform marked-text
   path also retires an active composition when the final commit is rejected.
-- `tools/check_code_retention_zones.py` binds five exact owners to field-inventory digests, fully
-  analyzes ten selected fields, recursively validates exact cross-file sealed definitions, detects
+- Generic boundary `Any`/`TypeId` output storage and the Canvas/ManagedSurface generic
+  `set_output`/`output` forwarding APIs are deleted. VirtualList uses the concrete
+  `VirtualListPrepaintWindowOutput` slot and its real production key/reset/removal lifecycle is
+  covered; docking, minimap, and ManagedSurface use direct or specialized state rather than a
+  retained type map.
+- Canvas accepts only the sealed indexed `BoundarySceneFragmentProduct`. Code-editor prepaint
+  lowers its transient `RowSceneReplayPlan` into stable fragment IDs, paint performs ID lookup, and
+  every retained `SceneChunk` owns its exact `SceneChunkResourceClosure`. Every replay consumes a
+  must-use completeness report before emitting retained ops; released resources trigger precise
+  row eviction, direct-paint fallback, and fresh prepaint scheduling. The previous aggregated Canvas
+  hosted-resource DTO and public `CanvasSceneCapture` scratch carrier were deleted.
+- The boundary-local scene product is deliberately not a complete Window frame manifest. Its
+  entries expose no boundary-to-`SceneChunkManifest` projection and cannot authorize chunk-native
+  frame execution. Ordinary UI therefore remains explicitly on FlatCompat until U12/U18 establish
+  a complete Window-level render product.
+- `tools/check_code_retention_zones.py` binds ten exact owners to field-inventory digests, fully
+  analyzes nine selected fields, recursively validates exact cross-file sealed definitions, detects
   custom `Drop` glue anywhere in each selected type's owning crate, and scans production Rust for
   removed symbols. Qualified local types cannot evade analysis by borrowing an auto-trait or stable
   container terminal name. Unanalyzed sibling fields are still checked for direct and known-local
-  recursive code carriers and require an explicit owner coverage debt. Normal mode reports eight
-  exact field debts plus four coverage debts; `--require-zero-debt` rejects all twelve by design.
+  recursive code carriers and require an explicit owner coverage debt. Normal mode reports seven
+  exact field debts plus six coverage debts; `--require-zero-debt` rejects all thirteen by design.
 - Maintainers can print a replacement inventory digest with
   `python3 tools/check_code_retention_zones.py --print-owner-inventory PATH:ITEM`. A digest update is
   valid only after the changed fields are added to `fully_analyzed_fields` or the remaining
   incomplete coverage is kept explicit.
+- The protected mechanism baseline remains at a 995-test minimum. Six tests for the deleted generic
+  or partial-frame contracts were removed; sealed construction, boundary key/removal, real
+  VirtualList production lifecycle, and Canvas resource-loss recovery now protect the valid
+  outcomes. The baseline change-control record binds this contract replacement to ADR 0342 rather
+  than weakening the minimum.
 
 ### Observed verification
 
 | Command | Result | Evidence |
 | --- | --- | --- |
-| `python3 tools/test_check_code_retention_zones.py` | Pass: 45/45 | Parser, owner inventory, exact cross-file sealed paths, owning-crate `Drop` glue, qualified-name shadow resistance, carrier-family, exact-ledger, removed-symbol, path/symlink, policy, and CLI regressions |
-| `python3 tools/check_code_retention_zones.py` | Pass: 5 owners, 10 exact retained fields, 8 field debts, 4 coverage debts, and 2 removed identifiers absent from 6,841 production Rust files | Two clean text-filter fields plus the exact U9 field/owner ledger and deletion gate |
-| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations (8 `temporary-debt-remains` + 4 `retained-owner-coverage-debt-remains`) | U9 closeout cannot pass while any code-bearing field or incomplete owner classification remains |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 60/60 | Parser, owner inventory, explicit/grouped/chained aliases, glob and inline-root shadow resistance, exact cross-file sealed paths, aliased owning-crate `Drop` glue, carrier-family, exact-ledger, removed-symbol, path/symlink, policy, and CLI regressions |
+| `python3 tools/check_code_retention_zones.py` | Pass: 10 owners, 9 exact retained fields, 7 field debts, 6 coverage debts, and 14 removed identifiers absent from 6,841 production Rust files | Exact U9 owner/field ledger, nested-owner aliases, and deleted-surface gate |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 13 violations (7 `temporary-debt-remains` + 6 `retained-owner-coverage-debt-remains`) | U9 closeout cannot pass while any code-bearing field or incomplete owner classification remains |
 | `cargo check -p fret-ui -p fret-ui-kit -p fret-imui --all-targets` | Pass | Mechanism, policy adapter, and immediate-mode facade compile |
 | `cargo clippy -p fret-ui -p fret-ui-kit -p fret-imui --all-targets -- -D warnings` | Pass | All directly affected targets remain warning-free |
 | `cargo nextest run -p fret-ui -p fret-ui-kit -p fret-imui --all-features --no-fail-fast` | Pass: 2,300/2,300 across 46 binaries | Full affected mechanism, policy, and facade regression suite |
 | `cargo nextest run -p fret-ui -E 'test(/^text::input::tests::text_input_filter_spec/) or test(/^text::input::tests::rejected_ime_commit/) or test(/^text::input::tests::rejected_platform_ime_commit/)' --no-fail-fast` | Pass: 10/10 | Explicit character policy, direct text, clipboard, primary selection, accessibility mutation, IME transform/dedupe/rejection with selection restoration, and marked platform replacement |
 | `cargo nextest run -p fret-imui -E 'test(input_text_named_filters) \| test(input_text_numeric_filters)' --no-fail-fast` | Pass: 2/2 | Named and numeric IMUI policy behavior |
 | `cargo nextest run -p fret-ui-kit --test imui_input_text_options_smoke --features imui --no-fail-fast` | Pass: 2/2 | Public IMUI defaults after custom callback deletion |
-| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py --write` followed by `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: 5 rows and 10 callsites removed (`38,064 -> 38,054`), then idempotent | U7 baseline and scanner contract remain immutable; U9 only shrinks the legacy allowance |
+| Two `python3 tools/vnext/shrink_legacy_surface_checkpoint.py --write` passes followed by `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: the same 5 allowance rows lose 17 callsites in total (`38,064 -> 38,054 -> 38,047`), then remain idempotent | U7 baseline and scanner contract remain immutable; both U9 slices only shrink the legacy allowance |
+| `cargo nextest run -p fret-code-editor --all-features -E 'test(row_scene_replay_plan_lowers_to_indexed_code_free_product) or test(prepaint_row_scene_product_owns_resources_per_indexed_fragment) or test(prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint) or test(prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows) or test(planned_replay_rows_with_selection_still_paint_overlay)' --no-fail-fast` | Pass: 5/5 | Transient plan lowering, indexed product ownership, exact per-fragment resource closure, stable-ID paint replay, overlay, and inline-preedit behavior |
+| `cargo nextest run -p fret-ui -E 'test(scene_fragment_product_rejects_invalid_build_inputs) or test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary) or test(canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage)' --no-fail-fast` | Pass: 4/4 | Strict product construction, key-change reset, boundary-removal destruction, and explicit non-authoritative local coverage |
+| `cargo nextest run -p fret-ui -E 'test(virtual_list_prepaint_product_follows_production_key_and_node_lifecycle) or test(scene_chunk_resource_touch_reports_required_and_found_completeness)' --no-fail-fast` | Pass: 2/2 | Real interaction-cache/key lifecycle, slot-local clearing, node removal, and fail-closed Canvas resource accounting |
+| `cargo nextest run -p fret-code-editor --all-features -E 'test(released_canvas_resources_reject_row_scene_replay_and_rebuild_once)' --no-fail-fast` | Pass: 1/1 | Real Canvas teardown, stale resource rejection, direct fallback, fresh prepaint, and stable replay recovery |
+| Independent full `cargo nextest run --all-features --no-fail-fast` passes for `fret-ui`, `fret-code-editor`, `fret-docking`, and `fret-node` | Pass: 1,995/1,995 (`1,302 + 151 + 171 + 371`) | Full affected mechanism and production-consumer suites; separate package enumeration avoids a local multi-package macOS dyld stall |
+| `cargo check -p fret-code-editor --all-targets --no-default-features` | Pass | The unified cache-store request compiles without syntax-only fields or dead conditional helpers |
+| `cargo clippy -p fret-ui -p fret-code-editor -p fret-docking -p fret-node -p fret-bootstrap --all-targets --all-features -- -D warnings` | Pass | All directly affected mechanism, consumer, and bootstrap targets remain warning-free |
+| `python3 tools/check_vnext_mechanism_baseline.py` and `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 95b7dff231` | Pass: 997 tracked tests, 995 minimum, contract digest `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` | Six obsolete generic/partial-frame tests are replaced by five valid sealed-product and lifecycle gates under ADR 0342 change control |
 
 The custom-filter behavior test was deleted because the public behavior itself was deliberately
 removed. Named-filter and mechanism regressions were retained and broadened across every ingress.
@@ -1115,6 +1143,6 @@ rather than left as current architecture guidance. The legacy 79k-line
 this slice removes only its requirements for the two deleted filter implementation files and does
 not use that monolithic snapshot as U9 evidence. It should be deleted with the old generation in
 U23 after focused structural gates own its still-valid contracts. Complete retained-owner coverage,
-all eight field-debt removals, all four coverage-debt removals, callback-to-
-HandlerId migration outside this slice, frame-carrier census, scan elimination, ready-source
-indexing, and interaction snapshots remain U9 work.
+all seven field-debt removals, all six coverage-debt removals, callback-to-HandlerId migration
+outside this slice, a complete Window-frame product, frame-carrier census, scan elimination,
+ready-source indexing, and interaction snapshots remain U9 work.

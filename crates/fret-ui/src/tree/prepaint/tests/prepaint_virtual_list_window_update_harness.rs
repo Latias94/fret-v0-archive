@@ -193,7 +193,11 @@ fn observe_virtual_list_prepaint_case(
         can_scroll_descendant_into_view: true,
     };
 
-    ui.prepaint_virtual_list_window_from_interaction_record(&mut app, &record);
+    ui.prepaint_virtual_list_window_from_interaction_record(
+        &mut app,
+        &record,
+        virtual_list_test_product_key(bounds),
+    );
 
     let mut observed = ObservedTree::new(bounds);
     observed.set_metric(

@@ -1029,35 +1029,15 @@ impl<'a> PrepaintCx<'a> {
         Theme::global(&*self.app)
     }
 
-    pub fn set_output<T: std::any::Any>(&mut self, value: T) {
-        self.tree.set_prepaint_output(self.node, value);
-    }
-
-    pub fn set_scene_fragment<T: std::any::Any>(&mut self, value: T) {
-        self.tree.set_scene_fragment(self.node, value);
-    }
-
-    pub fn set_scene_fragment_debug<T: crate::tree::BoundarySceneFragmentDebug>(
+    pub fn publish_scene_fragment_product(
         &mut self,
-        value: T,
+        product: crate::tree::BoundarySceneFragmentProduct,
     ) {
-        self.tree.set_scene_fragment_debug(self.node, value);
+        self.tree.publish_scene_fragment_product(self.node, product);
     }
 
-    pub fn output<T: std::any::Any>(&mut self) -> Option<&T> {
-        self.tree.prepaint_output(self.node)
-    }
-
-    pub fn output_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
-        self.tree.prepaint_output_mut(self.node)
-    }
-
-    pub fn scene_fragment<T: std::any::Any>(&mut self) -> Option<&T> {
-        self.tree.scene_fragment(self.node)
-    }
-
-    pub fn scene_fragment_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
-        self.tree.scene_fragment_mut(self.node)
+    pub fn clear_scene_fragment_product(&mut self) {
+        self.tree.clear_scene_fragment_product(self.node);
     }
 
     /// Mark an invalidation on `node` for the next frame.
@@ -1246,22 +1226,6 @@ impl<'a> PaintCx<'a> {
     /// Returns the nearest inherited foreground color for the current paint traversal (v2).
     pub fn inherited_foreground(&self) -> Option<fret_core::Color> {
         self.paint_style.foreground
-    }
-
-    pub fn prepaint_output<T: std::any::Any>(&mut self) -> Option<&T> {
-        self.tree.prepaint_output(self.node)
-    }
-
-    pub fn prepaint_output_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
-        self.tree.prepaint_output_mut(self.node)
-    }
-
-    pub fn scene_fragment<T: std::any::Any>(&mut self) -> Option<&T> {
-        self.tree.scene_fragment(self.node)
-    }
-
-    pub fn scene_fragment_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
-        self.tree.scene_fragment_mut(self.node)
     }
 
     pub fn theme(&mut self) -> &Theme {

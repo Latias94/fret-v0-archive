@@ -20,6 +20,8 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
+Last amended: 2026-07-19
+
 Decision owner: advanced Element lifetime, layout/prepaint carrier state, Canvas execution,
 retained node representation, static kernel dispatch, code-free resource release, and frame-carrier
 failure semantics.
@@ -249,6 +251,34 @@ A product definition must state:
 Unknown variants fail closed during decoding or replay. Caches do not downcast user values, invoke
 factories, or call a product-specific destructor.
 
+The first concrete boundary-scene member of this family is
+`BoundarySceneFragmentProduct`. It owns:
+
+- a declared planned-entry count;
+- code-free `BoundarySceneFragmentEntry` values;
+- and an ID-to-entry index built once before publication.
+
+`BoundarySceneFragmentProduct::try_new` rejects duplicate fragment IDs, empty `SceneChunk` values,
+and a planned-entry count smaller than the number of retained chunks. Paint performs exact ID
+lookup rather than a scan or downcast, and each chunk carries the resource/scope closure used for
+resource touches. A producer that cannot construct the replacement calls
+`CanvasPrepaintCx::clear_scene_fragment_product`; this explicit fail-closed step prevents an old
+product with the same prepaint key from being reused after construction failure.
+Canvas prepaint returns a sealed `BoundarySceneFragmentEntry` directly; the public, storable
+`CanvasSceneCapture` scratch carrier is deleted. VirtualList remains a separate dedicated
+`VirtualListPrepaintWindowOutput` slot because its window/membership protocol is not a
+scene-fragment protocol. Its production path begins against the real paint-cache key and clears
+only that concrete slot before every attempt, so same-key early returns cannot retain stale state or
+erase an independent sealed scene product.
+
+A boundary-local product is not a Window render product. It cannot prove that it contains every
+ordered root, layer, clip, effect, or other contribution to a Window frame. The kernel therefore
+must not aggregate or publish it as an authoritative `SceneChunkManifest`. The old
+`UiTree::scene_chunk_manifest`, `UiFrameCx::scene_chunk_manifest`, and bootstrap UI manifest hook
+are deleted. Ordinary UI intentionally selects explicit `FlatCompat` until U12/U18 introduce a
+complete Window-level producer. Pixel output remains on the existing complete flat scene; only the
+chunk-native performance closure is deferred.
+
 ### 9. Release resources through code-free batches
 
 Retained resource ownership is represented by sealed handles and counts. Node replacement,
@@ -430,15 +460,43 @@ changing the clean user-facing element lifecycle.
 
 ## Required Evidence and Acceptance Gates
 
-The first U9 carrier conversion is implemented: text-input insertion filters are now the closed
+Two U9 carrier conversions are implemented. Text-input insertion filters are now the closed
 `TextInputFilterSpec` descriptor in both declarative props and retained `TextInput` state. The
 former `TextInputInsertFilter` and IMUI `InputTextCustomFilter` callback surfaces are deleted, and
-normal text, clipboard, primary-selection, IME commit, and platform UTF-16 replacement paths share
-the same value transform. `tools/check_code_retention_zones.py` binds five retained owners to exact
-field inventories, recursively classifies ten selected fields, and reports eight erased-state field
-debts plus four incomplete-owner coverage debts. This justifies partial alignment only; retained
-`Widget`, `ElementHostWidget`, Canvas hooks, ManagedSurface, typed boundary outputs, and
-element-local `Any` state still keep the target static-dispatch architecture open.
+normal text, clipboard, primary-selection, IME commit, accessibility value mutation, and platform
+UTF-16 replacement paths share the same value transform.
+
+Boundary prepaint and scene replay no longer use generic `(TypeId, Box<dyn Any>)` products.
+`BoundarySceneFragmentProduct` is the only retained boundary-scene carrier; Canvas and
+`ManagedSurface` no longer expose generic `set_output<T>`/`output<T>` or typed scene-fragment
+transport. Code Editor lowers `RowSceneReplayPlan` to the sealed indexed product during prepaint and
+does exact row-ID lookup during paint. `SceneChunk` supplies the resource closure. Docking keeps
+only cross-frame panel sizes in Window-owned domain state. Layout and prepaint compute only the tab
+layout data they consume, so the complete paint input is built once per frame; paint still rebuilds
+one `DockSpaceLayoutSnapshot` until this ADR's associated frame-state arena is implemented. Minimap
+reads laid-out child bounds without a phase product; VirtualList uses a dedicated concrete slot
+rather than the erased carrier. The boundary product remains local replay evidence, never complete
+Window-frame coverage;
+ordinary UI therefore stays on explicit `FlatCompat` until U12/U18.
+
+`tools/check_code_retention_zones.py` now validates nine exact retained fields, ten retained owners,
+seven exact temporary debts, six incomplete-owner coverage debts, and fourteen removed production
+identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the thirteen remaining debts.
+This justifies partial alignment only: retained `Widget`, `ElementHostWidget`, `CanvasPaintHooks`,
+the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
+and a complete Window-level render product remain open.
+
+The mechanism baseline binds this contract replacement to this ADR. Its contract digest moves from
+`ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f` to
+`97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` without lowering the
+`fret-ui` mechanism minimum of 995 tests. Six tests that asserted generic outputs or partial-frame
+manifest behavior are replaced by five sealed-product and lifecycle gates:
+
+- `canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage`;
+- `scene_fragment_product_rejects_invalid_build_inputs`;
+- `sealed_boundary_products_are_destroyed_with_removed_boundary`;
+- `sealed_boundary_products_reset_when_prepaint_key_changes`;
+- `virtual_list_prepaint_product_follows_production_key_and_node_lifecycle`.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
@@ -468,25 +526,36 @@ Required reproducible commands include focused `cargo nextest run` suites for fr
 resource lifecycle, Canvas, dispatch, and panic injection; the retained-zone/source-policy checks;
 `python3 tools/check_layering.py`; and the named performance probes with committed baseline keys.
 
-## Current Evidence Requiring Replacement
+## Current Evidence and Remaining Replacement
 
-The following paths are migration evidence, not alignment with this ADR:
+The following paths show the implemented sealed-product slice and the carriers that still prevent
+full alignment:
 
 - `crates/fret-ui/src/widget.rs` defines the retained `Widget` lifecycle surface.
 - `crates/fret-ui/src/declarative/host_widget.rs` implements the universal dispatcher and
   `Widget::cleanup_resources`.
 - `crates/fret-ui/src/declarative/frame.rs` stores the current `ElementRecord`/`ElementInstance`
   projection in `WindowFrame.instances`.
-- `crates/fret-ui/src/canvas.rs` defines `CanvasPaintHooks`; declarative host prepaint/paint paths
-  recover those closures from element-local state.
-- `crates/fret-ui/src/managed_surface.rs` and declarative host modules expose the general-purpose
-  managed-surface hook family.
-- `crates/fret-ui/src/tree/view_boundary.rs` and related prepaint product paths use erased typed
-  output storage that must converge on sealed product variants.
+- `crates/fret-ui/src/canvas.rs` now limits boundary publication to
+  `BoundarySceneFragmentProduct`, directly produces sealed entries, and requires a complete hosted
+  resource touch report before retained replay, but it still defines retained `CanvasPaintHooks`;
+  declarative host prepaint/paint paths still recover those callbacks from element-local state.
+- `crates/fret-ui/src/managed_surface.rs` and declarative host modules have deleted generic output
+  transport, but still expose the broader managed-surface hook family that must be decomposed into
+  focused protocols.
+- `crates/fret-ui/src/tree/view_boundary.rs` owns the sealed indexed boundary product and dedicated
+  VirtualList slot. `crates/fret-ui/src/elements/runtime.rs` still contains the wider element-local
+  typed-state/`TypeId` debts recorded by the retained-zone ledger.
+- `ecosystem/fret-code-editor/src/editor/{state.rs,mod.rs,paint/}` provides the first production
+  lowering and indexed replay consumer, including fail-closed recovery after Canvas resource
+  eviction. Docking and node minimap consumers prove that generic output transport is no longer
+  required by those surfaces. Docking's remaining paint-time snapshot rebuild is an explicit
+  associated-frame-state acceptance gap, not the final performance architecture.
 
-Current tests around Canvas resources, managed-surface phases, text editing, scrolling, semantics,
-and boundary products should be converted into parity and deletion gates; their existence does not
-justify retaining the old execution doctrine.
+Current tests around remaining Canvas callbacks, managed-surface phases, text editing, scrolling,
+semantics, and release behavior still need conversion into parity and deletion gates. The sealed
+boundary tests prove this slice only; they do not justify retaining the old execution doctrine or
+claim full U9 alignment.
 
 ## References
 

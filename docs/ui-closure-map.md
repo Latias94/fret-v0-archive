@@ -51,9 +51,13 @@ flowchart LR
   Host[Target Host Ingress] --> Runtime[Runtime: Entity / Resource / Extension]
   Runtime --> Build[View / RenderOnce / IntoElement Lowering]
   Build --> Layout[Retained Layout / Input / Focus / Text]
-  Layout --> Paint[Paint (Scene ops emission)]
-  Paint --> Products[Code-free Frame / Boundary Products]
-  Products --> Render[Backend-neutral Render Contract]
+  Layout --> Prepaint[Prepaint]
+  Prepaint --> LocalProducts[Boundary-local sealed replay products]
+  LocalProducts --> Paint[Paint (complete Scene emission)]
+  Paint --> FlatCompat[Current ordinary UI: explicit FlatCompat]
+  Paint -. U12 / U18 .-> WindowProduct[Future complete Window render product]
+  FlatCompat --> Render[Backend-neutral Render Contract]
+  WindowProduct --> Render
   Render --> Driver[Injected Render Driver]
   Driver --> Host
   Layout --> Semantics[SemanticsSnapshot (a11y stream)]
@@ -78,8 +82,8 @@ Key invariants:
 
 The active fearless-refactor plan is
 `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`. The Phase 2/3/4 plans are
-historical characterization evidence; their remaining identity-scan, chunk-closure, and
-FlatCompat work is owned by vNext U2/U9/U18.
+historical characterization evidence; their remaining identity-scan, boundary-product, and
+FlatCompat work is owned by vNext U2/U9/U12/U18.
 This closure map should be read through the active plan when deciding what to break, delete, or
 gate.
 
@@ -110,22 +114,24 @@ Must-be-true outcomes for the next convergence pass:
   stay window/layer-forest owned unless a later ADR proves a narrower owner.
 - Renderer/text costs for local edits are bounded by scene chunks with explicit closure metadata,
   render-plan reuse, dirty upload ranges, and explicit text/glyph/wasm cache budgets.
-- Flat renderer input is not normal-path evidence once a frame class is in the chunk-launch support
-  matrix. Supported native/web fixtures must render through authoritative chunk manifests with zero
-  normal-path `FlatCompat` usage; unsupported frames report structured reasons and stay outside
-  bridge-deletion evidence.
-  Current source-selection evidence lives in `crates/fret-render-wgpu/src/renderer/mod.rs`, while
-  renderer-owned chunk payload/cache assembly state lives behind
-  `crates/fret-render-wgpu/src/renderer/render_scene/frame_assembler.rs`.
-  Native/web launch now share `RenderSceneSourcePolicy::chunk_manifest_when_supported()` in
-  `crates/fret-launch/src/runner/desktop/runner/window_redraw_render_scene.rs` and
-  `crates/fret-launch/src/runner/web/render_loop.rs`. Frame stats expose
-  `renderer_render_scene_source_chunk_manifest_frames`,
-  `renderer_render_scene_source_flat_compat_frames`, and structured unsupported fallback counters
-  so diagnostics can prove zero normal-path `FlatCompat` usage for supported classes.
-  Manifest closure evidence lives in `crates/fret-core/src/scene/manifest.rs` and
-  `crates/fret-core/src/scene/chunk.rs`; boundary scene chunk diagnostics use entry
-  bounds/origin-sensitive fingerprints from `crates/fret-ui/src/tree/view_boundary.rs`.
+- A boundary-local `BoundarySceneFragmentProduct` is a paint-replay product, not evidence that every
+  ordered Window-frame contribution is present. It owns code-free entries and a prebuilt ID index;
+  construction rejects duplicate IDs, empty chunks, and undersized planned counts. Code Editor
+  lowers its frame-local row plan into this product, while paint resolves by ID and touches the
+  selected `SceneChunk` resource closure. Evidence lives in
+  `crates/fret-ui/src/tree/view_boundary.rs`, `crates/fret-ui/src/canvas.rs`, and
+  `ecosystem/fret-code-editor/src/editor/{state.rs,mod.rs,paint/}`.
+- The former `UiTree`/`UiFrameCx` scene-manifest projection and bootstrap UI manifest hook are
+  deleted because they could promote a partial boundary product to complete-frame authority.
+  Ordinary UI currently supplies the complete flat scene through explicit `FlatCompat`. Pixel
+  semantics are unchanged; U12/U18 own a complete Window-level render product and retirement of
+  this compatibility path.
+- The renderer's explicit source-selection contract remains valid for callers that can provide a
+  complete manifest. `RenderSceneSourceSelection` and `FrameAssembler` keep chunk support and
+  structured fallback evidence in `crates/fret-render-wgpu/src/renderer/{mod.rs,render_scene/}`.
+  Native/web launch may select `chunk_manifest_when_supported()` only for a complete producer;
+  boundary-local manifests do not satisfy that precondition. Frame stats continue to distinguish
+  authoritative chunk frames, explicit `FlatCompat`, and structured unsupported fallbacks.
 - Text chunk/resource closure is not complete until WGPU `TextShape` residency metadata preserves
   shaping cluster/run facts for ligatures, RTL, combining marks, fallback font runs,
   selection/caret, decorations, and atlas reset generation.
@@ -150,6 +156,30 @@ Current U8 partial closure state:
 - ADR 0344 is therefore `Partially aligned`; ADR 0341 remains `Not implemented` because inactive
   handler membership, `ViewCx::listener`, and code-free retained bindings are absent.
 
+Current U9 partial closure state:
+
+- Generic boundary `Any`/`TypeId` outputs and the generic Canvas/`ManagedSurface` output APIs are
+  deleted. Docking keeps only cross-frame panel sizes in Window-owned domain state and constructs
+  the complete paint input once per frame, but paint still rebuilds one layout snapshot until ADR
+  0342 associated frame state lands. Minimap reads its laid-out child bounds without retaining a
+  phase product; VirtualList keeps one dedicated concrete prepaint slot whose production lifecycle
+  is keyed by the real `PaintCacheKey`.
+- `BoundarySceneFragmentProduct` is the first sealed retained scene product. Its prebuilt ID index
+  and fallible constructor make invalid products unrepresentable at publication; lifecycle gates
+  prove reset on prepaint-key change, explicit clearing after same-key construction failure, and
+  destruction with the owning boundary.
+- Canvas prepaint directly creates a sealed `BoundarySceneFragmentEntry`; the public storable
+  `CanvasSceneCapture` scratch carrier is deleted. Code Editor is the first production lowering
+  into the sealed product and the first exact-ID replay consumer. Replay proves the selected
+  chunk's resource closure is complete before emitting any retained op, then evicts and rebuilds
+  the precise row when a Canvas resource has been released.
+- The retained-zone gate currently records 9 exact retained fields, 7 temporary debts, 10 retained
+  owners, 6 owner-coverage debts, and 14 removed production identifiers across 6,841 Rust files.
+  Zero-debt mode rejects all 13 remaining debts, so ADRs 0327, 0336, and 0342 stay partially
+  aligned.
+- No complete Window render-product producer exists. Ordinary UI remains explicit `FlatCompat`;
+  U12/U18 own full-frame authority and chunk-native performance closure.
+
 High-risk compatibility paths that need either deletion or an explicit retention gate:
 
 - hash-keyed retained identity fallback scans after stable-handle diagnostics exist,
@@ -160,10 +190,10 @@ High-risk compatibility paths that need either deletion or an explicit retention
 - the deleted `BoundaryId(NodeId)` wrapper and raw `NodeId`-keyed boundary storage returning,
 - layout dirty iteration regressing from boundary candidates back to raw dirty `NodeId` ownership,
 - cache-root observation collapse returning as a post-layout/post-paint pass,
-- flat `Scene` bridges used as the normal renderer input or the only replay unit for local
-  text/caret/selection changes; production chunk payload replay through temporary flat scenes must
-  not return after the closure-supported native payload path, and `FlatCompat` must remain explicit
-  debug/parity oracle only,
+- flat `Scene` remaining the ordinary UI renderer input after a complete Window-level product is
+  proven. Until U12/U18, `FlatCompat` is an explicit compatibility source and must not count as
+  chunk-native evidence; after that producer lands, normal-path retirement requires pixel-parity and
+  resource-closure gates,
 - ambiguous renderer chunk inputs returning as `scene_chunks: Option<_>`; launch-owned manifests are
   diagnostics unless passed through an explicit authoritative chunk source,
 - full-blob text resource helpers returning to normal renderer chunk/resource paths; chunk keys use

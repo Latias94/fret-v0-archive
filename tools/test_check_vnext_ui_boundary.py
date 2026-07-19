@@ -530,12 +530,16 @@ pub trait CombinedCapabilities: ModelCapability + EffectCapability {}
 pub(crate) trait UiCanvasPrepaintHost {
     fn services(&mut self) -> &mut dyn UiServices;
     fn request_redraw(&mut self);
-    fn scene_fragment_any(&self, ty: TypeId) -> Option<&dyn Any>;
+    fn publish_scene_fragment_product(&mut self, product: BoundarySceneFragmentProduct);
 }
 
 pub(crate) trait UiCanvasHost {
     fn scene(&mut self) -> &mut Scene;
     fn request_animation_frame(&mut self);
+    fn boundary_scene_fragment_entry(
+        &self,
+        id: BoundarySceneFragmentId,
+    ) -> Option<BoundarySceneFragmentEntry>;
 }
 """,
                 "canvas.rs",

@@ -105,8 +105,10 @@ def retained_owner(
     inventory_sha256: str,
     fully_analyzed_fields: tuple[str, ...],
     coverage_debt: str | None = None,
+    rust_paths: tuple[str, ...] = (),
 ) -> str:
     rendered_fields = ", ".join(repr(value) for value in fully_analyzed_fields)
+    rendered_paths = ", ".join(repr(value) for value in rust_paths)
     rendered_debt = (
         f"temporary_coverage_debt = {coverage_debt!r}\n" if coverage_debt else ""
     )
@@ -115,6 +117,7 @@ def retained_owner(
         [[retained_owner]]
         path = {path!r}
         item = {item!r}
+        rust_paths = [{rendered_paths}]
         field_inventory_sha256 = {inventory_sha256!r}
         fully_analyzed_fields = [{rendered_fields}]
         {rendered_debt}
@@ -122,12 +125,14 @@ def retained_owner(
     )
 
 
-def sealed_type(path: str, item: str) -> str:
+def sealed_type(path: str, item: str, rust_paths: tuple[str, ...] = ()) -> str:
+    rendered_paths = ", ".join(repr(value) for value in rust_paths)
     return textwrap.dedent(
         f"""
         [[sealed_type]]
         path = {path!r}
         item = {item!r}
+        rust_paths = [{rendered_paths}]
         """
     )
 
@@ -598,6 +603,109 @@ class SealedTypeGraphTests(unittest.TestCase):
 
             self.assertEqual((), result.violations)
 
+    def test_exact_cross_crate_sealed_type_is_recursively_accepted(self) -> None:
+        owner_path = "crates/owner/src/owner.rs"
+        sealed_path = "crates/sealed-model/src/product.rs"
+        owner_source = (
+            "struct Owner { product: sealed_model::product::SealedProduct }"
+        )
+        sealed_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(sealed_source, sealed_path)
+            fixture.write_policy(
+                sealed_type(sealed_path, "SealedProduct")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_explicit_reexport_path_binds_exact_sealed_type(self) -> None:
+        owner_path = "crates/owner/src/owner.rs"
+        sealed_path = "crates/sealed-model/src/product.rs"
+        owner_source = "struct Owner { product: sealed_model::SealedProduct }"
+        sealed_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(sealed_source, sealed_path)
+            fixture.write_policy(
+                sealed_type(
+                    sealed_path,
+                    "SealedProduct",
+                    ("sealed_model::SealedProduct",),
+                )
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_explicit_reexport_path_binds_nested_retained_owner(self) -> None:
+        root_path = "crates/owner/src/owner.rs"
+        nested_path = "crates/sealed-model/src/product.rs"
+        root_source = "struct Owner { product: sealed_model::SealedProduct }"
+        nested_source = "struct SealedProduct { id: u64, pending: Mystery }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(root_source, root_path)
+            fixture.write_source(nested_source, nested_path)
+            fixture.write_policy(
+                retained_owner(
+                    nested_path,
+                    "SealedProduct",
+                    owner_inventory(
+                        nested_source,
+                        path=nested_path,
+                        item="SealedProduct",
+                    ),
+                    ("id",),
+                    "The nested product awaits full recursive classification",
+                    ("sealed_model::SealedProduct",),
+                )
+                + retained_owner(
+                    root_path,
+                    "Owner",
+                    owner_inventory(root_source, path=root_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+            self.assertEqual(1, len(result.accepted_owner_coverage_debts))
+
+    def test_explicit_rust_path_must_be_qualified_and_end_in_item_name(self) -> None:
+        invalid_paths = ("SealedProduct", "self::SealedProduct", "model::Other")
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("struct SealedProduct { id: u64 }")
+            for rust_path in invalid_paths:
+                fixture.write_policy(
+                    sealed_type(
+                        "src/lib.rs",
+                        "SealedProduct",
+                        (rust_path,),
+                    )
+                )
+                with self.assertRaisesRegex(CHECKER.PolicyError, "canonical qualified"):
+                    CHECKER.load_policy(fixture.policy_path)
+
     def test_cross_file_sealed_type_rejects_a_different_qualified_path(self) -> None:
         owner_source = "struct Owner { product: crate::other::SealedProduct }"
         sealed_source = "struct SealedProduct { id: u64 }"
@@ -706,6 +814,305 @@ class SealedTypeGraphTests(unittest.TestCase):
 
 
 class NominalTypeResolutionTests(unittest.TestCase):
+    def test_nested_grouped_use_alias_cannot_make_custom_vec_trusted(self) -> None:
+        owner_path = "src/owner.rs"
+        model_path = "src/model.rs"
+        owner_source = """
+            use crate::{model::{Carrier as Vec}};
+            struct Owner { product: Vec }
+        """
+        model_source = "struct Carrier { callback: Box<dyn Fn()> }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(model_source, model_path)
+            fixture.write_policy(
+                sealed_type(model_path, "Carrier")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            owner_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "unclassified-retained-code"
+                and violation.path == owner_path
+            ]
+            self.assertEqual(1, len(owner_violations))
+            self.assertIn("callback", owner_violations[0].message)
+
+    def test_use_alias_cannot_make_custom_send_trusted(self) -> None:
+        source = """
+            struct Marker { callback: Box<dyn Fn()> }
+            use crate::Marker as Send;
+            struct Owner { product: Send }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
+    def test_conflicting_use_aliases_fail_closed(self) -> None:
+        source = """
+            struct First(u64);
+            struct Second(u64);
+            use crate::First as Vec;
+            use crate::Second as Vec;
+            struct Owner { product: Vec }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("ambiguous-import", result.violations[0].message)
+
+    def test_grouped_standard_container_alias_remains_code_free(self) -> None:
+        source = """
+            use std::{vec::{Vec as Storage}};
+            struct Owner { values: Storage<u64> }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("values",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_custom_glob_vec_and_send_cannot_shadow_trusted_prelude_names(self) -> None:
+        owner_path = "src/owner.rs"
+        custom_path = "src/custom.rs"
+        owner_source = """
+            use crate::custom::*;
+            struct Owner { values: Vec, marker: Send }
+        """
+        custom_source = """
+            struct Vec { callback: Box<dyn Fn()> }
+            struct Send { callback: Box<dyn Fn()> }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(custom_source, custom_path)
+            fixture.write_policy(
+                sealed_type(custom_path, "Vec")
+                + sealed_type(custom_path, "Send")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("values", "marker"),
+                )
+            )
+
+            result = fixture.check()
+
+            owner_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "unclassified-retained-code"
+                and violation.path == owner_path
+            ]
+            self.assertEqual(2, len(owner_violations))
+            self.assertTrue(
+                all("callback" in violation.message for violation in owner_violations)
+            )
+
+    def test_exact_standard_prelude_glob_remains_trusted(self) -> None:
+        source = """
+            use std::prelude::v1::*;
+            struct Owner { values: Vec<u64> }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("values",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_custom_module_alias_cannot_impersonate_standard_prelude_glob(self) -> None:
+        owner_path = "src/owner.rs"
+        custom_path = "src/custom/prelude/v1.rs"
+        owner_source = """
+            use crate::custom as std;
+            use std::prelude::v1::*;
+            struct Owner { values: Vec }
+        """
+        custom_source = "struct Vec { callback: Box<dyn Fn()> }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(custom_source, custom_path)
+            fixture.write_policy(
+                sealed_type(custom_path, "Vec")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("values",),
+                )
+            )
+
+            result = fixture.check()
+
+            owner_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "unclassified-retained-code"
+                and violation.path == owner_path
+            ]
+            self.assertEqual(1, len(owner_violations))
+            self.assertIn("callback", owner_violations[0].message)
+
+    def test_inline_std_module_cannot_impersonate_standard_prelude_glob(self) -> None:
+        source = """
+            mod std {
+                pub mod prelude {
+                    pub mod v1 {
+                        pub struct Vec { callback: Box<dyn Fn()> }
+                    }
+                }
+            }
+            use std::prelude::v1::*;
+            struct Owner { values: Vec }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("values",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("ambiguous-import", result.violations[0].message)
+
+    def test_every_trusted_glob_root_is_sensitive_to_local_module_shadowing(self) -> None:
+        cases = (
+            ("core", ("prelude", "v1"), "Option"),
+            ("alloc", ("prelude", "v1"), "Vec"),
+            ("arrayvec", (), "ArrayVec"),
+            ("hashbrown", (), "HashMap"),
+            ("smallvec", (), "SmallVec"),
+        )
+        for root, modules, item in cases:
+            with self.subTest(root=root), tempfile.TemporaryDirectory() as tmp:
+                declaration = f"pub struct {item} {{ callback: Box<dyn Fn()> }}"
+                for module in reversed(modules):
+                    declaration = f"pub mod {module} {{ {declaration} }}"
+                source = f"""
+                    mod {root} {{ {declaration} }}
+                    use {"::".join((root, *modules))}::*;
+                    struct Owner {{ value: {item} }}
+                """
+                fixture = Fixture(Path(tmp))
+                fixture.write_source(source)
+                fixture.write_policy(
+                    retained_owner(
+                        "src/lib.rs",
+                        "Owner",
+                        owner_inventory(source, path="src/lib.rs", item="Owner"),
+                        ("value",),
+                    )
+                )
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["unclassified-retained-code"],
+                    [violation.rule for violation in result.violations],
+                )
+                self.assertIn("ambiguous-import", result.violations[0].message)
+
+    def test_nested_inline_module_glob_is_fail_closed_when_scope_cannot_be_proved(self) -> None:
+        source = """
+            mod custom { pub struct Vec; }
+            mod consumer {
+                use super::custom::*;
+                struct Owner { values: Vec }
+            }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("values",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("ambiguous-import", result.violations[0].message)
+
     def test_qualified_type_named_like_auto_trait_is_analyzed(self) -> None:
         source = """
             struct Send { callback: Box<dyn Fn()> }
@@ -895,6 +1302,38 @@ class DropGlueAnalysisTests(unittest.TestCase):
         owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
         sealed_source = "struct SealedProduct(u64);"
         impl_source = "impl Drop for crate::sealed::SealedProduct { fn drop(&mut self) {} }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_source(impl_source, "src/drop_impl.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
+    def test_drop_impl_target_import_alias_is_bound_to_sealed_owner(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
+        sealed_source = "struct SealedProduct(u64);"
+        impl_source = """
+            use crate::{sealed::{SealedProduct as Product}};
+            impl Drop for Product { fn drop(&mut self) {} }
+        """
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
             fixture.write_source(owner_source, "src/owner.rs")

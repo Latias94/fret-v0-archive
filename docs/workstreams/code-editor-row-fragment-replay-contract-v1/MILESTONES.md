@@ -1,7 +1,17 @@
 # Code Editor Row Fragment Replay Contract v1 Milestones
 
-Status: Active
-Date: 2026-05-16
+Status: Closed historical record
+Original date: 2026-05-16
+Last updated: 2026-07-19
+
+Historical Status Note (2026-07-19): this lane is closed. Its former proposal to retain a
+queue/`frame_seq` replay plan plus aggregated `CanvasHostedResources` across the UI boundary was
+superseded by Fret vNext U9 and
+`docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`. The current path lowers a
+transient `RowSceneReplayPlan` during prepaint into the sealed, indexed
+`BoundarySceneFragmentProduct`; paint looks up fragments by stable ID, and each `SceneChunk` owns
+its resource closure. Old contract and symbol names below are historical evidence only and must not
+be revived.
 
 ## M0 - Lane Scaffold And Baseline Evidence
 
@@ -82,3 +92,16 @@ Post-prototype three-probe decision:
   gallery content `ScrollArea`;
 - any further row-fragment broadening should wait until resize/layout churn is reduced or fresh
   attribution makes row-fragment prepaint material again.
+
+## M5 - vNext Contract Supersession
+
+Status: Complete (2026-07-19)
+
+The old generic retained boundary carrier was deleted. Code editor prepaint now converts its
+transient `RowSceneReplayPlan` into an indexed `BoundarySceneFragmentProduct`; paint replays by
+stable fragment ID, and `SceneChunk` carries the exact resource closure for each retained fragment.
+The boundary product remains local replay/diagnostic state rather than a complete Window frame
+manifest. U12/U18 own that later Window-level product and ordinary-UI FlatCompat closure.
+
+This milestone closes the lane as historical evidence. Future changes belong to the active vNext
+workstream and must not reopen this folder.

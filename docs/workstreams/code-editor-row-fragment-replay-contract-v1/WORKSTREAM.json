@@ -2,12 +2,12 @@
   "schema_version": 1,
   "slug": "code-editor-row-fragment-replay-contract-v1",
   "title": "Code Editor Row Fragment Replay Contract v1",
-  "status": "active",
-  "updated": "2026-05-16",
-  "scope_kind": "execution",
+  "status": "closed",
+  "updated": "2026-07-19",
+  "scope_kind": "closeout",
   "lane_slug": "editor-canvas",
   "follow_on_of": "ui-perf-zed-smoothness-v1",
-  "problem": "Reduce residual code-editor row-scene prepaint planning cost after local editor-paint attribution proved the remaining owner is per-row cache probing and replay-plan assembly, not renderer text prepare or key comparison.",
+  "problem": "Preserve the historical code-editor row-fragment performance result while making explicit that vNext U9 and ADR 0342 replaced this lane's generic retained boundary carrier with a sealed indexed product.",
   "authoritative_docs": [
     {
       "role": "design",
@@ -22,7 +22,7 @@
       "path": "docs/workstreams/code-editor-row-fragment-replay-contract-v1/MILESTONES.md"
     },
     {
-      "role": "execution",
+      "role": "closeout",
       "path": "docs/workstreams/code-editor-row-fragment-replay-contract-v1/EVIDENCE_AND_GATES.md"
     },
     {
@@ -35,24 +35,25 @@
     }
   ],
   "repro": {
-    "summary": "Use the local complex-wheel editor paint probe with FRET_CODE_EDITOR_DIAG_PAINT_PERF=1 to measure code_editor_paint_perf.p95.us_row_scene_prepaint_probe before and after each slice.",
+    "summary": "Reproduce the vNext successor contract: prepaint lowers a transient row plan into a sealed indexed boundary product, paint resolves stable fragment IDs, and each SceneChunk owns its resource closure.",
     "commands": [
-      "cargo run -p fretboard-dev --release -- diag perf tools/diag-scripts/ui-gallery/code-editor/ui-gallery-code-editor-torture-decorations-soft-wrap-inline-preedit-composed-wheel-steady.json --repeat 3 --warmup-frames 5 --reuse-launch --prewarm-script tools/diag-scripts/_prelude/tooling-suite-prewarm-fonts.json --prelude-script tools/diag-scripts/_prelude/tooling-suite-prelude-reset-diagnostics.json --env FRET_A11Y_DISABLE=1 --env FRET_UI_GALLERY_BOOTSTRAP_FONTS=1 --env FRET_UI_GALLERY_VIEW_CACHE=1 --env FRET_UI_GALLERY_VIEW_CACHE_SHELL=1 --env FRET_UI_GALLERY_CODE_EDITOR_TORTURE_OVERLAY=0 --env FRET_CODE_EDITOR_DIAG_PAINT_PERF=1 --env FRET_DIAG_SCRIPT_AUTO_DUMP=0 --env FRET_DIAG_SEMANTICS=0 --sort time --top 15 --json --dir target/fret-diag/<dir> --launch -- cargo run -p fret-ui-gallery --release --features gallery-ai,gallery-chart,gallery-dev,gallery-web-ime-harness",
-      "cargo run -p fretboard-dev --release -- diag stats target/fret-diag/<dir>/<bundle>/bundle.schema2.json --sort time --top 15 --json > target/fret-diag/<dir>/worst.stats.json"
+      "cargo nextest run -p fret-code-editor --features syntax-rust -E 'test(row_scene_replay_plan_lowers_to_indexed_code_free_product) or test(prepaint_row_scene_product_owns_resources_per_indexed_fragment) or test(prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint) or test(prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows) or test(planned_replay_rows_with_selection_still_paint_overlay)' --no-fail-fast",
+      "cargo nextest run -p fret-ui -E 'test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary) or test(canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage)' --no-fail-fast",
+      "python3 tools/check_code_retention_zones.py"
     ]
   },
   "gates": [
     {
       "name": "row-scene-replay-focused-tests",
-      "command": "cargo nextest run -p fret-code-editor prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint planned_replay_rows_with_selection_still_paint_overlay --features syntax-rust --no-fail-fast"
+      "command": "cargo nextest run -p fret-code-editor --features syntax-rust -E 'test(row_scene_replay_plan_lowers_to_indexed_code_free_product) or test(prepaint_row_scene_product_owns_resources_per_indexed_fragment) or test(prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint) or test(prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows) or test(planned_replay_rows_with_selection_still_paint_overlay)' --no-fail-fast"
     },
     {
-      "name": "diag-paint-perf-stats-tests",
-      "command": "cargo nextest run -p fret-diag bundle_stats_extracts_code_editor_paint_perf_from_app_snapshot top_code_editor_row_scene_fields_compute_replay_rate perf_json_row_exports_top_code_editor_row_scene_fields perf_repeat_run_json_row_exports_top_code_editor_row_scene_fields perf_repeat_summary_json_row_summarizes_code_editor_row_scene_fields --no-fail-fast"
+      "name": "sealed-boundary-product-lifecycle",
+      "command": "cargo nextest run -p fret-ui -E 'test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary) or test(canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage)' --no-fail-fast"
     },
     {
-      "name": "format",
-      "command": "cargo fmt -p fret-code-editor -p fret-diag -p fret-ui-gallery --check"
+      "name": "code-retention-zones",
+      "command": "python3 tools/check_code_retention_zones.py"
     },
     {
       "name": "catalog",
@@ -71,14 +72,17 @@
     "ecosystem/fret-code-editor/src/editor/state.rs",
     "crates/fret-ui/src/canvas.rs",
     "crates/fret-ui/src/tree/view_boundary.rs",
+    "crates/fret-core/src/scene/chunk.rs",
+    "tools/vnext/code_retention_zones.toml",
     "ecosystem/fret-ui-kit/src/declarative/windowed_rows_surface.rs"
   ],
   "adr_refs": [
     "docs/adr/0066-fret-ui-runtime-contract-surface.md",
-    "docs/adr/0161-canvas-cache-policy-and-hosted-resource-caches.md"
+    "docs/adr/0161-canvas-cache-policy-and-hosted-resource-caches.md",
+    "docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md"
   ],
   "continue_policy": {
-    "default_action": "continue",
-    "notes": "Continue only with row-fragment replay contract changes that reduce per-row prepaint probe/assembly cost while preserving row overlay, preedit, and boundary scene-fragment semantics. Do not reopen the closed prepaint-planner lane or start renderer text/glyph residency unless fresh formal attribution makes renderer prepare dominant."
+    "default_action": "stay_closed",
+    "notes": "Keep this lane as historical performance evidence. Continue retained-product, Window-manifest, or FlatCompat work only in the active vNext lane; do not revive the generic queue/frame_seq or aggregated CanvasHostedResources boundary contract here."
   }
 }

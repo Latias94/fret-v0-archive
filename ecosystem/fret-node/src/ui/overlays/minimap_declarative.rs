@@ -63,9 +63,7 @@ pub(super) fn node_graph_minimap_overlay_element(
     let semantics_value = format!("zoom {:.3}", snapshot.zoom);
     let drag = cx.local_model(|| None::<DeclarativeMiniMapDragState>);
     let layout_style = style.clone();
-    let layout_snapshot = snapshot.clone();
     let paint_style = style.clone();
-    let paint_snapshot = snapshot.clone();
     let child_style = style.clone();
     let child_snapshot = snapshot.clone();
     let event_style = style.clone();
@@ -97,24 +95,15 @@ pub(super) fn node_graph_minimap_overlay_element(
             };
             cx.layout_child(child, minimap);
             cx.set_hit_test_rects([minimap]);
-            cx.set_output(DeclarativeMiniMapFrame {
-                minimap,
-                snapshot: layout_snapshot.clone(),
-            });
         },
         move |cx| {
             let paint_style = paint_style.clone();
-            let paint_snapshot = paint_snapshot.clone();
             let children = cx.children().to_vec();
-            let frame = cx
-                .output::<DeclarativeMiniMapFrame>()
-                .cloned()
-                .unwrap_or_else(|| DeclarativeMiniMapFrame {
-                    minimap: minimap_rect(cx.bounds(), &paint_style, panel_size),
-                    snapshot: paint_snapshot.clone(),
-                });
             if let Some(child) = children.first().copied() {
-                cx.paint_child(child, frame.minimap);
+                let minimap = cx
+                    .child_bounds(child)
+                    .unwrap_or_else(|| minimap_rect(cx.bounds(), &paint_style, panel_size));
+                cx.paint_child(child, minimap);
             }
         },
         move |cx| {
@@ -175,12 +164,6 @@ pub(super) fn node_graph_minimap_overlay_element(
         );
         vec![element]
     })
-}
-
-#[derive(Debug, Clone)]
-struct DeclarativeMiniMapFrame {
-    minimap: Rect,
-    snapshot: NodeGraphMiniMapSnapshot,
 }
 
 fn minimap_panel_size(style: &NodeGraphStyle) -> Size {

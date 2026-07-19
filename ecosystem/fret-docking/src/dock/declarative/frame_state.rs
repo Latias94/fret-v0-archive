@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fret_core::{AppWindowId, DockNodeId, PanelKey, Px, Size};
+use fret_core::{AppWindowId, DockNodeId, Px};
 use fret_ui::ThemeSnapshot;
 
 use super::super::host_frame::DockSpaceLayoutSnapshot;
@@ -36,15 +36,15 @@ pub(super) struct DeclarativeFramePaintState {
     viewport_surface_inputs: Vec<ViewportSurfacePaintInput>,
 }
 
+pub(super) struct DeclarativeTabLayoutState {
+    tab_widths: HashMap<DockNodeId, Arc<[Px]>>,
+    pub(super) tab_scroll: HashMap<DockNodeId, Px>,
+}
+
 impl DeclarativeFramePaintState {
-    pub(super) fn into_frame(
-        self,
-        snapshot: &DockSpaceLayoutSnapshot,
-        panel_last_sizes: HashMap<PanelKey, Size>,
-    ) -> DockSpaceElementFrame {
+    pub(super) fn into_frame(self, snapshot: &DockSpaceLayoutSnapshot) -> DockSpaceElementFrame {
         DockSpaceElementFrame::from_snapshot(
             snapshot,
-            panel_last_sizes,
             self.hover,
             self.tab_chrome_inputs,
             self.tab_detail_inputs,
@@ -67,16 +67,10 @@ pub(super) fn prepare_declarative_frame_paint_state(
     settings: fret_runtime::DockingInteractionSettings,
     sync_tab_scroll: bool,
 ) -> DeclarativeFramePaintState {
-    let tab_widths =
-        declarative_tab_widths_for_layout(app, window, theme.clone(), &snapshot.layout_all);
-    let tab_scroll = declarative_tab_scroll_for_frame(
-        app,
-        window,
-        theme.clone(),
-        &snapshot.layout_all,
-        &tab_widths,
-        sync_tab_scroll,
-    );
+    let DeclarativeTabLayoutState {
+        tab_widths,
+        tab_scroll,
+    } = prepare_declarative_tab_layout_state(app, window, theme.clone(), snapshot, sync_tab_scroll);
     let tab_overflow_menu = declarative_tab_overflow_menu_for_window(app, window);
     let tab_hover = declarative_tab_hover_for_window(app, window);
     let floating_hover = declarative_floating_hover_for_window(app, window);
@@ -142,5 +136,28 @@ pub(super) fn prepare_declarative_frame_paint_state(
         dock_drag_ghost,
         split_handle_inputs,
         viewport_surface_inputs,
+    }
+}
+
+pub(super) fn prepare_declarative_tab_layout_state(
+    app: &fret_runtime::Application,
+    window: AppWindowId,
+    theme: ThemeSnapshot,
+    snapshot: &DockSpaceLayoutSnapshot,
+    sync_tab_scroll: bool,
+) -> DeclarativeTabLayoutState {
+    let tab_widths =
+        declarative_tab_widths_for_layout(app, window, theme.clone(), &snapshot.layout_all);
+    let tab_scroll = declarative_tab_scroll_for_frame(
+        app,
+        window,
+        theme,
+        &snapshot.layout_all,
+        &tab_widths,
+        sync_tab_scroll,
+    );
+    DeclarativeTabLayoutState {
+        tab_widths,
+        tab_scroll,
     }
 }

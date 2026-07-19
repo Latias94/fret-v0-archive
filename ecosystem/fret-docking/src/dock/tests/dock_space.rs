@@ -186,10 +186,20 @@ fn declarative_managed_surface_consumes_dock_space_layout_snapshot_for_panel_roo
                     ) {
                         let _ = cx.layout_child_root(node, rect);
                     }
-                    cx.set_output(snapshot.paint_panel_bounds.clone());
                 },
                 move |cx| {
-                    let Some(paint_panels) = cx.output::<Vec<(PanelKey, Rect)>>().cloned() else {
+                    let settings = fret_runtime::DockingInteractionSettings::default();
+                    let (_chrome, dock_bounds) = dock_space_regions(cx.bounds());
+                    let Some(snapshot) = cx.app().global::<DockManager>().and_then(|dock| {
+                        DockSpaceLayoutSnapshot::build(
+                            dock,
+                            window,
+                            dock_bounds,
+                            settings.split_handle_gap,
+                            settings.split_handle_hit_thickness,
+                            &HashMap::new(),
+                        )
+                    }) else {
                         return;
                     };
                     let panel_nodes: HashMap<PanelKey, NodeId> = cx
@@ -197,7 +207,7 @@ fn declarative_managed_surface_consumes_dock_space_layout_snapshot_for_panel_roo
                         .global::<DockPanelContentService>()
                         .map(|content| content.panel_nodes(window).into_iter().collect())
                         .unwrap_or_default();
-                    for (panel, rect) in paint_panels {
+                    for (panel, rect) in snapshot.paint_panel_bounds {
                         if let Some(node) = panel_nodes.get(&panel).copied() {
                             cx.paint_child(node, rect);
                         }

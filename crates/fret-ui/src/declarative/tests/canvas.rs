@@ -8,17 +8,6 @@ use super::*;
 use fret_core::FontId;
 use fret_runtime::Model;
 
-#[derive(Debug, Clone)]
-struct TestFragmentPlan {
-    entries: usize,
-}
-
-impl crate::tree::BoundarySceneFragmentDebug for TestFragmentPlan {
-    fn boundary_scene_fragment_entry_count(&self) -> usize {
-        self.entries
-    }
-}
-
 #[test]
 fn canvas_resolves_passive_text_style_and_foreground_from_current_scope() {
     let mut app = TestHost::new();
@@ -271,210 +260,7 @@ fn canvas_prepaint_hook_runs_before_paint_without_view_cache_root() {
 }
 
 #[test]
-fn canvas_prepaint_output_is_visible_to_canvas_paint() {
-    let mut app = TestHost::new();
-    let mut ui: UiTree = UiTree::new();
-    let window = AppWindowId::default();
-    ui.set_window(window);
-
-    let bounds = Rect::new(
-        fret_core::Point::new(Px(0.0), Px(0.0)),
-        Size::new(Px(120.0), Px(80.0)),
-    );
-    let mut services = FakeTextService::default();
-
-    let seen = Arc::new(AtomicUsize::new(0));
-    let node = render_root(
-        &mut ui,
-        &mut app,
-        &mut services,
-        window,
-        bounds,
-        "canvas-prepaint-output",
-        |cx| {
-            let seen = seen.clone();
-            vec![cx.canvas_with_prepaint(
-                crate::element::CanvasProps::default(),
-                move |cx| {
-                    let prev = cx.output::<usize>().copied().unwrap_or(0);
-                    cx.set_output(prev.saturating_add(1));
-                },
-                move |p| {
-                    seen.store(
-                        p.prepaint_output::<usize>().copied().unwrap_or(0),
-                        Ordering::SeqCst,
-                    );
-                },
-            )]
-        },
-    );
-    ui.set_root(node);
-    let canvas_node = ui.children(node)[0];
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-
-    let mut scene = Scene::default();
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    assert_eq!(seen.load(Ordering::SeqCst), 1);
-
-    app.advance_frame();
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    assert_eq!(
-        seen.load(Ordering::SeqCst),
-        1,
-        "stable frames should preserve the previous canvas prepaint output"
-    );
-
-    app.advance_frame();
-    ui.invalidate(canvas_node, crate::widget::Invalidation::Paint);
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    assert_eq!(
-        seen.load(Ordering::SeqCst),
-        2,
-        "repainted frames with the same prepaint key should observe previous canvas output"
-    );
-
-    app.advance_frame();
-    ui.invalidate(canvas_node, crate::widget::Invalidation::Paint);
-    ui.layout_all(&mut app, &mut services, bounds, 2.0);
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 2.0);
-    assert_eq!(
-        seen.load(Ordering::SeqCst),
-        1,
-        "changing the canvas prepaint key should reset canvas output state"
-    );
-}
-
-#[test]
-fn canvas_scene_fragment_is_boundary_owned_and_keyed_by_prepaint_key() {
-    let mut app = TestHost::new();
-    let mut ui: UiTree = UiTree::new();
-    let window = AppWindowId::default();
-    ui.set_window(window);
-    ui.set_debug_enabled(true);
-
-    let bounds = Rect::new(
-        fret_core::Point::new(Px(0.0), Px(0.0)),
-        Size::new(Px(120.0), Px(80.0)),
-    );
-    let mut services = FakeTextService::default();
-
-    let seen = Arc::new(AtomicUsize::new(0));
-    let node = render_root(
-        &mut ui,
-        &mut app,
-        &mut services,
-        window,
-        bounds,
-        "canvas-scene-fragment",
-        |cx| {
-            let seen = seen.clone();
-            vec![cx.canvas_with_prepaint(
-                crate::element::CanvasProps::default(),
-                move |cx| {
-                    let prev = cx
-                        .scene_fragment::<crate::canvas::CanvasSceneFragment<TestFragmentPlan>>()
-                        .map(|fragment| fragment.payload.entries)
-                        .unwrap_or(0);
-                    cx.set_scene_fragment_debug(crate::canvas::CanvasSceneFragment::new(
-                        TestFragmentPlan {
-                            entries: prev.saturating_add(1),
-                        },
-                        Arc::from([]),
-                        crate::canvas::CanvasHostedResources::default(),
-                        cx.bounds(),
-                        cx.bounds().origin,
-                    ));
-                },
-                move |p| {
-                    seen.store(
-                        p.scene_fragment::<crate::canvas::CanvasSceneFragment<TestFragmentPlan>>()
-                            .map(|fragment| fragment.payload.entries)
-                            .unwrap_or(0),
-                        Ordering::SeqCst,
-                    );
-                    p.record_scene_fragment_used_entries(1);
-                },
-            )]
-        },
-    );
-    ui.set_root(node);
-    let canvas_node = ui.children(node)[0];
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-
-    let mut scene = Scene::default();
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    assert_eq!(seen.load(Ordering::SeqCst), 1);
-    let boundary = ui
-        .debug_boundary_stats()
-        .into_iter()
-        .find(|boundary| boundary.scene_fragment_entries == 1)
-        .expect("expected canvas boundary stats");
-    assert_eq!(
-        boundary.scene_fragment_owner,
-        "view_boundary_scene_fragment_state"
-    );
-    assert_eq!(boundary.scene_fragment_slots, 1);
-    assert_eq!(boundary.scene_fragment_entries, 1);
-    assert_eq!(boundary.scene_fragment_chunks, 0);
-    assert_eq!(boundary.scene_fragment_fingerprint, 0);
-    assert_eq!(boundary.scene_fragment_used_entries, 1);
-    assert_eq!(boundary.scene_fragment_rejected_entries, 0);
-    assert_eq!(boundary.scene_fragment_reject_reason, None);
-
-    app.advance_frame();
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    assert_eq!(
-        seen.load(Ordering::SeqCst),
-        1,
-        "stable frames should preserve the previous boundary scene fragment"
-    );
-    let boundary = ui
-        .debug_boundary_stats()
-        .into_iter()
-        .find(|boundary| boundary.scene_fragment_entries == 1)
-        .expect("expected canvas boundary stats after stable cache hit");
-    assert_eq!(
-        boundary.scene_fragment_used_entries, 1,
-        "paint-cache hits should not record an additional scene-fragment use"
-    );
-
-    app.advance_frame();
-    ui.invalidate(canvas_node, crate::widget::Invalidation::Paint);
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    assert_eq!(
-        seen.load(Ordering::SeqCst),
-        2,
-        "repainted frames with the same key should observe the previous scene fragment"
-    );
-    let boundary = ui
-        .debug_boundary_stats()
-        .into_iter()
-        .find(|boundary| boundary.scene_fragment_entries == 2)
-        .expect("expected canvas boundary stats after repaint");
-    assert_eq!(boundary.scene_fragment_slots, 1);
-    assert_eq!(boundary.scene_fragment_entries, 2);
-    assert_eq!(boundary.scene_fragment_chunks, 0);
-    assert_eq!(boundary.scene_fragment_fingerprint, 0);
-    assert_eq!(boundary.scene_fragment_used_entries, 2);
-    assert_eq!(boundary.scene_fragment_rejected_entries, 0);
-
-    app.advance_frame();
-    ui.invalidate(canvas_node, crate::widget::Invalidation::Paint);
-    ui.layout_all(&mut app, &mut services, bounds, 2.0);
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 2.0);
-    assert_eq!(
-        seen.load(Ordering::SeqCst),
-        1,
-        "changing the prepaint key should reset the boundary scene fragment"
-    );
-}
-
-#[test]
-fn canvas_prepaint_can_prepare_text_scene_fragment_before_paint() {
+fn canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage() {
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
@@ -497,11 +283,15 @@ fn canvas_prepaint_can_prepare_text_scene_fragment_before_paint() {
         "canvas-prepaint-prepares-text-fragment",
         |cx| {
             let seen = seen.clone();
+            let fragment_id = crate::tree::BoundarySceneFragmentId::new(7);
             vec![cx.canvas_with_prepaint(
                 crate::element::CanvasProps::default(),
                 move |cx| {
-                    let fragment =
-                        cx.prepare_scene_fragment(cx.bounds(), cx.bounds().origin, move |p| {
+                    let fragment = cx.prepare_scene_fragment(
+                        fragment_id,
+                        cx.bounds(),
+                        cx.bounds().origin,
+                        move |p| {
                             let key = p.child_key(p.key_scope(&"prepaint-text-fragment"), &0u8).0;
                             let _ = p.text_with_blob(
                                 key,
@@ -518,19 +308,26 @@ fn canvas_prepaint_can_prepare_text_scene_fragment_before_paint() {
                                 crate::canvas::CanvasTextConstraints::default(),
                                 p.scale_factor(),
                             );
-                            TestFragmentPlan { entries: 1 }
-                        });
-                    cx.set_scene_fragment_debug(fragment);
+                        },
+                    );
+                    let product = crate::tree::BoundarySceneFragmentProduct::try_new(1, [fragment])
+                        .expect("unique test fragment ID");
+                    cx.publish_scene_fragment_product(product);
                 },
                 move |p| {
-                    if let Some(fragment) = p
-                        .scene_fragment::<crate::canvas::CanvasSceneFragment<TestFragmentPlan>>()
-                        .cloned()
-                    {
-                        p.touch_hosted_resources(&fragment.hosted_resources);
-                        fragment.replay_translated_into(p.scene(), Point::new(Px(0.0), Px(0.0)));
-                        seen.store(fragment.payload.entries, Ordering::SeqCst);
-                        p.record_scene_fragment_used_entries(1);
+                    if let Some(fragment) = p.boundary_scene_fragment(fragment_id) {
+                        let resources = p.touch_scene_chunk_resources(fragment.chunk());
+                        if resources.is_complete() {
+                            fragment
+                                .replay_translated_into(p.scene(), Point::new(Px(0.0), Px(0.0)));
+                            seen.store(1, Ordering::SeqCst);
+                            p.record_scene_fragment_used_entries(1);
+                        } else {
+                            p.record_scene_fragment_rejected_entries(
+                                1,
+                                crate::tree::BoundarySceneFragmentRejectReason::SourceUnavailable,
+                            );
+                        }
                     }
                 },
             )]
@@ -567,102 +364,12 @@ fn canvas_prepaint_can_prepare_text_scene_fragment_before_paint() {
         .expect("expected text scene fragment boundary stats");
     assert_eq!(boundary.scene_fragment_chunks, 1);
     assert_ne!(boundary.scene_fragment_fingerprint, 0);
-    let manifest = ui
-        .scene_fragment_chunk_manifest(canvas_node)
-        .expect("expected canvas scene fragment chunk manifest");
-    assert_eq!(manifest.len(), 1);
-    assert_eq!(
-        manifest.chunks()[0].fingerprint(),
-        boundary.scene_fragment_fingerprint
-    );
-    assert_eq!(manifest.chunks()[0].local_bounds(), bounds);
-    assert_eq!(manifest.chunks()[0].scene_origin(), bounds.origin);
-
-    let frame_manifest = ui.scene_chunk_manifest();
-    assert_eq!(frame_manifest.len(), 1);
-    assert_eq!(
-        frame_manifest.ops_len(),
-        manifest.chunks()[0].chunk().ops_len()
-    );
-    assert_eq!(
-        frame_manifest.entries()[0].chunk().fingerprint(),
-        manifest.chunks()[0].chunk().fingerprint()
-    );
-    assert_eq!(frame_manifest.entries()[0].local_bounds(), bounds);
-    assert_eq!(frame_manifest.entries()[0].scene_origin(), bounds.origin);
-}
-
-#[test]
-fn canvas_scene_chunk_manifest_is_frame_local_and_clears_when_no_chunk_is_painted() {
-    let mut app = TestHost::new();
-    let mut ui: UiTree = UiTree::new();
-    let window = AppWindowId::default();
-    ui.set_window(window);
-
-    let bounds = Rect::new(
-        fret_core::Point::new(Px(0.0), Px(0.0)),
-        Size::new(Px(120.0), Px(80.0)),
-    );
-    let mut services = FakeTextService::default();
-
-    let node = render_root(
-        &mut ui,
-        &mut app,
-        &mut services,
-        window,
-        bounds,
-        "canvas-scene-chunk-manifest-frame-local",
-        |cx| {
-            vec![cx.canvas_with_prepaint(
-                crate::element::CanvasProps::default(),
-                |p| {
-                    let fragment = p.prepare_scene_fragment(p.bounds(), p.bounds().origin, |p| {
-                        let bounds = p.bounds();
-                        p.scene().push(SceneOp::Quad {
-                            order: fret_core::DrawOrder(0),
-                            rect: bounds,
-                            background: Color::TRANSPARENT.into(),
-                            border: fret_core::Edges::all(Px(0.0)),
-                            border_paint: Color::TRANSPARENT.into(),
-                            corner_radii: fret_core::Corners::all(Px(0.0)),
-                        });
-                        TestFragmentPlan { entries: 1 }
-                    });
-                    p.set_scene_fragment_debug(fragment);
-                },
-                |p| {
-                    let Some(fragment) = p
-                        .scene_fragment::<crate::canvas::CanvasSceneFragment<TestFragmentPlan>>()
-                        .cloned()
-                    else {
-                        return;
-                    };
-                    p.touch_hosted_resources(&fragment.hosted_resources);
-                    fragment.replay_translated_into(p.scene(), Point::default());
-                },
-            )]
-        },
-    );
-    ui.set_root(node);
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    let mut scene = Scene::default();
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-    assert_eq!(ui.scene_chunk_manifest().len(), 1);
-
-    render_root(
-        &mut ui,
-        &mut app,
-        &mut services,
-        window,
-        bounds,
-        "canvas-scene-chunk-manifest-frame-local",
-        |cx| vec![cx.canvas(crate::element::CanvasProps::default(), |_| {})],
-    );
-    ui.layout_all(&mut app, &mut services, bounds, 1.0);
-    scene.clear();
-    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
-
-    assert!(ui.scene_chunk_manifest().is_empty());
+    let fragment = ui
+        .boundary_scene_fragment_entry(canvas_node, crate::tree::BoundarySceneFragmentId::new(7))
+        .expect("expected indexed canvas scene fragment");
+    assert_ne!(fragment.fingerprint(), 0);
+    assert_eq!(fragment.local_bounds(), bounds);
+    assert_eq!(fragment.scene_origin(), bounds.origin);
 }
 
 #[test]

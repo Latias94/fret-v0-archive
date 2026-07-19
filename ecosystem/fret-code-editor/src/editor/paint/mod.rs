@@ -72,7 +72,7 @@ pub(super) fn add_paint_perf_elapsed(us: &mut u64, ns: &mut u64, started: Instan
     *ns = ns.saturating_add(nanos);
 }
 
-#[allow(dead_code)]
+#[cfg(feature = "syntax")]
 pub(super) fn row_requires_paint_time_preedit(st: &CodeEditorState, row: usize) -> bool {
     st.preedit.is_some()
         && st
@@ -184,47 +184,40 @@ pub(super) fn prepaint_row_scene_replay_plan_for_frame_with_edge_prebuild(
     )
 }
 
-pub(super) fn take_row_scene_replay_plan_entry(
-    plan: Option<&mut RowSceneReplayPlan>,
-    frame_seq: u64,
-    row: usize,
-) -> (Option<RowSceneReplayPlanEntry>, usize, Option<&'static str>) {
-    let Some(plan) = plan else {
-        return (None, 0, None);
-    };
-    if plan.frame_seq != frame_seq {
-        let rejected = plan.entries.len();
-        plan.entries.clear();
-        plan.hosted_resources_touched = false;
-        return (None, rejected, Some("frame_seq_mismatch"));
-    }
-
-    let mut rejected = 0usize;
-    while plan.entries.front().is_some_and(|entry| entry.row < row) {
-        let _ = plan.entries.pop_front();
-        rejected = rejected.saturating_add(1);
-    }
-
-    if plan.entries.front().is_some_and(|entry| entry.row == row) {
-        return (plan.entries.pop_front(), rejected, None);
-    }
-
-    (
-        None,
-        rejected,
-        (rejected > 0).then_some("row_advanced_past_entry"),
-    )
+#[derive(Debug, Clone)]
+struct BoundaryRowSceneReplay {
+    fragment: fret_ui::tree::BoundarySceneFragmentEntry,
+    retained: Arc<RowSceneRetainedFragment>,
 }
 
-pub(super) fn take_row_scene_replay_plan_hosted_resources_once(
-    plan: Option<&mut RowSceneReplayPlan>,
-) -> Option<fret_ui::canvas::CanvasHostedResources> {
-    let plan = plan?;
-    if plan.hosted_resources_touched || plan.hosted_resources.is_empty() {
-        return None;
+fn boundary_row_scene_replay(
+    painter: &fret_ui::canvas::CanvasPainter<'_>,
+    st: &CodeEditorState,
+    row: usize,
+    rect: Rect,
+) -> Result<Option<BoundaryRowSceneReplay>, fret_ui::tree::BoundarySceneFragmentRejectReason> {
+    use fret_ui::tree::BoundarySceneFragmentRejectReason as RejectReason;
+
+    let Some(fragment) = painter.boundary_scene_fragment(row_scene_fragment_id(row)) else {
+        return Ok(None);
+    };
+    if fragment.local_bounds() != rect {
+        return Err(RejectReason::LocalBoundsMismatch);
     }
-    plan.hosted_resources_touched = true;
-    Some(plan.hosted_resources.clone())
+
+    let retained = st
+        .row_scene_cache
+        .get(&row)
+        .map(|(entry, _)| Arc::clone(&entry.retained))
+        .ok_or(RejectReason::SourceUnavailable)?;
+    if fragment.scene_origin() != retained.origin_for_local_bounds(rect) {
+        return Err(RejectReason::SceneOriginMismatch);
+    }
+    if fragment.chunk().fingerprint() != retained.chunk.fingerprint() {
+        return Err(RejectReason::SourceMismatch);
+    }
+
+    Ok(Some(BoundaryRowSceneReplay { fragment, retained }))
 }
 
 #[allow(dead_code, clippy::too_many_arguments)]
@@ -375,18 +368,21 @@ pub(super) fn prebuild_edge_row_scene_fragment_for_frame(
             st.font_stack_key,
         );
         row_scene_key = RowSceneKey::syntax(row_geom_key.clone(), fg, theme_revision);
+        let replay_context = RowSceneReplayContext {
+            text_style,
+            constraints,
+            font_stack_key: st.font_stack_key,
+            scale_factor,
+            theme_revision,
+            code_font_feature_policy_rev: st.code_font_feature_policy_rev,
+            fg,
+        };
         row_scene_syntax_replay_key = Some(RowSceneSyntaxReplayKey::new(
             row_range.clone(),
             Arc::clone(&line),
             Arc::clone(&row_spans),
             Arc::clone(&syntax_spans),
-            text_style,
-            constraints,
-            st.font_stack_key,
-            scale_factor,
-            theme_revision,
-            st.code_font_feature_policy_rev,
-            fg,
+            &replay_context,
         ));
         row_scene_is_rich = true;
         st.row_rich_cache_tick = st.row_rich_cache_tick.saturating_add(1);
@@ -503,22 +499,23 @@ pub(super) fn prebuild_edge_row_scene_fragment_for_frame(
         preedit: None,
     };
 
-    let fragment = painter.scene_fragment((), rect, origin);
+    let scene_ops = painter.scene().ops().to_vec();
 
-    #[cfg(feature = "syntax")]
     let retained = scene::store_row_scene_cache(
         st,
-        row,
-        row_scene_key,
-        Arc::clone(&row_content),
-        rect,
-        origin,
-        geom.clone(),
-        row_scene_is_rich,
-        fragment.ops().to_vec(),
-        row_scene_syntax_replay_key,
-        text_cache_max_entries,
-        scene::RowSceneStoreSource::PrepaintEdge,
+        scene::RowSceneCacheStoreRequest {
+            row,
+            key: row_scene_key,
+            content: Arc::clone(&row_content),
+            local_bounds: rect,
+            origin,
+            geom: geom.clone(),
+            is_rich: row_scene_is_rich,
+            ops: scene_ops,
+            syntax_replay_key: row_scene_syntax_replay_key,
+            max_entries: text_cache_max_entries,
+            source: scene::RowSceneStoreSource::PrepaintEdge,
+        },
     );
     geom_cache::store_row_geom_cache(st, row, Some(geom), text_cache_max_entries, perf_enabled);
 
@@ -557,35 +554,22 @@ pub(super) fn paint_row(
     }
 
     let mut replay_setup_started = perf_enabled.then(Instant::now);
-    let (replay_plan_entry, rejected_entries, reject_reason) = take_row_scene_replay_plan_entry(
-        painter.scene_fragment_mut::<RowSceneReplayPlan>(),
-        st.paint_perf_frame.frame_seq,
-        row,
-    );
-    if rejected_entries > 0 {
-        painter.record_scene_fragment_rejected_entries(
-            rejected_entries,
-            reject_reason.unwrap_or("row_scene_plan_rejected"),
-        );
-    }
-    let replay_plan_entry_matches_rect = replay_plan_entry
-        .as_ref()
-        .is_some_and(|entry| entry.local_bounds == rect);
-    if replay_plan_entry_matches_rect {
-        painter.record_scene_fragment_used_entries(1);
-    }
-    if replay_plan_entry.is_some() && !replay_plan_entry_matches_rect {
-        painter.record_scene_fragment_rejected_entries(1, "rect_mismatch");
-    }
+    let mut replay_plan_entry = match boundary_row_scene_replay(painter, st, row, rect) {
+        Ok(entry) => entry,
+        Err(reason) => {
+            painter.record_scene_fragment_rejected_entries(1, reason);
+            st.evict_row_scene_cache_entry(row);
+            painter.request_animation_frame();
+            None
+        }
+    };
+    let mut replay_plan_entry_matches_rect = replay_plan_entry.is_some();
 
     let overlay = st.paint_frame_overlay;
     if let Some(entry) = replay_plan_entry.as_ref()
         && replay_plan_entry_matches_rect
         && !overlay.touches_row(row, &entry.retained.content.range)
     {
-        let replay_plan_hosted_resources = take_row_scene_replay_plan_hosted_resources_once(
-            painter.scene_fragment_mut::<RowSceneReplayPlan>(),
-        );
         if let Some(started) = replay_setup_started.take() {
             add_paint_perf_elapsed(
                 &mut st.paint_perf_frame.us_row_scene_replay_setup,
@@ -593,37 +577,46 @@ pub(super) fn paint_row(
                 started,
             );
         }
-        scene::replay_row_scene_plan_entry(
+        if !scene::replay_row_scene_plan_entry(
             painter,
             st,
-            replay_plan_hosted_resources.as_ref(),
-            entry,
+            &entry.fragment,
             entry.retained.origin_for_local_bounds(rect),
-        );
+        ) {
+            painter.record_scene_fragment_rejected_entries(
+                1,
+                fret_ui::tree::BoundarySceneFragmentRejectReason::SourceUnavailable,
+            );
+            st.evict_row_scene_cache_entry(row);
+            replay_plan_entry = None;
+            replay_plan_entry_matches_rect = false;
+        } else {
+            painter.record_scene_fragment_used_entries(1);
 
-        let geom_for_cache =
-            (!st.row_geom_cache.contains_key(&row)).then(|| entry.retained.geom.clone());
-        geom_cache::store_row_geom_cache(
-            st,
-            row,
-            geom_for_cache,
-            text_cache_max_entries,
-            perf_enabled,
-        );
-        if perf_enabled {
-            st.paint_perf_frame.rows_drew_rich = st
-                .paint_perf_frame
-                .rows_drew_rich
-                .saturating_add(entry.retained.is_rich as u64);
-            if let Some(row_started) = row_started {
-                add_paint_perf_elapsed(
-                    &mut st.paint_perf_frame.us_total,
-                    &mut st.paint_perf_frame.ns_total,
-                    row_started,
-                );
+            let geom_for_cache =
+                (!st.row_geom_cache.contains_key(&row)).then(|| entry.retained.geom.clone());
+            geom_cache::store_row_geom_cache(
+                st,
+                row,
+                geom_for_cache,
+                text_cache_max_entries,
+                perf_enabled,
+            );
+            if perf_enabled {
+                st.paint_perf_frame.rows_drew_rich = st
+                    .paint_perf_frame
+                    .rows_drew_rich
+                    .saturating_add(entry.retained.is_rich as u64);
+                if let Some(row_started) = row_started {
+                    add_paint_perf_elapsed(
+                        &mut st.paint_perf_frame.us_total,
+                        &mut st.paint_perf_frame.ns_total,
+                        row_started,
+                    );
+                }
             }
+            return;
         }
-        return;
     }
 
     let row_content = if let Some(entry) = replay_plan_entry
@@ -754,29 +747,28 @@ pub(super) fn paint_row(
             .is_some_and(|r| !r.is_empty());
 
     if let Some(entry) = replay_plan_entry.as_ref() {
-        if entry.local_bounds == rect {
+        if let Some(started) = replay_setup_started.take() {
+            add_paint_perf_elapsed(
+                &mut st.paint_perf_frame.us_row_scene_replay_setup,
+                &mut st.paint_perf_frame.ns_row_scene_replay_setup,
+                started,
+            );
+        }
+        if scene::replay_row_scene_plan_entry(painter, st, &entry.fragment, origin) {
+            painter.record_scene_fragment_used_entries(1);
             row_scene_key = None;
             row_scene_is_rich = entry.retained.is_rich;
             row_scene_replayed = true;
             drew_rich = entry.retained.is_rich;
             row_preedit = entry.retained.geom.preedit;
-            let replay_plan_hosted_resources = take_row_scene_replay_plan_hosted_resources_once(
-                painter.scene_fragment_mut::<RowSceneReplayPlan>(),
+        } else {
+            painter.record_scene_fragment_rejected_entries(
+                1,
+                fret_ui::tree::BoundarySceneFragmentRejectReason::SourceUnavailable,
             );
-            if let Some(started) = replay_setup_started.take() {
-                add_paint_perf_elapsed(
-                    &mut st.paint_perf_frame.us_row_scene_replay_setup,
-                    &mut st.paint_perf_frame.ns_row_scene_replay_setup,
-                    started,
-                );
-            }
-            scene::replay_row_scene_plan_entry(
-                painter,
-                st,
-                replay_plan_hosted_resources.as_ref(),
-                entry,
-                origin,
-            );
+            st.evict_row_scene_cache_entry(row);
+            replay_plan_entry = None;
+            replay_plan_entry_matches_rect = false;
         }
     }
 
@@ -1021,23 +1013,28 @@ pub(super) fn paint_row(
                     );
                 }
 
+                let replay_input = RowSceneSyntaxReplayInput {
+                    row_range: &row_range,
+                    line: &line,
+                    row_spans: &row_spans,
+                    syntax_spans: &spans,
+                    context: RowSceneReplayContext {
+                        text_style,
+                        constraints,
+                        font_stack_key: st.font_stack_key,
+                        scale_factor,
+                        theme_revision,
+                        code_font_feature_policy_rev: st.code_font_feature_policy_rev,
+                        fg,
+                    },
+                };
                 if !row_scene_replayed
                     && !drew_rich
                     && let Some((geom, is_rich)) = scene::try_replay_row_scene_cache_fast_syntax(
                         painter,
                         st,
                         row,
-                        &row_range,
-                        &line,
-                        &row_spans,
-                        &spans,
-                        text_style,
-                        constraints,
-                        st.font_stack_key,
-                        scale_factor,
-                        theme_revision,
-                        st.code_font_feature_policy_rev,
-                        fg,
+                        &replay_input,
                         origin,
                         text_cache_max_entries,
                     )
@@ -1161,18 +1158,21 @@ pub(super) fn paint_row(
                     }
                     #[cfg(feature = "syntax")]
                     {
+                        let replay_context = RowSceneReplayContext {
+                            text_style,
+                            constraints,
+                            font_stack_key: st.font_stack_key,
+                            scale_factor,
+                            theme_revision,
+                            code_font_feature_policy_rev: st.code_font_feature_policy_rev,
+                            fg,
+                        };
                         row_scene_syntax_replay_key = Some(RowSceneSyntaxReplayKey::new(
                             row_range.clone(),
                             Arc::clone(&line),
                             Arc::clone(&row_spans),
                             Arc::clone(&spans),
-                            text_style,
-                            constraints,
-                            st.font_stack_key,
-                            scale_factor,
-                            theme_revision,
-                            st.code_font_feature_policy_rev,
-                            fg,
+                            &replay_context,
                         ));
                     }
                     row_scene_is_rich = true;
@@ -1276,18 +1276,21 @@ pub(super) fn paint_row(
                         }
                         #[cfg(feature = "syntax")]
                         {
+                            let replay_context = RowSceneReplayContext {
+                                text_style,
+                                constraints,
+                                font_stack_key: st.font_stack_key,
+                                scale_factor,
+                                theme_revision,
+                                code_font_feature_policy_rev: st.code_font_feature_policy_rev,
+                                fg,
+                            };
                             row_scene_syntax_replay_key = Some(RowSceneSyntaxReplayKey::new(
                                 row_range.clone(),
                                 Arc::clone(&line),
                                 Arc::clone(&row_spans),
                                 Arc::clone(&spans),
-                                text_style,
-                                constraints,
-                                st.font_stack_key,
-                                scale_factor,
-                                theme_revision,
-                                st.code_font_feature_policy_rev,
-                                fg,
+                                &replay_context,
                             ));
                         }
                         row_scene_is_rich = true;
@@ -1963,32 +1966,36 @@ pub(super) fn paint_row(
     if let Some((row_scene_key, geom, is_rich, ops, syntax_replay_key)) = pending_row_scene_store {
         scene::store_row_scene_cache(
             st,
-            row,
-            row_scene_key,
-            row_content.clone(),
-            rect,
-            origin,
-            geom,
-            is_rich,
-            ops,
-            syntax_replay_key,
-            text_cache_max_entries,
-            scene::RowSceneStoreSource::Paint,
+            scene::RowSceneCacheStoreRequest {
+                row,
+                key: row_scene_key,
+                content: row_content.clone(),
+                local_bounds: rect,
+                origin,
+                geom,
+                is_rich,
+                ops,
+                syntax_replay_key,
+                max_entries: text_cache_max_entries,
+                source: scene::RowSceneStoreSource::Paint,
+            },
         );
     }
     #[cfg(not(feature = "syntax"))]
     if let Some((row_scene_key, geom, is_rich, ops)) = pending_row_scene_store {
         scene::store_row_scene_cache(
             st,
-            row,
-            row_scene_key,
-            row_content.clone(),
-            rect,
-            origin,
-            geom,
-            is_rich,
-            ops,
-            text_cache_max_entries,
+            scene::RowSceneCacheStoreRequest {
+                row,
+                key: row_scene_key,
+                content: row_content.clone(),
+                local_bounds: rect,
+                origin,
+                geom,
+                is_rich,
+                ops,
+                max_entries: text_cache_max_entries,
+            },
         );
     }
 
@@ -2065,43 +2072,36 @@ mod tests {
             overflow: TextOverflow::Clip,
         };
         let font_stack_key = fret_runtime::TextFontStackKey(7);
+        let fg = Color {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 1.0,
+        };
+        let context = RowSceneReplayContext {
+            text_style: &style,
+            constraints,
+            font_stack_key,
+            scale_factor: 1.0,
+            theme_revision: 9,
+            code_font_feature_policy_rev: 4,
+            fg,
+        };
         let key = RowSceneSyntaxReplayKey::new(
             0..3,
             Arc::clone(&line),
             Arc::clone(&row_spans),
             Arc::clone(&syntax_spans),
-            &style,
-            constraints,
-            font_stack_key,
-            1.0,
-            9,
-            4,
-            Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            },
+            &context,
         );
 
-        assert!(key.matches_current(
-            &(0..3),
-            &line,
-            &row_spans,
-            &syntax_spans,
-            &style,
-            constraints,
-            font_stack_key,
-            1.0,
-            9,
-            4,
-            Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            },
-        ));
+        assert!(key.matches_current(&RowSceneSyntaxReplayInput {
+            row_range: &(0..3),
+            line: &line,
+            row_spans: &row_spans,
+            syntax_spans: &syntax_spans,
+            context,
+        }));
 
         let other_line: Arc<str> = Arc::<str>::from("abc");
         let other_row_spans: Arc<[fret_code_editor_view::DisplayRowSpan]> = Arc::from(Vec::new());
@@ -2109,47 +2109,25 @@ mod tests {
             range: 0..3,
             highlight: "keyword",
         }]);
-        assert!(key.matches_current(
-            &(0..3),
-            &other_line,
-            &other_row_spans,
-            &other_syntax_spans,
-            &style,
-            constraints,
-            font_stack_key,
-            1.0,
-            9,
-            4,
-            Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            },
-        ));
+        assert!(key.matches_current(&RowSceneSyntaxReplayInput {
+            row_range: &(0..3),
+            line: &other_line,
+            row_spans: &other_row_spans,
+            syntax_spans: &other_syntax_spans,
+            context,
+        }));
 
         let different_syntax_spans: Arc<[SyntaxSpan]> = Arc::from(vec![SyntaxSpan {
             range: 0..3,
             highlight: "string",
         }]);
-        assert!(!key.matches_current(
-            &(0..3),
-            &other_line,
-            &other_row_spans,
-            &different_syntax_spans,
-            &style,
-            constraints,
-            font_stack_key,
-            1.0,
-            9,
-            4,
-            Color {
-                r: 0.0,
-                g: 0.0,
-                b: 0.0,
-                a: 1.0,
-            },
-        ));
+        assert!(!key.matches_current(&RowSceneSyntaxReplayInput {
+            row_range: &(0..3),
+            line: &other_line,
+            row_spans: &other_row_spans,
+            syntax_spans: &different_syntax_spans,
+            context,
+        }));
     }
 
     #[test]
@@ -2346,18 +2324,18 @@ mod tests {
         syntax_spans: Arc<[SyntaxSpan]>,
         row_spans: Arc<[fret_code_editor_view::DisplayRowSpan]>,
     ) -> RowRichPrefetchKey {
-        RowRichPrefetchKey::new(
+        RowRichPrefetchKey {
             doc,
-            fret_code_editor_buffer::Revision(1),
-            Arc::<str>::from("rust"),
-            4,
-            10..13,
-            7,
-            9,
+            rev: fret_code_editor_buffer::Revision(1),
+            language: Arc::<str>::from("rust"),
+            row: 4,
+            row_range: 10..13,
+            theme_revision: 7,
+            code_font_feature_policy_rev: 9,
             line,
             syntax_spans,
             row_spans,
-        )
+        }
     }
 
     #[test]

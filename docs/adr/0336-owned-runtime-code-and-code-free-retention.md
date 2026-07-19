@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-18
+Last amended: 2026-07-19
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -559,15 +559,36 @@ still owns the exhaustive retained-zone proof and deletion.
 U9 now has an exact retained-field checker and debt ledger in
 `tools/check_code_retention_zones.py` and `tools/vnext/code_retention_zones.toml`. The first
 production conversion deletes the retained `TextInputInsertFilter` / `InputTextCustomFilter`
-callback path and replaces it with the exhaustive, code-free `TextInputFilterSpec` value. Both the
-declarative props product and retained text-input state are classified by the checker, while a Rust
-exhaustive-destructure assertion closes the descriptor itself. The checker binds five exact retained
-owners to field-inventory digests, recursively analyzes ten selected fields, validates exact
-cross-file sealed definitions and custom `Drop` implementations, and rejects signature, hazard,
-selector, inventory, or removed-symbol drift. Normal mode currently accepts eight exact
-code-bearing field debts plus four explicit incomplete-owner coverage debts;
-`--require-zero-debt` intentionally rejects all twelve. This is migration evidence, not a complete
-retained-product or safe-point proof.
+callback path and replaces it with the exhaustive, code-free `TextInputFilterSpec` value. The next
+conversion deletes generic boundary `Any`/`TypeId` outputs plus the generic Canvas and
+`ManagedSurface` output APIs. Boundary scene replay now retains only
+`BoundarySceneFragmentProduct`: a sealed value with a prebuilt fragment-ID index whose `try_new`
+constructor rejects duplicate IDs, empty chunks, and a planned-entry count smaller than the chunk
+count. `CanvasPrepaintCx::clear_scene_fragment_product` makes replacement failure explicit and
+prevents same-key reuse of an older product. Canvas prepaint returns a sealed
+`BoundarySceneFragmentEntry` directly; the public `CanvasSceneCapture` scratch carrier is deleted.
+VirtualList keeps a dedicated concrete prepaint slot whose production path resets it against the
+real paint-cache key. Code Editor lowers its typed frame-local `RowSceneReplayPlan` into the sealed
+product and requires a complete touch report for each selected `SceneChunk` resource closure before
+replay. Missing resources evict only the stale row, fall back to direct paint, and schedule a fresh
+prepaint. Docking keeps only cross-frame panel sizes in Window-owned domain state; full paint input
+construction now occurs once per frame, while one paint-time layout-snapshot rebuild remains until
+ADR 0342 associated frame state lands. Minimap reads laid-out child bounds directly. None depends
+on generic prepaint output transport.
+
+The retained product is deliberately boundary-local. It cannot establish complete ordered Window
+frame coverage, so the former `UiTree`/`UiFrameCx` manifest projection and bootstrap UI manifest
+hook are deleted rather than allowing a partial product to masquerade as authoritative renderer
+input. Ordinary UI currently uses explicit `FlatCompat`; U12/U18 own the complete Window-level
+producer and chunk-native performance closure.
+
+At this checkpoint the checker validates nine exact retained fields, binds ten retained owners to
+field-inventory digests, records seven exact temporary field debts plus six incomplete-owner
+coverage debts, and rejects drift across fourteen removed production identifiers while scanning 6,841
+Rust files. Normal mode accepts those thirteen explicitly named migration debts;
+`--require-zero-debt` rejects all thirteen. The sealed scene product and its nested `SceneChunk`
+graph are registered owners, but the latter still has an explicit recursive-coverage debt. This is
+stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime

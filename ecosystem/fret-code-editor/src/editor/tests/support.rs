@@ -9,6 +9,17 @@ pub(super) fn render_code_editor_frame(
     handle: CodeEditorHandle,
     bounds: Rect,
 ) -> fret_core::Scene {
+    render_code_editor_frame_with_root(ui, app, services, window, handle, bounds).0
+}
+
+pub(super) fn render_code_editor_frame_with_root(
+    ui: &mut UiTree,
+    app: &mut Application,
+    services: &mut FakeServices,
+    window: AppWindowId,
+    handle: CodeEditorHandle,
+    bounds: Rect,
+) -> (fret_core::Scene, fret_core::NodeId) {
     let root = fret_ui::declarative::render_root(
         ui,
         app,
@@ -30,7 +41,7 @@ pub(super) fn render_code_editor_frame(
 
     let mut scene = fret_core::Scene::default();
     ui.paint_all(app, services, bounds, &mut scene, 1.0);
-    scene
+    (scene, root)
 }
 
 pub(super) fn editor_ui_bounds() -> Rect {

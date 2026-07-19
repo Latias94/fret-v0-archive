@@ -1,5 +1,9 @@
 # GPUI Parity Refactor — TODO Tracker (Unafraid)
 
+> Status: Historical / superseded. This tracker is not an executable queue. The active architecture
+> and sequencing authority is
+> `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`; retained entries below are
+> implementation and performance evidence for contracts that may still remain valid.
 
 ## Upstream references (non-normative)
 
@@ -10,9 +14,8 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Active (workstream tracker; keep updated during refactors)
-
-This document tracks executable TODOs for the GPUI parity refactor workstream. It is intentionally “task-first”:
+This document historically tracked executable TODOs for the GPUI parity refactor workstream. It is
+preserved as evidence, not maintained as current sequencing authority:
 
 - The narrative plan lives in: `docs/workstreams/gpui-parity-refactor/gpui-parity-refactor.md`
 - “Hard-to-change” contracts live in ADRs (see Contract Gates below)
@@ -662,19 +665,29 @@ topics (if/when we implement them):
       - Anchors: `crates/fret-ui/src/widget.rs` (`PrepaintCx`, `Widget::prepaint`),
         `crates/fret-ui/src/tree/prepaint.rs` (prepaint traversal),
         `crates/fret-ui/src/tree/tests/prepaint.rs` (`prepaint_hook_runs_for_view_cache_root_even_when_reusing_interaction_cache`).
-    - Prepaint can stash per-cache-root ephemeral outputs keyed by the cache root's prepaint key.
-      - This is a minimal “ephemeral prepaint items” substrate: it lets prepaint compute paint-only state without
-        mutating the declarative structure, and makes reuse safe by clearing outputs when the cache root key changes.
-      - Anchors: `crates/fret-ui/src/tree/mod.rs` (`PrepaintOutputs`), `crates/fret-ui/src/widget.rs` (`PrepaintCx::set_output`, `PrepaintCx::output`),
-        `crates/fret-ui/src/tree/tests/prepaint.rs` (`prepaint_output_store_is_keyed_by_cache_root_prepaint_key`).
+    - Historical/superseded: prepaint once stashed arbitrary `Any`/`TypeId` outputs through
+      `PrepaintOutputs`, `PrepaintCx::set_output`, and `PrepaintCx::output`. Fret vNext U9 and ADR
+      0342 deleted that generic retained dispatch surface; these names are not current guidance.
+      - Current boundary state uses explicit owner-specific slots. VirtualList publishes the
+        concrete `VirtualListPrepaintWindowOutput`; Canvas publishes the sealed indexed
+        `BoundarySceneFragmentProduct`; docking stores durable panel sizing in `DockManager`
+        presentation state; minimap paint derives its rect from child bounds; ManagedSurface no
+        longer forwards generic outputs across phases.
+      - Anchors: `crates/fret-ui/src/tree/prepaint/mod.rs`,
+        `crates/fret-ui/src/tree/view_boundary.rs`, `crates/fret-ui/src/canvas.rs`,
+        `ecosystem/fret-docking/src/dock/declarative.rs`,
+        `ecosystem/fret-node/src/ui/overlays/minimap_declarative.rs`, and
+        `crates/fret-ui/src/tree/tests/view_cache.rs`
+        (`sealed_boundary_products_reset_when_prepaint_key_changes`,
+        `sealed_boundary_products_are_destroyed_with_removed_boundary`).
     - Paint-cache replay now keeps descendant bounds in sync when a cached subtree translates (required for correct hit-testing + semantics under caching).
       - Anchors: `crates/fret-ui/src/tree/paint.rs` (paint-cache replay translates descendant bounds),
         `crates/fret-ui/src/tree/tests/paint_cache.rs` (`paint_cache_replay_translates_descendant_bounds_for_descendants`).
   - Definition of done (v1; mark `[x]` when all are true):
-    - [x] There is at least one end-to-end harness where a cache root stays clean (no rerender), but frame-local behavior still updates correctly via prepaint hooks and/or prepaint outputs
+    - [x] There is at least one end-to-end harness where a cache root stays clean (no rerender), but frame-local behavior still updates correctly via prepaint hooks and/or concrete owner-specific products
       (e.g. drag indicators, hover chrome, windowed surface telemetry).
     - [x] A single `bundle.json` contains enough evidence to explain:
-      - why a prepaint output changed (inputs + key),
+      - why an owner-specific prepaint product changed (inputs + key),
       - why a cache root rerendered (if it did), and
       - what prepaint requested (invalidate/redraw/RAF).
     - [x] There is a stable post-run gate for the chosen harness in `fretboard-dev diag stats` (or `diag suite`) so regressions are caught without manual inspection.
@@ -758,7 +771,9 @@ topics (if/when we implement them):
         - Evidence: `ecosystem/fret-ui-kit/src/declarative/file_tree.rs` folds tree + state revisions into `items_revision`.
     - [x] (Retained host) Move “window derivation” to prepaint (ADR 0175 / ADR 0178), keyed by: viewport + offset + overscan + items revision.
       - Current: prepaint updates `VirtualListState.window_range` from interaction records and scroll-handle state (no rerender required for retained hosts).
-      - Next (retained host): lift/standardize the derived window into explicit prepaint outputs where needed, and keep the “why did the window change?” story fully explainable from one bundle.
+      - Current retained host: the derived window uses the concrete
+        `VirtualListPrepaintWindowOutput` boundary slot. Keep the “why did the window change?” story
+        fully explainable from one bundle without recreating a generic typed-output store.
       - Diagnostics: `debug.virtual_list_windows[*]` now include `policy_key` / `inputs_key` and the policy inputs (`estimate_row_height`, `gap`, `scroll_margin`, `content_extent`) so “policy changed vs. scroll changed” is distinguishable.
           - Evidence: `target/fret-diag-vlist-window-keys/1769858602068-components-gallery-file-tree-window-boundary-bounce/bundle.json`
         - Regression: prepaint detects when a render-derived window (from a smaller viewport) underestimates the final visible span while still

@@ -1,7 +1,7 @@
 # Fret Architecture Lanes
 
 Status: planner routing registry
-Last updated: 2026-05-30
+Last updated: 2026-07-19
 
 ADRs remain the source of truth for contracts. `docs/architecture.md` and
 `docs/golden-architecture.md` remain the architecture overview and module closure index. This file
@@ -71,7 +71,6 @@ Primary docs:
 Active queue:
 
 - `docs/workstreams/code-editor-public-api-and-architecture-v1/`
-- `docs/workstreams/code-editor-row-fragment-replay-contract-v1/`
 - `docs/workstreams/editor-canvas-paint-replay-canvas-exclusive-v1/`
 
 Shared scopes: code-editor gallery surfaces, canvas paint/replay paths, and editor diagnostics.

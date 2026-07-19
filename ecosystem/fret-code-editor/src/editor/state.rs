@@ -276,7 +276,6 @@ pub(super) struct RowSceneRetainedFragment {
     pub(super) geom: geom::RowGeom,
     pub(super) is_rich: bool,
     pub(super) chunk: fret_core::SceneChunk,
-    pub(super) hosted_resources: fret_ui::canvas::CanvasHostedResources,
 }
 
 impl RowSceneRetainedFragment {
@@ -312,10 +311,35 @@ pub(super) struct RowSceneReplayPlanCacheEntry {
 
 #[derive(Debug, Default, Clone)]
 pub(super) struct RowSceneReplayPlan {
-    pub(super) frame_seq: u64,
     pub(super) entries: VecDeque<RowSceneReplayPlanEntry>,
-    pub(super) hosted_resources: fret_ui::canvas::CanvasHostedResources,
-    pub(super) hosted_resources_touched: bool,
+}
+
+pub(super) fn row_scene_fragment_id(row: usize) -> fret_ui::tree::BoundarySceneFragmentId {
+    fret_ui::tree::BoundarySceneFragmentId::new(row as u64)
+}
+
+impl RowSceneReplayPlan {
+    pub(super) fn into_boundary_product(
+        self,
+    ) -> Result<
+        fret_ui::tree::BoundarySceneFragmentProduct,
+        fret_ui::tree::BoundarySceneFragmentProductError,
+    > {
+        let declared_entry_count = self.entries.len();
+        let entries = self
+            .entries
+            .into_iter()
+            .filter(|entry| !entry.retained.chunk.is_empty())
+            .map(|entry| {
+                fret_ui::tree::BoundarySceneFragmentEntry::new(
+                    row_scene_fragment_id(entry.row),
+                    entry.retained.chunk.clone(),
+                    entry.local_bounds,
+                    entry.retained.origin_for_local_bounds(entry.local_bounds),
+                )
+            });
+        fret_ui::tree::BoundarySceneFragmentProduct::try_new(declared_entry_count, entries)
+    }
 }
 
 #[cfg(feature = "syntax")]
@@ -350,56 +374,6 @@ pub(super) struct RowSceneReplayPlanCacheKey {
 pub(super) struct RowSceneReplayPlanCache {
     pub(super) key: RowSceneReplayPlanCacheKey,
     pub(super) entries: Vec<RowSceneReplayPlanCacheEntry>,
-}
-
-impl fret_ui::tree::BoundarySceneFragmentDebug for RowSceneReplayPlan {
-    fn boundary_scene_fragment_entry_count(&self) -> usize {
-        self.entries.len()
-    }
-
-    fn boundary_scene_fragment_chunk_count(&self) -> usize {
-        self.entries
-            .iter()
-            .filter(|entry| !entry.retained.chunk.is_empty())
-            .count()
-    }
-
-    fn boundary_scene_fragment_fingerprint(&self) -> u64 {
-        const MIX: u64 = 0x9E37_79B9_7F4A_7C15;
-
-        self.entries
-            .iter()
-            .filter(|entry| !entry.retained.chunk.is_empty())
-            .fold(0, |fingerprint, entry| {
-                let row = entry.row as u64;
-                let chunk = fret_core::SceneChunkManifestEntry::new(
-                    entry.retained.chunk.clone(),
-                    entry.local_bounds,
-                    entry.retained.origin_for_local_bounds(entry.local_bounds),
-                )
-                .fingerprint();
-                fingerprint
-                    .rotate_left(7)
-                    .wrapping_add(chunk ^ row.wrapping_mul(MIX))
-            })
-    }
-
-    fn append_boundary_scene_fragment_chunks(
-        &self,
-        out: &mut fret_ui::tree::BoundarySceneChunkManifest,
-    ) {
-        for entry in self
-            .entries
-            .iter()
-            .filter(|entry| !entry.retained.chunk.is_empty())
-        {
-            out.push(fret_ui::tree::BoundarySceneFragmentChunk::new(
-                entry.retained.chunk.clone(),
-                entry.local_bounds,
-                entry.retained.origin_for_local_bounds(entry.local_bounds),
-            ));
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -564,6 +538,22 @@ impl CodeEditorState {
         {
             self.row_scene_replay_plan_cache = None;
         }
+    }
+
+    pub(super) fn evict_row_scene_cache_entry(&mut self, row: usize) -> bool {
+        let Some((entry, _)) = self.row_scene_cache.remove(&row) else {
+            return false;
+        };
+        self.row_scene_cache_scene_ops_len_total = self
+            .row_scene_cache_scene_ops_len_total
+            .saturating_sub(entry.retained.chunk.ops_len() as u64);
+        #[cfg(feature = "syntax")]
+        {
+            self.row_scene_replay_plan_cache = None;
+        }
+        self.cache_stats.row_scene_evictions =
+            self.cache_stats.row_scene_evictions.saturating_add(1);
+        true
     }
 
     pub(super) fn clear_row_scene_cache(&mut self) {

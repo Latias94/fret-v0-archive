@@ -3,7 +3,7 @@
   "slug": "diag-perf-profiling-infra-v1",
   "title": "Diagnostics Perf Profiling Infra v1",
   "status": "active",
-  "updated": "2026-05-15",
+  "updated": "2026-07-19",
   "scope_kind": "execution",
   "problem": "Make Fret performance profiling surfaces review-grade by keeping frame stats, phase timelines, CPU-vs-wall signals, trace artifacts, and perf key contracts explainable, additive, and tied to reproducible evidence.",
   "authoritative_docs": [
@@ -67,7 +67,7 @@
     },
     {
       "name": "fret-ui-layout-tail-phase-tests",
-      "command": "cargo nextest run -p fret-ui detached_dirty_view_cache_root_is_pruned_before_layout_followups prepaint_interaction_cache_replays_for_clean_view_cache_root prepaint_output_store_is_keyed_by_cache_root_prepaint_key --no-fail-fast"
+      "command": "cargo nextest run -p fret-ui -E 'test(detached_dirty_view_cache_root_is_pruned_before_layout_followups) or test(prepaint_interaction_cache_replays_for_clean_view_cache_root) or test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary)' --no-fail-fast"
     },
     {
       "name": "fret-ui-layout-engine-phase-tests",

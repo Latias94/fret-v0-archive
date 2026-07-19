@@ -1,4 +1,4 @@
-use fret_core::{AppWindowId, Rect, Scene, SceneChunkManifest, UiServices};
+use fret_core::{AppWindowId, Rect, Scene, UiServices};
 use fret_runtime::Application;
 
 use crate::tree::UiTree;
@@ -70,9 +70,5 @@ impl<'a> UiFrameCx<'a> {
             scene,
             self.scale_factor,
         );
-    }
-
-    pub fn scene_chunk_manifest(&self) -> SceneChunkManifest {
-        self.ui.scene_chunk_manifest()
     }
 }

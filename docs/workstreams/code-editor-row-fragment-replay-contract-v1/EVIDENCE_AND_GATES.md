@@ -1,7 +1,47 @@
 # Code Editor Row Fragment Replay Contract v1 Evidence And Gates
 
-Status: Active
-Date: 2026-05-16
+Status: Closed historical record
+Original date: 2026-05-16
+Last updated: 2026-07-19
+
+Historical Status Note (2026-07-19): this lane is closed. Its former proposal to retain a
+queue/`frame_seq` replay plan plus aggregated `CanvasHostedResources` across the UI boundary was
+superseded by Fret vNext U9 and
+`docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`. The current path lowers a
+transient `RowSceneReplayPlan` during prepaint into the sealed, indexed
+`BoundarySceneFragmentProduct`; paint looks up fragments by stable ID, and each `SceneChunk` owns
+its resource closure. Old contract and symbol names below are historical evidence only and must not
+be revived.
+
+## vNext Supersession Evidence
+
+Current replacement anchors:
+
+- `ecosystem/fret-code-editor/src/editor/state.rs`: transient row plans lower through
+  `BoundarySceneFragmentProduct::try_new` into stable fragment IDs.
+- `ecosystem/fret-code-editor/src/editor/paint/mod.rs`: paint performs boundary fragment lookup by
+  ID and records used/rejected entries.
+- `crates/fret-core/src/scene/chunk.rs`: `SceneChunkResourceClosure` owns exact hosted-resource
+  reachability; no aggregate Canvas resource wrapper crosses the boundary.
+- `crates/fret-ui/src/tree/view_boundary.rs`: the boundary owns only the sealed indexed product and
+  clears it on key change or boundary removal.
+
+Current successor gates:
+
+```bash
+cargo nextest run -p fret-code-editor --features syntax-rust \
+  -E 'test(row_scene_replay_plan_lowers_to_indexed_code_free_product) or test(prepaint_row_scene_product_owns_resources_per_indexed_fragment) or test(prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint) or test(prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows) or test(planned_replay_rows_with_selection_still_paint_overlay)' \
+  --no-fail-fast
+cargo nextest run -p fret-ui \
+  -E 'test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary) or test(canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage)' \
+  --no-fail-fast
+python3 tools/check_code_retention_zones.py
+python3 tools/check_vnext_mechanism_baseline.py
+```
+
+The local boundary product is intentionally not a complete Window frame manifest. These gates
+prove code-free local replay and lifecycle only; U12/U18 own the complete Window producer and
+ordinary-UI FlatCompat exit.
 
 ## Baseline Evidence
 
@@ -85,7 +125,7 @@ Decision:
   frame points at gallery content `ScrollArea` layout (`263us` exclusive, `388us` inclusive) under a
   `needs_rerender` view-cache root, not row-fragment replay itself.
 
-## Correctness Gates
+## Historical Correctness Gates
 
 ```bash
 cargo fmt -p fret-code-editor -p fret-diag -p fret-ui-gallery --check
@@ -95,7 +135,7 @@ python3 tools/check_workstream_catalog.py
 git diff --check
 ```
 
-## Local Perf Repro
+## Historical Local Perf Repro
 
 ```bash
 cargo run -p fretboard-dev --release -- diag perf tools/diag-scripts/ui-gallery/code-editor/ui-gallery-code-editor-torture-decorations-soft-wrap-inline-preedit-composed-wheel-steady.json \
@@ -128,7 +168,7 @@ cargo run -p fretboard-dev --release -- diag stats target/fret-diag/<dir>/<bundl
   --json > target/fret-diag/<dir>/worst.stats.json
 ```
 
-## Acceptance Threshold
+## Historical Acceptance Threshold
 
 This lane should not claim success unless:
 

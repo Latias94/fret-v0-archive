@@ -112,19 +112,32 @@ partial-candidate placement reclamation. Failed candidates do not retain an auto
 interest; that remains U9 scheduling work. This closes the render-failure ergonomics debt, but does
 not close U8's event-family, retained-product, migration, or R29 work.
 
-U9 initial code-free carrier checkpoint (2026-07-19): the retained text-input filter is now the
-closed `TextInputFilterSpec` value, shared by declarative props and the kernel-owned editor state.
-The arbitrary `TextInputInsertFilter` and IMUI `InputTextCustomFilter` callbacks are deleted rather
-than adapted. Direct text, normalized clipboard and primary-selection ingress, IME commits, and
-platform UTF-16 replacement all use the same transform, including rejection without unintended
-selection deletion; accessibility mutations use the same policy, and rejected marked commits
-retire the active composition. The new exact retained-zone checker is active in consistency CI and
-pre-release, binds five retained owners to exact field inventories, recursively classifies ten
-selected fields, scans owning crates for hidden `Drop` glue, rejects qualified-name shadow
-bypasses, and prevents removed-symbol resurrection. It reports eight exact code-bearing field debts
-plus four incomplete-owner coverage debts; zero-debt mode rejects all twelve. This does not complete
-U9 or M2: retained-owner coverage is still incomplete, scan counters and membership indexes remain
-incomplete, and interaction snapshots remain unimplemented.
+U9 code-free retained-product checkpoints (2026-07-19): the retained text-input filter is now the
+closed `TextInputFilterSpec` value, shared by declarative props and the kernel-owned editor state;
+the arbitrary runtime and IMUI callbacks were deleted rather than adapted. Generic boundary
+`Any`/`TypeId` output storage and the Canvas/ManagedSurface forwarding APIs are also gone. Canvas
+accepts only the sealed indexed `BoundarySceneFragmentProduct`. Code-editor prepaint lowers its
+transient `RowSceneReplayPlan` into that product, paint performs stable-ID lookup, and every
+`SceneChunk` carries its exact resource closure. Replay fails closed when any referenced Canvas
+resource has been released, evicts only that row, paints it directly, and schedules fresh prepaint.
+Canvas prepaint creates sealed entries directly. VirtualList uses a concrete frame slot with
+production key/reset/removal coverage; docking, minimap, and ManagedSurface now use direct or
+specialized state.
+
+The retention gate binds ten retained owners, analyzes nine exact retained fields, scans 6,841 Rust
+files, and rejects resurrection of fourteen removed identifiers. Seven exact field debts plus six
+owner-coverage debts remain, so zero-debt mode intentionally rejects thirteen findings. The
+mechanism baseline protects 997 tests above its unchanged 995-test minimum and records contract
+digest `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` after the resource and
+production-lifecycle gates passed.
+
+This does not complete U9 or M2. The boundary scene product is local replay/diagnostic state, not a
+complete Window frame manifest; ordinary UI therefore remains explicitly on FlatCompat until
+U12/U18 establish a complete Window-level producer and close normal compatibility rendering.
+Retained-owner coverage, scan counters, membership indexes, automatic retry interests, and
+interaction snapshots also remain incomplete. Docking's complete paint input is now built once per
+frame, but one paint-time `DockSpaceLayoutSnapshot` rebuild remains an explicit ADR 0342 associated
+frame-state gap.
 
 ## M3 - Renderers, hosts, and live adapter
 

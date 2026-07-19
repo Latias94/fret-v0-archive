@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use fret_core::{PanelKey, Rect, Size};
+use fret_core::{PanelKey, Rect};
 
 use super::super::host_frame::DockSpaceLayoutSnapshot;
 use super::super::paint::{
@@ -13,7 +13,6 @@ use super::super::types::{DockDragGhostSnapshot, DockDropHints, DockDropTarget};
 #[derive(Debug, Clone)]
 pub(super) struct DockSpaceElementFrame {
     pub(super) paint_panel_bounds: Vec<(PanelKey, Rect)>,
-    pub(super) panel_last_sizes: HashMap<PanelKey, Size>,
     pub(super) layout_all: HashMap<fret_core::DockNodeId, Rect>,
     pub(super) hover: Option<DockDropTarget>,
     pub(super) drop_hints: Option<DockDropHints>,
@@ -32,31 +31,8 @@ pub(super) struct DockSpaceElementFrame {
 }
 
 impl DockSpaceElementFrame {
-    pub(super) fn empty(panel_last_sizes: HashMap<PanelKey, Size>) -> Self {
-        Self {
-            paint_panel_bounds: Vec::new(),
-            panel_last_sizes,
-            layout_all: HashMap::new(),
-            hover: None,
-            drop_hints: None,
-            tab_chrome_inputs: Vec::new(),
-            tab_detail_inputs: Vec::new(),
-            tab_widths: HashMap::new(),
-            tab_scroll: HashMap::new(),
-            complex_drop_overlay_inputs: Vec::new(),
-            floating_chrome_inputs: Vec::new(),
-            floating_chrome_nodes: Vec::new(),
-            dock_drag_ghost: None,
-            split_handle_inputs: Vec::new(),
-            viewport_surface_inputs: Vec::new(),
-            split_handle_gap: fret_core::Px(0.0),
-            split_handle_hit_thickness: fret_core::Px(0.0),
-        }
-    }
-
     pub(super) fn from_snapshot(
         snapshot: &DockSpaceLayoutSnapshot,
-        panel_last_sizes: HashMap<PanelKey, Size>,
         hover: Option<DockDropTarget>,
         tab_chrome_inputs: Vec<TabChromePaintInput>,
         tab_detail_inputs: Vec<TabDetailPaintInput>,
@@ -70,7 +46,6 @@ impl DockSpaceElementFrame {
     ) -> Self {
         Self {
             paint_panel_bounds: snapshot.paint_panel_bounds.clone(),
-            panel_last_sizes,
             layout_all: snapshot.layout_all.clone(),
             drop_hints: drop_hints_from_hover(hover.as_ref()),
             hover,

@@ -208,6 +208,8 @@ fn exported_graph_layout(graph: &fret_core::DockGraph) -> fret_core::DockLayout 
 #[derive(Default)]
 pub(crate) struct DockPresentationState {
     pub(super) dock_space_nodes: HashMap<fret_core::AppWindowId, NodeId>,
+    pub(super) panel_last_sizes:
+        HashMap<fret_core::AppWindowId, HashMap<PanelKey, fret_core::Size>>,
     pub(super) hover: Option<DockDropTarget>,
     pub(super) viewport_layouts:
         HashMap<(fret_core::AppWindowId, RenderTargetId), DockViewportLayout>,

@@ -1,7 +1,25 @@
 # Code Editor Row Fragment Replay Contract v1
 
-Status: Active
-Date: 2026-05-16
+Status: Closed historical record
+Original date: 2026-05-16
+Last updated: 2026-07-19
+
+Historical Status Note (2026-07-19): this lane is closed. Its former proposal to retain a
+queue/`frame_seq` replay plan plus aggregated `CanvasHostedResources` across the UI boundary was
+superseded by Fret vNext U9 and
+`docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`. The current path lowers a
+transient `RowSceneReplayPlan` during prepaint into the sealed, indexed
+`BoundarySceneFragmentProduct`; paint looks up fragments by stable ID, and each `SceneChunk` owns
+its resource closure. Old contract and symbol names below are historical evidence only and must not
+be revived.
+
+## vNext Supersession
+
+The local performance result recorded by this lane remains useful, but its boundary carrier is no
+longer current architecture. U9 owns the retained-product replacement and remaining retention debt.
+The boundary-local product is replay and diagnostic state only; it does not claim complete Window
+frame-manifest coverage. Ordinary UI therefore remains explicitly on FlatCompat until U12/U18
+provide and close a complete Window-level render product.
 
 ## Why This Lane Exists
 

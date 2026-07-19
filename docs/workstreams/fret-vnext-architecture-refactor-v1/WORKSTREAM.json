@@ -29,7 +29,7 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths, and U9's first code-free retained carrier plus exact debt ledger. U8 remains open for complete production source families, legacy event-path deletion, complete publication products, final migration, and the R29 scorecard. U9 remains open for exhaustive retained-owner coverage, debt deletion, scan-free indexes, and interaction snapshots; structural epoch rebuild remains U10 work.",
+    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths, and U9's code-free text policy plus sealed indexed boundary products and exact debt ledger. U8 remains open for complete production source families, legacy event-path deletion, complete publication products, final migration, and the R29 scorecard. U9 remains open for exhaustive retained-owner coverage, thirteen debt removals, scan-free indexes, interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
       "python3 tools/test_vnext_facade_authoring.py",
@@ -51,8 +51,20 @@
       "cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication",
       "python3 tools/test_check_code_retention_zones.py",
       "python3 tools/check_code_retention_zones.py",
+      "python3 tools/check_vnext_mechanism_baseline.py",
+      "python3 tools/check_vnext_mechanism_baseline.py --compare-ref 95b7dff231",
+      "cargo nextest run -p fret-code-editor --all-features -E 'test(row_scene_replay_plan_lowers_to_indexed_code_free_product) or test(prepaint_row_scene_product_owns_resources_per_indexed_fragment) or test(prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint) or test(prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows) or test(planned_replay_rows_with_selection_still_paint_overlay)' --no-fail-fast",
+      "cargo nextest run -p fret-ui -E 'test(scene_fragment_product_rejects_invalid_build_inputs) or test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary) or test(canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage)' --no-fail-fast",
+      "cargo nextest run -p fret-ui -E 'test(virtual_list_prepaint_product_follows_production_key_and_node_lifecycle) or test(scene_chunk_resource_touch_reports_required_and_found_completeness)' --no-fail-fast",
+      "cargo nextest run -p fret-code-editor --all-features -E 'test(released_canvas_resources_reject_row_scene_replay_and_rebuild_once)' --no-fail-fast",
       "cargo nextest run -p fret-ui -E 'test(/^text::input::tests::text_input_filter_spec/) or test(/^text::input::tests::rejected_ime_commit/) or test(/^text::input::tests::rejected_platform_ime_commit/)' --no-fail-fast",
       "cargo nextest run -p fret-imui -E 'test(input_text_named_filters) | test(input_text_numeric_filters)' --no-fail-fast",
+      "cargo nextest run -p fret-ui --all-features --no-fail-fast",
+      "cargo nextest run -p fret-code-editor --all-features --no-fail-fast",
+      "cargo nextest run -p fret-docking --all-features --no-fail-fast",
+      "cargo nextest run -p fret-node --all-features --no-fail-fast",
+      "cargo check -p fret-code-editor --all-targets --no-default-features",
+      "cargo clippy -p fret-ui -p fret-code-editor -p fret-docking -p fret-node -p fret-bootstrap --all-targets --all-features -- -D warnings",
       "cargo nextest run --workspace --no-fail-fast",
       "cargo clippy --workspace --all-targets -- -D warnings",
       "python3 tools/report_largest_files.py --top 30 --min-lines 800",
@@ -176,6 +188,30 @@
       "command": "python3 tools/check_code_retention_zones.py"
     },
     {
+      "name": "u9-code-editor-sealed-scene-product",
+      "command": "cargo nextest run -p fret-code-editor --all-features -E 'test(row_scene_replay_plan_lowers_to_indexed_code_free_product) or test(prepaint_row_scene_product_owns_resources_per_indexed_fragment) or test(prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint) or test(prepaint_row_scene_replay_plan_skips_only_inline_preedit_rows) or test(planned_replay_rows_with_selection_still_paint_overlay)' --no-fail-fast"
+    },
+    {
+      "name": "u9-sealed-boundary-product-lifecycle",
+      "command": "cargo nextest run -p fret-ui -E 'test(scene_fragment_product_rejects_invalid_build_inputs) or test(sealed_boundary_products_reset_when_prepaint_key_changes) or test(sealed_boundary_products_are_destroyed_with_removed_boundary) or test(canvas_prepaint_publishes_code_free_fragment_without_claiming_frame_coverage)' --no-fail-fast"
+    },
+    {
+      "name": "u9-virtual-list-and-resource-closure",
+      "command": "cargo nextest run -p fret-ui -E 'test(virtual_list_prepaint_product_follows_production_key_and_node_lifecycle) or test(scene_chunk_resource_touch_reports_required_and_found_completeness)' --no-fail-fast"
+    },
+    {
+      "name": "u9-code-editor-resource-eviction",
+      "command": "cargo nextest run -p fret-code-editor --all-features -E 'test(released_canvas_resources_reject_row_scene_replay_and_rebuild_once)' --no-fail-fast"
+    },
+    {
+      "name": "u9-code-editor-no-default-features",
+      "command": "cargo check -p fret-code-editor --all-targets --no-default-features"
+    },
+    {
+      "name": "u9-affected-clippy",
+      "command": "cargo clippy -p fret-ui -p fret-code-editor -p fret-docking -p fret-node -p fret-bootstrap --all-targets --all-features -- -D warnings"
+    },
+    {
       "name": "u9-text-filter-ingress",
       "command": "cargo nextest run -p fret-ui -E 'test(/^text::input::tests::text_input_filter_spec/) or test(/^text::input::tests::rejected_ime_commit/) or test(/^text::input::tests::rejected_platform_ime_commit/)' --no-fail-fast"
     },
@@ -218,6 +254,10 @@
     {
       "name": "vnext-mechanism-baseline",
       "command": "python3 tools/check_vnext_mechanism_baseline.py --compare-ref 357e06e29e --verify-compiled-inventory"
+    },
+    {
+      "name": "u9-mechanism-contract-replacement",
+      "command": "python3 tools/check_vnext_mechanism_baseline.py --compare-ref 95b7dff231"
     },
     {
       "name": "vnext-live-code-preflight",
@@ -319,6 +359,12 @@
     "tools/check_code_retention_zones.py",
     "tools/test_check_code_retention_zones.py",
     "tools/vnext/code_retention_zones.toml",
+    "tools/vnext/mechanism_baseline.toml",
+    "crates/fret-core/src/scene/chunk.rs",
+    "crates/fret-ui/src/canvas.rs",
+    "crates/fret-ui/src/tree/view_boundary.rs",
+    "ecosystem/fret-code-editor/src/editor/state.rs",
+    "ecosystem/fret-code-editor/src/editor/paint/mod.rs",
     "tools/vnext_topology/references.py",
     "tools/test_vnext_topology_references.py"
   ],

@@ -5,9 +5,15 @@ tags: fret,ui,scene,renderer,u7
 timestamp: 2026-07-01
 related_plan: docs/plans/2026-06-30-001-refactor-ui-framework-architecture-plan.md
 source_session: 019f143b-4f62-7333-a9b1-c3c54cf1409e
+artifact_role: historical
+superseded_by: docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md
 ---
 
 # Summary
+
+> Historical checkpoint. The manifest projection and named production APIs below were deleted by
+> the ADR 0342/U9 sealed-product transition. ADR 0342 and the active vNext workstream are current
+> contract truth; this file remains only for its original decision and verification evidence.
 
 U7's fourth implementation slice publishes retained scene chunks as boundary-owned manifests instead
 of adding chunk sidecar ranges to the flat `SceneRecording`. `BoundarySceneFragmentDebug` can now

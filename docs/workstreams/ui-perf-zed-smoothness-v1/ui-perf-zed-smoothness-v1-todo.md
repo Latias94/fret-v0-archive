@@ -2356,13 +2356,15 @@ Perf acceptance:
   - Discovery: `SceneRecording::push` recorded `SceneOp::Text` ids in `Scene::text_blob_ids()`, but
     `SceneRecording::replay_ops` only copied ops/fingerprint. Replayed row text therefore skipped the renderer text
     prepare side index, even though the text ops remained in the op stream.
-  - Implementation: replay now maintains `text_blob_ids`; hot paths can call
-    `replay_ops_with_text_blob_ids` / translated / transformed variants with a precomputed text index. Debug builds
-    assert that the provided ids match the replayed ops. Code editor row-scene replay uses
-    `CanvasHostedResources::text_blob_ids()` to avoid rescanning cached row ops.
-  - Gate: `cargo nextest run -p fret-core replay_ops_tracks_text_blob_ids_in_op_order replay_ops_translated_with_text_blob_ids_tracks_precomputed_index`;
-    `cargo check -p fret-ui`; `cargo check -p fret-code-editor --features syntax-rust`;
-    `cargo nextest run -p fret-ui --lib hosted_resources_from_scene_ops_collects_resource_ids`.
+  - Historical implementation: replay maintained `text_blob_ids`, and code-editor row replay used
+    `CanvasHostedResources::text_blob_ids()` to avoid rescanning cached row ops. Fret vNext U9
+    deleted that aggregate wrapper and the generic boundary output route. The current path lowers
+    each retained fragment to a `SceneChunk`; `SceneChunkResourceClosure` owns its exact image,
+    text, path, SVG, material, effect, and render-target references, and Canvas touches that closure
+    directly.
+  - Current gate: `cargo nextest run -p fret-core scene_chunk_replay_matches_flat_replay_and_keeps_text_blob_index scene_chunk_closure_records_balanced_scopes_and_resource_refs`;
+    `cargo nextest run -p fret-ui scene_chunk_resource_closure_collects_canvas_hosted_ids`;
+    `cargo check -p fret-code-editor --features syntax-rust`.
   - Evidence: perf log entry `2026-05-11 23:59`. Complex wheel repeat=3 with paint detail reports worst total
     `3408us`, p95 `us_row_scene_replay_touch=65`, `us_row_scene_replay_ops=77`, and renderer text prepare p95/max
     `1287/1302us` with atlas upload/eviction still `0`. The formal baseline repeat=3 without paint detail passes the

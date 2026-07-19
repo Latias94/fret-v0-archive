@@ -5,34 +5,41 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         record: &InteractionRecord,
+        product_key: PaintCacheKey,
     ) {
-        let Some(window) = self.window else {
-            return;
-        };
-        if !record.can_scroll_descendant_into_view {
+        let window = self.window;
+        let inputs = window
+            .filter(|_| record.can_scroll_descendant_into_view)
+            .and_then(|window| {
+                crate::declarative::frame::element_record_for_node(&mut *app, window, record.node)
+                    .and_then(|element_record| match &element_record.instance {
+                        crate::declarative::frame::ElementInstance::VirtualList(props) => {
+                            Some(VirtualListPrepaintInputs {
+                                element: element_record.element,
+                                axis: props.axis,
+                                len: props.len,
+                                items_revision: props.items_revision,
+                                measure_mode: props.measure_mode,
+                                overscan: props.effective_overscan,
+                                estimate_row_height: props.estimate_row_height,
+                                gap: props.gap,
+                                scroll_margin: props.scroll_margin,
+                                scroll_handle: props.scroll_handle.clone(),
+                            })
+                        }
+                        _ => None,
+                    })
+            });
+        if inputs.is_none() && self.virtual_list_prepaint_window(record.node).is_none() {
             return;
         }
 
-        let Some(inputs) =
-            crate::declarative::frame::element_record_for_node(&mut *app, window, record.node)
-                .and_then(|element_record| match &element_record.instance {
-                    crate::declarative::frame::ElementInstance::VirtualList(props) => {
-                        Some(VirtualListPrepaintInputs {
-                            element: element_record.element,
-                            axis: props.axis,
-                            len: props.len,
-                            items_revision: props.items_revision,
-                            measure_mode: props.measure_mode,
-                            overscan: props.effective_overscan,
-                            estimate_row_height: props.estimate_row_height,
-                            gap: props.gap,
-                            scroll_margin: props.scroll_margin,
-                            scroll_handle: props.scroll_handle.clone(),
-                        })
-                    }
-                    _ => None,
-                })
-        else {
+        self.begin_prepaint_products_for_node(record.node, product_key);
+        if let Some(boundary) = self.ensure_view_boundary_state(record.node) {
+            boundary.frame_products.prepaint.clear_virtual_list_window();
+        }
+
+        let (Some(window), Some(inputs)) = (window, inputs) else {
             return;
         };
 
@@ -337,7 +344,7 @@ impl UiTree {
                 window_range: update.window_range,
             });
 
-        self.set_prepaint_output(
+        self.set_virtual_list_prepaint_window(
             record.node,
             VirtualListPrepaintWindowOutput {
                 element: inputs.element,

@@ -1,4 +1,4 @@
-use std::any::{Any, TypeId};
+use std::any::TypeId;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::Arc;
@@ -11,7 +11,6 @@ use fret_core::{
 };
 use fret_core::{PathCommand, PathConstraints, PathMetrics, PathStyle};
 use fret_runtime::ModelId;
-use smallvec::SmallVec;
 
 use crate::Theme;
 use crate::element::CanvasCachePolicy;
@@ -21,154 +20,42 @@ use crate::{SvgSource, widget::PaintCx};
 pub type OnCanvasPaint = Arc<dyn for<'a> Fn(&mut CanvasPainter<'a>) + 'static>;
 pub type OnCanvasPrepaint = Arc<dyn for<'a> Fn(&mut CanvasPrepaintCx<'a>) + 'static>;
 
+/// Counts of canvas-hosted resources grouped by resource kind.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct CanvasHostedResourceTouchCounts {
+pub struct CanvasHostedResourceCounts {
     pub text_blobs: u32,
     pub paths: u32,
     pub svgs: u32,
 }
 
-#[derive(Debug, Clone)]
-pub struct CanvasSceneFragment<T> {
-    pub payload: T,
-    pub chunk: SceneChunk,
-    pub hosted_resources: CanvasHostedResources,
-    pub local_bounds: Rect,
-    pub scene_origin: Point,
-}
-
-impl<T> CanvasSceneFragment<T> {
-    pub fn new(
-        payload: T,
-        ops: Arc<[SceneOp]>,
-        hosted_resources: CanvasHostedResources,
-        local_bounds: Rect,
-        scene_origin: Point,
-    ) -> Self {
-        let chunk = SceneChunk::from_ops(ops);
-        Self::from_chunk(payload, chunk, hosted_resources, local_bounds, scene_origin)
-    }
-
-    pub fn from_chunk(
-        payload: T,
-        chunk: SceneChunk,
-        hosted_resources: CanvasHostedResources,
-        local_bounds: Rect,
-        scene_origin: Point,
-    ) -> Self {
+impl CanvasHostedResourceCounts {
+    fn from_scene_chunk(chunk: &SceneChunk) -> Self {
+        let resources = chunk.closure().resources();
         Self {
-            payload,
-            chunk,
-            hosted_resources,
-            local_bounds,
-            scene_origin,
+            text_blobs: u32::try_from(resources.text_blobs().len()).unwrap_or(u32::MAX),
+            paths: u32::try_from(resources.paths().len()).unwrap_or(u32::MAX),
+            svgs: u32::try_from(resources.svgs().len()).unwrap_or(u32::MAX),
         }
-    }
-
-    pub fn ops(&self) -> &[SceneOp] {
-        self.chunk.ops()
-    }
-
-    pub fn text_blob_ids(&self) -> &[fret_core::TextBlobId] {
-        self.chunk.text_blob_ids()
-    }
-
-    pub fn fingerprint(&self) -> u64 {
-        self.chunk.fingerprint()
-    }
-
-    pub fn replay_translated_into(&self, scene: &mut Scene, delta: Point) {
-        self.chunk.replay_translated_into(scene, delta);
     }
 }
 
-impl<T: crate::tree::BoundarySceneFragmentDebug> crate::tree::BoundarySceneFragmentDebug
-    for CanvasSceneFragment<T>
-{
-    fn boundary_scene_fragment_entry_count(&self) -> usize {
-        self.payload.boundary_scene_fragment_entry_count()
-    }
-
-    fn boundary_scene_fragment_chunk_count(&self) -> usize {
-        usize::from(!self.chunk.is_empty())
-    }
-
-    fn boundary_scene_fragment_fingerprint(&self) -> u64 {
-        if self.chunk.is_empty() {
-            return 0;
-        }
-
-        fret_core::SceneChunkManifestEntry::new(
-            self.chunk.clone(),
-            self.local_bounds,
-            self.scene_origin,
-        )
-        .fingerprint()
-    }
-
-    fn append_boundary_scene_fragment_chunks(
-        &self,
-        out: &mut crate::tree::BoundarySceneChunkManifest,
-    ) {
-        out.push(crate::tree::BoundarySceneFragmentChunk::new(
-            self.chunk.clone(),
-            self.local_bounds,
-            self.scene_origin,
-        ));
-    }
-}
-
-/// Precomputed hosted resource references extracted from retained `SceneOp`s.
+/// Result of resolving a retained scene chunk's resource closure against a canvas cache.
 ///
-/// Replay caches can store this alongside the op buffer so cache-hit paths only need to touch the
-/// owned resource IDs instead of scanning the entire op slice again.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-pub struct CanvasHostedResources {
-    text_blobs: SmallVec<[fret_core::TextBlobId; 1]>,
-    paths: SmallVec<[fret_core::PathId; 1]>,
-    svgs: SmallVec<[fret_core::SvgId; 1]>,
+/// `required` describes the hosted resources referenced by the retained ops. `found` describes
+/// the subset that is still owned by this canvas cache and was touched for the current frame.
+/// Callers must not replay the retained ops unless [`Self::is_complete`] returns `true`.
+#[must_use = "a retained scene chunk must not be replayed unless this report is complete"]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct CanvasHostedResourceTouchReport {
+    pub required: CanvasHostedResourceCounts,
+    pub found: CanvasHostedResourceCounts,
 }
 
-impl CanvasHostedResources {
-    /// Record the hosted resources referenced by a single `SceneOp`.
-    pub fn push_scene_op(&mut self, op: SceneOp) {
-        match op {
-            SceneOp::Text { text, .. } => self.text_blobs.push(text),
-            SceneOp::Path { path, .. } | SceneOp::PushClipPath { path, .. } => {
-                self.paths.push(path)
-            }
-            SceneOp::SvgMaskIcon { svg, .. } | SceneOp::SvgImage { svg, .. } => self.svgs.push(svg),
-            _ => {}
-        }
-    }
-
-    /// Record the hosted resources referenced by a retained scene-op slice.
-    pub fn extend_scene_ops(&mut self, ops: &[SceneOp]) {
-        for &op in ops {
-            self.push_scene_op(op);
-        }
-    }
-
-    /// Merge precomputed hosted-resource references from another retained scene fragment.
-    pub fn extend_resources(&mut self, resources: &CanvasHostedResources) {
-        self.text_blobs.extend(resources.text_blobs.iter().copied());
-        self.paths.extend(resources.paths.iter().copied());
-        self.svgs.extend(resources.svgs.iter().copied());
-    }
-
-    /// Build a precomputed hosted-resource list from retained scene ops.
-    pub fn from_scene_ops(ops: &[SceneOp]) -> Self {
-        let mut resources = Self::default();
-        resources.extend_scene_ops(ops);
-        resources
-    }
-
-    pub fn text_blob_ids(&self) -> &[fret_core::TextBlobId] {
-        &self.text_blobs
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.text_blobs.is_empty() && self.paths.is_empty() && self.svgs.is_empty()
+impl CanvasHostedResourceTouchReport {
+    pub const fn is_complete(self) -> bool {
+        self.required.text_blobs == self.found.text_blobs
+            && self.required.paths == self.found.paths
+            && self.required.svgs == self.found.svgs
     }
 }
 
@@ -231,23 +118,11 @@ pub(crate) trait UiCanvasPrepaintHost {
     fn services(&mut self) -> &mut dyn fret_core::UiServices;
     fn request_redraw(&mut self);
     fn request_animation_frame(&mut self);
-    fn set_output_box(&mut self, ty: TypeId, value: Box<dyn Any>);
-    fn output_any(&self, ty: TypeId) -> Option<&dyn Any>;
-    fn output_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any>;
-    fn set_scene_fragment_box(&mut self, ty: TypeId, value: Box<dyn Any>);
-    fn set_scene_fragment_box_with_debug_counts(
+    fn publish_scene_fragment_product(
         &mut self,
-        ty: TypeId,
-        value: Box<dyn Any>,
-        entry_count: usize,
-        chunk_count: usize,
-        fingerprint: u64,
-        chunks: crate::tree::BoundarySceneChunkManifest,
+        product: crate::tree::BoundarySceneFragmentProduct,
     );
-    fn scene_fragment_any(&self, ty: TypeId) -> Option<&dyn Any>;
-    fn scene_fragment_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any>;
-    fn record_scene_fragment_used_entries(&mut self, count: usize);
-    fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str);
+    fn clear_scene_fragment_product(&mut self);
 }
 
 pub(crate) struct UiCanvasPrepaintHostAdapter<'a, 'b> {
@@ -293,62 +168,15 @@ impl UiCanvasPrepaintHost for UiCanvasPrepaintHostAdapter<'_, '_> {
         self.cx.request_animation_frame();
     }
 
-    fn set_output_box(&mut self, ty: TypeId, value: Box<dyn Any>) {
-        self.cx
-            .tree
-            .set_prepaint_output_box(self.cx.node, ty, value);
-    }
-
-    fn output_any(&self, ty: TypeId) -> Option<&dyn Any> {
-        self.cx.tree.prepaint_output_any(self.cx.node, ty)
-    }
-
-    fn output_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any> {
-        self.cx.tree.prepaint_output_any_mut(self.cx.node, ty)
-    }
-
-    fn set_scene_fragment_box(&mut self, ty: TypeId, value: Box<dyn Any>) {
-        self.cx.tree.set_scene_fragment_box(self.cx.node, ty, value);
-    }
-
-    fn set_scene_fragment_box_with_debug_counts(
+    fn publish_scene_fragment_product(
         &mut self,
-        ty: TypeId,
-        value: Box<dyn Any>,
-        entry_count: usize,
-        chunk_count: usize,
-        fingerprint: u64,
-        chunks: crate::tree::BoundarySceneChunkManifest,
+        product: crate::tree::BoundarySceneFragmentProduct,
     ) {
-        self.cx.tree.set_scene_fragment_box_with_debug_counts(
-            self.cx.node,
-            ty,
-            value,
-            entry_count,
-            chunk_count,
-            fingerprint,
-            chunks,
-        );
+        self.cx.publish_scene_fragment_product(product);
     }
 
-    fn scene_fragment_any(&self, ty: TypeId) -> Option<&dyn Any> {
-        self.cx.tree.scene_fragment_any(self.cx.node, ty)
-    }
-
-    fn scene_fragment_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any> {
-        self.cx.tree.scene_fragment_any_mut(self.cx.node, ty)
-    }
-
-    fn record_scene_fragment_used_entries(&mut self, count: usize) {
-        self.cx
-            .tree
-            .record_scene_fragment_used_entries(self.cx.node, count);
-    }
-
-    fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str) {
-        self.cx
-            .tree
-            .record_scene_fragment_rejected_entries(self.cx.node, count, reason);
+    fn clear_scene_fragment_product(&mut self) {
+        self.cx.clear_scene_fragment_product();
     }
 }
 
@@ -382,93 +210,39 @@ impl<'a> CanvasPrepaintCx<'a> {
         self.host.request_animation_frame();
     }
 
-    pub fn set_output<T: Any>(&mut self, value: T) {
-        self.host.set_output_box(TypeId::of::<T>(), Box::new(value));
-    }
-
-    pub fn output<T: Any>(&self) -> Option<&T> {
-        self.host
-            .output_any(TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-    }
-
-    pub fn output_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.host
-            .output_any_mut(TypeId::of::<T>())
-            .and_then(|value| value.downcast_mut::<T>())
-    }
-
-    pub fn set_scene_fragment<T: Any>(&mut self, value: T) {
-        self.host
-            .set_scene_fragment_box(TypeId::of::<T>(), Box::new(value));
-    }
-
-    pub fn set_scene_fragment_debug<T: crate::tree::BoundarySceneFragmentDebug>(
+    pub fn publish_scene_fragment_product(
         &mut self,
-        value: T,
+        product: crate::tree::BoundarySceneFragmentProduct,
     ) {
-        let entry_count = value.boundary_scene_fragment_entry_count();
-        let chunk_count = value.boundary_scene_fragment_chunk_count();
-        let fingerprint = value.boundary_scene_fragment_fingerprint();
-        let mut chunks = crate::tree::BoundarySceneChunkManifest::default();
-        value.append_boundary_scene_fragment_chunks(&mut chunks);
-        self.host.set_scene_fragment_box_with_debug_counts(
-            TypeId::of::<T>(),
-            Box::new(value),
-            entry_count,
-            chunk_count,
-            fingerprint,
-            chunks,
-        );
+        self.host.publish_scene_fragment_product(product);
     }
 
-    pub fn scene_fragment<T: Any>(&self) -> Option<&T> {
-        self.host
-            .scene_fragment_any(TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
+    /// Remove this boundary's retained scene product while preserving its current prepaint key.
+    pub fn clear_scene_fragment_product(&mut self) {
+        self.host.clear_scene_fragment_product();
     }
 
-    pub fn scene_fragment_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.host
-            .scene_fragment_any_mut(TypeId::of::<T>())
-            .and_then(|value| value.downcast_mut::<T>())
-    }
-
-    pub fn record_scene_fragment_used_entries(&mut self, count: usize) {
-        self.host.record_scene_fragment_used_entries(count);
-    }
-
-    pub fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str) {
-        self.host
-            .record_scene_fragment_rejected_entries(count, reason);
-    }
-
-    /// Prepare a retained scene fragment during prepaint without mutating the live paint scene.
+    /// Prepare one sealed, code-free scene entry without mutating the live paint scene.
     ///
     /// This is for prepaint-windowed surfaces that need to stage a small amount of canvas work
-    /// before paint, then replay it through the boundary scene-fragment carrier. The closure draws
-    /// into a scratch scene using the canvas hosted-resource cache shared with the later paint pass.
-    pub fn prepare_scene_fragment<T>(
+    /// before paint. The returned entry is already a sealed product member; callers may place it
+    /// in a `BoundarySceneFragmentProduct` but cannot retain an erased scratch carrier. The
+    /// closure draws into a scratch scene using the canvas resource cache shared with paint.
+    pub fn prepare_scene_fragment(
         &mut self,
+        id: crate::tree::BoundarySceneFragmentId,
         local_bounds: Rect,
         scene_origin: Point,
-        prepare: impl FnOnce(&mut CanvasPrepaintPainter<'_>) -> T,
-    ) -> CanvasSceneFragment<T> {
+        prepare: impl FnOnce(&mut CanvasPrepaintPainter<'_>),
+    ) -> crate::tree::BoundarySceneFragmentEntry {
         let mut painter = CanvasPrepaintPainter {
             host: self.host,
             cache: self.cache,
             scene: Scene::default(),
         };
-        let payload = prepare(&mut painter);
+        prepare(&mut painter);
         let chunk = SceneChunk::from_scene(&painter.scene);
-        let hosted_resources = CanvasHostedResources::from_scene_ops(chunk.ops());
-        CanvasSceneFragment::from_chunk(
-            payload,
-            chunk,
-            hosted_resources,
-            local_bounds,
-            scene_origin,
-        )
+        crate::tree::BoundarySceneFragmentEntry::new(id, chunk, local_bounds, scene_origin)
     }
 
     /// Run a closure with a scratch prepaint painter.
@@ -490,8 +264,8 @@ impl<'a> CanvasPrepaintCx<'a> {
 
 /// Scratch canvas painter used only by `CanvasPrepaintCx::prepare_scene_fragment`.
 ///
-/// It exposes the hosted-resource/text preparation subset needed to build a replayable
-/// `CanvasSceneFragment` while keeping the real paint scene untouched.
+/// It exposes the hosted-resource/text preparation subset needed to build a sealed scene entry
+/// while keeping the real paint scene untouched.
 pub struct CanvasPrepaintPainter<'a> {
     host: &'a mut dyn UiCanvasPrepaintHost,
     cache: &'a mut CanvasCache,
@@ -528,23 +302,6 @@ impl<'a> CanvasPrepaintPainter<'a> {
 
     pub fn scene(&mut self) -> &mut Scene {
         &mut self.scene
-    }
-
-    pub fn scene_fragment<T>(
-        &self,
-        payload: T,
-        local_bounds: Rect,
-        scene_origin: Point,
-    ) -> CanvasSceneFragment<T> {
-        let chunk = SceneChunk::from_scene(&self.scene);
-        let hosted_resources = CanvasHostedResources::from_scene_ops(chunk.ops());
-        CanvasSceneFragment::from_chunk(
-            payload,
-            chunk,
-            hosted_resources,
-            local_bounds,
-            scene_origin,
-        )
     }
 
     /// Access UI services and the scratch scene backing this prepaint fragment.
@@ -666,12 +423,16 @@ pub(crate) trait UiCanvasHost {
     fn scene(&mut self) -> &mut Scene;
     fn services_and_scene(&mut self) -> (&mut dyn fret_core::UiServices, &mut Scene);
 
-    fn prepaint_output_any(&self, ty: TypeId) -> Option<&dyn Any>;
-    fn prepaint_output_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any>;
-    fn scene_fragment_any(&self, ty: TypeId) -> Option<&dyn Any>;
-    fn scene_fragment_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any>;
+    fn boundary_scene_fragment_entry(
+        &self,
+        id: crate::tree::BoundarySceneFragmentId,
+    ) -> Option<crate::tree::BoundarySceneFragmentEntry>;
     fn record_scene_fragment_used_entries(&mut self, count: usize);
-    fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str);
+    fn record_scene_fragment_rejected_entries(
+        &mut self,
+        count: usize,
+        reason: crate::tree::BoundarySceneFragmentRejectReason,
+    );
 }
 
 pub(crate) struct UiCanvasHostAdapter<'a, 'b> {
@@ -746,20 +507,14 @@ impl UiCanvasHost for UiCanvasHostAdapter<'_, '_> {
         (self.cx.services, self.cx.scene)
     }
 
-    fn prepaint_output_any(&self, ty: TypeId) -> Option<&dyn Any> {
-        self.cx.tree.prepaint_output_any(self.cx.node, ty)
-    }
-
-    fn prepaint_output_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any> {
-        self.cx.tree.prepaint_output_any_mut(self.cx.node, ty)
-    }
-
-    fn scene_fragment_any(&self, ty: TypeId) -> Option<&dyn Any> {
-        self.cx.tree.scene_fragment_any(self.cx.node, ty)
-    }
-
-    fn scene_fragment_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any> {
-        self.cx.tree.scene_fragment_any_mut(self.cx.node, ty)
+    fn boundary_scene_fragment_entry(
+        &self,
+        id: crate::tree::BoundarySceneFragmentId,
+    ) -> Option<crate::tree::BoundarySceneFragmentEntry> {
+        self.cx
+            .tree
+            .boundary_scene_fragment_entry(self.cx.node, id)
+            .cloned()
     }
 
     fn record_scene_fragment_used_entries(&mut self, count: usize) {
@@ -768,7 +523,11 @@ impl UiCanvasHost for UiCanvasHostAdapter<'_, '_> {
             .record_scene_fragment_used_entries(self.cx.node, count);
     }
 
-    fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str) {
+    fn record_scene_fragment_rejected_entries(
+        &mut self,
+        count: usize,
+        reason: crate::tree::BoundarySceneFragmentRejectReason,
+    ) {
         self.cx
             .tree
             .record_scene_fragment_rejected_entries(self.cx.node, count, reason);
@@ -865,21 +624,24 @@ impl<'a> CanvasPainter<'a> {
     /// Touch hosted resources referenced by retained scene ops before replaying them.
     ///
     /// Replay caches store `SceneOp`s, not resource ownership. Calling this on cache-hit paths
-    /// keeps canvas-owned `TextBlobId`/`PathId`/`SvgId` entries alive so end-of-paint pruning does
-    /// not release resources still referenced by replayed ops.
+    /// keeps resident canvas-owned `TextBlobId`/`PathId`/`SvgId` entries alive. The returned report
+    /// must be complete before the ops can be replayed; a missing resource has already been
+    /// released and its ID is no longer valid.
     pub fn touch_hosted_resources_in_scene_ops(
         &mut self,
         ops: &[SceneOp],
-    ) -> CanvasHostedResourceTouchCounts {
+    ) -> CanvasHostedResourceTouchReport {
         self.cache.touch_hosted_resources_in_scene_ops(ops)
     }
 
-    /// Touch hosted resources that were precomputed from retained scene ops.
-    pub fn touch_hosted_resources(
+    /// Touch canvas-hosted resources from a chunk's precomputed resource closure.
+    ///
+    /// Retained callers must fail closed when the returned report is incomplete.
+    pub fn touch_scene_chunk_resources(
         &mut self,
-        resources: &CanvasHostedResources,
-    ) -> CanvasHostedResourceTouchCounts {
-        self.cache.touch_hosted_resources(resources)
+        chunk: &SceneChunk,
+    ) -> CanvasHostedResourceTouchReport {
+        self.cache.touch_scene_chunk_resources(chunk)
     }
 
     /// Access the underlying UI services and scene for advanced canvas paint handlers.
@@ -890,35 +652,22 @@ impl<'a> CanvasPainter<'a> {
         self.host.services_and_scene()
     }
 
-    pub fn prepaint_output<T: Any>(&self) -> Option<&T> {
-        self.host
-            .prepaint_output_any(TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-    }
-
-    pub fn prepaint_output_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.host
-            .prepaint_output_any_mut(TypeId::of::<T>())
-            .and_then(|value| value.downcast_mut::<T>())
-    }
-
-    pub fn scene_fragment<T: Any>(&self) -> Option<&T> {
-        self.host
-            .scene_fragment_any(TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-    }
-
-    pub fn scene_fragment_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.host
-            .scene_fragment_any_mut(TypeId::of::<T>())
-            .and_then(|value| value.downcast_mut::<T>())
+    pub fn boundary_scene_fragment(
+        &self,
+        id: crate::tree::BoundarySceneFragmentId,
+    ) -> Option<crate::tree::BoundarySceneFragmentEntry> {
+        self.host.boundary_scene_fragment_entry(id)
     }
 
     pub fn record_scene_fragment_used_entries(&mut self, count: usize) {
         self.host.record_scene_fragment_used_entries(count);
     }
 
-    pub fn record_scene_fragment_rejected_entries(&mut self, count: usize, reason: &'static str) {
+    pub fn record_scene_fragment_rejected_entries(
+        &mut self,
+        count: usize,
+        reason: crate::tree::BoundarySceneFragmentRejectReason,
+    ) {
         self.host
             .record_scene_fragment_rejected_entries(count, reason);
     }
@@ -1446,56 +1195,63 @@ impl CanvasCache {
     fn touch_hosted_resources_in_scene_ops(
         &mut self,
         ops: &[SceneOp],
-    ) -> CanvasHostedResourceTouchCounts {
-        let mut counts = CanvasHostedResourceTouchCounts::default();
+    ) -> CanvasHostedResourceTouchReport {
+        let mut report = CanvasHostedResourceTouchReport::default();
 
         for op in ops {
             match *op {
                 SceneOp::Text { text, .. } => {
+                    report.required.text_blobs = report.required.text_blobs.saturating_add(1);
                     if self.touch_text_blob(text) {
-                        counts.text_blobs = counts.text_blobs.saturating_add(1);
+                        report.found.text_blobs = report.found.text_blobs.saturating_add(1);
                     }
                 }
                 SceneOp::Path { path, .. } | SceneOp::PushClipPath { path, .. } => {
+                    report.required.paths = report.required.paths.saturating_add(1);
                     if self.touch_path(path) {
-                        counts.paths = counts.paths.saturating_add(1);
+                        report.found.paths = report.found.paths.saturating_add(1);
                     }
                 }
                 SceneOp::SvgMaskIcon { svg, .. } | SceneOp::SvgImage { svg, .. } => {
+                    report.required.svgs = report.required.svgs.saturating_add(1);
                     if self.touch_svg(svg) {
-                        counts.svgs = counts.svgs.saturating_add(1);
+                        report.found.svgs = report.found.svgs.saturating_add(1);
                     }
                 }
                 _ => {}
             }
         }
 
-        counts
+        report
     }
 
-    fn touch_hosted_resources(
+    fn touch_scene_chunk_resources(
         &mut self,
-        resources: &CanvasHostedResources,
-    ) -> CanvasHostedResourceTouchCounts {
-        let mut counts = CanvasHostedResourceTouchCounts::default();
+        chunk: &SceneChunk,
+    ) -> CanvasHostedResourceTouchReport {
+        let mut report = CanvasHostedResourceTouchReport {
+            required: CanvasHostedResourceCounts::from_scene_chunk(chunk),
+            ..Default::default()
+        };
+        let resources = chunk.closure().resources();
 
-        for &text_blob in resources.text_blobs.iter() {
+        for &text_blob in resources.text_blobs() {
             if self.touch_text_blob(text_blob) {
-                counts.text_blobs = counts.text_blobs.saturating_add(1);
+                report.found.text_blobs = report.found.text_blobs.saturating_add(1);
             }
         }
-        for &path in resources.paths.iter() {
+        for &path in resources.paths() {
             if self.touch_path(path) {
-                counts.paths = counts.paths.saturating_add(1);
+                report.found.paths = report.found.paths.saturating_add(1);
             }
         }
-        for &svg in resources.svgs.iter() {
+        for &svg in resources.svgs() {
             if self.touch_svg(svg) {
-                counts.svgs = counts.svgs.saturating_add(1);
+                report.found.svgs = report.found.svgs.saturating_add(1);
             }
         }
 
-        counts
+        report
     }
 
     fn touch_text_blob(&mut self, blob: fret_core::TextBlobId) -> bool {
@@ -2399,14 +2155,14 @@ mod tests {
     }
 
     #[test]
-    fn hosted_resources_from_scene_ops_collects_resource_ids() {
+    fn scene_chunk_resource_closure_collects_canvas_hosted_ids() {
         let text = text_blob_id(1);
         let clip_path = path_id(2);
         let path = path_id(3);
         let mask_svg = svg_id(4);
         let image_svg = svg_id(5);
 
-        let resources = CanvasHostedResources::from_scene_ops(&[
+        let chunk = SceneChunk::from_ops(Arc::from([
             SceneOp::PushClipPath {
                 bounds: Rect::new(
                     Point::new(Px(0.0), Px(0.0)),
@@ -2451,10 +2207,83 @@ mod tests {
                 shadow: None,
             },
             SceneOp::PopClip,
-        ]);
+        ]));
+        let resources = chunk.closure().resources();
 
-        assert_eq!(resources.text_blobs.as_slice(), &[text]);
-        assert_eq!(resources.paths.as_slice(), &[clip_path, path]);
-        assert_eq!(resources.svgs.as_slice(), &[mask_svg, image_svg]);
+        assert_eq!(resources.text_blobs(), &[text]);
+        assert_eq!(resources.paths(), &[clip_path, path]);
+        assert_eq!(resources.svgs(), &[mask_svg, image_svg]);
+    }
+
+    #[test]
+    fn scene_chunk_resource_touch_reports_required_and_found_completeness() {
+        let text = text_blob_id(1);
+        let path = path_id(2);
+        let text_key = CanvasTextCacheKey {
+            key: 7,
+            scale_bits: 1.0f32.to_bits(),
+        };
+        let path_key = CanvasPathCacheKey {
+            key: 11,
+            scale_bits: 1.0f32.to_bits(),
+        };
+        let chunk = SceneChunk::from_ops(Arc::from([
+            SceneOp::Text {
+                order: DrawOrder(0),
+                origin: Point::new(Px(0.0), Px(0.0)),
+                text,
+                paint: Paint::Solid(Color::TRANSPARENT).into(),
+                outline: None,
+                shadow: None,
+            },
+            SceneOp::Path {
+                order: DrawOrder(0),
+                origin: Point::new(Px(0.0), Px(0.0)),
+                path,
+                paint: Paint::Solid(Color::TRANSPARENT).into(),
+            },
+        ]));
+        let mut cache = CanvasCache::default();
+        cache.begin_paint(9, CanvasCachePolicy::default());
+        cache.text_by_key.insert(
+            text_key,
+            HostedTextEntry {
+                blob: Some(text),
+                ..Default::default()
+            },
+        );
+        cache.text_key_by_blob.insert(text, text_key);
+
+        let incomplete = cache.touch_scene_chunk_resources(&chunk);
+        assert_eq!(
+            incomplete.required,
+            CanvasHostedResourceCounts {
+                text_blobs: 1,
+                paths: 1,
+                svgs: 0,
+            }
+        );
+        assert_eq!(
+            incomplete.found,
+            CanvasHostedResourceCounts {
+                text_blobs: 1,
+                paths: 0,
+                svgs: 0,
+            }
+        );
+        assert!(!incomplete.is_complete());
+
+        cache.path_by_key.insert(
+            path_key,
+            HostedPathEntry {
+                path: Some(path),
+                ..Default::default()
+            },
+        );
+        cache.path_key_by_id.insert(path, path_key);
+
+        let complete = cache.touch_scene_chunk_resources(&chunk);
+        assert_eq!(complete.required, complete.found);
+        assert!(complete.is_complete());
     }
 }

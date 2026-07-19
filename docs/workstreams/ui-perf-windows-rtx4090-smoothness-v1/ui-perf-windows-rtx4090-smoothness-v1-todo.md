@@ -69,9 +69,11 @@
   - 2026-05-11 content-resolve probe note: key comparison and key construction are already tiny relative to the
     row-scene fast replay path. If this lane revisits row-scoped replay work, target replay/touch mechanics or text
     draw before spending time on more RowGeomKey / RowSceneKey splitting.
-  - 2026-05-11 hosted-resource precompute note: `CanvasHostedResources` moved the hosted-resource touch scan off the
-    replay hit path. The next probe should keep measuring replay/touch mechanics or new-row text draw, not more key
-    splitting.
+  - Historical 2026-05-11 hosted-resource precompute note: `CanvasHostedResources` moved the
+    hosted-resource touch scan off the replay hit path. Fret vNext U9 deleted that aggregate
+    wrapper; the current indexed boundary product carries one exact `SceneChunkResourceClosure`
+    per fragment. Future probes should measure chunk replay/touch mechanics or new-row text draw
+    without recreating the aggregate carrier or spending time on more key splitting.
   - 2026-05-10 low-overhead probe note: `target/fret-diag/perf-code-editor-hotspot-probe-v1/1778454652187/bundle.schema2.json`
     is paint-widget heavy, not layout-heavy. The worst frame reports `paint_time_us=1513`, `renderer_upload=347`,
     `renderer_encode_scene=233`, and `phase.timeline_hotspots` points at `ElementHostWidget::Canvas` plus

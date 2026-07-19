@@ -630,18 +630,18 @@ pub(in crate::editor) fn schedule_row_rich_prefetch_for_frame(
             continue;
         }
 
-        let key = RowRichPrefetchKey::new(
+        let key = RowRichPrefetchKey {
             doc,
             rev,
-            Arc::clone(&language),
+            language: Arc::clone(&language),
             row,
-            row_range.clone(),
+            row_range: row_range.clone(),
             theme_revision,
             code_font_feature_policy_rev,
-            Arc::clone(&line),
-            Arc::clone(&syntax_spans),
-            Arc::clone(&row_spans),
-        );
+            line: Arc::clone(&line),
+            syntax_spans: Arc::clone(&syntax_spans),
+            row_spans: Arc::clone(&row_spans),
+        };
         if !runtime.try_mark_pending(key.clone()) {
             continue;
         }

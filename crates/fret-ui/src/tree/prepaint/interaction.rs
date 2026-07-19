@@ -1,6 +1,29 @@
 use super::*;
 
 impl UiTree {
+    fn prepaint_product_key(
+        &self,
+        node: NodeId,
+        bounds: Rect,
+        inputs: &PrepaintInteractionInputs<'_>,
+    ) -> PaintCacheKey {
+        let child_transform = self
+            .node_children_render_transform(node)
+            .unwrap_or(Transform2D::IDENTITY);
+        PaintCacheKey::new(
+            bounds,
+            self.nodes
+                .get(node)
+                .map(|node| node.paint_geometry_fingerprint)
+                .unwrap_or_default(),
+            inputs.scale_factor,
+            inputs.theme_revision,
+            crate::tree::paint_style::PaintStyleState::default(),
+            None,
+            child_transform,
+        )
+    }
+
     fn apply_interaction_record(&mut self, record: &InteractionRecord) {
         let (prev, next) = {
             let Some(n) = self.nodes.get_mut(record.node) else {
@@ -60,21 +83,7 @@ impl UiTree {
         };
         let scale_factor = inputs.scale_factor;
 
-        let child_transform = self
-            .node_children_render_transform(node)
-            .unwrap_or(Transform2D::IDENTITY);
-        let key = PaintCacheKey::new(
-            bounds,
-            self.nodes
-                .get(node)
-                .map(|n| n.paint_geometry_fingerprint)
-                .unwrap_or_default(),
-            scale_factor,
-            inputs.theme_revision,
-            crate::tree::paint_style::PaintStyleState::default(),
-            None,
-            child_transform,
-        );
+        let key = self.prepaint_product_key(node, bounds, inputs);
 
         if is_view_cache_root && is_manual_cache_root {
             let layout_dependency = self
@@ -92,7 +101,6 @@ impl UiTree {
 
         if runs_widget_prepaint {
             let window = self.window;
-            self.begin_prepaint_outputs_for_node(node, key);
             self.begin_scene_fragment_for_node(node, key);
             self.with_widget_mut(node, |widget, tree| {
                 let mut cx = crate::widget::PrepaintCx {
@@ -197,7 +205,12 @@ impl UiTree {
                     }
                     self.interaction_cache.records.push(record);
                     self.apply_interaction_record(&record);
-                    self.prepaint_virtual_list_window_from_interaction_record(app, &record);
+                    let product_key = self.prepaint_product_key(record.node, record.bounds, inputs);
+                    self.prepaint_virtual_list_window_from_interaction_record(
+                        app,
+                        &record,
+                        product_key,
+                    );
                 }
                 let end = self.interaction_cache.records.len();
 
@@ -270,7 +283,7 @@ impl UiTree {
         };
         self.interaction_cache.records.push(record);
         self.apply_interaction_record(&record);
-        self.prepaint_virtual_list_window_from_interaction_record(app, &record);
+        self.prepaint_virtual_list_window_from_interaction_record(app, &record, key);
 
         let mut children_buf = SmallNodeList::<32>::default();
         if let Some(children) = self.nodes.get(node).map(|n| n.children.as_slice()) {

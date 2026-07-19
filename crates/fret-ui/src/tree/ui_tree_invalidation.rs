@@ -1,5 +1,4 @@
 use super::*;
-use std::any::{Any, TypeId};
 
 impl UiTree {
     pub(in crate::tree) fn mark_node_invalidation_state(
@@ -138,7 +137,7 @@ impl UiTree {
         }
     }
 
-    pub(in crate::tree) fn begin_prepaint_outputs_for_node(
+    pub(in crate::tree) fn begin_prepaint_products_for_node(
         &mut self,
         node: NodeId,
         key: PaintCacheKey,
@@ -160,181 +159,62 @@ impl UiTree {
         boundary.frame_products.scene_fragment.begin_fragment(key);
     }
 
-    pub(crate) fn set_prepaint_output<T: Any>(&mut self, node: NodeId, value: T) {
-        let Some(boundary) = self.ensure_view_boundary_state(node) else {
-            return;
-        };
-        boundary.frame_products.prepaint.set_output(value);
-    }
-
-    pub(crate) fn set_prepaint_output_box(
+    pub(crate) fn set_virtual_list_prepaint_window(
         &mut self,
         node: NodeId,
-        ty: TypeId,
-        value: Box<dyn Any>,
+        value: super::prepaint::VirtualListPrepaintWindowOutput,
     ) {
-        let Some(boundary) = self.ensure_view_boundary_state(node) else {
-            return;
-        };
-        boundary.frame_products.prepaint.set_output_box(ty, value);
-    }
-
-    pub(crate) fn prepaint_output<T: Any>(&self, node: NodeId) -> Option<&T> {
-        self.view_boundaries
-            .get_live(node)?
-            .frame_products
-            .prepaint
-            .output::<T>()
-    }
-
-    pub(crate) fn prepaint_output_mut<T: Any>(&mut self, node: NodeId) -> Option<&mut T> {
-        self.view_boundaries
-            .get_live_mut(node)?
-            .frame_products
-            .prepaint
-            .output_mut::<T>()
-    }
-
-    pub(crate) fn prepaint_output_any(&self, node: NodeId, ty: TypeId) -> Option<&dyn Any> {
-        self.view_boundaries
-            .get_live(node)?
-            .frame_products
-            .prepaint
-            .output_any(ty)
-    }
-
-    pub(crate) fn prepaint_output_any_mut(
-        &mut self,
-        node: NodeId,
-        ty: TypeId,
-    ) -> Option<&mut dyn Any> {
-        self.view_boundaries
-            .get_live_mut(node)?
-            .frame_products
-            .prepaint
-            .output_any_mut(ty)
-    }
-
-    pub(crate) fn set_scene_fragment<T: Any>(&mut self, node: NodeId, value: T) {
-        let Some(boundary) = self.ensure_view_boundary_state(node) else {
-            return;
-        };
-        boundary.frame_products.scene_fragment.set_fragment(value);
-    }
-
-    pub(crate) fn set_scene_fragment_debug<T: crate::tree::BoundarySceneFragmentDebug>(
-        &mut self,
-        node: NodeId,
-        value: T,
-    ) {
-        let mut chunks = super::view_boundary::BoundarySceneChunkManifest::default();
-        value.append_boundary_scene_fragment_chunks(&mut chunks);
-        let metadata = super::view_boundary::BoundaryTypedOutputDebugMetadata {
-            entry_count: value.boundary_scene_fragment_entry_count(),
-            chunk_count: value.boundary_scene_fragment_chunk_count(),
-            fingerprint: value.boundary_scene_fragment_fingerprint(),
-            chunks,
-        };
         let Some(boundary) = self.ensure_view_boundary_state(node) else {
             return;
         };
         boundary
             .frame_products
-            .scene_fragment
-            .set_fragment_with_debug_metadata(value, metadata);
+            .prepaint
+            .set_virtual_list_window(value);
     }
 
-    pub(crate) fn set_scene_fragment_box(&mut self, node: NodeId, ty: TypeId, value: Box<dyn Any>) {
-        let Some(boundary) = self.ensure_view_boundary_state(node) else {
-            return;
-        };
-        boundary
-            .frame_products
-            .scene_fragment
-            .set_fragment_box(ty, value);
-    }
-
-    pub(crate) fn set_scene_fragment_box_with_debug_counts(
-        &mut self,
-        node: NodeId,
-        ty: TypeId,
-        value: Box<dyn Any>,
-        entry_count: usize,
-        chunk_count: usize,
-        fingerprint: u64,
-        chunks: super::view_boundary::BoundarySceneChunkManifest,
-    ) {
-        let Some(boundary) = self.ensure_view_boundary_state(node) else {
-            return;
-        };
-        let metadata = super::view_boundary::BoundaryTypedOutputDebugMetadata {
-            entry_count,
-            chunk_count,
-            fingerprint,
-            chunks,
-        };
-        boundary
-            .frame_products
-            .scene_fragment
-            .set_fragment_box_with_debug_metadata(ty, value, metadata);
-    }
-
-    pub(crate) fn scene_fragment<T: Any>(&self, node: NodeId) -> Option<&T> {
-        self.view_boundaries
-            .get_live(node)?
-            .frame_products
-            .scene_fragment
-            .fragment::<T>()
-    }
-
-    pub(crate) fn scene_fragment_mut<T: Any>(&mut self, node: NodeId) -> Option<&mut T> {
-        self.view_boundaries
-            .get_live_mut(node)?
-            .frame_products
-            .scene_fragment
-            .fragment_mut::<T>()
-    }
-
-    pub(crate) fn scene_fragment_any(&self, node: NodeId, ty: TypeId) -> Option<&dyn Any> {
-        self.view_boundaries
-            .get_live(node)?
-            .frame_products
-            .scene_fragment
-            .fragment_any(ty)
-    }
-
-    pub(crate) fn scene_fragment_any_mut(
-        &mut self,
-        node: NodeId,
-        ty: TypeId,
-    ) -> Option<&mut dyn Any> {
-        self.view_boundaries
-            .get_live_mut(node)?
-            .frame_products
-            .scene_fragment
-            .fragment_any_mut(ty)
-    }
-
-    /// Return the boundary-owned retained scene chunks published for `node` in the current
-    /// prepaint key.
-    ///
-    /// This is a mechanism-level diagnostic/bridge API. Rendering still uses the flat `Scene`
-    /// compatibility path until renderer chunk encoding consumes the manifest directly.
-    pub fn scene_fragment_chunk_manifest(
+    pub(crate) fn virtual_list_prepaint_window(
         &self,
         node: NodeId,
-    ) -> Option<super::view_boundary::BoundarySceneChunkManifest> {
-        Some(
-            self.view_boundaries
-                .get_live(node)?
-                .frame_products
-                .scene_fragment
-                .chunk_manifest(),
-        )
+    ) -> Option<&super::prepaint::VirtualListPrepaintWindowOutput> {
+        self.view_boundaries
+            .get_live(node)?
+            .frame_products
+            .prepaint
+            .virtual_list_window()
     }
 
-    pub fn scene_chunk_manifest(&self) -> fret_core::SceneChunkManifest {
-        self.last_paint_scene_chunk_manifest.clone()
+    pub(crate) fn publish_scene_fragment_product(
+        &mut self,
+        node: NodeId,
+        product: super::view_boundary::BoundarySceneFragmentProduct,
+    ) {
+        let Some(boundary) = self.ensure_view_boundary_state(node) else {
+            return;
+        };
+        boundary
+            .frame_products
+            .scene_fragment
+            .publish_product(product);
+    }
+
+    pub(crate) fn clear_scene_fragment_product(&mut self, node: NodeId) {
+        let Some(boundary) = self.view_boundaries.get_live_mut(node) else {
+            return;
+        };
+        boundary.frame_products.scene_fragment.clear_product();
+    }
+
+    pub(crate) fn boundary_scene_fragment_entry(
+        &self,
+        node: NodeId,
+        id: super::view_boundary::BoundarySceneFragmentId,
+    ) -> Option<&super::view_boundary::BoundarySceneFragmentEntry> {
+        self.view_boundaries
+            .get_live(node)?
+            .frame_products
+            .scene_fragment
+            .entry(id)
     }
 
     pub(crate) fn record_scene_fragment_used_entries(&mut self, node: NodeId, count: usize) {
@@ -351,7 +231,7 @@ impl UiTree {
         &mut self,
         node: NodeId,
         count: usize,
-        reason: &'static str,
+        reason: super::view_boundary::BoundarySceneFragmentRejectReason,
     ) {
         let Some(boundary) = self.view_boundaries.get_live_mut(node) else {
             return;

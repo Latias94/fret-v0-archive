@@ -50,7 +50,34 @@ fn invoke_action<R>(
 }
 
 #[derive(Default)]
-struct FakeServices;
+struct FakeServices {
+    track_text_resources: bool,
+    next_text_blob: u64,
+    released_text_blobs: Vec<TextBlobId>,
+}
+
+impl FakeServices {
+    #[cfg(feature = "syntax-rust")]
+    fn tracking_text_resources() -> Self {
+        Self {
+            track_text_resources: true,
+            ..Default::default()
+        }
+    }
+
+    fn allocate_text_blob(&mut self) -> TextBlobId {
+        if !self.track_text_resources {
+            return TextBlobId::default();
+        }
+        self.next_text_blob = self.next_text_blob.saturating_add(1).max(1);
+        TextBlobId::from(slotmap::KeyData::from_ffi(self.next_text_blob))
+    }
+
+    #[cfg(feature = "syntax-rust")]
+    fn text_blob_was_released(&self, blob: TextBlobId) -> bool {
+        self.released_text_blobs.contains(&blob)
+    }
+}
 
 impl TextService for FakeServices {
     fn prepare(
@@ -58,8 +85,9 @@ impl TextService for FakeServices {
         _input: &fret_core::TextInput,
         _constraints: TextConstraints,
     ) -> (TextBlobId, TextMetrics) {
+        let blob = self.allocate_text_blob();
         (
-            TextBlobId::default(),
+            blob,
             TextMetrics {
                 size: Size::new(Px(10.0), Px(16.0)),
                 baseline: Px(8.0),
@@ -67,7 +95,9 @@ impl TextService for FakeServices {
         )
     }
 
-    fn release(&mut self, _blob: TextBlobId) {}
+    fn release(&mut self, blob: TextBlobId) {
+        self.released_text_blobs.push(blob);
+    }
 }
 
 impl PathService for FakeServices {

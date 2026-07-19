@@ -1,37 +1,53 @@
 use super::*;
 use slotmap::{Key, SlotMap};
-use std::any::{Any, TypeId};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-pub trait BoundarySceneFragmentDebug: Any {
-    fn boundary_scene_fragment_entry_count(&self) -> usize;
+/// Stable producer-defined identity for one fragment inside a boundary scene product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct BoundarySceneFragmentId(u64);
 
-    fn boundary_scene_fragment_chunk_count(&self) -> usize {
-        0
+impl BoundarySceneFragmentId {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
     }
 
-    fn boundary_scene_fragment_fingerprint(&self) -> u64 {
-        0
+    pub const fn get(self) -> u64 {
+        self.0
     }
-
-    fn append_boundary_scene_fragment_chunks(&self, _out: &mut BoundarySceneChunkManifest) {}
 }
 
+/// One indexed, code-free scene chunk retained by a view boundary.
 #[derive(Debug, Clone)]
-pub struct BoundarySceneFragmentChunk {
-    chunk: fret_core::SceneChunk,
-    local_bounds: Rect,
-    scene_origin: Point,
+pub struct BoundarySceneFragmentEntry {
+    id: BoundarySceneFragmentId,
+    chunk: fret_core::scene::SceneChunk,
+    local_bounds: [f32; 4],
+    scene_origin: [f32; 2],
 }
 
-impl BoundarySceneFragmentChunk {
-    pub fn new(chunk: fret_core::SceneChunk, local_bounds: Rect, scene_origin: Point) -> Self {
+impl BoundarySceneFragmentEntry {
+    pub fn new(
+        id: BoundarySceneFragmentId,
+        chunk: fret_core::SceneChunk,
+        local_bounds: Rect,
+        scene_origin: Point,
+    ) -> Self {
         Self {
+            id,
             chunk,
-            local_bounds,
-            scene_origin,
+            local_bounds: [
+                local_bounds.origin.x.0,
+                local_bounds.origin.y.0,
+                local_bounds.size.width.0,
+                local_bounds.size.height.0,
+            ],
+            scene_origin: [scene_origin.x.0, scene_origin.y.0],
         }
+    }
+
+    pub fn id(&self) -> BoundarySceneFragmentId {
+        self.id
     }
 
     pub fn chunk(&self) -> &fret_core::SceneChunk {
@@ -39,69 +55,137 @@ impl BoundarySceneFragmentChunk {
     }
 
     pub fn local_bounds(&self) -> Rect {
-        self.local_bounds
+        Rect::new(
+            Point::new(Px(self.local_bounds[0]), Px(self.local_bounds[1])),
+            Size::new(Px(self.local_bounds[2]), Px(self.local_bounds[3])),
+        )
     }
 
     pub fn scene_origin(&self) -> Point {
-        self.scene_origin
+        Point::new(Px(self.scene_origin[0]), Px(self.scene_origin[1]))
+    }
+
+    pub fn replay_translated_into(&self, scene: &mut fret_core::Scene, delta: Point) {
+        self.chunk.replay_translated_into(scene, delta);
     }
 
     pub fn fingerprint(&self) -> u64 {
+        self.manifest_entry().fingerprint()
+    }
+
+    fn manifest_entry(&self) -> fret_core::SceneChunkManifestEntry {
         fret_core::SceneChunkManifestEntry::new(
             self.chunk.clone(),
-            self.local_bounds,
-            self.scene_origin,
+            self.local_bounds(),
+            self.scene_origin(),
         )
-        .fingerprint()
     }
 }
 
-#[derive(Debug, Default, Clone)]
-pub struct BoundarySceneChunkManifest {
-    chunks: Vec<BoundarySceneFragmentChunk>,
+/// Why a retained boundary fragment could not be replayed by its producer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundarySceneFragmentRejectReason {
+    SourceUnavailable,
+    SourceMismatch,
+    LocalBoundsMismatch,
+    SceneOriginMismatch,
 }
 
-impl BoundarySceneChunkManifest {
-    pub fn push(&mut self, chunk: BoundarySceneFragmentChunk) {
-        if !chunk.chunk.is_empty() {
-            self.chunks.push(chunk);
+impl BoundarySceneFragmentRejectReason {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SourceUnavailable => "source_unavailable",
+            Self::SourceMismatch => "source_mismatch",
+            Self::LocalBoundsMismatch => "local_bounds_mismatch",
+            Self::SceneOriginMismatch => "scene_origin_mismatch",
         }
     }
+}
 
-    pub fn chunks(&self) -> &[BoundarySceneFragmentChunk] {
-        &self.chunks
+/// Structural validation failure while sealing a boundary scene product.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoundarySceneFragmentProductError {
+    DuplicateId {
+        id: BoundarySceneFragmentId,
+    },
+    EmptyChunk {
+        id: BoundarySceneFragmentId,
+    },
+    PlannedEntryCountTooSmall {
+        planned_entry_count: usize,
+        chunk_count: usize,
+    },
+}
+
+/// A sealed, code-free scene product retained by one view boundary.
+///
+/// Producer-specific phase state never enters this product. The index is built once during
+/// prepaint so paint can resolve stable fragment IDs without scanning or downcasting. This is a
+/// boundary-local replay product, never proof of complete Window-frame coverage and never an
+/// authoritative renderer input.
+#[derive(Debug, Clone)]
+pub struct BoundarySceneFragmentProduct {
+    planned_entry_count: usize,
+    entries: Vec<BoundarySceneFragmentEntry>,
+    by_id: HashMap<BoundarySceneFragmentId, usize>,
+}
+
+impl BoundarySceneFragmentProduct {
+    pub fn try_new(
+        planned_entry_count: usize,
+        entries: impl IntoIterator<Item = BoundarySceneFragmentEntry>,
+    ) -> Result<Self, BoundarySceneFragmentProductError> {
+        let entries = entries.into_iter().collect::<Vec<_>>();
+        if planned_entry_count < entries.len() {
+            return Err(
+                BoundarySceneFragmentProductError::PlannedEntryCountTooSmall {
+                    planned_entry_count,
+                    chunk_count: entries.len(),
+                },
+            );
+        }
+        let mut by_id = HashMap::with_capacity(entries.len());
+        for (index, entry) in entries.iter().enumerate() {
+            if entry.chunk().is_empty() {
+                return Err(BoundarySceneFragmentProductError::EmptyChunk { id: entry.id() });
+            }
+            if by_id.insert(entry.id(), index).is_some() {
+                return Err(BoundarySceneFragmentProductError::DuplicateId { id: entry.id() });
+            }
+        }
+        Ok(Self {
+            planned_entry_count,
+            entries,
+            by_id,
+        })
     }
 
-    pub fn len(&self) -> usize {
-        self.chunks.len()
+    /// Return the producer's planned fragment count, including entries with no reusable chunk.
+    pub fn planned_entry_count(&self) -> usize {
+        self.planned_entry_count
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.chunks.is_empty()
+    /// Return the number of reusable chunks carried by this product.
+    pub fn chunk_count(&self) -> usize {
+        self.entries.len()
     }
 
+    /// Resolve one reusable chunk without scanning the retained product.
+    pub fn entry(&self, id: BoundarySceneFragmentId) -> Option<&BoundarySceneFragmentEntry> {
+        self.by_id
+            .get(&id)
+            .and_then(|index| self.entries.get(*index))
+    }
+
+    /// Return an order-sensitive diagnostic fingerprint for the complete local product.
     pub fn fingerprint(&self) -> u64 {
-        if self.chunks.is_empty() {
-            return 0;
-        }
-
-        let mut fingerprint = 0x1db3_6ac1_4f5e_9d27u64;
-        fingerprint = mix_u64(fingerprint, self.chunks.len() as u64);
-        for (index, chunk) in self.chunks.iter().enumerate() {
-            fingerprint = mix_u64(fingerprint, index as u64);
-            fingerprint = mix_u64(fingerprint, chunk.fingerprint());
+        let mut fingerprint = mix_u64(0x6ab4_6a1f_97c8_e213, self.planned_entry_count as u64);
+        fingerprint = mix_u64(fingerprint, self.entries.len() as u64);
+        for entry in &self.entries {
+            fingerprint = mix_u64(fingerprint, entry.id().get());
+            fingerprint = mix_u64(fingerprint, entry.fingerprint());
         }
         fingerprint
-    }
-
-    pub fn append_to_scene_chunk_manifest(&self, out: &mut fret_core::SceneChunkManifest) {
-        for chunk in &self.chunks {
-            out.push(fret_core::SceneChunkManifestEntry::new(
-                chunk.chunk().clone(),
-                chunk.local_bounds(),
-                chunk.scene_origin(),
-            ));
-        }
     }
 }
 
@@ -693,134 +777,110 @@ impl BoundaryDirtyState {
 
 #[derive(Default)]
 pub(super) struct BoundaryPrepaintState {
-    outputs: BoundaryTypedOutputs,
+    key: Option<crate::tree::paint_cache::PaintCacheKey>,
+    virtual_list_window: Option<crate::tree::prepaint::VirtualListPrepaintWindowOutput>,
 }
 
 impl BoundaryPrepaintState {
     pub(super) fn clear(&mut self) {
-        self.outputs.clear();
+        self.key = None;
+        self.virtual_list_window = None;
     }
 
     pub(super) fn begin_outputs(&mut self, key: PaintCacheKey) {
-        self.outputs.begin_frame(key);
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.virtual_list_window = None;
+        }
     }
 
-    pub(super) fn set_output<T: Any>(&mut self, value: T) {
-        self.outputs.set(value);
+    pub(super) fn set_virtual_list_window(
+        &mut self,
+        value: prepaint::VirtualListPrepaintWindowOutput,
+    ) {
+        self.virtual_list_window = Some(value);
     }
 
-    pub(super) fn set_output_box(&mut self, ty: TypeId, value: Box<dyn Any>) {
-        self.outputs.set_box(ty, value);
+    pub(super) fn clear_virtual_list_window(&mut self) {
+        self.virtual_list_window = None;
     }
 
-    pub(super) fn output<T: Any>(&self) -> Option<&T> {
-        self.outputs.get::<T>()
-    }
-
-    pub(super) fn output_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.outputs.get_mut::<T>()
-    }
-
-    pub(super) fn output_any(&self, ty: TypeId) -> Option<&dyn Any> {
-        self.outputs.get_any(ty)
-    }
-
-    pub(super) fn output_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any> {
-        self.outputs.get_any_mut(ty)
+    pub(super) fn virtual_list_window(&self) -> Option<&prepaint::VirtualListPrepaintWindowOutput> {
+        self.virtual_list_window.as_ref()
     }
 }
 
 #[derive(Default)]
 pub(super) struct BoundarySceneFragmentState {
-    outputs: BoundaryTypedOutputs,
+    key: Option<crate::tree::paint_cache::PaintCacheKey>,
+    product: Option<BoundarySceneFragmentProduct>,
     used_entries: usize,
     rejected_entries: usize,
-    last_reject_reason: Option<&'static str>,
+    last_reject_reason: Option<BoundarySceneFragmentRejectReason>,
 }
 
 impl BoundarySceneFragmentState {
     pub(super) fn clear(&mut self) {
-        self.outputs.clear();
+        self.key = None;
+        self.product = None;
         self.used_entries = 0;
         self.rejected_entries = 0;
         self.last_reject_reason = None;
     }
 
     pub(super) fn begin_fragment(&mut self, key: PaintCacheKey) {
-        if self.outputs.begin_frame(key) {
+        if self.key != Some(key) {
+            self.key = Some(key);
+            self.product = None;
             self.used_entries = 0;
             self.rejected_entries = 0;
             self.last_reject_reason = None;
         }
     }
 
-    pub(super) fn set_fragment<T: Any>(&mut self, value: T) {
-        self.outputs.set(value);
+    pub(super) fn publish_product(&mut self, product: BoundarySceneFragmentProduct) {
+        self.product = Some(product);
     }
 
-    pub(super) fn set_fragment_box(&mut self, ty: TypeId, value: Box<dyn Any>) {
-        self.outputs.set_box(ty, value);
-    }
-
-    pub(super) fn set_fragment_with_debug_metadata<T: Any>(
-        &mut self,
-        value: T,
-        metadata: BoundaryTypedOutputDebugMetadata,
-    ) {
-        self.outputs.set_with_debug_metadata(value, metadata);
-    }
-
-    pub(super) fn set_fragment_box_with_debug_metadata(
-        &mut self,
-        ty: TypeId,
-        value: Box<dyn Any>,
-        metadata: BoundaryTypedOutputDebugMetadata,
-    ) {
-        self.outputs
-            .set_box_with_debug_metadata(ty, value, metadata);
-    }
-
-    pub(super) fn fragment<T: Any>(&self) -> Option<&T> {
-        self.outputs.get::<T>()
-    }
-
-    pub(super) fn fragment_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.outputs.get_mut::<T>()
-    }
-
-    pub(super) fn fragment_any(&self, ty: TypeId) -> Option<&dyn Any> {
-        self.outputs.get_any(ty)
-    }
-
-    pub(super) fn fragment_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any> {
-        self.outputs.get_any_mut(ty)
+    pub(super) fn clear_product(&mut self) {
+        self.product = None;
     }
 
     pub(super) fn slot_count(&self) -> usize {
-        self.outputs.len()
+        usize::from(self.product.is_some())
     }
 
     pub(super) fn entry_count(&self) -> usize {
-        self.outputs.entry_count()
+        self.product
+            .as_ref()
+            .map_or(0, BoundarySceneFragmentProduct::planned_entry_count)
     }
 
     pub(super) fn chunk_count(&self) -> usize {
-        self.outputs.chunk_count()
+        self.product
+            .as_ref()
+            .map_or(0, BoundarySceneFragmentProduct::chunk_count)
     }
 
     pub(super) fn fingerprint(&self) -> u64 {
-        self.outputs.fingerprint()
+        self.product
+            .as_ref()
+            .map_or(0, BoundarySceneFragmentProduct::fingerprint)
     }
 
-    pub(super) fn chunk_manifest(&self) -> BoundarySceneChunkManifest {
-        self.outputs.chunk_manifest()
+    pub(super) fn entry(&self, id: BoundarySceneFragmentId) -> Option<&BoundarySceneFragmentEntry> {
+        self.product.as_ref()?.entry(id)
     }
 
     pub(super) fn record_used_entries(&mut self, count: usize) {
         self.used_entries = self.used_entries.saturating_add(count);
     }
 
-    pub(super) fn record_rejected_entries(&mut self, count: usize, reason: &'static str) {
+    pub(super) fn record_rejected_entries(
+        &mut self,
+        count: usize,
+        reason: BoundarySceneFragmentRejectReason,
+    ) {
         self.rejected_entries = self.rejected_entries.saturating_add(count);
         self.last_reject_reason = Some(reason);
     }
@@ -833,133 +893,8 @@ impl BoundarySceneFragmentState {
         self.rejected_entries
     }
 
-    pub(super) fn last_reject_reason(&self) -> Option<&'static str> {
+    pub(super) fn last_reject_reason(&self) -> Option<BoundarySceneFragmentRejectReason> {
         self.last_reject_reason
-    }
-}
-
-#[derive(Default)]
-struct BoundaryTypedOutputs {
-    key: Option<crate::tree::paint_cache::PaintCacheKey>,
-    values: Vec<(TypeId, Box<dyn Any>, BoundaryTypedOutputDebugMetadata)>,
-}
-
-#[derive(Debug, Default, Clone)]
-pub(in crate::tree) struct BoundaryTypedOutputDebugMetadata {
-    pub(in crate::tree) entry_count: usize,
-    pub(in crate::tree) chunk_count: usize,
-    pub(in crate::tree) fingerprint: u64,
-    pub(in crate::tree) chunks: BoundarySceneChunkManifest,
-}
-
-impl BoundaryTypedOutputs {
-    fn clear(&mut self) {
-        self.key = None;
-        self.values.clear();
-    }
-
-    fn begin_frame(&mut self, key: PaintCacheKey) -> bool {
-        if self.key != Some(key) {
-            self.key = Some(key);
-            self.values.clear();
-            true
-        } else {
-            false
-        }
-    }
-
-    fn set<T: Any>(&mut self, value: T) {
-        self.set_box(TypeId::of::<T>(), Box::new(value));
-    }
-
-    fn set_box(&mut self, ty: TypeId, value: Box<dyn Any>) {
-        self.set_box_with_debug_metadata(ty, value, BoundaryTypedOutputDebugMetadata::default());
-    }
-
-    fn set_with_debug_metadata<T: Any>(
-        &mut self,
-        value: T,
-        metadata: BoundaryTypedOutputDebugMetadata,
-    ) {
-        self.set_box_with_debug_metadata(TypeId::of::<T>(), Box::new(value), metadata);
-    }
-
-    fn set_box_with_debug_metadata(
-        &mut self,
-        ty: TypeId,
-        value: Box<dyn Any>,
-        metadata: BoundaryTypedOutputDebugMetadata,
-    ) {
-        if let Some((_, existing, existing_metadata)) =
-            self.values.iter_mut().find(|(id, _, _)| *id == ty)
-        {
-            *existing = value;
-            *existing_metadata = metadata;
-            return;
-        }
-        self.values.push((ty, value, metadata));
-    }
-
-    fn get<T: Any>(&self) -> Option<&T> {
-        self.get_any(TypeId::of::<T>())
-            .and_then(|value| value.downcast_ref::<T>())
-    }
-
-    fn get_mut<T: Any>(&mut self) -> Option<&mut T> {
-        self.get_any_mut(TypeId::of::<T>())
-            .and_then(|value| value.downcast_mut::<T>())
-    }
-
-    fn get_any(&self, ty: TypeId) -> Option<&dyn Any> {
-        self.values
-            .iter()
-            .find(|(id, _, _)| *id == ty)
-            .map(|(_, value, _)| value.as_ref())
-    }
-
-    fn get_any_mut(&mut self, ty: TypeId) -> Option<&mut dyn Any> {
-        self.values
-            .iter_mut()
-            .find(|(id, _, _)| *id == ty)
-            .map(|(_, value, _)| value.as_mut())
-    }
-
-    fn len(&self) -> usize {
-        self.values.len()
-    }
-
-    fn entry_count(&self) -> usize {
-        self.values
-            .iter()
-            .map(|(_, _, metadata)| metadata.entry_count)
-            .sum()
-    }
-
-    fn chunk_count(&self) -> usize {
-        let manifest = self.chunk_manifest();
-        if !manifest.is_empty() {
-            return manifest.len();
-        }
-        self.values
-            .iter()
-            .map(|(_, _, metadata)| metadata.chunk_count)
-            .sum()
-    }
-
-    fn fingerprint(&self) -> u64 {
-        self.values.iter().fold(0, |fingerprint, (_, _, metadata)| {
-            fingerprint ^ metadata.fingerprint
-        })
-    }
-
-    fn chunk_manifest(&self) -> BoundarySceneChunkManifest {
-        let mut manifest = BoundarySceneChunkManifest::default();
-        for (_, _, metadata) in &self.values {
-            for chunk in metadata.chunks.chunks() {
-                manifest.push(chunk.clone());
-            }
-        }
-        manifest
     }
 }
 
@@ -1314,7 +1249,8 @@ impl UiTree {
                 scene_fragment_reject_reason: state
                     .frame_products
                     .scene_fragment
-                    .last_reject_reason(),
+                    .last_reject_reason()
+                    .map(BoundarySceneFragmentRejectReason::as_str),
                 layout_dependency: state.layout_dependencies.parent.as_debug_str(),
                 layout_definite: state.layout_dependencies.layout_definite,
                 layout_dirty: state.frame_products.dirty.is_dirty(),
@@ -1358,12 +1294,15 @@ impl UiTree {
     }
 
     #[cfg(test)]
-    pub(crate) fn test_view_boundary_prepaint_output<T: Any>(&self, node: NodeId) -> Option<&T> {
+    pub(crate) fn test_view_boundary_virtual_list_window(
+        &self,
+        node: NodeId,
+    ) -> Option<&prepaint::VirtualListPrepaintWindowOutput> {
         self.view_boundaries
             .get_live(node)?
             .frame_products
             .prepaint
-            .output::<T>()
+            .virtual_list_window()
     }
 
     #[cfg(test)]
@@ -1597,8 +1536,33 @@ mod boundary_frame_products_tests {
         );
 
         state.frame_products.prepaint.begin_outputs(key);
-        state.frame_products.prepaint.set_output(42u32);
-        assert_eq!(state.frame_products.prepaint.output::<u32>(), Some(&42));
+        state.frame_products.prepaint.set_virtual_list_window(
+            prepaint::VirtualListPrepaintWindowOutput {
+                element: GlobalElementId(42),
+                axis: fret_core::Axis::Vertical,
+                len: 3,
+                items_revision: 1,
+                measure_mode: crate::element::VirtualListMeasureMode::Fixed,
+                overscan: 1,
+                estimate_row_height: Px(10.0),
+                gap: Px(0.0),
+                scroll_margin: Px(0.0),
+                visible_range: None,
+                window_range: None,
+                viewport: Px(30.0),
+                offset: Px(0.0),
+                #[cfg(test)]
+                window_shift_kind: UiDebugVirtualListWindowShiftKind::None,
+            },
+        );
+        assert_eq!(
+            state
+                .frame_products
+                .prepaint
+                .virtual_list_window()
+                .map(|output| output.element),
+            Some(GlobalElementId(42))
+        );
 
         state
             .frame_products
@@ -1688,40 +1652,37 @@ mod boundary_frame_products_tests {
             border_paint: Color::TRANSPARENT.into(),
             corner_radii: Corners::all(Px(0.0)),
         }]));
-        let mut chunks = BoundarySceneChunkManifest::default();
-        chunks.push(BoundarySceneFragmentChunk::new(
-            chunk.clone(),
-            Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
-            Point::default(),
-        ));
-        state
-            .frame_products
-            .scene_fragment
-            .set_fragment_with_debug_metadata(
-                "fragment",
-                BoundaryTypedOutputDebugMetadata {
-                    entry_count: 3,
-                    chunk_count: 1,
-                    fingerprint: 0xF00D,
-                    chunks,
-                },
-            );
+        let product = BoundarySceneFragmentProduct::try_new(
+            3,
+            [BoundarySceneFragmentEntry::new(
+                BoundarySceneFragmentId::new(7),
+                chunk.clone(),
+                Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
+                Point::default(),
+            )],
+        )
+        .expect("unique fragment id");
+        let expected_fingerprint = product.fingerprint();
+        state.frame_products.scene_fragment.publish_product(product);
         state.frame_products.scene_fragment.record_used_entries(2);
         state
             .frame_products
             .scene_fragment
-            .record_rejected_entries(1, "test");
-        assert_eq!(
-            state.frame_products.scene_fragment.fragment::<&str>(),
-            Some(&"fragment")
-        );
+            .record_rejected_entries(1, BoundarySceneFragmentRejectReason::SourceMismatch);
+        assert_eq!(state.frame_products.scene_fragment.slot_count(), 1);
         assert_eq!(state.frame_products.scene_fragment.entry_count(), 3);
         assert_eq!(state.frame_products.scene_fragment.chunk_count(), 1);
-        assert_eq!(state.frame_products.scene_fragment.fingerprint(), 0xF00D);
-        let manifest = state.frame_products.scene_fragment.chunk_manifest();
-        assert_eq!(manifest.len(), 1);
         assert_eq!(
-            manifest.chunks()[0].fingerprint(),
+            state.frame_products.scene_fragment.fingerprint(),
+            expected_fingerprint
+        );
+        let entry = state
+            .frame_products
+            .scene_fragment
+            .entry(BoundarySceneFragmentId::new(7))
+            .expect("published fragment should remain directly addressable");
+        assert_eq!(
+            entry.fingerprint(),
             fret_core::SceneChunkManifestEntry::new(
                 chunk,
                 Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
@@ -1733,7 +1694,7 @@ mod boundary_frame_products_tests {
         assert_eq!(state.frame_products.scene_fragment.rejected_entries(), 1);
         assert_eq!(
             state.frame_products.scene_fragment.last_reject_reason(),
-            Some("test")
+            Some(BoundarySceneFragmentRejectReason::SourceMismatch)
         );
 
         state.frame_products.paint_cache.set_entry(PaintCacheEntry {

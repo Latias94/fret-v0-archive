@@ -56,7 +56,7 @@ use floating::{
     declarative_resolve_floating_title_bar_drag_target,
 };
 use frame::DockSpaceElementFrame;
-use frame_state::prepare_declarative_frame_paint_state;
+use frame_state::{prepare_declarative_frame_paint_state, prepare_declarative_tab_layout_state};
 use geometry::{
     declarative_hit_test_active_viewport_panel, declarative_hit_test_tab_bar_empty_space,
     declarative_hit_test_tab_close, declarative_hit_test_tab_content,
@@ -114,10 +114,38 @@ pub(crate) fn clear_declarative_dock_interactions_for_window(
     app: &mut fret_runtime::Application,
     window: AppWindowId,
 ) -> bool {
-    app.with_global_mut(
+    let interaction_changed = app.with_global_mut(
         DeclarativeDockInteractionService::default,
         |service: &mut DeclarativeDockInteractionService, _app| service.clear_window(window),
-    )
+    );
+    let presentation_changed = app.with_global_mut_untracked(DockManager::default, |dock, _app| {
+        dock.presentation.panel_last_sizes.remove(&window).is_some()
+    });
+    interaction_changed || presentation_changed
+}
+
+fn declarative_panel_last_sizes(
+    app: &fret_runtime::Application,
+    window: AppWindowId,
+) -> HashMap<PanelKey, Size> {
+    app.global::<DockManager>()
+        .and_then(|dock| dock.presentation.panel_last_sizes.get(&window))
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn set_declarative_panel_last_sizes(
+    app: &mut fret_runtime::Application,
+    window: AppWindowId,
+    sizes: HashMap<PanelKey, Size>,
+) {
+    app.with_global_mut_untracked(DockManager::default, |dock, _app| {
+        if sizes.is_empty() {
+            dock.presentation.panel_last_sizes.remove(&window);
+        } else {
+            dock.presentation.panel_last_sizes.insert(window, sizes);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -194,11 +222,7 @@ pub fn dock_space_element(
             let children = cx.children().to_vec();
             bind_panel_children(cx.app(), window, &layout_panel_keys, &children);
 
-            let previous_last_sizes = cx
-                .output::<DockSpaceElementFrame>()
-                .map(|frame| frame.panel_last_sizes.clone())
-                .unwrap_or_default();
-            let mut panel_last_sizes = previous_last_sizes;
+            let mut panel_last_sizes = declarative_panel_last_sizes(cx.app(), window);
 
             let app = cx.app();
             let settings = app
@@ -228,23 +252,17 @@ pub fn dock_space_element(
                 for child in children {
                     let _ = cx.layout_child(child, hidden);
                 }
-                cx.set_output(DockSpaceElementFrame::empty(panel_last_sizes));
+                set_declarative_panel_last_sizes(cx.app(), window, panel_last_sizes);
                 return;
             };
 
             let theme = cx.theme().snapshot();
-            let frame_state = prepare_declarative_frame_paint_state(
-                cx.app(),
-                window,
-                theme,
-                &snapshot,
-                settings,
-                true,
-            );
+            let tab_layout_state =
+                prepare_declarative_tab_layout_state(cx.app(), window, theme, &snapshot, true);
             declarative_sync_tab_scroll_for_window(
                 cx.app(),
                 window,
-                &frame_state.tab_scroll,
+                &tab_layout_state.tab_scroll,
                 snapshot.layout_all.keys().copied(),
             );
             sync_declarative_viewport_layouts(cx.app(), window, &snapshot);
@@ -278,7 +296,7 @@ pub fn dock_space_element(
                 let _ = cx.layout_child(child, hidden_bounds(size));
             }
 
-            cx.set_output(frame_state.into_frame(&snapshot, panel_last_sizes));
+            set_declarative_panel_last_sizes(cx.app(), window, panel_last_sizes);
         },
         move |cx| {
             let host_node = cx.node();
@@ -312,23 +330,17 @@ pub fn dock_space_element(
             });
 
             let Some(snapshot) = snapshot else {
-                cx.set_output(DockSpaceElementFrame::empty(HashMap::new()));
+                set_declarative_panel_last_sizes(cx.app(), window, HashMap::new());
                 return;
             };
 
             let theme = cx.theme().snapshot();
-            let frame_state = prepare_declarative_frame_paint_state(
-                cx.app(),
-                window,
-                theme,
-                &snapshot,
-                settings,
-                false,
-            );
+            let tab_layout_state =
+                prepare_declarative_tab_layout_state(cx.app(), window, theme, &snapshot, false);
             declarative_sync_tab_scroll_for_window(
                 cx.app(),
                 window,
-                &frame_state.tab_scroll,
+                &tab_layout_state.tab_scroll,
                 snapshot.layout_all.keys().copied(),
             );
             sync_declarative_viewport_layouts(cx.app(), window, &snapshot);
@@ -338,16 +350,47 @@ pub fn dock_space_element(
                 .iter()
                 .map(|(panel, rect)| (panel.clone(), rect.size))
                 .collect();
-            cx.set_output(frame_state.into_frame(&snapshot, panel_last_sizes));
+            set_declarative_panel_last_sizes(cx.app(), window, panel_last_sizes);
         },
         move |cx| {
             let host_node = cx.node();
             keep_internal_drag_route_alive(cx.app(), window, host_node);
-            let Some(frame) = cx.output::<DockSpaceElementFrame>().cloned() else {
+            let app = cx.app();
+            let settings = app
+                .read_optional_resource(
+                    app.app_scope(),
+                    fret_runtime::ui_resources::DOCKING_INTERACTION_SETTINGS,
+                    |settings| *settings,
+                )
+                .ok()
+                .flatten()
+                .unwrap_or_default();
+            let bounds = cx.bounds();
+            let (_chrome, dock_bounds) = dock_space_regions(bounds);
+            let snapshot = cx.app().global::<DockManager>().and_then(|dock| {
+                DockSpaceLayoutSnapshot::build(
+                    dock,
+                    window,
+                    dock_bounds,
+                    settings.split_handle_gap,
+                    settings.split_handle_hit_thickness,
+                    &HashMap::new(),
+                )
+            });
+            let Some(snapshot) = snapshot else {
                 return;
             };
-            let panel_nodes = panel_nodes_for_window(cx.app(), window);
             let theme = cx.theme().snapshot();
+            let frame_state = prepare_declarative_frame_paint_state(
+                cx.app(),
+                window,
+                theme.clone(),
+                &snapshot,
+                settings,
+                false,
+            );
+            let frame = frame_state.into_frame(&snapshot);
+            let panel_nodes = panel_nodes_for_window(cx.app(), window);
             let scale_factor = cx.scale_factor();
             let overlay_hooks = cx
                 .app()

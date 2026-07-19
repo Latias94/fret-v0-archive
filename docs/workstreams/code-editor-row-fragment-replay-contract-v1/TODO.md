@@ -1,7 +1,29 @@
 # Code Editor Row Fragment Replay Contract v1 TODO
 
-Status: Active
-Date: 2026-05-16
+Status: Closed historical record
+Original date: 2026-05-16
+Last updated: 2026-07-19
+
+Historical Status Note (2026-07-19): this lane is closed. Its former proposal to retain a
+queue/`frame_seq` replay plan plus aggregated `CanvasHostedResources` across the UI boundary was
+superseded by Fret vNext U9 and
+`docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`. The current path lowers a
+transient `RowSceneReplayPlan` during prepaint into the sealed, indexed
+`BoundarySceneFragmentProduct`; paint looks up fragments by stable ID, and each `SceneChunk` owns
+its resource closure. Old contract and symbol names below are historical evidence only and must not
+be revived.
+
+## vNext Closeout
+
+- [x] Delete the generic `Any`/`TypeId` boundary output route used by Canvas and ManagedSurface.
+- [x] Lower the transient code-editor row plan into one sealed indexed boundary product during
+  prepaint; paint consumes it through fragment-ID lookup.
+- [x] Keep resource lifetime in each `SceneChunk` resource closure instead of an aggregated
+  `CanvasHostedResources` wrapper.
+- [x] Preserve selection, overlay, inline-preedit, fallback, and row-cache behavior through focused
+  code-editor tests.
+- [x] Transfer all remaining retained-owner, Window-manifest, and FlatCompat work to the active
+  vNext lane. This historical lane stays closed.
 
 ## Current Evidence
 

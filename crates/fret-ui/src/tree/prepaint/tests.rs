@@ -5,6 +5,18 @@ mod prepaint_virtual_list_window_update_harness;
 struct NoopWidget;
 impl Widget for NoopWidget {}
 
+fn virtual_list_test_product_key(bounds: Rect) -> PaintCacheKey {
+    PaintCacheKey::new(
+        bounds,
+        0,
+        1.0,
+        0,
+        crate::tree::paint_style::PaintStyleState::default(),
+        None,
+        Transform2D::IDENTITY,
+    )
+}
+
 #[test]
 fn prepaint_updates_virtual_list_window_and_marks_cache_root_dirty_on_escape() {
     let mut app = crate::test_host::TestHost::new();
@@ -93,16 +105,24 @@ fn prepaint_updates_virtual_list_window_and_marks_cache_root_dirty_on_escape() {
         can_scroll_descendant_into_view: true,
     };
 
-    ui.prepaint_virtual_list_window_from_interaction_record(&mut app, &record);
+    ui.prepaint_virtual_list_window_from_interaction_record(
+        &mut app,
+        &record,
+        virtual_list_test_product_key(bounds),
+    );
     assert!(
         !ui.nodes[cache_root].view_cache_needs_rerender,
         "expected overscan-contained offset changes to avoid dirtying the cache root"
     );
 
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(620.0)));
-    ui.prepaint_virtual_list_window_from_interaction_record(&mut app, &record);
+    ui.prepaint_virtual_list_window_from_interaction_record(
+        &mut app,
+        &record,
+        virtual_list_test_product_key(bounds),
+    );
     let boundary_output = ui
-        .test_view_boundary_prepaint_output::<VirtualListPrepaintWindowOutput>(vlist_node)
+        .test_view_boundary_virtual_list_window(vlist_node)
         .expect("prepaint should store virtual-list window update in ViewBoundaryState");
     assert_eq!(
         boundary_output.element, element,
@@ -261,7 +281,11 @@ fn prepaint_attributes_window_escape_to_scroll_offset_when_state_offset_was_sync
         can_scroll_descendant_into_view: true,
     };
 
-    ui.prepaint_virtual_list_window_from_interaction_record(&mut app, &record);
+    ui.prepaint_virtual_list_window_from_interaction_record(
+        &mut app,
+        &record,
+        virtual_list_test_product_key(bounds),
+    );
     let last = ui
         .debug_virtual_list_windows()
         .last()
@@ -374,7 +398,11 @@ fn prepaint_detects_render_window_insufficient_for_overscan_policy() {
         can_scroll_descendant_into_view: true,
     };
 
-    ui.prepaint_virtual_list_window_from_interaction_record(&mut app, &record);
+    ui.prepaint_virtual_list_window_from_interaction_record(
+        &mut app,
+        &record,
+        virtual_list_test_product_key(bounds),
+    );
 
     assert!(
         ui.nodes[cache_root].view_cache_needs_rerender,
@@ -498,7 +526,11 @@ fn prepaint_marks_scroll_to_item_window_updates_with_distinct_invalidation_detai
         can_scroll_descendant_into_view: true,
     };
 
-    ui.prepaint_virtual_list_window_from_interaction_record(&mut app, &record);
+    ui.prepaint_virtual_list_window_from_interaction_record(
+        &mut app,
+        &record,
+        virtual_list_test_product_key(bounds),
+    );
 
     let last = ui
         .debug_virtual_list_windows()
@@ -624,7 +656,11 @@ fn prepaint_caps_retained_host_prefetch_step_to_bound_attach_detach_delta() {
         can_scroll_descendant_into_view: true,
     };
 
-    ui.prepaint_virtual_list_window_from_interaction_record(&mut app, &record);
+    ui.prepaint_virtual_list_window_from_interaction_record(
+        &mut app,
+        &record,
+        virtual_list_test_product_key(bounds),
+    );
 
     let last = ui
         .debug_virtual_list_windows()

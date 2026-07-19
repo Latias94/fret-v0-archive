@@ -1,5 +1,9 @@
 # GPUI Parity Refactor (Experience + Performance) — Workstream Plan
 
+> Status: Historical / superseded. The active architecture and sequencing authority is
+> `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`. This document remains as
+> design and measurement evidence; its forward-looking API proposals are not current contract
+> truth unless an accepted ADR still carries them.
 
 ## Upstream references (non-normative)
 
@@ -10,9 +14,7 @@ Upstream sources:
 - Zed: https://github.com/zed-industries/zed
 
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: Draft (design document for alignment)
-
-This document proposes a “fearless refactor” plan to close the **experience** (interaction feel, authoring ergonomics)
+This document proposed a “fearless refactor” plan to close the **experience** (interaction feel, authoring ergonomics)
 and **performance** (CPU frame time stability, cache effectiveness, predictable invalidation) gap between:
 
 - **Fret runtime substrate**: `crates/fret-ui`, `crates/fret-app`, `crates/fret-runtime`, `crates/fret-render`
@@ -1111,4 +1113,3 @@ When implementing MVP0–MVP2 work, enforce the following:
 - Any new caching/dispatch APIs must be designed so MVP3 (prepaint/multi-stream) can be added without breaking semantics.
 - Any new “helper” in ecosystem should be a thin layer over stable primitives, not a pile of bespoke runtime hooks.
 - Any new “locked contract” should include a short “future v2 note”: what is invariant vs what may change.
-

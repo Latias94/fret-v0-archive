@@ -798,13 +798,17 @@ fn view_cache_snapshot_invalidation_ignores_stale_snapshot_topology_epoch() {
 }
 
 fn view_cache_test_product_key() -> PaintCacheKey {
+    view_cache_test_product_key_with_scale(1.0)
+}
+
+fn view_cache_test_product_key_with_scale(scale_factor: f32) -> PaintCacheKey {
     PaintCacheKey::new(
         Rect::new(
             Point::default(),
             Size::new(fret_core::Px(10.0), fret_core::Px(10.0)),
         ),
         1,
-        1.0,
+        scale_factor,
         1,
         crate::tree::paint_style::PaintStyleState::default(),
         None,
@@ -814,10 +818,48 @@ fn view_cache_test_product_key() -> PaintCacheKey {
 
 fn seed_boundary_frame_products(ui: &mut UiTree, boundary: NodeId) {
     let product_key = view_cache_test_product_key();
-    ui.begin_prepaint_outputs_for_node(boundary, product_key);
-    ui.set_prepaint_output(boundary, 7u32);
+    ui.begin_prepaint_products_for_node(boundary, product_key);
+    ui.set_virtual_list_prepaint_window(
+        boundary,
+        crate::tree::VirtualListPrepaintWindowOutput {
+            element: crate::GlobalElementId(7),
+            axis: fret_core::Axis::Vertical,
+            len: 1,
+            items_revision: 0,
+            measure_mode: crate::element::VirtualListMeasureMode::Fixed,
+            overscan: 0,
+            estimate_row_height: Px(10.0),
+            gap: Px(0.0),
+            scroll_margin: Px(0.0),
+            visible_range: None,
+            window_range: None,
+            viewport: Px(10.0),
+            offset: Px(0.0),
+            window_shift_kind: crate::tree::UiDebugVirtualListWindowShiftKind::None,
+        },
+    );
     ui.begin_scene_fragment_for_node(boundary, product_key);
-    ui.set_scene_fragment(boundary, 11u32);
+    let chunk = fret_core::SceneChunk::from_ops(Arc::from([SceneOp::Quad {
+        order: DrawOrder(0),
+        rect: Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
+        background: Color::TRANSPARENT.into(),
+        border: Edges::all(Px(0.0)),
+        border_paint: Color::TRANSPARENT.into(),
+        corner_radii: Corners::all(Px(0.0)),
+    }]));
+    ui.publish_scene_fragment_product(
+        boundary,
+        BoundarySceneFragmentProduct::try_new(
+            1,
+            [BoundarySceneFragmentEntry::new(
+                BoundarySceneFragmentId::new(11),
+                chunk,
+                Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0))),
+                Point::default(),
+            )],
+        )
+        .expect("unique test fragment ID"),
+    );
     ui.set_interaction_cache_entry_for_boundary(
         boundary,
         InteractionCacheEntry {
@@ -843,18 +885,27 @@ fn seed_boundary_frame_products(ui: &mut UiTree, boundary: NodeId) {
 }
 
 fn assert_boundary_frame_products_present(ui: &UiTree, boundary: NodeId) {
-    assert_eq!(
-        ui.test_view_boundary_prepaint_output::<u32>(boundary),
-        Some(&7)
+    assert!(
+        ui.test_view_boundary_virtual_list_window(boundary)
+            .is_some()
     );
-    assert!(ui.scene_fragment::<u32>(boundary).is_some());
+    assert!(
+        ui.boundary_scene_fragment_entry(boundary, BoundarySceneFragmentId::new(11))
+            .is_some()
+    );
     assert!(ui.test_view_boundary_interaction_cache_has_entry(boundary));
     assert!(ui.test_view_boundary_paint_cache_has_entry(boundary));
 }
 
 fn assert_boundary_frame_products_cleared(ui: &UiTree, boundary: NodeId) {
-    assert_eq!(ui.test_view_boundary_prepaint_output::<u32>(boundary), None);
-    assert!(ui.scene_fragment::<u32>(boundary).is_none());
+    assert!(
+        ui.test_view_boundary_virtual_list_window(boundary)
+            .is_none()
+    );
+    assert!(
+        ui.boundary_scene_fragment_entry(boundary, BoundarySceneFragmentId::new(11))
+            .is_none()
+    );
     assert!(!ui.test_view_boundary_interaction_cache_has_entry(boundary));
     assert!(!ui.test_view_boundary_paint_cache_has_entry(boundary));
 }
@@ -943,6 +994,116 @@ fn view_boundary_products_survive_unrelated_topology_epoch_bump() {
         "unrelated topology changes must not relabel old boundary products as current"
     );
     assert_boundary_frame_products_present(&ui, boundary);
+}
+
+#[test]
+fn sealed_boundary_products_reset_when_prepaint_key_changes() {
+    let mut ui = UiTree::new();
+    ui.set_window(AppWindowId::default());
+    ui.set_view_cache_enabled(true);
+
+    let root = ui.create_node(TestStack);
+    let boundary = ui.create_node(TestStack);
+    ui.set_root(root);
+    ui.set_children(root, vec![boundary]);
+    ui.set_node_view_cache_flags(boundary, true, true, true);
+
+    seed_boundary_frame_products(&mut ui, boundary);
+    assert_boundary_frame_products_present(&ui, boundary);
+
+    ui.clear_scene_fragment_product(boundary);
+    assert!(
+        ui.boundary_scene_fragment_entry(boundary, BoundarySceneFragmentId::new(11))
+            .is_none(),
+        "an explicit failed-product fallback must not reuse the old product at the same key"
+    );
+    assert!(
+        ui.test_view_boundary_virtual_list_window(boundary)
+            .is_some(),
+        "clearing the scene product must not discard an independent concrete prepaint product"
+    );
+    seed_boundary_frame_products(&mut ui, boundary);
+
+    let next_key = view_cache_test_product_key_with_scale(2.0);
+    ui.begin_prepaint_products_for_node(boundary, next_key);
+    ui.begin_scene_fragment_for_node(boundary, next_key);
+
+    assert!(
+        ui.test_view_boundary_virtual_list_window(boundary)
+            .is_none(),
+        "a new prepaint key must discard the prior concrete prepaint product"
+    );
+    assert!(
+        ui.boundary_scene_fragment_entry(boundary, BoundarySceneFragmentId::new(11))
+            .is_none(),
+        "a new prepaint key must discard the prior sealed scene product"
+    );
+}
+
+#[test]
+fn sealed_boundary_products_are_destroyed_with_removed_boundary() {
+    let mut ui = UiTree::new();
+    ui.set_window(AppWindowId::default());
+    ui.set_view_cache_enabled(true);
+
+    let root = ui.create_node(TestStack);
+    let boundary = ui.create_node(TestStack);
+    ui.set_root(root);
+    ui.set_children(root, vec![boundary]);
+    ui.set_node_view_cache_flags(boundary, true, true, true);
+
+    seed_boundary_frame_products(&mut ui, boundary);
+    assert_boundary_frame_products_present(&ui, boundary);
+
+    let mut services = FakeUiServices;
+    assert_eq!(ui.remove_subtree(&mut services, boundary), vec![boundary]);
+    assert!(!ui.test_view_boundary_exists(boundary));
+    assert_eq!(ui.debug_boundary_prepaint_owner_for_node(boundary), "none");
+}
+
+#[test]
+fn scene_fragment_product_rejects_invalid_build_inputs() {
+    let bounds = Rect::new(Point::default(), Size::new(Px(10.0), Px(10.0)));
+    let entry = |id, chunk| {
+        BoundarySceneFragmentEntry::new(
+            BoundarySceneFragmentId::new(id),
+            chunk,
+            bounds,
+            Point::default(),
+        )
+    };
+
+    assert_eq!(
+        BoundarySceneFragmentProduct::try_new(1, [entry(7, fret_core::SceneChunk::default())])
+            .expect_err("empty chunks must be omitted from a boundary product"),
+        BoundarySceneFragmentProductError::EmptyChunk {
+            id: BoundarySceneFragmentId::new(7),
+        }
+    );
+
+    let chunk = fret_core::SceneChunk::from_ops(Arc::from([SceneOp::Quad {
+        order: DrawOrder(0),
+        rect: bounds,
+        background: Color::TRANSPARENT.into(),
+        border: Edges::all(Px(0.0)),
+        border_paint: Color::TRANSPARENT.into(),
+        corner_radii: Corners::all(Px(0.0)),
+    }]));
+    assert_eq!(
+        BoundarySceneFragmentProduct::try_new(0, [entry(7, chunk.clone())])
+            .expect_err("planned entry count must cover every retained chunk"),
+        BoundarySceneFragmentProductError::PlannedEntryCountTooSmall {
+            planned_entry_count: 0,
+            chunk_count: 1,
+        }
+    );
+    assert_eq!(
+        BoundarySceneFragmentProduct::try_new(2, [entry(7, chunk.clone()), entry(7, chunk)])
+            .expect_err("fragment IDs must be unique within one boundary product"),
+        BoundarySceneFragmentProductError::DuplicateId {
+            id: BoundarySceneFragmentId::new(7),
+        }
+    );
 }
 
 #[test]

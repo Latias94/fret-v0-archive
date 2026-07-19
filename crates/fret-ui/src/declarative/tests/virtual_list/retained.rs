@@ -1076,7 +1076,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         overscan: 0,
         count: 200,
     };
-    ui.set_prepaint_output(
+    ui.set_virtual_list_prepaint_window(
         vlist_node,
         crate::tree::VirtualListPrepaintWindowOutput {
             element: vlist_element,

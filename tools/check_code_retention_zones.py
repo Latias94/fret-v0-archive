@@ -107,6 +107,59 @@ _AUTO_TRAITS = frozenset({"Send", "Sized", "Sync", "Unpin"})
 _TRUSTED_CONTAINER_ROOTS = frozenset(
     {"alloc", "arrayvec", "core", "hashbrown", "smallvec", "std"}
 )
+_CORE_PRELUDE_GLOB_TYPES = frozenset(
+    {"Option", "Result", "Send", "Sized", "Sync", "Unpin"}
+)
+_STD_PRELUDE_GLOB_TYPES = _CORE_PRELUDE_GLOB_TYPES | {"Box", "String", "Vec"}
+_TRUSTED_STANDARD_GLOB_EXPORTS = {
+    **{
+        ("core", "prelude", version): _CORE_PRELUDE_GLOB_TYPES
+        for version in ("rust_2015", "rust_2018", "rust_2021", "rust_2024", "v1")
+    },
+    **{
+        ("std", "prelude", version): _STD_PRELUDE_GLOB_TYPES
+        for version in ("rust_2015", "rust_2018", "rust_2021", "rust_2024", "v1")
+    },
+    ("alloc", "prelude", "v1"): frozenset({"Box", "String", "Vec"}),
+    ("alloc", "boxed"): frozenset({"Box"}),
+    ("std", "boxed"): frozenset({"Box"}),
+    ("alloc", "collections"): frozenset(
+        {"BTreeMap", "BTreeSet", "BinaryHeap", "LinkedList", "VecDeque"}
+    ),
+    ("std", "collections"): frozenset(
+        {
+            "BTreeMap",
+            "BTreeSet",
+            "BinaryHeap",
+            "HashMap",
+            "HashSet",
+            "LinkedList",
+            "VecDeque",
+        }
+    ),
+    ("core", "marker"): frozenset({"PhantomData", "Send", "Sized", "Sync", "Unpin"}),
+    ("std", "marker"): frozenset({"PhantomData", "Send", "Sized", "Sync", "Unpin"}),
+    ("core", "ops"): frozenset({"Range", "RangeInclusive"}),
+    ("std", "ops"): frozenset({"Range", "RangeInclusive"}),
+    ("core", "option"): frozenset({"Option"}),
+    ("std", "option"): frozenset({"Option"}),
+    ("core", "result"): frozenset({"Result"}),
+    ("std", "result"): frozenset({"Result"}),
+    ("alloc", "rc"): frozenset({"Rc"}),
+    ("std", "rc"): frozenset({"Rc"}),
+    ("alloc", "string"): frozenset({"String"}),
+    ("std", "string"): frozenset({"String"}),
+    ("alloc", "sync"): frozenset({"Arc"}),
+    ("std", "sync"): frozenset({"Arc"}),
+    ("alloc", "vec"): frozenset({"Vec"}),
+    ("std", "vec"): frozenset({"Vec"}),
+    ("arrayvec",): frozenset({"ArrayVec"}),
+    ("hashbrown",): frozenset({"HashMap", "HashSet"}),
+    ("smallvec",): frozenset({"SmallVec"}),
+}
+_TRUSTED_STANDARD_GLOB_ROOTS = frozenset(
+    path[0] for path in _TRUSTED_STANDARD_GLOB_EXPORTS
+)
 _DIRECT_HAZARDS = {
     "Any": "typed-any",
     "AnyElement": "any-element",
@@ -158,6 +211,7 @@ class FrameLocalAllowance:
 class SealedType:
     path: str
     item: str
+    rust_paths: tuple[tuple[str, ...], ...]
 
 
 @dataclass(frozen=True, order=True)
@@ -173,6 +227,7 @@ class RetainedOwnerKey:
 @dataclass(frozen=True)
 class RetainedOwner:
     key: RetainedOwnerKey
+    rust_paths: tuple[tuple[str, ...], ...]
     field_inventory_sha256: str
     fully_analyzed_fields: tuple[str, ...]
     temporary_coverage_debt: str | None
@@ -251,6 +306,8 @@ class RustUnit:
     path: str
     items: dict[str, tuple[RustItem, ...]]
     drop_targets: frozenset[tuple[str, ...]]
+    use_bindings: dict[str, tuple[tuple[str, ...], ...]]
+    use_globs: tuple[tuple[str, ...], ...]
 
 
 def _exact_repo_path(value: object, *, field: str) -> str:
@@ -320,6 +377,35 @@ def _field_name_array(entry: dict[str, object], key: str, *, context: str) -> tu
     return tuple(value)
 
 
+def _rust_path_array(
+    entry: dict[str, object],
+    key: str,
+    *,
+    item: str,
+    context: str,
+) -> tuple[tuple[str, ...], ...]:
+    value = entry.get(key, [])
+    if not isinstance(value, list) or not all(isinstance(path, str) for path in value):
+        raise PolicyError(f"{context}.{key} must be an explicit string array")
+
+    paths: list[tuple[str, ...]] = []
+    for path in value:
+        parts = tuple(part.removeprefix("r#") for part in path.split("::"))
+        if (
+            len(parts) < 2
+            or any(_IDENTIFIER_RE.fullmatch(part) is None for part in parts)
+            or parts[0] in {"self", "super", "Self"}
+            or parts[-1] != item
+        ):
+            raise PolicyError(
+                f"{context}.{key} must contain canonical qualified Rust paths ending in {item!r}"
+            )
+        paths.append(parts)
+    if len(set(paths)) != len(paths):
+        raise PolicyError(f"{context}.{key} must not contain duplicates")
+    return tuple(paths)
+
+
 def load_policy(path: Path) -> Policy:
     with path.open("rb") as handle:
         data = tomllib.load(handle)
@@ -368,7 +454,19 @@ def load_policy(path: Path) -> Policy:
         item = _required_string(entry, "item", context=context)
         if _IDENTIFIER_RE.fullmatch(item) is None:
             raise PolicyError(f"{context}.item must be one exact Rust item name")
-        sealed.append(SealedType(source_path, item.removeprefix("r#")))
+        canonical_item = item.removeprefix("r#")
+        sealed.append(
+            SealedType(
+                source_path,
+                canonical_item,
+                _rust_path_array(
+                    entry,
+                    "rust_paths",
+                    item=canonical_item,
+                    context=context,
+                ),
+            )
+        )
 
     owner_entries = _table_list(data, "retained_owner")
     if not owner_entries:
@@ -380,6 +478,7 @@ def load_policy(path: Path) -> Policy:
         item = _required_string(entry, "item", context=context)
         if _IDENTIFIER_RE.fullmatch(item) is None:
             raise PolicyError(f"{context}.item must be one exact Rust item name")
+        canonical_item = item.removeprefix("r#")
         inventory_digest = _required_string(
             entry,
             "field_inventory_sha256",
@@ -394,7 +493,13 @@ def load_policy(path: Path) -> Policy:
             raise PolicyError(f"{context}.temporary_coverage_debt must be a non-empty string")
         owners.append(
             RetainedOwner(
-                key=RetainedOwnerKey(source_path, item.removeprefix("r#")),
+                key=RetainedOwnerKey(source_path, canonical_item),
+                rust_paths=_rust_path_array(
+                    entry,
+                    "rust_paths",
+                    item=canonical_item,
+                    context=context,
+                ),
                 field_inventory_sha256=inventory_digest,
                 fully_analyzed_fields=_field_name_array(
                     entry,
@@ -582,6 +687,273 @@ def _enum_fields(tokens: Sequence[Token]) -> tuple[Field, ...]:
     return tuple(fields)
 
 
+def _use_path(
+    tokens: Sequence[Token],
+    *,
+    path: str,
+) -> tuple[str, ...]:
+    tokens = tuple(tokens)
+    if tokens and tokens[0].text == "::":
+        tokens = tokens[1:]
+    if not tokens:
+        raise RustParseError(f"{path}: empty use path")
+
+    parts: list[str] = []
+    for index, token in enumerate(tokens):
+        if index % 2 == 0:
+            if _IDENTIFIER_RE.fullmatch(token.text) is None:
+                raise RustParseError(
+                    f"{path}:{token.line}: unsupported token {token.text!r} in use path"
+                )
+            parts.append(token.text.removeprefix("r#"))
+        elif token.text != "::":
+            raise RustParseError(
+                f"{path}:{token.line}: expected '::' in use path, found {token.text!r}"
+            )
+    if len(tokens) % 2 == 0:
+        raise RustParseError(f"{path}:{tokens[-1].line}: use path must end in an identifier")
+    return tuple(parts)
+
+
+def _join_use_path(
+    prefix: tuple[str, ...],
+    suffix: tuple[str, ...],
+    *,
+    path: str,
+    line: int,
+) -> tuple[str, ...]:
+    if not prefix:
+        return suffix
+    if suffix[0] == "self":
+        return (*prefix, *suffix[1:])
+    if suffix[0] in {"crate", "super"}:
+        raise RustParseError(
+            f"{path}:{line}: absolute or parent-relative use path cannot be nested under a group"
+        )
+    return (*prefix, *suffix)
+
+
+def _parse_use_tree(
+    tokens: Sequence[Token],
+    *,
+    prefix: tuple[str, ...],
+    path: str,
+) -> tuple[tuple[tuple[str, tuple[str, ...]], ...], tuple[tuple[str, ...], ...]]:
+    tokens = tuple(tokens)
+    if not tokens:
+        return (), ()
+
+    group_start = next((index for index, token in enumerate(tokens) if token.text == "{"), None)
+    if group_start is not None:
+        depth = 0
+        group_end = None
+        for index in range(group_start, len(tokens)):
+            depth += tokens[index].text == "{"
+            depth -= tokens[index].text == "}"
+            if depth == 0:
+                group_end = index
+                break
+        if group_end is None or group_end != len(tokens) - 1:
+            raise RustParseError(
+                f"{path}:{tokens[group_start].line}: grouped use tree must consume the whole branch"
+            )
+        base = tokens[:group_start]
+        if base:
+            if base[-1].text != "::":
+                raise RustParseError(
+                    f"{path}:{base[-1].line}: grouped use tree requires a preceding '::'"
+                )
+            base_path = _use_path(base[:-1], path=path)
+            nested_prefix = _join_use_path(
+                prefix,
+                base_path,
+                path=path,
+                line=base[0].line,
+            )
+        else:
+            nested_prefix = prefix
+
+        bindings: list[tuple[str, tuple[str, ...]]] = []
+        globs: list[tuple[str, ...]] = []
+        for branch in _split_top_level(tokens[group_start + 1 : group_end], ","):
+            branch_bindings, branch_globs = _parse_use_tree(
+                branch,
+                prefix=nested_prefix,
+                path=path,
+            )
+            bindings.extend(branch_bindings)
+            globs.extend(branch_globs)
+        return tuple(bindings), tuple(globs)
+
+    if tokens[-1].text == "*":
+        if len(tokens) == 1:
+            return (), (prefix,)
+        if len(tokens) < 3 or tokens[-2].text != "::":
+            raise RustParseError(
+                f"{path}:{tokens[-1].line}: malformed glob use tree"
+            )
+        glob_path = _join_use_path(
+            prefix,
+            _use_path(tokens[:-2], path=path),
+            path=path,
+            line=tokens[0].line,
+        )
+        return (), (glob_path,)
+
+    as_indices = [index for index, token in enumerate(tokens) if token.text == "as"]
+    if len(as_indices) > 1:
+        raise RustParseError(f"{path}:{tokens[0].line}: use tree has multiple 'as' clauses")
+    if as_indices:
+        as_index = as_indices[0]
+        if as_index == 0 or as_index + 2 != len(tokens):
+            raise RustParseError(f"{path}:{tokens[as_index].line}: malformed use rename")
+        alias_token = tokens[as_index + 1]
+        if _IDENTIFIER_RE.fullmatch(alias_token.text) is None:
+            raise RustParseError(
+                f"{path}:{alias_token.line}: use rename must end in one identifier"
+            )
+        alias = alias_token.text.removeprefix("r#")
+        target_suffix = _use_path(tokens[:as_index], path=path)
+    else:
+        alias = ""
+        target_suffix = _use_path(tokens, path=path)
+
+    target = _join_use_path(
+        prefix,
+        target_suffix,
+        path=path,
+        line=tokens[0].line,
+    )
+    if not target:
+        raise RustParseError(f"{path}:{tokens[0].line}: use tree resolves to an empty path")
+    if not alias:
+        alias = target[-1]
+    if alias == "_":
+        return (), ()
+    return ((alias, target),), ()
+
+
+def _use_imports(
+    tokens: Sequence[Token],
+    *,
+    path: str,
+    top_level_only: bool = False,
+) -> tuple[dict[str, tuple[tuple[str, ...], ...]], tuple[tuple[str, ...], ...]]:
+    collected: dict[str, set[tuple[str, ...]]] = {}
+    collected_globs: set[tuple[str, ...]] = set()
+    brace_depth = 0
+    index = 0
+    while index < len(tokens):
+        text = tokens[index].text
+        is_precise_capture = index + 1 < len(tokens) and tokens[index + 1].text == "<"
+        if (
+            text == "use"
+            and not is_precise_capture
+            and (not top_level_only or brace_depth == 0)
+        ):
+            delimiter_stack: list[str] = []
+            terminator = None
+            for scan in range(index + 1, len(tokens)):
+                candidate = tokens[scan].text
+                if candidate in _OPEN_TO_CLOSE:
+                    delimiter_stack.append(_OPEN_TO_CLOSE[candidate])
+                elif candidate in _CLOSING:
+                    if not delimiter_stack or delimiter_stack[-1] != candidate:
+                        raise RustParseError(
+                            f"{path}:{tokens[scan].line}: mismatched delimiter in use declaration"
+                        )
+                    delimiter_stack.pop()
+                elif candidate == ";" and not delimiter_stack:
+                    terminator = scan
+                    break
+            if terminator is None:
+                raise RustParseError(f"{path}:{tokens[index].line}: unterminated use declaration")
+            bindings, globs = _parse_use_tree(
+                tokens[index + 1 : terminator],
+                prefix=(),
+                path=path,
+            )
+            for alias, target in bindings:
+                collected.setdefault(alias, set()).add(target)
+            collected_globs.update(globs)
+            index = terminator + 1
+            continue
+        if text == "{":
+            brace_depth += 1
+        elif text == "}" and brace_depth:
+            brace_depth -= 1
+        index += 1
+    return (
+        {
+            alias: tuple(sorted(targets))
+            for alias, targets in sorted(collected.items())
+        },
+        tuple(sorted(collected_globs)),
+    )
+
+
+def _top_level_declared_type_names(tokens: Sequence[Token]) -> frozenset[str]:
+    names: set[str] = set()
+    brace_depth = 0
+    for index, token in enumerate(tokens):
+        if token.text == "{":
+            brace_depth += 1
+            continue
+        if token.text == "}":
+            if brace_depth:
+                brace_depth -= 1
+            continue
+        if (
+            brace_depth == 0
+            and token.text in {"enum", "mod", "struct", "trait", "type", "union"}
+            and index + 1 < len(tokens)
+            and _IDENTIFIER_RE.fullmatch(tokens[index + 1].text) is not None
+        ):
+            names.add(tokens[index + 1].text.removeprefix("r#"))
+        if (
+            brace_depth == 0
+            and token.text == "extern"
+            and index + 2 < len(tokens)
+            and tokens[index + 1].text == "crate"
+            and _IDENTIFIER_RE.fullmatch(tokens[index + 2].text) is not None
+        ):
+            alias = tokens[index + 2].text.removeprefix("r#")
+            if (
+                index + 4 < len(tokens)
+                and tokens[index + 3].text == "as"
+                and _IDENTIFIER_RE.fullmatch(tokens[index + 4].text) is not None
+            ):
+                alias = tokens[index + 4].text.removeprefix("r#")
+            if alias != "_":
+                names.add(alias)
+    return frozenset(names)
+
+
+def _resolve_use_path(
+    type_path: tuple[str, ...],
+    bindings: dict[str, tuple[tuple[str, ...], ...]],
+    *,
+    resolving: frozenset[str] = frozenset(),
+) -> frozenset[tuple[str, ...]]:
+    if not type_path:
+        return frozenset()
+    alias = type_path[0]
+    targets = bindings.get(alias)
+    if targets is None:
+        return frozenset((type_path,))
+    if alias in resolving:
+        return frozenset()
+
+    resolved: set[tuple[str, ...]] = set()
+    next_resolving = resolving | {alias}
+    for target in targets:
+        combined = (*target, *type_path[1:])
+        resolved.update(
+            _resolve_use_path(combined, bindings, resolving=next_resolving)
+        )
+    return frozenset(resolved)
+
+
 def _drop_impl_type_paths(tokens: Sequence[Token]) -> frozenset[tuple[str, ...]]:
     drop_targets: set[tuple[str, ...]] = set()
     for index, token in enumerate(tokens):
@@ -733,10 +1105,13 @@ def parse_rust(path: str, source: str) -> RustUnit:
         item = RustItem(name, token.text, generics, fields, (), name_token.line)
         items.setdefault(name, []).append(item)
 
+    use_bindings, use_globs = _use_imports(tokens, path=path)
     return RustUnit(
         path,
         {name: tuple(entries) for name, entries in items.items()},
         _drop_impl_type_paths(tokens),
+        use_bindings,
+        use_globs,
     )
 
 
@@ -773,6 +1148,19 @@ def _crate_source_root(path: str) -> str:
     except ValueError as error:
         raise PolicyError(f"Rust source path has no src component: {path!r}") from error
     return PurePosixPath(*parts[: src_index + 1]).as_posix()
+
+
+def _external_crate_type_path(path: str, item: str) -> tuple[str, ...] | None:
+    parts = PurePosixPath(path).parts
+    try:
+        src_index = max(index for index, part in enumerate(parts) if part == "src")
+    except ValueError as error:
+        raise PolicyError(f"Rust source path has no src component: {path!r}") from error
+    if src_index == 0:
+        return None
+    local_path = _crate_type_path(path, item)
+    crate_name = parts[src_index - 1].replace("-", "_")
+    return (crate_name, *local_path[1:])
 
 
 def _canonical_local_type_path(
@@ -819,6 +1207,16 @@ def _is_trusted_stable_container(type_path: tuple[str, ...]) -> bool:
     return len(type_path) == 1 or type_path[0] in _TRUSTED_CONTAINER_ROOTS
 
 
+def _is_trusted_auto_trait(type_path: tuple[str, ...]) -> bool:
+    if not type_path or type_path[-1] not in _AUTO_TRAITS:
+        return False
+    return len(type_path) == 1 or (
+        len(type_path) == 3
+        and type_path[0] in {"core", "std"}
+        and type_path[1] == "marker"
+    )
+
+
 def _generic_arguments(tokens: Sequence[Token], index: int) -> tuple[tuple[Token, ...], ...]:
     if index + 1 >= len(tokens) or tokens[index + 1].text != "<":
         return ()
@@ -856,6 +1254,14 @@ class TypeDefinition:
 
 
 @dataclass(frozen=True)
+class ModuleImportSurface:
+    path: str
+    declared_type_names: frozenset[str]
+    bindings: dict[str, tuple[tuple[str, ...], ...]]
+    globs: tuple[tuple[str, ...], ...]
+
+
+@dataclass(frozen=True)
 class DropIndex:
     exact: frozenset[tuple[str, tuple[str, ...]]]
     ambiguous_terminals: frozenset[tuple[str, str]]
@@ -872,17 +1278,22 @@ class DropIndex:
 class TypeGraph:
     def __init__(
         self,
+        root: Path,
         units: dict[str, RustUnit],
         sealed_types: Sequence[SealedType],
         retained_owners: Sequence[RetainedOwner],
         drop_index: DropIndex,
     ) -> None:
+        self.root = root.resolve()
         self.units = units
         self.sealed_keys = frozenset(
             RetainedOwnerKey(entry.path, entry.item) for entry in sealed_types
         )
         self.owner_keys = frozenset(owner.key for owner in retained_owners)
         self.drop_index = drop_index
+        self._module_surface_cache: dict[
+            tuple[str, tuple[str, ...]], tuple[ModuleImportSurface, ...]
+        ] = {}
         by_name: dict[str, list[TypeDefinition]] = {}
         for path, unit in units.items():
             for name, items in unit.items.items():
@@ -894,11 +1305,231 @@ class TypeGraph:
             name: tuple(sorted(entries, key=lambda entry: (entry.key.path, entry.item.line)))
             for name, entries in by_name.items()
         }
-        self.rust_paths = {
-            definition.key: _crate_type_path(definition.key.path, definition.key.item)
-            for definitions in self.by_name.values()
-            for definition in definitions
+        self.rust_paths = {}
+        declared_paths: dict[RetainedOwnerKey, set[tuple[str, ...]]] = {}
+        for entry in sealed_types:
+            declared_paths.setdefault(
+                RetainedOwnerKey(entry.path, entry.item), set()
+            ).update(entry.rust_paths)
+        for owner in retained_owners:
+            declared_paths.setdefault(owner.key, set()).update(owner.rust_paths)
+        for definitions in self.by_name.values():
+            for definition in definitions:
+                paths = {_crate_type_path(definition.key.path, definition.key.item)}
+                external_path = _external_crate_type_path(
+                    definition.key.path, definition.key.item
+                )
+                if external_path is not None:
+                    paths.add(external_path)
+                paths.update(declared_paths.get(definition.key, ()))
+                self.rust_paths[definition.key] = frozenset(paths)
+
+    def _module_source_paths(
+        self,
+        source_path: str,
+        module_path: tuple[str, ...],
+    ) -> tuple[Path, ...]:
+        if not module_path or module_path[0] != "crate":
+            return ()
+        source_root = self.root / _crate_source_root(source_path)
+        tail = module_path[1:]
+        candidates = (
+            (source_root / "lib.rs", source_root / "main.rs")
+            if not tail
+            else (
+                source_root.joinpath(*tail).with_suffix(".rs"),
+                source_root.joinpath(*tail, "mod.rs"),
+            )
+        )
+        return tuple(candidate for candidate in candidates if candidate.is_file())
+
+    def _module_surfaces(
+        self,
+        source_path: str,
+        module_path: tuple[str, ...],
+    ) -> tuple[ModuleImportSurface, ...]:
+        key = (_crate_source_root(source_path), module_path)
+        cached = self._module_surface_cache.get(key)
+        if cached is not None:
+            return cached
+
+        surfaces: list[ModuleImportSurface] = []
+        for candidate in self._module_source_paths(source_path, module_path):
+            relative = candidate.relative_to(self.root).as_posix()
+            source = candidate.read_text(encoding="utf-8")
+            try:
+                lex_rust(source)
+            except ValueError as error:
+                raise RustParseError(f"{relative}: {error}") from error
+            masked = mask_comments_literals_and_cfg_test_items(source)
+            tokens = _tokens(masked)
+            bindings, globs = _use_imports(
+                tokens,
+                path=relative,
+                top_level_only=True,
+            )
+            surfaces.append(
+                ModuleImportSurface(
+                    relative,
+                    _top_level_declared_type_names(tokens),
+                    bindings,
+                    globs,
+                )
+            )
+        result = tuple(surfaces)
+        self._module_surface_cache[key] = result
+        return result
+
+    def _local_module_paths(
+        self,
+        source_path: str,
+        import_path: tuple[str, ...],
+    ) -> tuple[tuple[str, ...], ...]:
+        canonical = _canonical_local_type_path(source_path, import_path)
+        if canonical is not None:
+            return (canonical,) if self._module_source_paths(source_path, canonical) else ()
+
+        external_path = _external_crate_type_path(source_path, "__item__")
+        if external_path is not None and import_path[0] == external_path[0]:
+            candidate = ("crate", *import_path[1:])
+            return (candidate,) if self._module_source_paths(source_path, candidate) else ()
+
+        current_module = _crate_type_path(source_path, "__item__")[:-1]
+        candidates = {
+            (*current_module, *import_path),
+            ("crate", *import_path),
         }
+        return tuple(
+            sorted(
+                candidate
+                for candidate in candidates
+                if self._module_source_paths(source_path, candidate)
+            )
+        )
+
+    def _normalize_imported_item_path(
+        self,
+        source_path: str,
+        item_path: tuple[str, ...],
+    ) -> tuple[tuple[str, ...], bool]:
+        canonical = _canonical_local_type_path(source_path, item_path)
+        if canonical is not None:
+            return canonical, False
+
+        external_path = _external_crate_type_path(source_path, "__item__")
+        if external_path is not None and item_path[0] == external_path[0]:
+            return ("crate", *item_path[1:]), False
+
+        local_modules = self._local_module_paths(source_path, item_path[:-1])
+        if len(local_modules) == 1:
+            return (*local_modules[0], item_path[-1]), False
+        if len(local_modules) > 1:
+            return item_path, True
+        return item_path, False
+
+    def _resolve_module_name(
+        self,
+        source_path: str,
+        module_path: tuple[str, ...],
+        name: str,
+        visiting: frozenset[tuple[str, tuple[str, ...], str]],
+    ) -> tuple[frozenset[tuple[str, ...]], bool]:
+        visit_key = (_crate_source_root(source_path), module_path, name)
+        if visit_key in visiting:
+            return frozenset(), True
+        surfaces = self._module_surfaces(source_path, module_path)
+        if len(surfaces) != 1:
+            return frozenset(), True
+
+        surface = surfaces[0]
+        resolved: set[tuple[str, ...]] = set()
+        unresolved = False
+        if name in surface.declared_type_names:
+            resolved.add((*module_path, name))
+        if name in surface.bindings:
+            imported = _resolve_use_path((name,), surface.bindings)
+            if not imported:
+                unresolved = True
+            for item_path in imported:
+                normalized, ambiguous = self._normalize_imported_item_path(
+                    surface.path,
+                    item_path,
+                )
+                resolved.add(normalized)
+                unresolved |= ambiguous
+        if resolved or unresolved:
+            return frozenset(resolved), unresolved
+
+        next_visiting = visiting | {visit_key}
+        for glob in surface.globs:
+            expanded_globs = _resolve_use_path(glob, surface.bindings)
+            if len(expanded_globs) != 1:
+                unresolved = True
+            for expanded_glob in expanded_globs:
+                nested, nested_unresolved = self._resolve_glob_name(
+                    surface.path,
+                    expanded_glob,
+                    name,
+                    next_visiting,
+                )
+                resolved.update(nested)
+                unresolved |= nested_unresolved
+        return frozenset(resolved), unresolved
+
+    def _resolve_glob_name(
+        self,
+        source_path: str,
+        glob_path: tuple[str, ...],
+        name: str,
+        visiting: frozenset[tuple[str, tuple[str, ...], str]],
+    ) -> tuple[frozenset[tuple[str, ...]], bool]:
+        if glob_path and glob_path[0] in _TRUSTED_STANDARD_GLOB_ROOTS:
+            current_module = _crate_type_path(source_path, "__item__")[:-1]
+            current_surfaces = self._module_surfaces(source_path, current_module)
+            if len(current_surfaces) != 1:
+                return frozenset(), True
+            if glob_path[0] in current_surfaces[0].declared_type_names:
+                return frozenset(), True
+
+        local_modules = self._local_module_paths(source_path, glob_path)
+        if len(local_modules) == 1:
+            return self._resolve_module_name(
+                source_path,
+                local_modules[0],
+                name,
+                visiting,
+            )
+        if len(local_modules) > 1:
+            return frozenset(), True
+
+        trusted_exports = _TRUSTED_STANDARD_GLOB_EXPORTS.get(glob_path)
+        if trusted_exports is not None:
+            if name in trusted_exports:
+                return frozenset(((*glob_path, name),)), False
+            return frozenset(), False
+        return frozenset(), True
+
+    def resolve_glob_name(
+        self,
+        unit: RustUnit,
+        name: str,
+    ) -> tuple[frozenset[tuple[str, ...]], bool]:
+        resolved: set[tuple[str, ...]] = set()
+        unresolved = False
+        for glob in unit.use_globs:
+            expanded_globs = _resolve_use_path(glob, unit.use_bindings)
+            if len(expanded_globs) != 1:
+                unresolved = True
+            for expanded_glob in expanded_globs:
+                paths, path_unresolved = self._resolve_glob_name(
+                    unit.path,
+                    expanded_glob,
+                    name,
+                    frozenset(),
+                )
+                resolved.update(paths)
+                unresolved |= path_unresolved
+        return frozenset(resolved), unresolved
 
     def exact(self, key: RetainedOwnerKey) -> tuple[TypeDefinition, ...]:
         return tuple(
@@ -1017,19 +1648,40 @@ class TypeAnalyzer:
         for index, token in enumerate(tokens):
             if _IDENTIFIER_RE.fullmatch(token.text) is None:
                 continue
-            name = token.text.removeprefix("r#")
+            source_name = token.text.removeprefix("r#")
             if index + 1 < len(tokens) and tokens[index + 1].text == "::":
                 continue
-            if name in generic_names:
+            if source_name in generic_names:
                 hazards.add("unsealed-generic")
                 continue
-            if name in _PRIMITIVES:
+            if source_name in _PRIMITIVES:
                 continue
-            if name in _TYPE_SYNTAX_WORDS:
+            if source_name in _TYPE_SYNTAX_WORDS:
                 continue
 
+            source_path = _qualified_type_path(tokens, index)
+            resolved_paths = _resolve_use_path(source_path, unit.use_bindings)
+            if len(resolved_paths) != 1:
+                hazards.add("ambiguous-import")
+                continue
+            qualified_path = next(iter(resolved_paths))
+            if (
+                len(source_path) == 1
+                and source_path[0] not in unit.use_bindings
+                and source_name in _STABLE_CONTAINERS | _AUTO_TRAITS
+                and unit.use_globs
+            ):
+                glob_paths, unresolved_glob = self.graph.resolve_glob_name(
+                    unit,
+                    source_name,
+                )
+                if unresolved_glob or len(glob_paths) > 1:
+                    hazards.add("ambiguous-import")
+                    continue
+                if glob_paths:
+                    qualified_path = next(iter(glob_paths))
+            name = qualified_path[-1]
             candidates = self.graph.by_name.get(name, ())
-            qualified_path = _qualified_type_path(tokens, index)
             sealed_candidates = tuple(
                 definition
                 for definition in candidates
@@ -1041,7 +1693,7 @@ class TypeAnalyzer:
                 path_candidates = tuple(
                     definition
                     for definition in candidates
-                    if self.graph.rust_paths[definition.key] == match_path
+                    if match_path in self.graph.rust_paths[definition.key]
                 )
                 if sealed_candidates and len(path_candidates) != 1:
                     hazards.add("unbound-sealed-type")
@@ -1058,7 +1710,7 @@ class TypeAnalyzer:
                     continue
                 candidates = local_candidates
 
-            if name in _AUTO_TRAITS and len(qualified_path) == 1 and not candidates:
+            if _is_trusted_auto_trait(qualified_path) and not candidates:
                 continue
             if len(candidates) > 1:
                 hazards.add("ambiguous-type")
@@ -1197,15 +1849,22 @@ def _load_drop_index(root: Path, units: dict[str, RustUnit]) -> DropIndex:
         except ValueError as error:
             raise RustParseError(f"{relative}: {error}") from error
         masked = mask_comments_literals_and_cfg_test_items(source)
-        targets = _drop_impl_type_paths(_tokens(masked))
+        tokens = _tokens(masked)
+        targets = _drop_impl_type_paths(tokens)
+        bindings, _ = _use_imports(tokens, path=relative)
         crate_root = _crate_source_root(relative)
         module_path = _crate_type_path(relative, "__item__")[:-1]
         for target in targets:
-            canonical = _canonical_local_type_path(relative, target)
-            if canonical is None:
-                canonical = (*module_path, *target)
+            resolved_targets = _resolve_use_path(target, bindings)
+            if not resolved_targets:
                 ambiguous_terminals.add((crate_root, target[-1]))
-            exact.add((crate_root, canonical))
+                continue
+            for resolved_target in resolved_targets:
+                canonical = _canonical_local_type_path(relative, resolved_target)
+                if canonical is None:
+                    canonical = (*module_path, *resolved_target)
+                    ambiguous_terminals.add((crate_root, resolved_target[-1]))
+                exact.add((crate_root, canonical))
 
     return DropIndex(frozenset(exact), frozenset(ambiguous_terminals))
 
@@ -1462,7 +2121,7 @@ def _retained_owner_findings(
 def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = False) -> CheckResult:
     units = _load_units(root, policy)
     drop_index = _load_drop_index(root, units)
-    graph = TypeGraph(units, policy.sealed_types, policy.retained_owners, drop_index)
+    graph = TypeGraph(root, units, policy.sealed_types, policy.retained_owners, drop_index)
     violations: list[Violation] = []
     removed_symbol_violations, production_rust_file_count = _removed_symbol_violations(
         root,

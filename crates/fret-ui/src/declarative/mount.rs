@@ -7,9 +7,7 @@ use super::prelude::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
-use crate::tree::{
-    UiDebugInvalidationDetail, UiDebugInvalidationSource, VirtualListPrepaintWindowOutput,
-};
+use crate::tree::{UiDebugInvalidationDetail, UiDebugInvalidationSource};
 
 fn keep_alive_view_cache_scratch_disabled() -> bool {
     crate::runtime_config::ui_runtime_config().keep_alive_view_cache_scratch_disabled
@@ -2117,7 +2115,7 @@ fn reconcile_retained_virtual_list_hosts(
         }
         let props = props.clone();
         let prepaint_window = ui
-            .prepaint_output::<VirtualListPrepaintWindowOutput>(node)
+            .virtual_list_prepaint_window(node)
             .copied()
             .filter(|output| {
                 output.element == element

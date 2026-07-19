@@ -97,13 +97,29 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   remain. U9 still owns the exhaustive code-free
   retained-product and scan-free proof; later units still own renderers, hosts, and the live-code
   coordinator.
-- U9 has an initial partial checkpoint. Text-input insertion policy is now a closed value retained
-  in props and kernel state; the arbitrary runtime/IMUI callback surfaces and their behavior test
-  are deleted. An exact source/type checker is wired into consistency CI and pre-release. It
-  binds five retained owners to inventory digests, recursively classifies ten selected fields,
-  scans each selected owner's crate for hidden `Drop` glue, rejects qualified-name shadow bypasses
-  and resurrection of the removed symbols, and carries eight signature-bound field debts plus four
-  owner-coverage debts. Focused behavior tests cover accessibility ingress and rejected IME/marked
-  commits restoring selection and retiring composition. U9 remains open for complete owner-graph
-  coverage, all twelve debt removals, truthful membership indexes, zero-scan gates, and interaction
-  epoch snapshots.
+- U9 has partial checkpoints for both retained text policy and frame products. Text-input insertion
+  policy is now a closed value retained in props and kernel state; the arbitrary runtime/IMUI
+  callback surfaces and their behavior test are deleted. Generic boundary `Any`/`TypeId` output
+  storage and the Canvas/ManagedSurface forwarding APIs are also deleted. Canvas now publishes only
+  a sealed indexed `BoundarySceneFragmentProduct`; code-editor prepaint lowers its transient
+  `RowSceneReplayPlan` into that product, paint resolves entries by stable fragment ID, and every
+  `SceneChunk` owns its exact resource closure. Replay requires every referenced Canvas resource to
+  remain present; otherwise the exact stale row is evicted, painted directly, and scheduled for a
+  fresh prepaint. Canvas prepaint now creates a sealed entry directly instead of returning a
+  storable scratch carrier. VirtualList uses a concrete frame slot with production key/reset/removal
+  coverage, while docking, minimap, and ManagedSurface use direct or specialized state instead of a
+  generic phase bus.
+- The exact retention gate now binds ten retained owners, analyzes nine exact retained fields,
+  reports seven exact field debts plus six owner-coverage debts, and prevents resurrection of fourteen
+  removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode rejects all
+  thirteen remaining debts. The mechanism baseline now protects 997 tests above its unchanged
+  995-test minimum and records contract digest
+  `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` after the resource and
+  production-lifecycle gates passed.
+- U9 remains open. `SceneChunk` and `VirtualListPrepaintWindowOutput` are explicitly partial owner
+  graphs until the six coverage debts are eliminated. The boundary-local scene product is not a
+  complete Window frame manifest, so ordinary UI intentionally remains on FlatCompat; U12/U18 own
+  a complete Window-level producer and render-class closure. Docking still rebuilds one
+  `DockSpaceLayoutSnapshot` during paint; U9 cannot close until associated frame state removes that
+  repeat without retaining another global/generic phase carrier. Truthful membership indexes,
+  zero-scan gates, automatic retry interests, and interaction epoch snapshots also remain open.

@@ -43,7 +43,9 @@ mod paint;
 mod paint_cache;
 pub(crate) mod paint_style;
 mod prepaint;
-pub(crate) use prepaint::{PrepaintAfterLayoutInputs, VirtualListPrepaintWindowOutput};
+pub(crate) use prepaint::PrepaintAfterLayoutInputs;
+#[cfg(test)]
+pub(crate) use prepaint::VirtualListPrepaintWindowOutput;
 mod profiling;
 mod propagation_depth;
 mod semantics;
@@ -141,7 +143,8 @@ use shortcuts::{
 };
 use small_list::{SmallCopyList, SmallNodeList};
 pub use view_boundary::{
-    BoundarySceneChunkManifest, BoundarySceneFragmentChunk, BoundarySceneFragmentDebug,
+    BoundarySceneFragmentEntry, BoundarySceneFragmentId, BoundarySceneFragmentProduct,
+    BoundarySceneFragmentProductError, BoundarySceneFragmentRejectReason,
 };
 use view_boundary::{DirtyViewFrontier, PaintCacheEntryState, ViewBoundaryStore};
 
@@ -527,7 +530,6 @@ pub struct UiTree {
     interaction_cache: prepaint::InteractionCacheState,
     view_boundaries: ViewBoundaryStore,
     retained_paint_cache_entries: slotmap::SecondaryMap<NodeId, PaintCacheEntryState>,
-    last_paint_scene_chunk_manifest: fret_core::SceneChunkManifest,
 
     dirty_view_frontier: DirtyViewFrontier,
     last_redraw_request_tick: Option<TickId>,

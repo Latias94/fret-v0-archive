@@ -2,7 +2,22 @@ schema_version = 1
 
 [removed_symbols]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-identifiers = ["TextInputInsertFilter", "InputTextCustomFilter"]
+identifiers = [
+    "TextInputInsertFilter",
+    "InputTextCustomFilter",
+    "BoundaryTypedOutputs",
+    "BoundarySceneFragmentDebug",
+    "BoundarySceneChunkManifest",
+    "BoundarySceneFragmentChunk",
+    "BoundarySceneFragmentCoverage",
+    "DuplicateBoundarySceneFragmentId",
+    "CanvasSceneFragment",
+    "CanvasSceneCapture",
+    "CanvasHostedResources",
+    "set_scene_fragment_debug",
+    "scene_fragment_chunk_manifest",
+    "scene_fragment_mut",
+]
 
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
 # replaces these carriers. A debt table also declares its exact field as a retained zone.
@@ -52,9 +67,42 @@ temporary_coverage_debt = "U9 must fully classify the remaining cached view-boun
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/view_boundary.rs"
-item = "BoundaryTypedOutputs"
-field_inventory_sha256 = "a8039f255813314d99bd90ede0b1ed2a9435fae2fb218b988b012a88e2d03742"
-fully_analyzed_fields = ["key", "values"]
+item = "BoundaryPrepaintState"
+field_inventory_sha256 = "61038bc1f7ee313f5990969d7ca8498b20aa826e6d0ca27747849a01a540e4ff"
+fully_analyzed_fields = ["key", "virtual_list_window"]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field_inventory_sha256 = "828035a301c059dfa200be4ae38cfb180b8a694f4bcebbf0cd81e04b42062b78"
+fully_analyzed_fields = ["len", "items_revision", "overscan"]
+temporary_coverage_debt = "U9 must recursively classify the remaining stable IDs, geometry DTOs, ranges, and virtual-list policy enums"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/tree/view_boundary.rs"
+item = "BoundarySceneFragmentEntry"
+field_inventory_sha256 = "6ca0535d213052cbba282c9fcc1394a347c0e4e3f448ca5b7e7f289e441f4e5f"
+fully_analyzed_fields = ["id", "chunk", "local_bounds", "scene_origin"]
+
+[[retained_owner]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunk"
+rust_paths = ["fret_core::scene::SceneChunk"]
+field_inventory_sha256 = "67d9e8214b35a82dc36c61f3425df17ca3beebb5243a2cdf68c86d5f59ca06c7"
+fully_analyzed_fields = ["fingerprint"]
+temporary_coverage_debt = "U9 must recursively classify the retained SceneOp array, text-blob index, and precomputed resource/scope closure graph"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/tree/view_boundary.rs"
+item = "BoundarySceneFragmentProduct"
+field_inventory_sha256 = "0cf9dea15ee7b7e07870fa6ba732bc166baa2891477d73e772848c04348cfc1d"
+fully_analyzed_fields = ["planned_entry_count", "entries", "by_id"]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/tree/view_boundary.rs"
+item = "BoundarySceneFragmentState"
+field_inventory_sha256 = "cf45092e660e521be512191faf6dfb420ecc8c2008bed53f4116a277b77bcc77"
+fully_analyzed_fields = ["key", "product", "used_entries", "rejected_entries", "last_reject_reason"]
 
 [[retained_zone]]
 path = "crates/fret-ui/src/element.rs"
@@ -121,11 +169,3 @@ field = "scratch_element_children_vec_pool"
 type_signature = "Vec < Vec < AnyElement > >"
 hazards = ["any-element", "unknown-type"]
 reason = "U9 must make advanced element storage provably frame-local instead of pooling its carrier type across frames"
-
-[[temporary_debt]]
-path = "crates/fret-ui/src/tree/view_boundary.rs"
-item = "BoundaryTypedOutputs"
-field = "values"
-type_signature = "Vec < ( TypeId , Box < dyn Any > , BoundaryTypedOutputDebugMetadata ) >"
-hazards = ["trait-object", "type-id", "typed-any", "unknown-type"]
-reason = "U9 must lower boundary outputs to sealed code-free DTOs before they enter the retained cache"
