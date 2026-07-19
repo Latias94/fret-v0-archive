@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
@@ -20,6 +21,7 @@ pub struct ViewRenderAttempt {
     pub(super) resource_dependencies: Vec<ResourceDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
     pub(super) pins: RenderPinBatch,
+    pub(super) handler_site_sequence: Rc<Cell<u32>>,
 }
 
 impl ViewRenderAttempt {

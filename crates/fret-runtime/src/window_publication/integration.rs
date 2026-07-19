@@ -20,8 +20,8 @@ use super::transaction::{
     PreparedWindowPublication, WindowPublicationDraft, WindowPublicationPreparation,
 };
 use super::{
-    InvalidatedViewPlacement, ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId,
-    WindowPublicationError, WindowPublicationId,
+    InvalidatedViewPlacement, PreparedWindowHandlerBinding, ViewPlacementId, WindowHandlerBinding,
+    WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
 };
 
 impl Application {
@@ -167,6 +167,7 @@ impl Application {
             runtime: Rc::downgrade(self.runtime()),
             id,
             window,
+            handler_site_sequence: Rc::new(std::cell::Cell::new(0)),
             active: true,
         })
     }
@@ -210,6 +211,7 @@ impl Application {
             resource_dependencies: Vec::new(),
             entity_dependencies: Vec::new(),
             pins,
+            handler_site_sequence: Rc::clone(&draft.handler_site_sequence),
         })
     }
 
@@ -341,8 +343,18 @@ impl Application {
             }
         }
 
+        let direct_handler_sites: Vec<_> = pending_handlers
+            .iter()
+            .map(PendingWindowHandler::site_id)
+            .collect();
+        let mut handler_sites = HashSet::with_capacity(pending_handlers.len());
         for handler in &pending_handlers {
             handler.validate_for(&runtime, preparation.id(), &attempt_owners)?;
+            if !handler_sites.insert(handler.site_id()) {
+                return Err(WindowPublicationError::DuplicatePendingHandlerSite {
+                    site: handler.site_id(),
+                });
+            }
         }
 
         let mut subscription_keys = HashSet::with_capacity(pending_subscriptions.len());
@@ -357,31 +369,50 @@ impl Application {
                 });
             }
             handler.validate_for(&runtime, preparation.id(), &attempt_owners)?;
+            if !handler_sites.insert(handler.site_id()) {
+                return Err(WindowPublicationError::DuplicatePendingHandlerSite {
+                    site: handler.site_id(),
+                });
+            }
             pending_handlers.push(handler);
             subscription_parts.push(parts);
         }
 
+        pending_handlers.sort_unstable_by_key(|handler| handler.site_id().sequence());
         let products = preparation.build_products();
-        let direct_handler_count = pending_handlers.len() - subscription_parts.len();
         let handler_batch = runtime.install_window_handlers(
             preparation.window(),
             preparation.id(),
             pending_handlers,
         )?;
-        let mut installed_handler_bindings = handler_batch.bindings();
-        let subscription_callbacks = installed_handler_bindings.drain(direct_handler_count..);
-        assert_eq!(
-            subscription_parts.len(),
-            subscription_callbacks.len(),
-            "each Window Subscription declaration must retain one installed callback"
-        );
+        let mut bindings_by_site = handler_batch.bindings_by_site();
+        let installed_handler_bindings = direct_handler_sites
+            .into_iter()
+            .map(|site| {
+                let binding = bindings_by_site.remove(&site).ok_or(
+                    WindowPublicationError::HandlerSiteAssociation {
+                        publication: preparation.id(),
+                    },
+                )?;
+                Ok(PreparedWindowHandlerBinding::new(site, binding))
+            })
+            .collect::<Result<Vec<_>, WindowPublicationError>>()?;
         let subscription_bindings = subscription_parts
             .into_iter()
-            .zip(subscription_callbacks)
-            .map(|(declaration, callback)| {
-                PendingWindowSubscriptionBinding::new(declaration, callback)
+            .map(|declaration| {
+                let callback = bindings_by_site.remove(&declaration.callback_site).ok_or(
+                    WindowPublicationError::HandlerSiteAssociation {
+                        publication: preparation.id(),
+                    },
+                )?;
+                Ok(PendingWindowSubscriptionBinding::new(declaration, callback))
             })
-            .collect();
+            .collect::<Result<Vec<_>, WindowPublicationError>>()?;
+        if !bindings_by_site.is_empty() {
+            return Err(WindowPublicationError::HandlerSiteAssociation {
+                publication: preparation.id(),
+            });
+        }
         let subscription_batch = runtime.install_window_subscriptions(
             preparation.window(),
             preparation.id(),
@@ -394,7 +425,7 @@ impl Application {
             .mark_prepared(
                 preparation.id(),
                 products,
-                handler_batch.products().to_vec(),
+                handler_batch.published_products(),
                 subscription_batch.products().to_vec(),
                 subscription_batch.new_sources(),
             )?;

@@ -186,6 +186,13 @@ impl PendingWindowSubscription {
                 },
             );
         }
+        if self.handler.attempt_id() != source.attempt {
+            return Err(
+                WindowPublicationError::PendingSubscriptionPublicationMismatch {
+                    attempt: source.attempt,
+                },
+            );
+        }
         let placement_owner = runtime
             .window_publications
             .borrow()
@@ -212,12 +219,14 @@ impl PendingWindowSubscription {
             attempt,
             activation,
         } = source;
+        let callback_site = handler.site_id();
         let parts = PendingWindowSubscriptionParts {
             placement: attempt.placement_id(),
             key,
             descriptor,
             origin: activation.origin,
             activation,
+            callback_site,
         };
         (parts, handler)
     }
@@ -229,6 +238,7 @@ pub(in crate::window_publication) struct PendingWindowSubscriptionParts {
     pub(in crate::window_publication) descriptor: WindowSubscriptionSourceDescriptor,
     pub(in crate::window_publication) origin: CodeOrigin,
     pub(in crate::window_publication) activation: WindowSubscriptionActivation,
+    pub(in crate::window_publication) callback_site: super::super::WindowHandlerSiteId,
 }
 
 pub(in crate::window_publication) struct PendingWindowSubscriptionBinding {

@@ -304,6 +304,17 @@ metadata. Dispatch validates all of the following before constructing a handler 
 - membership of that HandlerId in the current publication's handler segment;
 - advertised element binding, target, kind, route, and typed protocol.
 
+Preparation associates each pending callback with its advertised UI binding through an opaque
+monotonic site coordinate allocated by a counter shared across every render attempt in the detached
+Window candidate. This coordinate is compact transaction metadata, not public element identity and
+not stable across publications. The pending handler separately retains and validates its exact
+`RenderAttemptId`. Runtime installation canonicalizes the inactive handler segment by site. The
+preparation-only association carries the site to UI sealing, which strips it before the head swap;
+retained `WindowHandlerBinding` values do not store the site. The runtime and UI sealing paths reject
+duplicate, missing, or extra sites. They never zip vectors or infer association from handler kind,
+declaration order, registry slot, or traversal order. Subscription callbacks participate in the
+same preparation association before their placement/key source bindings are installed.
+
 A candidate handler cannot run before the head swap. An old-only handler becomes stale immediately
 after the swap even though its closure remains allocated for deferred retirement. Render-time
 handler construction never calls a live `register_typed_handler` path and never relies on fallible
@@ -581,8 +592,10 @@ The contract is now partially aligned:
 - `crates/fret-ui/src/{authoring,view,component,publication,window_subscription}.rs` lowers
   Entity-backed Views, stateless components, typed activation listeners, and safe typed source
   declarations into detached tree/frame/state/scroll and code-free binding products, installs them
-  while inactive, completes source activation after the runtime head swap, and keeps the unsafe raw
-  adapter protocol under one explicit advanced module;
+  while inactive, joins direct and Subscription callbacks to advertisements through exact
+  publication-local handler-site identity rather than vector position, strips that preparation-only
+  identity from retained bindings before publication, completes source activation after the runtime
+  head swap, and keeps the unsafe raw adapter protocol under one explicit advanced module;
 - crate-internal tests in `crates/fret-runtime/src/window_publication/tests/`,
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs`, and
   `crates/fret-ui/tests/{window_ui_publication,view_listener_publication,
@@ -593,8 +606,10 @@ The contract is now partially aligned:
   Window Resource teardown after unregister acknowledgement, source reuse/replacement/removal,
   duplicate-key rejection, current-membership dispatch, raw-ingress rejection, post-commit
   reservation/activation failure, exact committed-publication error reporting, stable activation
-  order under reversed declaration input, middle-source failure with complete unstarted-tail
-  cleanup, unbound-Window cleanup, source panic normalization, source-registry/census reaping,
+  order under reversed declaration input, same-kind handler reordering without callback crossing,
+  distinct-placement Subscription callback association, middle-source failure with complete
+  unstarted-tail cleanup, unbound-Window cleanup, source panic normalization,
+  source-registry/census reaping,
   Application-shutdown receiver fencing, Window Resource scope derivation, composed cross-Window
   Entity tear-out, stale and generic-bypass rejection, retirement, authority serialization,
   single- and multi-Window close/shutdown, opaque restart diagnostics, mixed-lane reservation,

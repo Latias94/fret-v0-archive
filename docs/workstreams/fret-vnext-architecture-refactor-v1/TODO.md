@@ -84,6 +84,15 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   DOM cleanup and quarantines a still-registered callback if removal fails. Native registration is
   executed; the browser journey and production wasm Local executor are target-compiled, but the
   browser journey remains unexecuted pending a supported WebDriver.
+- Direct listeners and Window Subscription callbacks now reserve an opaque compact handler site
+  from a counter shared by every render attempt in the detached Window candidate. Runtime
+  installation is canonicalized by site, while preparation and UI sealing associate callbacks by
+  that exact coordinate and reject duplicate, missing, or extra sites; matching kind or vector
+  position is never enough. Sealing strips the preparation-only coordinate from retained bindings.
+  Reversing two same-kind handlers and deliberately diverging equal-key Subscription declaration
+  and installation order across placements both preserve the intended callback. The coordinate
+  stays `#[doc(hidden)]` cross-crate transaction metadata rather than adding a thirteenth taught
+  noun or a cross-publication identity.
 - Render-time Resource failures now use a transparent `Result<T, AuthoringError>` lowering carrier:
   ordinary View and nested RenderOnce code can use `?` plus `Ok(...)`, while a failed detached
   candidate leaves the current Window publication unchanged. Required absence remains an error;

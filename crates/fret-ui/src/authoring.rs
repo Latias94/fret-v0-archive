@@ -292,12 +292,14 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             self.build.fail(AuthoringError::HandlerBindingCapacity);
             return false;
         }
+        let site = listener.site_id();
         self.build.pending_handlers.push(listener.bind_activate());
         self.build
             .handler_advertisements
             .push(UiHandlerAdvertisement {
                 element,
                 kind: UiHandlerKind::Activate,
+                site,
             });
         true
     }

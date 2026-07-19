@@ -354,7 +354,7 @@ fn duplicate_window_subscription_key_fails_prepare_without_activation() {
 }
 
 #[test]
-fn equal_subscription_keys_on_distinct_placements_create_distinct_sources() {
+fn reversed_equal_subscription_keys_on_distinct_placements_keep_exact_callbacks() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
@@ -366,13 +366,13 @@ fn equal_subscription_keys_on_distinct_placements_create_distinct_sources() {
     let second_attempt = app.begin_view_render(&draft, second_placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let first = test_window_subscription(&first_attempt, "shared-key", 1, 1, &probe);
-    let second = test_window_subscription(&second_attempt, "shared-key", 1, 1, &probe);
+    let second = test_window_subscription(&second_attempt, "shared-key", 1, 10, &probe);
     let swap = app
         .prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![first_attempt.seal(), second_attempt.seal()],
-            vec![first, second],
+            vec![second, first],
         )
         .unwrap()
         .publish();
@@ -390,7 +390,7 @@ fn equal_subscription_keys_on_distinct_placements_create_distinct_sources() {
     second_receiver.submit(Arc::<[u8]>::from([3_u8])).unwrap();
     assert_eq!(app.drain_window_subscription(&first_receiver).unwrap(), 1);
     assert_eq!(app.drain_window_subscription(&second_receiver).unwrap(), 1);
-    assert_eq!(entity.read(&app, |value| *value).unwrap(), 5);
+    assert_eq!(entity.read(&app, |value| *value).unwrap(), 32);
 }
 
 #[test]

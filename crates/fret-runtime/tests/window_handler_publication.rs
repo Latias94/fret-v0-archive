@@ -98,7 +98,7 @@ fn published_handler_uses_window_scope_and_merges_entity_and_resource_invalidati
             vec![pending],
         )
         .unwrap();
-    let binding = prepared.handler_bindings()[0];
+    let binding = prepared.handler_bindings()[0].binding();
     drop(prepared.publish());
 
     assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
@@ -126,6 +126,65 @@ fn published_handler_uses_window_scope_and_merges_entity_and_resource_invalidati
 }
 
 #[test]
+fn same_kind_handlers_keep_exact_publication_local_sites_when_install_order_changes() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app, 12);
+    let entity = app.new_entity(ViewState::default()).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let attempt = app.begin_view_render(&draft, placement).unwrap();
+    let first = attempt.listener::<ViewState, u64, u64>(|view, value, _| {
+        view.total = 100 + value;
+        view.total
+    });
+    let second = attempt.listener::<ViewState, u64, u64>(|view, value, _| {
+        view.total = 200 + value;
+        view.total
+    });
+    let first_site = first.site_id();
+    let second_site = second.site_id();
+    assert_ne!(first_site, second_site);
+
+    let prepared = app
+        .prepare_window_publication_with_handlers(
+            &authority,
+            draft,
+            vec![attempt.seal()],
+            vec![
+                second.bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL),
+                first.bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL),
+            ],
+        )
+        .unwrap();
+    let bindings = prepared.handler_bindings();
+    let first_binding = bindings
+        .iter()
+        .copied()
+        .find(|binding| binding.site_id() == first_site)
+        .unwrap()
+        .binding();
+    let second_binding = bindings
+        .iter()
+        .copied()
+        .find(|binding| binding.site_id() == second_site)
+        .unwrap()
+        .binding();
+    drop(prepared.publish());
+
+    assert_eq!(
+        app.invoke_window_typed_handler::<u64, u64>(first_binding, ACTIVATE, 7)
+            .unwrap(),
+        107
+    );
+    assert_eq!(
+        app.invoke_window_typed_handler::<u64, u64>(second_binding, ACTIVATE, 9)
+            .unwrap(),
+        209
+    );
+}
+
+#[test]
 fn generic_handler_apis_cannot_bypass_window_publication_membership() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();
@@ -148,7 +207,7 @@ fn generic_handler_apis_cannot_bypass_window_publication_membership() {
             vec![pending],
         )
         .unwrap();
-    let binding = prepared.handler_bindings()[0];
+    let binding = prepared.handler_bindings()[0].binding();
     drop(prepared.publish());
     let handler = binding.handler_id();
     let route = route(entity.id());
@@ -204,7 +263,7 @@ fn aborted_candidate_binding_is_stale_and_releases_its_handler() {
             vec![pending],
         )
         .unwrap();
-    let binding = prepared.handler_bindings()[0];
+    let binding = prepared.handler_bindings()[0].binding();
 
     drop(prepared);
 
@@ -243,7 +302,7 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
             vec![first_pending],
         )
         .unwrap();
-    let first_binding = first_prepared.handler_bindings()[0];
+    let first_binding = first_prepared.handler_bindings()[0].binding();
     drop(first_prepared.publish());
 
     let second_draft = app.begin_window_publication(&authority, window).unwrap();
@@ -262,7 +321,7 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
             vec![second_pending],
         )
         .unwrap();
-    let second_binding = second_prepared.handler_bindings()[0];
+    let second_binding = second_prepared.handler_bindings()[0].binding();
     let swap = second_prepared.publish();
 
     drop(swap);
@@ -307,7 +366,7 @@ fn one_entity_handler_resolves_resources_from_each_current_window() {
                 vec![pending],
             )
             .unwrap();
-        bindings.push(prepared.handler_bindings()[0]);
+        bindings.push(prepared.handler_bindings()[0].binding());
         drop(prepared.publish());
     }
 
@@ -358,7 +417,7 @@ fn listener_panic_restores_entity_and_window_handler_registry() {
             vec![pending],
         )
         .unwrap();
-    let binding = prepared.handler_bindings()[0];
+    let binding = prepared.handler_bindings()[0].binding();
     drop(prepared.publish());
     let revision = entity.revision(&app).unwrap();
 
@@ -400,7 +459,7 @@ fn entity_teardown_makes_binding_stale_and_publication_cleanup_tolerates_missing
             vec![pending],
         )
         .unwrap();
-    let binding = prepared.handler_bindings()[0];
+    let binding = prepared.handler_bindings()[0].binding();
     drop(prepared.publish());
 
     drop(entity);

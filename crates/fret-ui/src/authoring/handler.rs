@@ -1,6 +1,7 @@
 use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
 use fret_runtime::window_publication::{
     PendingEntityHandler, PendingWindowHandler, RenderAttemptId, WindowHandlerKindId,
+    WindowHandlerSiteId,
 };
 
 use crate::GlobalElementId;
@@ -28,6 +29,10 @@ impl<P: 'static, R: 'static> Listener<P, R> {
     pub(crate) fn attempt_id(&self) -> RenderAttemptId {
         self.pending.attempt_id()
     }
+
+    pub(crate) fn site_id(&self) -> WindowHandlerSiteId {
+        self.pending.site_id()
+    }
 }
 
 impl Listener<ActivateReason, ()> {
@@ -49,4 +54,5 @@ pub(crate) enum UiHandlerKind {
 pub(crate) struct UiHandlerAdvertisement {
     pub(crate) element: GlobalElementId,
     pub(crate) kind: UiHandlerKind,
+    pub(crate) site: WindowHandlerSiteId,
 }

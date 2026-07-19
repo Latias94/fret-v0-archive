@@ -29,7 +29,7 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths, and U9's code-free text policy, sealed indexed boundary products, frame-local element-child collection, and exact debt ledger. U8 remains open for complete production source families, legacy event-path deletion, complete publication products, final migration, and the R29 scorecard. U9 remains open for exhaustive retained-owner coverage, twelve debt removals, scan-free indexes, interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
+    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths including exact compact publication-local handler-site association, and U9's code-free text policy, sealed indexed boundary products, frame-local element-child collection, and exact debt ledger. U8 remains open for complete production source families, legacy event-path deletion, complete publication products, final migration, and the R29 scorecard. U9 remains open for exhaustive retained-owner coverage, twelve debt removals, scan-free indexes, interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
       "python3 tools/test_vnext_facade_authoring.py",

@@ -1,3 +1,4 @@
+use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
@@ -9,7 +10,7 @@ use crate::task::dispose_panic_payload;
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
 use super::store::PreparedPlacementProduct;
 use super::{
-    WindowHandlerBinding, WindowPublicationError, WindowPublicationId,
+    PreparedWindowHandlerBinding, WindowPublicationError, WindowPublicationId,
     WindowSubscriptionActivationOutcome, WindowUiAuthority,
 };
 
@@ -18,6 +19,7 @@ pub struct WindowPublicationDraft {
     pub(super) runtime: Weak<RuntimeInner>,
     pub(super) id: WindowPublicationId,
     pub(super) window: ScopeId,
+    pub(super) handler_site_sequence: Rc<Cell<u32>>,
     pub(super) active: bool,
 }
 
@@ -187,7 +189,7 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) _authority: &'authority WindowUiAuthority,
     pub(super) id: WindowPublicationId,
     pub(super) attempt_pins: Option<PreparedPinBatch>,
-    pub(super) handler_bindings: Vec<WindowHandlerBinding>,
+    pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
     pub(super) active: bool,
 }
 
@@ -197,7 +199,7 @@ impl<'app> PreparedWindowPublication<'app, '_> {
     }
 
     #[doc(hidden)]
-    pub fn handler_bindings(&self) -> &[WindowHandlerBinding] {
+    pub fn handler_bindings(&self) -> &[PreparedWindowHandlerBinding] {
         &self.handler_bindings
     }
 

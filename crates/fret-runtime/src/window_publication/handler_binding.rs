@@ -18,7 +18,7 @@ use crate::task::dispose_panic_payload;
 use super::attempt::ViewRenderAttempt;
 use super::{
     RenderAttemptId, ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId,
-    WindowPublicationError, WindowPublicationId,
+    WindowHandlerSiteId, WindowPublicationError, WindowPublicationId,
 };
 
 struct PendingHandlerCore {
@@ -28,6 +28,7 @@ struct PendingHandlerCore {
     attempt: RenderAttemptId,
     target: EntityId,
     origin: CodeOrigin,
+    site: WindowHandlerSiteId,
     handler: Option<HandlerFn>,
     carrier: Option<CarrierId>,
 }
@@ -94,6 +95,15 @@ impl<P: 'static, R: 'static> PendingEntityHandler<P, R> {
             .attempt
     }
 
+    /// Return the exact publication-local site reserved for this listener.
+    #[doc(hidden)]
+    pub fn site_id(&self) -> WindowHandlerSiteId {
+        self.core
+            .as_ref()
+            .expect("an uninstalled Entity handler must retain its site")
+            .site
+    }
+
     /// Seal the protocol supplied by the receiving UI control.
     #[doc(hidden)]
     pub fn bind(
@@ -129,6 +139,20 @@ pub struct PendingWindowHandler {
 }
 
 impl PendingWindowHandler {
+    pub(super) fn attempt_id(&self) -> RenderAttemptId {
+        self.core
+            .as_ref()
+            .expect("an uninstalled pending handler must retain its render attempt")
+            .attempt
+    }
+
+    pub(super) fn site_id(&self) -> WindowHandlerSiteId {
+        self.core
+            .as_ref()
+            .expect("an uninstalled pending handler must retain its site")
+            .site
+    }
+
     pub(super) fn validate_for(
         &self,
         runtime: &Rc<RuntimeInner>,
@@ -177,6 +201,7 @@ impl PendingWindowHandler {
             publication: core.publication,
             attempt: core.attempt,
             origin: core.origin,
+            site: core.site,
             handler: core
                 .handler
                 .take()
@@ -197,6 +222,7 @@ struct PendingHandlerParts {
     publication: WindowPublicationId,
     attempt: RenderAttemptId,
     origin: CodeOrigin,
+    site: WindowHandlerSiteId,
     handler: HandlerFn,
     carrier: CarrierId,
     kind: WindowHandlerKindId,
@@ -211,23 +237,31 @@ pub(super) struct PublishedWindowHandler {
     pub(super) placement: ViewPlacementId,
 }
 
+struct InstalledWindowHandler {
+    site: WindowHandlerSiteId,
+    product: PublishedWindowHandler,
+}
+
 pub(super) struct InstalledWindowHandlerBatch {
     runtime: Weak<RuntimeInner>,
     window: crate::resource::ScopeId,
     publication: WindowPublicationId,
-    products: Vec<PublishedWindowHandler>,
+    handlers: Vec<InstalledWindowHandler>,
     active: bool,
 }
 
 impl InstalledWindowHandlerBatch {
-    pub(super) fn products(&self) -> &[PublishedWindowHandler] {
-        &self.products
+    pub(super) fn published_products(&self) -> Vec<PublishedWindowHandler> {
+        self.handlers
+            .iter()
+            .map(|handler| handler.product)
+            .collect()
     }
 
-    pub(super) fn bindings(&self) -> Vec<WindowHandlerBinding> {
-        self.products
+    pub(super) fn bindings_by_site(&self) -> HashMap<WindowHandlerSiteId, WindowHandlerBinding> {
+        self.handlers
             .iter()
-            .map(|product| product.binding)
+            .map(|handler| (handler.site, handler.product.binding))
             .collect()
     }
 
@@ -245,7 +279,9 @@ impl Drop for InstalledWindowHandlerBatch {
             runtime.cleanup_window_handlers(
                 self.window,
                 self.publication,
-                self.products.iter().map(|product| product.binding.handler),
+                self.handlers
+                    .iter()
+                    .map(|handler| handler.product.binding.handler),
             );
         }
     }
@@ -265,6 +301,13 @@ impl ViewRenderAttempt {
         let origin = runtime
             .entity_origin(self.owner)
             .expect("an active render attempt must retain its owner Entity");
+        let sequence = self.handler_site_sequence.get();
+        self.handler_site_sequence.set(
+            sequence
+                .checked_add(1)
+                .expect("one Window publication cannot reserve more than u32::MAX handler sites"),
+        );
+        let site = WindowHandlerSiteId::new(sequence);
         let carrier = runtime.register_static_carrier(
             origin,
             CodeCarrierKind::FrameLocal,
@@ -281,6 +324,7 @@ impl ViewRenderAttempt {
                 attempt: self.id,
                 target: self.owner,
                 origin,
+                site,
                 handler: Some(handler),
                 carrier: Some(carrier),
             }),
@@ -304,7 +348,7 @@ impl RuntimeInner {
             runtime: self.weak_self(),
             window,
             publication,
-            products: Vec::with_capacity(handlers.len()),
+            handlers: Vec::with_capacity(handlers.len()),
             active: true,
         };
         for (index, handler) in handlers.into_iter().enumerate() {
@@ -339,9 +383,12 @@ impl RuntimeInner {
                 slot,
                 kind: parts.kind,
             };
-            batch.products.push(PublishedWindowHandler {
-                binding,
-                placement: parts.attempt.placement_id(),
+            batch.handlers.push(InstalledWindowHandler {
+                site: parts.site,
+                product: PublishedWindowHandler {
+                    binding,
+                    placement: parts.attempt.placement_id(),
+                },
             });
         }
         Ok(batch)

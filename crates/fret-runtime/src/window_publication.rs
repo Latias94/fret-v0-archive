@@ -10,8 +10,9 @@ mod transaction;
 pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 pub use authority::WindowUiAuthority;
 pub use contract::{
-    InvalidatedViewPlacement, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
-    WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
+    InvalidatedViewPlacement, PreparedWindowHandlerBinding, RenderAttemptId, ViewPlacementId,
+    WindowHandlerBinding, WindowHandlerKindId, WindowHandlerSiteId, WindowPublicationError,
+    WindowPublicationId,
 };
 #[doc(hidden)]
 pub use handler_binding::{PendingEntityHandler, PendingWindowHandler};

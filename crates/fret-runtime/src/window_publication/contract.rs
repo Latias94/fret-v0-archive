@@ -44,6 +44,43 @@ define_stable_id!(
     "Window handler kind ID"
 );
 
+/// Publication-local identity that joins one pending callback to its render-time UI advertisement.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WindowHandlerSiteId(u32);
+
+impl WindowHandlerSiteId {
+    pub(super) const fn new(sequence: u32) -> Self {
+        Self(sequence)
+    }
+
+    pub(super) const fn sequence(self) -> u32 {
+        self.0
+    }
+}
+
+/// Preparation-only association between a render site and its sealed runtime binding.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct PreparedWindowHandlerBinding {
+    site: WindowHandlerSiteId,
+    binding: WindowHandlerBinding,
+}
+
+impl PreparedWindowHandlerBinding {
+    pub(super) const fn new(site: WindowHandlerSiteId, binding: WindowHandlerBinding) -> Self {
+        Self { site, binding }
+    }
+
+    pub const fn site_id(self) -> WindowHandlerSiteId {
+        self.site
+    }
+
+    pub const fn binding(self) -> WindowHandlerBinding {
+        self.binding
+    }
+}
+
 /// One sealed handler binding owned by a Window publication.
 ///
 /// The fields stay private so retained UI products may carry the binding without being able to
@@ -187,6 +224,10 @@ pub enum WindowPublicationError {
     },
     #[error("unable to address another handler in publication {publication:?}")]
     HandlerBindingCapacity { publication: WindowPublicationId },
+    #[error("pending Window handler site {site:?} appears more than once")]
+    DuplicatePendingHandlerSite { site: WindowHandlerSiteId },
+    #[error("Window handler sites do not match publication {publication:?}")]
+    HandlerSiteAssociation { publication: WindowPublicationId },
     #[error("Window handler binding {binding:?} is stale or not in the current publication")]
     StaleHandlerBinding { binding: WindowHandlerBinding },
     #[error("Window handler kind mismatch: expected {expected}, got {actual}")]

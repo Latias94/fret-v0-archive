@@ -112,6 +112,17 @@ partial-candidate placement reclamation. Failed candidates do not retain an auto
 interest; that remains U9 scheduling work. This closes the render-failure ergonomics debt, but does
 not close U8's event-family, retained-product, migration, or R29 work.
 
+U8 exact handler-site checkpoint (2026-07-19): every pending direct listener and Window
+Subscription callback now receives one opaque compact coordinate from the detached Window
+candidate's shared counter. Runtime installation is canonicalized by site; Subscription binding and
+UI advertisement sealing join by that coordinate and fail closed on duplicates or incomplete
+association rather than inferring ownership from vector order or handler kind. Sealing strips the
+preparation-only coordinate from retained bindings. Pending handlers validate their render attempt
+separately. Regressions reverse same-kind input and deliberately diverge equal-key Subscription
+declaration and installation order across placements. This closes a prerequisite for migrating
+complete activation and input callback families, but does not itself delete the legacy retained
+hook stores or complete ADR 0341.
+
 U9 code-free retained-product checkpoints (2026-07-19): the retained text-input filter is now the
 closed `TextInputFilterSpec` value, shared by declarative props and the kernel-owned editor state;
 the arbitrary runtime and IMUI callbacks were deleted rather than adapted. Generic boundary

@@ -1158,3 +1158,47 @@ U23 after focused structural gates own its still-valid contracts. Complete retai
 all six field-debt removals, all six coverage-debt removals, callback-to-HandlerId migration
 outside this slice, a complete Window-frame product, frame-carrier census, scan elimination,
 ready-source indexing, and interaction snapshots remain U9 work.
+
+## U8 exact handler-site association evidence (partial checkpoint 2026-07-19)
+
+U8 and ADR 0341 remain open. This slice removes positional callback association from the vNext
+listener/publication mechanism so complete event-family migration can build on an exact primitive.
+
+### Outcome
+
+- `ViewRenderAttempt::listener` allocates one opaque compact site coordinate from a checked monotonic
+  counter shared by every render attempt in the detached Window candidate. Its capacity matches the
+  publication's handler slots without inflating retained bindings. The coordinate is code-free,
+  `#[doc(hidden)]` cross-crate integration metadata and is not a taught authoring noun or stable
+  identity across publications; pending handlers validate their render attempt separately.
+- Direct handlers and Window Subscription callbacks retain their sites through inactive registry
+  installation. The runtime canonicalizes installation by site, while preparation rejects duplicate
+  sites and constructs direct and Subscription bindings by exact lookup rather than split counts or
+  positional `zip`. `PreparedWindowHandlerBinding` carries the association only until UI sealing;
+  sealing strips it from the retained `WindowHandlerBinding` before publication.
+- UI lowering advertises each listener site with its element and handler kind. Sealing rejects
+  duplicate, missing, extra, or wrong-kind bindings and installs the exact binding even when the
+  runtime binding vector is reordered. Focused negative cases cover count mismatch, duplicate site,
+  missing site, wrong kind, and duplicate element binding.
+- This foundation does not claim that legacy activation/pointer/keyboard/accessibility hook stores
+  are migrated. Those callback-bearing retained families remain explicit U8/U9 work.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo check -j 1 -p fret-runtime -p fret-ui --all-targets` | Pass | Runtime/UI production and test targets agree on the sealed cross-crate site coordinate; serial build avoids host memory contention |
+| `cargo nextest run -p fret-runtime --test window_handler_publication same_kind_handlers_keep_exact_publication_local_sites_when_install_order_changes --no-fail-fast` | Pass: 1/1 | Reversed input of two same-kind handlers preserves both exact callbacks without exposing site allocation order |
+| `cargo nextest run -p fret-runtime reversed_equal_subscription_keys_on_distinct_placements_keep_exact_callbacks --no-fail-fast` | Pass: 1/1 | Reversed declarations and canonical installation deliberately diverge; equal keys on separate placements retain their exact callbacks instead of positional pairing |
+| `cargo nextest run -p fret-ui --lib handler_sealing_ --no-fail-fast` | Pass: 2/2 | Reordered runtime bindings seal to the matching UI element; incomplete, duplicate, and wrong-kind associations fail closed |
+| `CARGO_BUILD_JOBS=1 cargo nextest run -p fret-runtime --no-fail-fast --status-level fail` | Pass: 468/468 | Complete runtime registry, publication, source, teardown, and ownership suite after compacting the site coordinate |
+| `CARGO_BUILD_JOBS=1 cargo nextest run -p fret-ui --no-fail-fast --status-level fail` | Pass: 1,295/1,295 | Complete UI mechanism/publication suite, including positive and negative exact advertisement sealing |
+| `cargo clippy -j 1 -p fret-runtime -p fret-ui --all-targets -- -D warnings` | Pass | The preparation-only token leaves retained `WindowHandlerBinding` size unchanged and needs no lint allowance; serial build avoids host memory contention |
+| `python3 tools/check_layering.py` and `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: 103 package roles; surface policy green | The cross-crate integration token does not change crate ownership or the taught public surface |
+
+The first exact implementation embedded the complete `RenderAttemptId` in every retained binding.
+Clippy then failed 58 `Result` sites because `WindowPublicationError` reached 128 bytes through its
+`StaleHandlerBinding` variant. The final design allocates one compact publication-local token from
+the detached candidate, keeps it only in preparation associations, and strips it before retained
+publication, while the pending handler retains and validates `RenderAttemptId` separately. This
+removes the size regression without weakening exact association or suppressing the lint.

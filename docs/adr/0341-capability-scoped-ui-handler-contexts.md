@@ -42,11 +42,12 @@ public family of object-safe host traits:
 - `UiPointerActionHost`;
 - `UiCommandAvailabilityActionHost`.
 
-Those traits and `UiActionHostAdapter` have now been deleted. The current transition instead uses
-concrete, private-construction contexts, while `crates/fret-ui/src/action/` and related retained
+Those traits and `UiActionHostAdapter` have now been deleted. U8 provides one owner-bound,
+publication-gated activation-listener path, while `crates/fret-ui/src/action/` and related legacy
 bindings still own callback-bearing `Arc` values and pending `Any` payload paths. This removes the
-replaceable host boundary but does not yet satisfy owner/epoch registration, publication
-membership, or code-free retention.
+replaceable host boundary and proves the target registry/publication mechanism for one path, but the
+remaining event families do not yet satisfy owner/epoch registration, publication membership, or
+code-free retention.
 
 This causes four structural problems:
 
@@ -184,6 +185,19 @@ listener:
 4. commits one Entity revision with automatic placement invalidation plus the typed handler result
    and semantic request output;
 5. restores runtime invariants before propagating a panic.
+
+Each reservation receives an opaque publication-local handler-site coordinate from a counter shared
+by every render attempt in the detached candidate. The render-time UI advertisement and the
+preparation-only `PreparedWindowHandlerBinding` carry that coordinate. Runtime installation is
+canonicalized by site, sealing joins advertisements and bindings by exact identity, and sealing
+strips the coordinate before publication; retained `WindowHandlerBinding` values and retained UI
+products do not carry it. Missing, duplicate, or extra sites reject preparation. Handler kind,
+declaration order, vector position, registry slot, and element traversal order are never association
+keys; two same-kind listeners may be reordered internally without crossing callbacks. A site
+coordinate is compact, code-free integration metadata for one Window candidate, not an
+author-facing name or stable identity that may be reused across publications. Window Subscription
+callbacks use the same exact preparation association, while their pending handler separately
+validates the source render attempt.
 
 If the listener panics after entry, the Entity revision and placement invalidation follow ADR
 0344's entered-update rule, while the typed handler result and semantic request output are
@@ -520,6 +534,9 @@ Alignment remains `Not implemented` until all of these pass:
 - `ViewCx::listener` fixtures compile with the literal `|view, event, cx|` form, capture no self
   Entity/WeakEntity, open exactly one checked update, forward typed results, and fail closed for
   stale or reentrant targets;
+- same-kind listener and distinct placement-local Subscription callbacks remain attached to their
+  exact render sites when installation/declaration order changes; duplicate, missing, or extra site
+  coordinates fail preparation rather than falling back to positional pairing;
 - typed action tests prove synchronous owned delivery and source gates prove the pending
   `Box<dyn Any>` TTL store and callback-or-ID carriers are absent;
 - command availability and text query tests prove zero mutation, manual notification, invalidation,

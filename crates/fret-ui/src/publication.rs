@@ -9,8 +9,8 @@ use fret_runtime::execution::{
     SendDriver,
 };
 use fret_runtime::window_publication::{
-    WindowHandlerBinding, WindowPublicationError, WindowPublicationId,
-    WindowSubscriptionActivationOutcome, WindowUiAuthority,
+    PreparedWindowHandlerBinding, WindowHandlerBinding, WindowPublicationError,
+    WindowPublicationId, WindowSubscriptionActivationOutcome, WindowUiAuthority,
 };
 
 use crate::action::ActivateReason;
@@ -480,12 +480,24 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
 fn seal_handler_bindings(
     output: &mut HashMap<(crate::GlobalElementId, UiHandlerKind), WindowHandlerBinding>,
     advertisements: Vec<UiHandlerAdvertisement>,
-    bindings: &[WindowHandlerBinding],
+    bindings: &[PreparedWindowHandlerBinding],
 ) -> Result<(), AuthoringError> {
     if advertisements.len() != bindings.len() {
         return Err(AuthoringError::HandlerBindingMismatch);
     }
-    for (advertisement, binding) in advertisements.into_iter().zip(bindings.iter().copied()) {
+    let mut bindings_by_site = HashMap::with_capacity(bindings.len());
+    for prepared in bindings.iter().copied() {
+        if bindings_by_site
+            .insert(prepared.site_id(), prepared.binding())
+            .is_some()
+        {
+            return Err(AuthoringError::HandlerBindingMismatch);
+        }
+    }
+    for advertisement in advertisements {
+        let Some(binding) = bindings_by_site.remove(&advertisement.site) else {
+            return Err(AuthoringError::HandlerBindingMismatch);
+        };
         let expected_kind = match advertisement.kind {
             UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
         };
@@ -496,6 +508,9 @@ fn seal_handler_bindings(
         if replaced.is_some() {
             return Err(AuthoringError::HandlerBindingMismatch);
         }
+    }
+    if !bindings_by_site.is_empty() {
+        return Err(AuthoringError::HandlerBindingMismatch);
     }
     Ok(())
 }
@@ -518,7 +533,18 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use super::drop_ui_publication_field;
+    use fret_runtime::Application;
+    use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
+    use fret_runtime::resource::ScopeKey;
+    use fret_runtime::window_publication::WindowHandlerKindId;
+
+    use crate::GlobalElementId;
+    use crate::action::ActivateReason;
+    use crate::authoring::{
+        ACTIVATE_HANDLER_KIND, Listener, UiHandlerAdvertisement, UiHandlerKind,
+    };
+
+    use super::{drop_ui_publication_field, seal_handler_bindings};
 
     struct FieldDropProbe {
         label: &'static str,
@@ -553,5 +579,178 @@ mod tests {
 
         assert!(panicked);
         assert_eq!(*drops.borrow(), ["tree", "frame", "state"]);
+    }
+
+    #[derive(Default)]
+    struct ListenerTarget {
+        last_handler: u8,
+    }
+
+    #[test]
+    fn handler_sealing_uses_listener_identity_instead_of_vector_position() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0x3444_5001), "handler order", None)
+            .unwrap();
+        let entity = app.new_entity(ListenerTarget::default()).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let first = Listener::new(attempt.listener(
+            |target: &mut ListenerTarget, _reason: ActivateReason, _cx| {
+                target.last_handler = 1;
+            },
+        ));
+        let second = Listener::new(attempt.listener(
+            |target: &mut ListenerTarget, _reason: ActivateReason, _cx| {
+                target.last_handler = 2;
+            },
+        ));
+        let first_site = first.site_id();
+        let second_site = second.site_id();
+        let prepared = app
+            .prepare_window_publication_with_handlers(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+                vec![first.bind_activate(), second.bind_activate()],
+            )
+            .unwrap();
+        let mut bindings = prepared.handler_bindings().to_vec();
+        bindings.reverse();
+        let first_element = GlobalElementId(1);
+        let second_element = GlobalElementId(2);
+        let mut handlers = std::collections::HashMap::new();
+
+        seal_handler_bindings(
+            &mut handlers,
+            vec![
+                UiHandlerAdvertisement {
+                    element: first_element,
+                    kind: UiHandlerKind::Activate,
+                    site: first_site,
+                },
+                UiHandlerAdvertisement {
+                    element: second_element,
+                    kind: UiHandlerKind::Activate,
+                    site: second_site,
+                },
+            ],
+            &bindings,
+        )
+        .unwrap();
+        drop(prepared.publish());
+
+        app.invoke_window_typed_handler::<ActivateReason, ()>(
+            handlers[&(first_element, UiHandlerKind::Activate)],
+            ACTIVATE_HANDLER_KIND,
+            ActivateReason::Pointer,
+        )
+        .unwrap();
+        assert_eq!(
+            entity.read(&app, |target| target.last_handler).unwrap(),
+            1,
+            "the first UI site must remain bound to the first listener even when runtime bindings are reordered",
+        );
+    }
+
+    #[test]
+    fn handler_sealing_rejects_incomplete_duplicate_and_wrong_kind_associations() {
+        const OTHER_KIND: WindowHandlerKindId =
+            WindowHandlerKindId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_00f1);
+        const OTHER_PROTOCOL: HandlerProtocolId =
+            HandlerProtocolId::from_u128(0xf4e7_0000_0000_0000_0000_0000_0000_00f2);
+
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0x3444_5002), "invalid handlers", None)
+            .unwrap();
+        let entity = app.new_entity(ListenerTarget::default()).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let first = Listener::new(
+            attempt.listener(|_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {}),
+        );
+        let second = Listener::new(
+            attempt.listener(|_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {}),
+        );
+        let wrong_kind =
+            attempt.listener(|_target: &mut ListenerTarget, _reason: ActivateReason, _cx| {});
+        let first_site = first.site_id();
+        let second_site = second.site_id();
+        let wrong_kind_site = wrong_kind.site_id();
+        let prepared = app
+            .prepare_window_publication_with_handlers(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+                vec![
+                    first.bind_activate(),
+                    second.bind_activate(),
+                    wrong_kind.bind(OTHER_KIND, HandlerCategory::Event, OTHER_PROTOCOL),
+                ],
+            )
+            .unwrap();
+        let binding_for = |site| {
+            prepared
+                .handler_bindings()
+                .iter()
+                .copied()
+                .find(|binding| binding.site_id() == site)
+                .unwrap()
+        };
+        let first_binding = binding_for(first_site);
+        let second_binding = binding_for(second_site);
+        let wrong_kind_binding = binding_for(wrong_kind_site);
+        let advertisement = |element, site| UiHandlerAdvertisement {
+            element: GlobalElementId(element),
+            kind: UiHandlerKind::Activate,
+            site,
+        };
+
+        let cases = [
+            (
+                "count mismatch",
+                vec![advertisement(1, first_site)],
+                vec![first_binding, second_binding],
+            ),
+            (
+                "duplicate binding site",
+                vec![advertisement(1, first_site), advertisement(2, second_site)],
+                vec![first_binding, first_binding],
+            ),
+            (
+                "missing advertisement site",
+                vec![
+                    advertisement(1, first_site),
+                    advertisement(2, wrong_kind_site),
+                ],
+                vec![first_binding, second_binding],
+            ),
+            (
+                "wrong binding kind",
+                vec![advertisement(1, wrong_kind_site)],
+                vec![wrong_kind_binding],
+            ),
+            (
+                "duplicate element binding",
+                vec![advertisement(1, first_site), advertisement(1, second_site)],
+                vec![first_binding, second_binding],
+            ),
+        ];
+
+        for (label, advertisements, bindings) in cases {
+            let mut handlers = std::collections::HashMap::new();
+            assert!(
+                matches!(
+                    seal_handler_bindings(&mut handlers, advertisements, &bindings),
+                    Err(crate::authoring::AuthoringError::HandlerBindingMismatch)
+                ),
+                "{label}",
+            );
+        }
     }
 }
