@@ -582,11 +582,11 @@ hook are deleted rather than allowing a partial product to masquerade as authori
 input. Ordinary UI currently uses explicit `FlatCompat`; U12/U18 own the complete Window-level
 producer and chunk-native performance closure.
 
-At this checkpoint the checker validates eight exact retained fields, binds ten retained owners to
-field-inventory digests, records six exact temporary field debts plus six incomplete-owner coverage
-debts, and rejects drift across seventeen removed production identifiers while scanning 6,841 Rust
-files. Normal mode accepts those twelve explicitly named migration debts;
-`--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk`
+At this checkpoint the checker validates seven exact retained fields, binds ten retained owners to
+field-inventory digests, records five exact temporary field debts plus six incomplete-owner coverage
+debts, and rejects drift across twenty-two removed production identifiers while scanning 6,841 Rust
+files. Normal mode accepts those eleven explicitly named migration debts;
+`--require-zero-debt` rejects all eleven. The sealed scene product and its nested `SceneChunk`
 graph are registered owners, but the latter still has an explicit recursive-coverage debt. This is
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
 
@@ -595,6 +595,12 @@ Element child vectors now die with the active frame path instead of crossing fra
 capacity. Retired diagnostics and parsers for that pool are not compatibility contracts. A future
 allocation optimization must be a classified epoch-local carrier whose lease reaches zero before
 patch authorization.
+
+The arbitrary element-state lag ring is also deleted. A typed migration value can move only from
+the immediately previous frame through normal access or explicit view-cache membership; otherwise
+the next frame boundary destroys it. This removes one cross-frame user-vtable/drop-glue carrier but
+does not bless the remaining `rendered_state` and `next_state` maps. Those maps remain exact U9 debt
+until Entity/View, Resource, or sealed kernel state owns every value.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime

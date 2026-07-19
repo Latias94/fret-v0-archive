@@ -486,9 +486,16 @@ intentional correctness-first allocation tradeoff: a future optimization must us
 epoch-bounded frame arena required by this ADR and prove carrier destruction before safe point. It
 must not recreate a Window-owned advanced-element container.
 
-`tools/check_code_retention_zones.py` now validates eight exact retained fields, ten retained owners,
-six exact temporary debts, six incomplete-owner coverage debts, and seventeen removed production
-identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the twelve remaining debts.
+Arbitrary element state no longer has a lag ring. State may move only from the immediately previous
+frame into the current frame, either through normal element access or an explicit view-cache
+membership product. A completely unrendered frame makes the value unreachable and the next frame
+boundary destroys it; a later element with the same key cannot resurrect it. The node/debug-identity
+reclamation setting is now named `node_gc_lag_frames` and has no state-lifetime authority. Current
+diagnostics and memory reports no longer expose the deleted lag implementation.
+
+`tools/check_code_retention_zones.py` now validates seven exact retained fields, ten retained owners,
+five exact temporary debts, six incomplete-owner coverage debts, and twenty-two removed production
+identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the eleven remaining debts.
 This justifies partial alignment only: retained `Widget`, `ElementHostWidget`, `CanvasPaintHooks`,
 the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
 and a complete Window-level render product remain open.
@@ -504,6 +511,14 @@ manifest behavior are replaced by five sealed-product and lifecycle gates:
 - `sealed_boundary_products_are_destroyed_with_removed_boundary`;
 - `sealed_boundary_products_reset_when_prepaint_key_changes`;
 - `virtual_list_prepaint_product_follows_production_key_and_node_lifecycle`.
+
+The later state-lifecycle replacement moves the mechanism baseline contract digest from
+`97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` to
+`72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` without lowering the
+995-test minimum or test count. It replaces the two tests that endorsed lag retention with
+`element_state_does_not_resurrect_after_one_unrendered_frame` and
+`unrendered_element_state_drops_at_the_next_frame_boundary`; the existing view-cache state test
+continues to prove explicit reuse.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 

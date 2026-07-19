@@ -186,7 +186,7 @@ Current examples (see the linked documents for status and migration notes):
 - Overlay + input arbitration v2: `docs/overlay-and-input-arbitration-v2-refactor-roadmap.md`
 - Layout engine refactor: `docs/layout-engine-refactor-roadmap.md`
 - Renderer refactor: `docs/renderer-refactor-roadmap.md`
-- Declarative-only migration tracker: `docs/declarative-only-migration.md`
+- vNext architecture refactor: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
 When one of these lands, expect:
 

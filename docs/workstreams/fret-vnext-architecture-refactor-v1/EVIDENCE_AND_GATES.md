@@ -1155,7 +1155,7 @@ rather than left as current architecture guidance. The legacy 79k-line
 this slice removes only its requirements for the two deleted filter implementation files and does
 not use that monolithic snapshot as U9 evidence. It should be deleted with the old generation in
 U23 after focused structural gates own its still-valid contracts. Complete retained-owner coverage,
-all six field-debt removals, all six coverage-debt removals, callback-to-HandlerId migration
+the remaining five field-debt removals, all six coverage-debt removals, callback-to-HandlerId migration
 outside this slice, a complete Window-frame product, frame-carrier census, scan elimination,
 ready-source indexing, and interaction snapshots remain U9 work.
 
@@ -1202,3 +1202,54 @@ Clippy then failed 58 `Result` sites because `WindowPublicationError` reached 12
 the detached candidate, keeps it only in preparation associations, and strips it before retained
 publication, while the pending handler retains and validates `RenderAttemptId` separately. This
 removes the size regression without weakening exact association or suppressing the lint.
+
+## U9 element-state lag retirement evidence (partial checkpoint 2026-07-19)
+
+U9 and ADR 0342 remain open. This slice deletes one known cross-frame code carrier rather than
+claiming that the remaining typed element-state maps are acceptable vNext ownership.
+
+### Outcome
+
+- `WindowElementState` has only current-candidate `next_state` and immediately previous
+  `rendered_state` maps. Normal access or explicit view-cache membership moves a value into the
+  current frame; absence for one complete frame drops it at the following frame boundary.
+- The lag ring, lag lookup/removal branches, two lag diagnostics, bootstrap projection, evidence
+  index keys, and memory-summary fields are deleted. Historical JSON remains readable because the
+  V1 structures accept unknown fields and both retired fields were optional/defaulted for old
+  readers.
+- The node/debug-identity reclamation setting is renamed to `node_gc_lag_frames`; it no longer
+  implies authority over arbitrary state. The one tooltip test that inflated state lag is corrected
+  to rely on the real consecutive frames it already renders.
+- The stale declarative-only migration plan is deleted because it taught three rejected target
+  surfaces: the frozen aggregate kit, a direct legacy render entrypoint, and retained behavior
+  objects. Prose references now point at ADRs 0334/0342 or are removed; both legacy ledgers retain
+  the deleted path as a zero-allowance tombstone so monotonic history remains checkable.
+- Two tests that endorsed the rejected lag behavior are replaced by target contracts for
+  no-resurrection and deterministic destruction. Existing view-cache coverage proves explicit
+  reuse still preserves state.
+- The retained-zone gate now reports 7 analyzed fields, 5 field debts, 6 coverage debts, and 22
+  removed identifiers. The mechanism baseline retains 997 tests and its 995-test minimum under the
+  ADR 0342 transition to digest
+  `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b`.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui element_runtime_default_preserves_the_node_gc_grace_period element_state_does_not_resurrect_after_one_unrendered_frame unrendered_element_state_drops_at_the_next_frame_boundary view_cache_skips_child_render_when_clean_and_preserves_element_state --no-fail-fast` | Pass: 4/4 | No implicit resurrection, deterministic next-boundary drop, explicit cache reuse, and identical `Default`/`new` node-GC policy |
+| `cargo nextest run -p fret-ui --all-features --lib --no-fail-fast --status-level fail` | Pass: 1,263/1,263 | Complete all-feature UI unit suite after separating node GC from state lifetime |
+| `cargo nextest run -p fret-ui-shadcn --lib tooltip_provider_skips_delay_after_recent_close tabs_without_force_mount_allows_inactive_panel_nodes_to_be_swept tabs_force_mount_keeps_inactive_panel_nodes_alive --no-fail-fast` | Pass: 3/3 | Tooltip state survives its real consecutive frames; force-mounted and detached tab nodes still follow node-only GC policy |
+| `cargo test -p fret-bootstrap --all-features --lib -- --test-threads=1` | Pass: 218/218 | New diagnostic snapshots omit the retired lag fields without breaking bootstrap serialization and predicates |
+| `cargo test -p fret-diag --all-features --lib -- --test-threads=1` | Pass: 907/907 | Evidence indexing, memory summaries, bundle readers, and CLI contracts remain coherent after retiring the two metrics |
+| `cargo clippy -p fret-ui -p fret-bootstrap -p fret-diag --all-targets --all-features -- -D warnings` and `cargo clippy -p fret-ui-shadcn --lib --all-features -- -D warnings` | Pass | Production/test targets and the affected recipe library introduce no warning allowance |
+| `python3 tools/check_code_retention_zones.py` | Pass: 10 owners, 7 exact fields, 5 field debts, 6 coverage debts, and 22 removed identifiers absent from 6,841 production Rust files | Exact ledger and deleted-surface resurrection gate |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 11 violations | U9 remains honestly open for 5 field debts and 6 owner-coverage debts |
+| `python3 tools/check_vnext_mechanism_baseline.py` and `python3 tools/check_vnext_mechanism_baseline.py --compare-ref HEAD` | Pass | The protected 997-test behavior inventory changes only through the recorded ADR 0342 digest transition |
+| `python3 tools/check_layering.py`, `python3 tools/check_vnext_topology.py`, and `python3 tools/check_surface_policy.py --compare-ref HEAD` | Pass: 103 package roles; 104 classified packages; surface policy green | Crate ownership is unchanged, app-only CI profiles remain explicit, and deleting the stale guide shrinks rather than rewrites the legacy baseline |
+
+Two residual risks remain explicit U9 debt rather than hidden compatibility work. Dropping the old
+`rendered_state` map can still unwind through a user-defined panicking destructor after frame
+preparation starts; the typed carrier is scheduled for deletion, so this checkpoint does not add a
+second temporary retention mechanism around it. Historical JSON remains readable through Serde's
+unknown-field and default-field behavior, but the two retired lag metrics are intentionally no
+longer queryable through the current memory-summary CLI.

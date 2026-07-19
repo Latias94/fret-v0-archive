@@ -9,9 +9,11 @@
 }
 -->
 
-vNext amendment note (2026-07-12): ADR 0334 preserves per-frame rebuilding and stable keys but
-moves persistent user state to Entity/Resource and requires an explicit Fragment for multiple
-roots. This vNext amendment is not implemented yet.
+vNext amendment status (2026-07-19): ADR 0334 preserves per-frame rebuilding and stable keys,
+moves persistent user state to Entity/Resource, and requires an explicit Fragment for multiple
+roots. Entity/View, RenderOnce/IntoElement, and explicit Fragment lowering are partially
+implemented. The implicit element-state lag described below has been deleted; the remaining typed
+element-state store is migration-only U9 debt.
 
 
 ## Upstream references (non-normative)
@@ -163,22 +165,25 @@ Diagnostics policy:
 - in debug builds, if a container renders a dynamic list without explicit keys and the child sequence changes
   between frames, emit an inspector-visible warning and include the offending `GlobalElementId` path.
 
-#### 3) State store lifetime: mark/sweep with a small lag
+#### 3) Element state has no implicit lag (amended by ADR 0334)
 
-Element state is stored by `(GlobalElementId, TypeId)`.
+The historical decision retained arbitrary `(GlobalElementId, TypeId)` state for two missed frames.
+That rule is superseded. Time and temporary absence are not ownership.
 
-Each rendered frame:
+During the remaining migration:
 
-- marks all `GlobalElementId`s that were actually visited during element execution,
-- after present, sweeps state entries that have not been seen for `gc_lag_frames = 2` frames.
+- `next_state` contains state touched by the current frame;
+- `rendered_state` contains state from the immediately preceding frame;
+- a state not touched either by normal rendering or an explicit view-cache reuse product during one
+  complete frame is destroyed at the next frame boundary;
+- there is no lag ring and a later element with the same key cannot resurrect the destroyed value.
 
-Rationale:
+Durable user state belongs to an owning Entity/View or scoped Resource. Built-in interaction state
+must migrate to sealed kernel-owned state kinds. The remaining typed element-state maps exist only
+until U9 completes those migrations.
 
-- avoids thrash for transient overlay rebuilds,
-- still bounds memory for large editors.
-
-Interaction state (focus/capture/hover) is not “lagged”: it is cleared immediately when its target element
-is not present in the current frame’s element tree.
+Focus, capture, hover, and other interaction products have their own explicit membership and
+retirement contracts; they do not inherit an element-state grace period.
 
 #### 4) Interop with the existing `UiTree`: evolve, do not fork
 
@@ -207,7 +212,10 @@ The bridge is **identity mapping**, not a React-style structural diff engine:
   - otherwise create a new `UiTree` node and record the mapping.
 - Each frame:
   - mark all visited `GlobalElementId`s,
-  - after present, sweep nodes that were not visited for `gc_lag_frames = 2` frames (align with state-store GC lag).
+  - after present, sweep nodes that were not visited for `node_gc_lag_frames = 2` frames.
+
+The node lag is a retained-tree/debug-identity reclamation policy. It does not extend the lifetime
+of user or kernel state.
 
 This yields:
 
@@ -217,14 +225,15 @@ This yields:
 
 ##### Where input state lives (TextInput example)
 
-For a `<TextInput>`-like element, split state deliberately:
+For a `<TextInput>`-like element, the vNext split is:
 
-- **Model state (app-owned)**: the text buffer content and domain policies (validation, undo, etc.).
-- **Element-local state (cross-frame element state store)**: selection range, caret position, scroll offsets,
-  IME composition range, “last click” timing, etc.
+- **Entity/View state**: text-buffer identity and user/domain policy such as validation and undo.
+- **Sealed kernel state**: selection, caret, scroll, IME composition, and click-sequence state needed
+  by the text-input mechanism.
+- **Resource state**: scoped shared services and environment, never per-widget identity.
 
-The element-local state is stored under `(GlobalElementId, TypeId)` and is what keeps cursor/selection stable
-across frames even though element objects are dropped after paint.
+Stable element keys bind current frame products to the correct kernel state, but they do not create a
+general-purpose `Any` state owner. The legacy typed store remains only as a migration bridge.
 
 ##### “Delete second item, third becomes second”: explicit keys
 

@@ -191,7 +191,7 @@ mod canvas;
 mod combobox_active_descendant_interaction_harness;
 mod command_hooks;
 mod core;
-mod element_state_gc;
+mod element_state_lifecycle;
 mod environment_queries;
 mod environment_view_cache_harness;
 mod focus_scope_interaction_harness;

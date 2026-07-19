@@ -498,6 +498,10 @@ The contract is `Partially aligned`. Current evidence is:
   parent-child namespace, Entity-backed View lowering, capability-scoped render contexts, explicit
   Fragment roots, frame-local typed carriers, safe typed source declaration, and the namespaced
   unsafe target-adapter protocol);
+- `crates/fret-ui/src/elements/runtime.rs` and
+  `crates/fret-ui/src/declarative/tests/element_state_lifecycle.rs` (deletion of implicit lag-frame
+  resurrection, deterministic destruction after one completely unrendered frame, and explicit
+  view-cache touch as the only temporary reuse path while typed element state is migrated);
 - `crates/fret-runtime/src/window_publication.rs`,
   `crates/fret-runtime/src/window_publication/{handler_binding,integration,store}.rs`,
   `crates/fret-runtime/src/window_publication/subscription_binding/`, and

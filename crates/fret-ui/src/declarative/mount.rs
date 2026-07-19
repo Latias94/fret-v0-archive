@@ -507,8 +507,8 @@ where
     let root_node =
         app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, app| {
             runtime.prepare_window_for_frame(window, frame_id);
-            let lag = runtime.gc_lag_frames();
-            let cutoff = frame_id.0.saturating_sub(lag);
+            let node_gc_lag_frames = runtime.node_gc_lag_frames();
+            let cutoff = frame_id.0.saturating_sub(node_gc_lag_frames);
 
             let window_state = runtime.for_window_mut(window);
             let root_id = crate::elements::global_root(window, root_name);
@@ -1042,8 +1042,8 @@ where
     let root_node =
         app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, app| {
             runtime.prepare_window_for_frame(window, frame_id);
-            let lag = runtime.gc_lag_frames();
-            let cutoff = frame_id.0.saturating_sub(lag);
+            let node_gc_lag_frames = runtime.node_gc_lag_frames();
+            let cutoff = frame_id.0.saturating_sub(node_gc_lag_frames);
 
             let window_state = runtime.for_window_mut(window);
             let root_id = crate::elements::global_root(window, root_name);

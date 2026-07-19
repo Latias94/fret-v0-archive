@@ -1285,8 +1285,6 @@ impl ElementDiagnosticsSnapshotV1 {
                 .collect(),
             rendered_state_entries: snapshot.rendered_state_entries,
             next_state_entries: snapshot.next_state_entries,
-            lag_state_frames: snapshot.lag_state_frames,
-            lag_state_entries_total: snapshot.lag_state_entries_total,
             state_entries_total: snapshot.state_entries_total,
             nodes_count: snapshot.nodes_count,
             bounds_entries_total: snapshot.bounds_entries_total,

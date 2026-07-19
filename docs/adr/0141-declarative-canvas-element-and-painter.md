@@ -58,7 +58,7 @@ release these deterministically via `UiServices` (see `docs/adr/0004-resource-ha
 
 If we add a naive declarative canvas that emits `SceneOp::{Text,Path,SvgImage}` directly, component
 authors will be forced to implement their own caches and resource teardown logic. This is not
-compatible with a declarative-only authoring direction (`docs/declarative-only-migration.md`).
+compatible with the frame-local, code-free retention contract in ADR 0342.
 
 ## Goals
 
@@ -170,8 +170,8 @@ Complex canvases should be implemented as declarative compositions:
 - overlays via overlay roots and anchored placement.
 
 Retained widgets may remain as transitional glue where necessary, but new shared retained widget
-surfaces should not be introduced as public ecosystem authoring primitives (consistent with
-`docs/declarative-only-migration.md`).
+surfaces should not be introduced as public ecosystem authoring primitives (consistent with the
+public authoring contract in ADR 0334 and the Canvas lifecycle in ADR 0342).
 
 ### 6) Paint callback registration uses element-local state (not props)
 

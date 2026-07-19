@@ -576,8 +576,6 @@ fn bundle_stats_summary_from_path(path: &Path) -> Option<serde_json::Value> {
         "ui_element_runtime_retained_keep_alive_roots_len": er_u64("retained_keep_alive_roots_len"),
         "ui_element_runtime_rendered_state_entries": er_u64("rendered_state_entries"),
         "ui_element_runtime_next_state_entries": er_u64("next_state_entries"),
-        "ui_element_runtime_lag_state_frames": er_u64("lag_state_frames"),
-        "ui_element_runtime_lag_state_entries_total": er_u64("lag_state_entries_total"),
         "ui_element_runtime_state_entries_total": er_u64("state_entries_total"),
         "ui_element_runtime_nodes_count": er_u64("nodes_count"),
         "ui_element_runtime_bounds_entries_total": er_u64("bounds_entries_total"),

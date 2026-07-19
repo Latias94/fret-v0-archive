@@ -3223,13 +3223,6 @@ mod tests {
         let mut ui: UiTree = UiTree::new();
         ui.set_window(window);
 
-        // This test "fast-forwards" by jumping `Application::frame_id` without rendering intermediate
-        // frames. Keep element state alive across that jump so we can validate provider delay
-        // semantics rather than `ElementRuntime` GC behavior.
-        app.with_global_mut(fret_ui::elements::ElementRuntime::new, |rt, _app| {
-            rt.set_gc_lag_frames(128);
-        });
-
         let content_1_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =
             Rc::new(Cell::new(None));
         let content_2_id: Rc<Cell<Option<fret_ui::elements::GlobalElementId>>> =

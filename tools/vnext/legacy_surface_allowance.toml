@@ -77945,19 +77945,14 @@ root = "docs"
 path = "docs/declarative-only-migration.md"
 rule = "compat.fret-ui-kit"
 baseline = 4
-allowance = 4
+allowance = 0
 baseline_fingerprints = [
   "41eabeef889465ad663e1661858be3dc74265b2dc016a94cd0e5f3a308f3a1e2",
   "709f3c19437e9108cc1443dfbc22798739150e41d621bd44bb1c89e618522970",
   "72ed5d971000a8f465449eefd420c4458272b62b55c97eb31180a11716a23dfe",
   "a41e6439f5a8058ddf8f5e24d4a2e8927c4ead247e85411e80c36fc2b9dd3104",
 ]
-allowance_fingerprints = [
-  "41eabeef889465ad663e1661858be3dc74265b2dc016a94cd0e5f3a308f3a1e2",
-  "709f3c19437e9108cc1443dfbc22798739150e41d621bd44bb1c89e618522970",
-  "72ed5d971000a8f465449eefd420c4458272b62b55c97eb31180a11716a23dfe",
-  "a41e6439f5a8058ddf8f5e24d4a2e8927c4ead247e85411e80c36fc2b9dd3104",
-]
+allowance_fingerprints = []
 
 [[allowances]]
 root = "docs"

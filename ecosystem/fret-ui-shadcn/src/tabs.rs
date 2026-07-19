@@ -5455,13 +5455,14 @@ mod tests {
         let alpha_content_id = alpha_content_id.get().expect("alpha content id");
         assert!(node_for_element(&mut app, window, alpha_content_id).is_some());
 
-        let lag = app.with_global_mut(ElementRuntime::new, |rt, _app| rt.gc_lag_frames());
+        let node_gc_lag_frames =
+            app.with_global_mut(ElementRuntime::new, |rt, _app| rt.node_gc_lag_frames());
 
         let _ = app
             .models_mut()
             .update(&model, |v| *v = Some(Arc::from("beta")));
 
-        for _ in 0..=lag {
+        for _ in 0..=node_gc_lag_frames {
             bump_frame(&mut app);
             render_force_mount_frame(
                 &mut ui,
@@ -5509,13 +5510,14 @@ mod tests {
         let alpha_content_id = alpha_content_id.get().expect("alpha content id");
         assert!(node_for_element(&mut app, window, alpha_content_id).is_some());
 
-        let lag = app.with_global_mut(ElementRuntime::new, |rt, _app| rt.gc_lag_frames());
+        let node_gc_lag_frames =
+            app.with_global_mut(ElementRuntime::new, |rt, _app| rt.node_gc_lag_frames());
 
         let _ = app
             .models_mut()
             .update(&model, |v| *v = Some(Arc::from("beta")));
 
-        for _ in 0..=(lag + 2) {
+        for _ in 0..=(node_gc_lag_frames + 2) {
             bump_frame(&mut app);
             render_force_mount_frame(
                 &mut ui,

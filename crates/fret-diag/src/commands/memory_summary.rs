@@ -41,8 +41,6 @@ struct MemorySampleRow {
     ui_element_runtime_retained_keep_alive_roots_len: Option<u64>,
     ui_element_runtime_rendered_state_entries: Option<u64>,
     ui_element_runtime_next_state_entries: Option<u64>,
-    ui_element_runtime_lag_state_frames: Option<u64>,
-    ui_element_runtime_lag_state_entries_total: Option<u64>,
     ui_element_runtime_state_entries_total: Option<u64>,
     ui_element_runtime_nodes_count: Option<u64>,
     ui_element_runtime_bounds_entries_total: Option<u64>,
@@ -717,11 +715,6 @@ fn read_sample_row(
             bundle,
             "ui_element_runtime_next_state_entries",
         ),
-        ui_element_runtime_lag_state_frames: get_u64(bundle, "ui_element_runtime_lag_state_frames"),
-        ui_element_runtime_lag_state_entries_total: get_u64(
-            bundle,
-            "ui_element_runtime_lag_state_entries_total",
-        ),
         ui_element_runtime_state_entries_total: get_u64(
             bundle,
             "ui_element_runtime_state_entries_total",
@@ -1002,8 +995,6 @@ fn build_report(
         "ui_element_runtime_retained_keep_alive_roots_len": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_retained_keep_alive_roots_len).collect()),
         "ui_element_runtime_rendered_state_entries": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_rendered_state_entries).collect()),
         "ui_element_runtime_next_state_entries": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_next_state_entries).collect()),
-        "ui_element_runtime_lag_state_frames": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_lag_state_frames).collect()),
-        "ui_element_runtime_lag_state_entries_total": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_lag_state_entries_total).collect()),
         "ui_element_runtime_state_entries_total": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_state_entries_total).collect()),
         "ui_element_runtime_nodes_count": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_nodes_count).collect()),
         "ui_element_runtime_bounds_entries_total": stats_u64(rows.iter().filter_map(|r| r.ui_element_runtime_bounds_entries_total).collect()),
@@ -1491,8 +1482,6 @@ fn row_to_json(r: &MemorySampleRow) -> serde_json::Value {
         "ui_element_runtime_retained_keep_alive_roots_len": r.ui_element_runtime_retained_keep_alive_roots_len,
         "ui_element_runtime_rendered_state_entries": r.ui_element_runtime_rendered_state_entries,
         "ui_element_runtime_next_state_entries": r.ui_element_runtime_next_state_entries,
-        "ui_element_runtime_lag_state_frames": r.ui_element_runtime_lag_state_frames,
-        "ui_element_runtime_lag_state_entries_total": r.ui_element_runtime_lag_state_entries_total,
         "ui_element_runtime_state_entries_total": r.ui_element_runtime_state_entries_total,
         "ui_element_runtime_nodes_count": r.ui_element_runtime_nodes_count,
         "ui_element_runtime_bounds_entries_total": r.ui_element_runtime_bounds_entries_total,
@@ -1652,10 +1641,6 @@ fn opt_u64_for_key(row: &MemorySampleRow, key: &str) -> Option<u64> {
             row.ui_element_runtime_rendered_state_entries
         }
         "ui_element_runtime_next_state_entries" => row.ui_element_runtime_next_state_entries,
-        "ui_element_runtime_lag_state_frames" => row.ui_element_runtime_lag_state_frames,
-        "ui_element_runtime_lag_state_entries_total" => {
-            row.ui_element_runtime_lag_state_entries_total
-        }
         "ui_element_runtime_state_entries_total" => row.ui_element_runtime_state_entries_total,
         "ui_element_runtime_nodes_count" => row.ui_element_runtime_nodes_count,
         "ui_element_runtime_bounds_entries_total" => row.ui_element_runtime_bounds_entries_total,
@@ -1833,8 +1818,6 @@ fn valid_u64_keys() -> &'static [&'static str] {
         "ui_element_runtime_retained_keep_alive_roots_len",
         "ui_element_runtime_rendered_state_entries",
         "ui_element_runtime_next_state_entries",
-        "ui_element_runtime_lag_state_frames",
-        "ui_element_runtime_lag_state_entries_total",
         "ui_element_runtime_state_entries_total",
         "ui_element_runtime_nodes_count",
         "ui_element_runtime_bounds_entries_total",

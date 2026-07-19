@@ -9,9 +9,10 @@
 }
 -->
 
-vNext amendment note (2026-07-12): ADR 0334 preserves element keys for paths, slots, diagnostics,
-and frame staging but forbids treating them as durable dynamic value identity. This vNext amendment
-is not implemented yet.
+vNext amendment status (2026-07-19): ADR 0334 preserves element keys for paths, slots, diagnostics,
+and frame staging but forbids treating them as durable dynamic value identity. The implicit lag ring
+has been deleted. Typed element-state maps remain migration-only U9 debt until View/Resource and
+sealed kernel state own every surviving value.
 
 
 ## Upstream references (non-normative)
@@ -48,7 +49,7 @@ We want to close the debuggability gap while preserving Fret's lightweight runti
 
 `GlobalElementId(u64)` remains the stable key for:
 
-- element-local state (`(GlobalElementId, TypeId)`),
+- migration-only element-local state (`(GlobalElementId, TypeId)`),
 - routing targets (focus, actions, timers),
 - declarative bridge mapping (`GlobalElementId -> NodeId`).
 
@@ -77,26 +78,28 @@ In debug builds (and/or diagnostics feature):
 - keyed list rendering must detect duplicate keys at a single callsite and emit a warning with
   source location.
 
-### 4) Frame-stage element state (GPUI-style staging with lag)
+### 4) Frame-stage migration state without implicit resurrection (amended by ADR 0334)
 
 Replace `last_seen_frame` mark/sweep with frame-staged state buffers:
 
 - `next_state`: states touched during the current frame execution,
-- `rendered_state`: states from the most recent completed frame,
-- `lag_states`: a small ring (size `gc_lag_frames`) to preserve transient overlay/tree churn.
+- `rendered_state`: states from the immediately preceding frame.
 
-State access moves a state from `{next,rendered,lag}` into `next_state`.
-This preserves the existing `gc_lag_frames` behavior while aligning with GPUI’s staged mental model.
+State access moves a state from `rendered_state` into `next_state`. Explicit view-cache reuse touches
+its recorded state keys. If neither normal rendering nor an explicit cache product touches a state
+for one complete frame, the following frame boundary destroys it. No time-based ring may make a
+later element with the same key recover the value.
 
-This staging is required groundwork for cached subtree execution, where a subtree may be skipped
-but still must preserve (or "inherit") state and dependency sets.
+This two-buffer staging is a migration mechanism, not the vNext durable-state model. Persistent user
+state belongs to Entity/View or Resource; built-in cross-frame interaction state must be a sealed
+kernel-owned state kind. Cached subtree execution preserves only explicitly recorded products.
 
 ## Consequences
 
 - Runtime identity stays fast and portable.
 - Debuggability improves without inflating `GlobalElementId`.
 - Keying mistakes become actionable (source locations; duplicate key detection).
-- Element state storage becomes compatible with future cached subtree semantics.
+- Cached subtree state preservation is explicit rather than inferred from elapsed frames.
 
 ## References
 

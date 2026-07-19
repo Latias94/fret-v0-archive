@@ -56,10 +56,6 @@ pub struct ElementDiagnosticsSnapshotV1 {
     #[serde(default)]
     pub next_state_entries: u64,
     #[serde(default)]
-    pub lag_state_frames: u64,
-    #[serde(default)]
-    pub lag_state_entries_total: u64,
-    #[serde(default)]
     pub state_entries_total: u64,
     #[serde(default)]
     pub nodes_count: u64,

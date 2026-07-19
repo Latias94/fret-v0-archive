@@ -77,8 +77,6 @@ pub struct WindowElementDiagnosticsSnapshot {
     pub view_cache_reuse_root_element_samples: Vec<ViewCacheReuseRootElementsSample>,
     pub rendered_state_entries: u64,
     pub next_state_entries: u64,
-    pub lag_state_frames: u64,
-    pub lag_state_entries_total: u64,
     pub state_entries_total: u64,
     pub nodes_count: u64,
     pub bounds_entries_total: u64,
@@ -556,26 +554,37 @@ impl ViewCacheBuildBoundaryStore {
     }
 }
 
-#[derive(Default)]
 pub struct ElementRuntime {
     windows: HashMap<AppWindowId, WindowElementState>,
-    gc_lag_frames: u64,
+    node_gc_lag_frames: u64,
+}
+
+impl Default for ElementRuntime {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl ElementRuntime {
     pub fn new() -> Self {
         Self {
             windows: HashMap::new(),
-            gc_lag_frames: 2,
+            node_gc_lag_frames: 2,
         }
     }
 
-    pub fn gc_lag_frames(&self) -> u64 {
-        self.gc_lag_frames
+    /// Returns the grace period used to prune node and debug-identity bookkeeping.
+    ///
+    /// This setting does not extend the lifetime of element state.
+    pub fn node_gc_lag_frames(&self) -> u64 {
+        self.node_gc_lag_frames
     }
 
-    pub fn set_gc_lag_frames(&mut self, frames: u64) {
-        self.gc_lag_frames = frames;
+    /// Sets the grace period used to prune node and debug-identity bookkeeping.
+    ///
+    /// This setting does not extend the lifetime of element state.
+    pub fn set_node_gc_lag_frames(&mut self, frames: u64) {
+        self.node_gc_lag_frames = frames;
     }
 
     pub fn set_window_prefers_reduced_motion(
@@ -638,8 +647,9 @@ impl ElementRuntime {
     }
 
     pub fn prepare_window_for_frame(&mut self, window: AppWindowId, frame_id: FrameId) {
-        let lag = self.gc_lag_frames;
-        self.for_window_mut(window).prepare_for_frame(frame_id, lag);
+        let node_gc_lag_frames = self.node_gc_lag_frames;
+        self.for_window_mut(window)
+            .prepare_for_frame(frame_id, node_gc_lag_frames);
     }
 
     #[cfg(feature = "diagnostics")]
@@ -737,8 +747,7 @@ impl ElementRuntime {
         let boxed = state
             .next_state
             .get(&key)
-            .or_else(|| state.rendered_state.get(&key))
-            .or_else(|| state.lag_state.iter().rev().find_map(|m| m.get(&key)))?;
+            .or_else(|| state.rendered_state.get(&key))?;
 
         let state = boxed.downcast_ref::<crate::element::SelectableTextState>()?;
         Some(state.interactive_span_bounds.clone())
@@ -782,7 +791,6 @@ impl WindowCommandActionAvailabilityDemand {
 pub struct WindowElementState {
     pub(super) rendered_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
     pub(super) next_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
-    pub(super) lag_state: Vec<HashMap<(GlobalElementId, TypeId), Box<dyn Any>>>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
     raf_notify_roots: HashSet<GlobalElementId>,
     #[cfg(feature = "diagnostics")]
@@ -1010,13 +1018,13 @@ impl WindowElementState {
         self.strict_ownership = strict;
     }
 
-    fn prepare_for_frame(&mut self, frame_id: FrameId, lag_frames: u64) {
+    fn prepare_for_frame(&mut self, frame_id: FrameId, _node_gc_lag_frames: u64) {
         if self.prepared_frame == frame_id {
             return;
         }
         self.prepared_frame = frame_id;
 
-        self.advance_element_state_buffers(lag_frames);
+        self.advance_element_state_buffers();
 
         let cutoff = frame_id.0.saturating_sub(1);
         self.transient_events
@@ -1094,7 +1102,7 @@ impl WindowElementState {
 
         #[cfg(feature = "diagnostics")]
         {
-            let cutoff = frame_id.0.saturating_sub(lag_frames);
+            let cutoff = frame_id.0.saturating_sub(_node_gc_lag_frames);
             self.debug_identity
                 .entries
                 .retain(|_, v| v.last_seen_frame.0 >= cutoff);
@@ -1179,19 +1187,7 @@ impl WindowElementState {
         self.transient_events.remove(&(element, key)).is_some()
     }
 
-    fn advance_element_state_buffers(&mut self, lag_frames: u64) {
-        if lag_frames == 0 {
-            self.lag_state.clear();
-        } else {
-            self.lag_state
-                .push(std::mem::take(&mut self.rendered_state));
-            let max = lag_frames as usize;
-            if self.lag_state.len() > max {
-                let drain = self.lag_state.len() - max;
-                self.lag_state.drain(0..drain);
-            }
-        }
-
+    fn advance_element_state_buffers(&mut self) {
         self.rendered_state = std::mem::take(&mut self.next_state);
         self.next_state.clear();
     }
@@ -1202,11 +1198,6 @@ impl WindowElementState {
         }
         if let Some(v) = self.rendered_state.get(key) {
             return Some(&**v);
-        }
-        for map in self.lag_state.iter().rev() {
-            if let Some(v) = map.get(key) {
-                return Some(&**v);
-            }
         }
         None
     }
@@ -1324,11 +1315,6 @@ impl WindowElementState {
         }
         if let Some(v) = self.rendered_state.remove(key) {
             return Some(v);
-        }
-        for map in self.lag_state.iter_mut().rev() {
-            if let Some(v) = map.remove(key) {
-                return Some(v);
-            }
         }
         None
     }
@@ -2700,14 +2686,7 @@ impl WindowElementState {
 
         let rendered_state_entries = self.rendered_state.len() as u64;
         let next_state_entries = self.next_state.len() as u64;
-        let lag_state_frames = self.lag_state.len() as u64;
-        let lag_state_entries_total = self
-            .lag_state
-            .iter()
-            .fold(0u64, |acc, state| acc.saturating_add(state.len() as u64));
-        let state_entries_total = rendered_state_entries
-            .saturating_add(next_state_entries)
-            .saturating_add(lag_state_entries_total);
+        let state_entries_total = rendered_state_entries.saturating_add(next_state_entries);
         let nodes_count = self.nodes.len() as u64;
         let bounds_entries_total = (self.root_bounds.len() as u64)
             .saturating_add(self.prev_bounds.len() as u64)
@@ -2807,8 +2786,6 @@ impl WindowElementState {
             view_cache_reuse_root_element_samples,
             rendered_state_entries,
             next_state_entries,
-            lag_state_frames,
-            lag_state_entries_total,
             state_entries_total,
             nodes_count,
             bounds_entries_total,
@@ -2985,8 +2962,8 @@ impl WindowElementState {
         //
         // During cache-hit frames we may only "touch" a subset of elements for GC bookkeeping.
         // If we only bump the leaf entry, ancestor identity segments can be pruned (based on
-        // `gc_lag_frames`), causing `debug_path_for_element()` to fail even though the element is
-        // still alive in the UI tree.
+        // `node_gc_lag_frames`), causing `debug_path_for_element()` to fail even though the
+        // element is still alive in the UI tree.
         //
         // Touch the full ancestor chain, but stop early if we've already touched this chain on
         // the current frame.
@@ -3112,6 +3089,17 @@ mod tests {
     use super::*;
     use fret_core::{Point, Px, Size};
     use slotmap::KeyData;
+
+    #[test]
+    fn element_runtime_default_preserves_the_node_gc_grace_period() {
+        let runtime = ElementRuntime::default();
+
+        assert_eq!(runtime.node_gc_lag_frames(), 2);
+        assert_eq!(
+            runtime.node_gc_lag_frames(),
+            ElementRuntime::new().node_gc_lag_frames()
+        );
+    }
 
     #[test]
     fn primary_pointer_type_defaults_to_unknown_until_observed() {

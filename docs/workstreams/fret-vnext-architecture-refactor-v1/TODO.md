@@ -123,13 +123,23 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   implementation-only growth tests are deleted. Historical captures remain historical evidence;
   current code cannot recreate the cross-frame carrier. Any future allocation optimization must
   use an epoch-bounded frame arena rather than Window state.
-- The exact retention gate now binds ten retained owners, analyzes eight exact retained fields,
-  reports six exact field debts plus six owner-coverage debts, and prevents resurrection of
-  seventeen removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode
-  rejects all twelve remaining debts. The mechanism baseline still protects 997 tests above its
-  unchanged 995-test minimum and retains contract digest
-  `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea` because the two deleted
-  implementation tests were outside the protected mechanism domains.
+- Element state no longer survives temporary absence through a time-based lag ring. Normal access
+  and explicit view-cache membership may move state from the immediately previous frame; otherwise
+  it drops at the next frame boundary and cannot resurrect by key. Node/debug-identity reclamation
+  remains a separate `node_gc_lag_frames` policy, and current diagnostics no longer publish lag
+  metrics.
+- The obsolete declarative-only migration plan is deleted rather than amended: it taught
+  the frozen aggregate kit, a direct legacy render entrypoint, and retained behavior objects as
+  target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
+  point at the normative vNext contracts or are removed, and both legacy ledgers retain
+  zero-allowance tombstones so the reduction remains auditable.
+- The exact retention gate now binds ten retained owners, analyzes seven exact retained fields,
+  reports five exact field debts plus six owner-coverage debts, and prevents resurrection of
+  twenty-two removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode
+  rejects all eleven remaining debts. The mechanism baseline still protects 997 tests above its
+  unchanged 995-test minimum and now has contract digest
+  `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b`; two tests that endorsed
+  lag retention were replaced one-for-one by no-resurrection and deterministic-drop contracts.
 - U9 remains open. `SceneChunk` and `VirtualListPrepaintWindowOutput` are explicitly partial owner
   graphs until the six coverage debts are eliminated. The boundary-local scene product is not a
   complete Window frame manifest, so ordinary UI intentionally remains on FlatCompat; U12/U18 own

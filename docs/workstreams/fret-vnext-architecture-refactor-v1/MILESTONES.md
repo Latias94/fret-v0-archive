@@ -141,12 +141,21 @@ authoring tree can no longer be retained merely to reuse allocation capacity. Hi
 captures remain evidence for the allocation tradeoff; a replacement optimization must be an
 epoch-bounded frame carrier with a safe-point proof.
 
-The retention gate binds ten retained owners, analyzes eight exact retained fields, scans 6,841
-Rust files, and rejects resurrection of seventeen removed identifiers. Six exact field debts plus
-six owner-coverage debts remain, so zero-debt mode intentionally rejects twelve findings. The
-mechanism baseline still protects 997 tests above its unchanged 995-test minimum and retains
-contract digest `97d090438df584ec1dbb960c3b5e651ca4857e046cd730e6da79b7b0c9566aea`;
-the deleted implementation-only tests were outside the protected mechanism domains.
+The arbitrary element-state lag ring and its diagnostic/reporting surface are deleted. State that
+is absent for one complete frame drops at the next boundary unless an explicit view-cache product
+touches it; node/debug identity uses the separately named `node_gc_lag_frames` policy.
+
+The obsolete declarative-only migration plan is also deleted. It still taught the frozen
+aggregate kit, a direct legacy render entrypoint, and retained behavior objects as target
+architecture even though ADRs 0338 and 0342 assign different final owners. Normative references now
+point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
+removed file.
+
+The retention gate binds ten retained owners, analyzes seven exact retained fields, scans 6,841
+Rust files, and rejects resurrection of twenty-two removed identifiers. Five exact field debts plus
+six owner-coverage debts remain, so zero-debt mode intentionally rejects eleven findings. The
+mechanism baseline still protects 997 tests above its unchanged 995-test minimum and now has
+contract digest `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b`.
 
 This does not complete U9 or M2. The boundary scene product is local replay/diagnostic state, not a
 complete Window frame manifest; ordinary UI therefore remains explicitly on FlatCompat until

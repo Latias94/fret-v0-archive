@@ -20,6 +20,11 @@ identifiers = [
     "scratch_element_children_vec_pool",
     "take_scratch_element_children_vec",
     "restore_scratch_element_children_vec",
+    "lag_state",
+    "lag_state_frames",
+    "lag_state_entries_total",
+    "gc_lag_frames",
+    "set_gc_lag_frames",
 ]
 
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
@@ -50,11 +55,10 @@ temporary_coverage_debt = "U9 must recursively classify every remaining retained
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "57c240e2220167f3aecabe6ec3bdd6b60311bc9ae8e0bb5e762e6a328ed26668"
+field_inventory_sha256 = "7c90dd06c0f616ec3b4a99c2157ef46ba8135a26aca085e1ed18f645660a9942"
 fully_analyzed_fields = [
     "rendered_state",
     "next_state",
-    "lag_state",
     "observed_globals_rendered",
     "observed_globals_next",
 ]
@@ -131,14 +135,6 @@ field = "next_state"
 type_signature = "HashMap < ( GlobalElementId , TypeId ) , Box < dyn Any > >"
 hazards = ["trait-object", "type-id", "typed-any"]
 reason = "U9 must prevent candidate frame state from becoming a cross-frame typed carrier"
-
-[[temporary_debt]]
-path = "crates/fret-ui/src/elements/runtime.rs"
-item = "WindowElementState"
-field = "lag_state"
-type_signature = "Vec < HashMap < ( GlobalElementId , TypeId ) , Box < dyn Any > > >"
-hazards = ["trait-object", "type-id", "typed-any"]
-reason = "U9 must delete lag-frame retention of arbitrary typed values and their drop glue"
 
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"

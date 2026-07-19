@@ -176,4 +176,3 @@ mechanism members in `crates/fret-ui/src/action.rs` and `crates/fret-ui/src/elem
 - Overlay policy architecture: `docs/adr/0067-overlay-policy-architecture-dismissal-focus-portal.md`
 - Outside press observer contract: `docs/adr/0069-outside-press-and-dismissable-non-modal-overlays.md`
 - Focus traversal/focus scopes: `docs/adr/0068-focus-traversal-and-focus-scopes.md`
-- Migration guide (related): `docs/declarative-only-migration.md`

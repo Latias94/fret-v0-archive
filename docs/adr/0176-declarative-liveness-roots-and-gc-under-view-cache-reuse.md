@@ -15,10 +15,17 @@ vNext amendment note (2026-07-12): ADR 0336 preserves liveness/GC outcomes but r
 retained roots and authoritative scan-free identity/membership indexes. This vNext amendment is not
 implemented yet.
 
+Partial implementation note (2026-07-19): arbitrary element state no longer inherits the node GC
+grace period. State survives a frame boundary only when normal access or explicit view-cache
+membership carries it forward. `node_gc_lag_frames` applies only to retained node and debug-identity
+bookkeeping while ADR 0336's explicit ownership model is incomplete.
+
 ## Context
 
 Fret's declarative element tree is rebuilt per-frame, while the `UiTree` is retained (ADR 0005, ADR 0028).
-Element-local state is keyed by stable identity (`(GlobalElementId, TypeId)`) and is retained across frames with a small lag window (ADR 0028, ADR 0212).
+Element-local state is keyed by stable identity (`(GlobalElementId, TypeId)`). It historically used
+the same small lag window as node bookkeeping; the current partial vNext implementation retains it
+only through normal access or explicit view-cache membership (ADR 0028, ADR 0212, ADR 0342).
 
 The ViewCache experiment allows clean cache roots to skip re-running the declarative child render closure while reusing the mounted subtree (ADR 0213) and reusing prepaint/paint ranges (ADR 0055, ADR 0167).
 
@@ -53,8 +60,9 @@ This ADR locks the contract needed to:
 - **ViewCache root**: an element/node that defines a reuse boundary and a cache key boundary (ADR 0213).
 - **Cache hit**: reusing a ViewCache root without re-running its declarative child render closure.
 - **Structural detach**: an explicit parent/child relationship removal (e.g. `set_children` dropping a
-  child, removing a layer root). Detach is the only semantic event that should make a subtree eligible
-  for collection (modulo lag).
+  child, removing a layer root). Detach is the only semantic event that should make a retained node
+  subtree eligible for collection; node/debug bookkeeping may additionally observe its node-only
+  grace period.
 - **Island root**: a subtree root that is unreachable from *all* liveness roots at sweep time.
 - **Subtree membership list**: the per-reuse-root element list used to deterministically "touch" a
   retained subtree on cache-hit frames.
@@ -132,7 +140,8 @@ In practice, the most common way for this to happen in a cache-hit system is **i
 - a cache root swaps or re-parents its child subtree (e.g. a content slot changes pages),
 - but the runtime fails to record a complete "subtree element list" for the new retained subtree,
 - so cache-hit frames do not "touch" some still-live elements (their `last_seen_frame` is not refreshed),
-- and once the lag window expires, the GC is allowed to sweep an otherwise interactive subtree.
+- and once the node-only grace period expires, node GC is allowed to sweep an otherwise interactive
+  subtree.
 
 The best-practice implication (seen in Flutter/React/Compose/GPUI) is that optimizations must not create implicit structural detaches, and root membership must be explicit and diagnosable.
 
@@ -194,7 +203,10 @@ This ADR is intentionally aligned with patterns proven in production UI framewor
   - `RenderSliverMultiBoxAdaptor` maintains a `_keepAliveBucket` holding offscreen children, and explicitly wires them into lifecycle hooks (`adoptChild`, `attach/detach`, `visitChildren`) so they remain live even when not in the active child list. (`repo-ref/flutter/packages/flutter/lib/src/rendering/sliver_multi_box_adaptor.dart`)
   - Semantics visitation is intentionally different for kept-alive children (`visitChildrenForSemantics` excludes the bucket), making visibility/semantics a policy decision rather than an accidental lifetime artifact.
 
-Fret’s “liveness roots + reachability sweep + lag” model is the equivalent of GPUI’s accessed-set retention combined with Flutter’s keep-alive bucket ownership, adapted for a hybrid (declarative rebuild + retained UiTree) architecture.
+Fret's current “liveness roots + reachability sweep + node-only grace period” model combines GPUI's
+accessed-set retention with Flutter's keep-alive bucket ownership for a hybrid declarative/retained
+architecture. The grace period is not an element-state owner and must disappear when ADR 0336's
+explicit ownership indexes make it unnecessary.
 
 ## Decision
 
@@ -234,12 +246,12 @@ Rationale:
 - Multi-root systems (overlays/portals) require strong separation between "where it is painted" (layer root) and "who owns its identity/state" (element runtime root).
 - Overwriting ownership during cross-root walks can reclassify nodes for GC and cause unrelated roots to sweep live subtrees (the "island" failure mode).
 
-### 4) GC must be reachability based (with a lag window), using a union of authoritative edge sources
+### 4) Retained-node GC must be reachability based, using a union of authoritative edge sources
 
-When sweeping nodes/elements for a given element runtime root:
+When sweeping retained node/identity entries for a given element runtime root:
 
 1. A node/element is eligible for collection only if:
-   - it is older than the lag cutoff (e.g. `last_seen_frame < frame_id - gc_lag_frames`), AND
+   - it is older than the node-only grace cutoff (e.g. `last_seen_frame < frame_id - node_gc_lag_frames`), AND
    - it is unreachable from the liveness root set using the reachability algorithm below.
 2. Reachability MUST walk children edges using the union of authoritative sources:
    - `UiTree` retained child edges, AND
@@ -268,7 +280,7 @@ This implies the following invariants:
 - **"Empty children" is never authoritative on cache-hit.** If a ViewCache root is reused (`reuse_view_cache=true`), the runtime MUST NOT interpret an empty declarative child list as a structural removal signal.
 - **Only "rebuild" may call `set_children` for a node whose full child list is not known.** If we do not execute a subtree's render closure, we do not know its full child list for the current frame, so calling `set_children(..)` with an incomplete list is forbidden.
 - **Cache-hit must preserve attachment.** On reuse frames, the authoritative child-edge graph for the reused subtree MUST remain intact. It can be represented by retained `UiTree` edges, retained `WindowFrame` edges, or both; but the union must remain reachable from the liveness roots.
-- **Structural removal is a separate semantic event.** Detaching a child from a parent (e.g. `set_children` dropping a child, or explicitly removing a layer root) is equivalent to Flutter's `deactivateChild`: it is an explicit structural change and is the only time GC eligibility should meaningfully change (modulo lag).
+- **Structural removal is a separate semantic event.** Detaching a child from a parent (e.g. `set_children` dropping a child, or explicitly removing a layer root) is equivalent to Flutter's `deactivateChild`: it is an explicit structural change and is the only time retained-node GC eligibility should meaningfully change. The node-only grace period may delay collection but cannot create ownership.
 - **Structural detaches under reuse must be explainable.** If a subtree becomes an island while any reuse roots exist, the runtime MUST provide enough diagnostics to attribute the detach (parent + callsite + frame id), and this should be treated as a correctness bug until proven otherwise.
 
 Rationale:
@@ -329,8 +341,9 @@ and best-aligned choice for long-term extensibility.
 - **Virtualization keeps explicit ownership buckets.** Sliver lists can keep offscreen children alive
   via a dedicated keep-alive bucket (`RenderSliverMultiBoxAdaptor`’s `_keepAliveBucket`), which makes
   “not currently built/laid out” orthogonal to lifetime.
-- **Implication for Fret**: our GC-lag window is analogous to "inactive limbo", but it must be
-  driven by explicit detach + reachability, not by "not visited due to caching".
+- **Implication for Fret**: the current node-only GC grace period is a cleanup delay, not an owner.
+  Eligibility must be driven by explicit detach + reachability, not by "not visited due to caching",
+  and the delay must never retain arbitrary element state.
 - Evidence anchors:
   - `repo-ref/flutter/packages/flutter/lib/src/widgets/framework.dart` (`class _InactiveElements`, `BuildOwner.finalizeTree`)
   - `repo-ref/flutter/packages/flutter/lib/src/rendering/sliver_multi_box_adaptor.dart` (`_keepAliveBucket`)
@@ -341,7 +354,7 @@ When diagnostics are enabled and a subtree is removed during GC, a single `bundl
 
 1. **Why was it collected?**
    - `reachable_from_layer_roots` and `reachable_from_view_cache_roots` (or a single combined `reachable_from_liveness_roots`),
-   - the lag cutoff decision (`last_seen_frame`, `cutoff`).
+   - the node-only grace-period decision (`last_seen_frame`, `cutoff`).
 2. **Which pass removed it?**
    - the triggering element runtime root (`trigger_element_root` + best-effort debug path),
    - and the removed subtree's owning root (if known).
