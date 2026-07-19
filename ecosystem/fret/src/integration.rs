@@ -1,9 +1,9 @@
 //! Shared app-integration contracts for reusable ecosystem bundles.
 //!
 //! Ordinary app code should keep using free installer functions with `FretApp::setup(...)`.
-//! Implement [`InstallIntoApp`] when a crate wants to compose multiple installers into one
-//! reusable app-facing bundle without widening the default app-author surface. For small app-local
-//! composition, tuples are also supported directly.
+//! Implement [`crate::integration::InstallIntoApp`] when a crate wants to compose multiple installers
+//! into one reusable app-facing bundle without widening the default app-author surface. For small
+//! app-local composition, tuples are also supported directly.
 //!
 //! The implementation intentionally accepts any `FnOnce(&mut Application)` rather than only
 //! `fn(&mut Application)`. Rust does not let plain function items satisfy a trait-bound-only

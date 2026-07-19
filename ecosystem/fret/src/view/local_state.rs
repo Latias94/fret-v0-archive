@@ -20,7 +20,8 @@ pub use bridges::{LocalStateElementContextExt, LocalStateModelStoreExt, LocalSta
 ///
 /// - use `cx.state().local*` plus `layout_value(...)` / `paint_value(...)` for the default
 ///   app-authoring path,
-/// - use [`AppUiRawModelExt::raw_model`] when code intentionally wants a raw `Model<T>` handle,
+/// - use [`crate::advanced::raw::AppUiRawModelExt::raw_model`] when code intentionally wants a raw
+///   `Model<T>` handle,
 /// - use `fret::advanced::raw` bridge helpers only when ownership or helper-context boundaries
 ///   still require direct `ModelStore`, `ElementContext`, or `Model<T>` access.
 pub struct LocalState<T> {
