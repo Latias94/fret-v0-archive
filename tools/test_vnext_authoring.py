@@ -52,12 +52,12 @@ NEGATIVE_CASES = (
     ),
     ("component_platform", "case-component-platform", "E0599", "platform"),
     ("component_renderer", "case-component-renderer", "E0599", "renderer"),
-    ("component_spawn", "case-component-spawn", "E0599", "spawn"),
+    ("component_task", "case-component-task", "E0599", "task"),
     (
-        "component_subscribe",
-        "case-component-subscribe",
+        "component_imperative_subscription",
+        "case-component-imperative-subscription",
         "E0599",
-        "subscribe",
+        "subscription",
     ),
     (
         "prepared_authority_abandon",
@@ -149,7 +149,13 @@ NEGATIVE_CASES = (
     ),
     ("view_platform", "case-view-platform", "E0599", "platform"),
     ("view_renderer", "case-view-renderer", "E0599", "renderer"),
-    ("view_spawn", "case-view-spawn", "E0599", "spawn"),
+    ("view_task", "case-view-task", "E0599", "task"),
+    (
+        "view_imperative_subscription",
+        "case-view-imperative-subscription",
+        "E0599",
+        "subscription",
+    ),
     ("window_ui_prepare", "case-window-ui-prepare", "E0599", "prepare_window"),
     ("window_ui_tree_mut", "case-window-ui-tree-mut", "E0599", "tree_mut"),
     (

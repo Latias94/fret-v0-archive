@@ -404,6 +404,10 @@ path = "ecosystem/fret-ui-material3"
 state = "coexisting"
 
 [[roots]]
+path = "ecosystem/fret-ui-primitives"
+state = "migrated"
+
+[[roots]]
 path = "ecosystem/fret-ui-shadcn"
 state = "coexisting"
 

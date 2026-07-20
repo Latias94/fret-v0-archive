@@ -28,12 +28,12 @@ mod component_platform;
 #[cfg(feature = "case-component-renderer")]
 #[path = "../cases/component_renderer/src/lib.rs"]
 mod component_renderer;
-#[cfg(feature = "case-component-spawn")]
-#[path = "../cases/component_spawn/src/lib.rs"]
-mod component_spawn;
-#[cfg(feature = "case-component-subscribe")]
-#[path = "../cases/component_subscribe/src/lib.rs"]
-mod component_subscribe;
+#[cfg(feature = "case-component-task")]
+#[path = "../cases/component_task/src/lib.rs"]
+mod component_task;
+#[cfg(feature = "case-component-imperative-subscription")]
+#[path = "../cases/component_imperative_subscription/src/lib.rs"]
+mod component_imperative_subscription;
 #[cfg(feature = "case-multiple-roots")]
 #[path = "../cases/multiple_roots/src/lib.rs"]
 mod multiple_roots;
@@ -100,9 +100,12 @@ mod view_platform;
 #[cfg(feature = "case-view-renderer")]
 #[path = "../cases/view_renderer/src/lib.rs"]
 mod view_renderer;
-#[cfg(feature = "case-view-spawn")]
-#[path = "../cases/view_spawn/src/lib.rs"]
-mod view_spawn;
+#[cfg(feature = "case-view-task")]
+#[path = "../cases/view_task/src/lib.rs"]
+mod view_task;
+#[cfg(feature = "case-view-imperative-subscription")]
+#[path = "../cases/view_imperative_subscription/src/lib.rs"]
+mod view_imperative_subscription;
 #[cfg(feature = "case-view-subscribe")]
 #[path = "../cases/view_subscribe/src/lib.rs"]
 mod view_subscribe;

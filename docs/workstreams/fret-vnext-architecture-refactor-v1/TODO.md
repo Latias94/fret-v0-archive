@@ -99,13 +99,22 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   optional absence remains `Ok(None)`. Child and batch lowering stop after the first error, and an
   initially missing provider can recover through an explicit publication retry. Automatic
   failed-candidate retry interests remain U9 scheduling work.
-- U8 remains open. The narrow tracers do not complete pointer, keyboard, accessibility, IME, or
-  full Window lifecycle source families, nor do they migrate the legacy callback paths. Structural
-  epoch rebuild is explicitly U10 acceptance rather than an overloaded U8 API. Complete
-  publication products, final facade/consumer migration, and the R29 author-journey scorecard also
-  remain. U9 still owns the exhaustive code-free
-  retained-product and scan-free proof; later units still own renderers, hosts, and the live-code
-  coordinator.
+- Review rejected exposing raw Task/Subscription setup tickets through `UpdateCx`: registration
+  without atomic execution or bounded owner delivery is not an ordinary authoring API. U8 remains
+  open for one-time execution-port binding, reservation-first Task start and typed completion
+  delivery, then a separately fenced imperative Subscription event inbox. Tickets and permits stay
+  internal integration capabilities.
+- Released placement/Entity Resource dependencies now stay dead, and a composed cross-Window
+  `ViewCx::subscribe` tear-out retires only the source binding while the target keeps its fixed
+  Window Resource scope and callback. The final `fret-ui-primitives` owner now provides production
+  `AspectRatio` and `VisuallyHidden` components through `RenderOnce`, with typed children and no
+  legacy kit/context/conversion dependency. U8 remains open for complete owned-work authoring, the
+  executable R29 author scorecard schema, and the U8-ready stateful-child comparison. Complete
+  input/source families belong to U9/U13/U19;
+  complete code-free Window products belong to U9; final facade, consumer, example, and current-doc
+  deletion belongs to U15/U16/U21/U22/U23. Those downstream migrations remain final U8 acceptance
+  dependencies, but they are not additional U8 mechanism implementations. Structural epoch rebuild
+  remains explicit U10 acceptance.
 - U9 has partial checkpoints for both retained text policy and frame products. Text-input insertion
   policy is now a closed value retained in props and kernel state; the arbitrary runtime/IMUI
   callback surfaces and their behavior test are deleted. Generic boundary `Any`/`TypeId` output

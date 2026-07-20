@@ -83,9 +83,11 @@ reachability before owner reaping; reuses, replaces, retires, reaps, and shutdow
 sources without scanning unrelated Window heads; and normalizes activation or reaper failures to a
 sticky restart without rolling back the head.
 Production-backed downstream fixtures lock the direct child, advanced parent, listener, facade
-error/import, and composition surfaces. This does not close U8 or M2: complete production event
-ingress, complete publication products, consumer/facade deletion, U9 retention proof, U25 manifests,
-and U10 structural epoch coordination remain open.
+error/import, and composition surfaces. The final `fret-ui-primitives` owner now contributes real
+`AspectRatio` and `VisuallyHidden` RenderOnce components without the legacy kit or context. This
+does not close U8 or M2: complete owned-work authoring, the R29 scorecard, U9 retention proof, U25
+manifests, and U10 structural epoch coordination remain open. Complete event ingress, publication
+products, and consumer/facade deletion remain under their later owning units.
 
 U8 typed Window source checkpoint (2026-07-19): ordinary Views now declare typed placement-local
 sources with `ViewCx::subscribe`; lowering feeds the existing atomic Window publication transaction,
@@ -98,9 +100,19 @@ system. Stable placement/key activation order is now proven under reversed input
 preflight and middle-activation failure clean every source that never started; the UI reports the
 committed publication ID when post-commit activation requires restart. The production wasm Local
 executor lane is target-compiled and linted, while browser execution remains unavailable without a
-supported WebDriver. U8 and M2 remain open for complete pointer/keyboard/accessibility/IME source families,
-legacy event-path deletion, complete publication products, consumer/facade migration, the R29
-scorecard, U9 retention proof, U25 manifests, and U10 structural epoch coordination.
+supported WebDriver. Complete source families and legacy event-path deletion remain assigned to
+U9/U13/U19; complete publication products and consumer/facade migration remain assigned to
+U9/U15/U16/U21/U22/U23 rather than being recast as extra U8 mechanism work.
+
+U8 owned-work authoring design audit (2026-07-20): a candidate that returned a public handle plus a
+raw setup ticket from `UpdateCx` was rejected before commit. It registered ownership but did not
+atomically reserve and submit execution or deliver bounded typed completions/events back into the
+owning Entity, so its compile-only fixture was a false-positive usability gate and was deleted.
+U8 remains open for a complete Task path and a separately fenced imperative Subscription path. The
+underlying owner lifecycle remains valid internal mechanism evidence. Independently, a released
+placement plus final Entity release cannot revive direct, nested, or optional Resource dependencies,
+and a composed cross-Window `ViewCx::subscribe` tear-out routes through each Window's fixed Resource
+scope, retires only the source ingress/driver, and keeps the target binding live.
 
 U8 render-failure ergonomics checkpoint (2026-07-19): `View::render` and nested `RenderOnce`
 components may propagate framework failures with `?` and `Ok(...)` without changing the ordinary
@@ -110,7 +122,8 @@ head, stops later child/batch consumption, and never invents a default Resource 
 Production-backed tests cover direct and nested reads, explicit retry after initial absence, and
 partial-candidate placement reclamation. Failed candidates do not retain an automatic retry
 interest; that remains U9 scheduling work. This closes the render-failure ergonomics debt, but does
-not close U8's event-family, retained-product, migration, or R29 work.
+not close U8's owned-work or R29 evidence work. Complete event families, retained products, and
+consumer migration remain under their later owning units.
 
 U8 exact handler-site checkpoint (2026-07-19): every pending direct listener and Window
 Subscription callback now receives one opaque compact coordinate from the detached Window

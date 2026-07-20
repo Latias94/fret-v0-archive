@@ -18,6 +18,8 @@ use crate::authoring::{
     ACTIVATE_HANDLER_KIND, AuthoringError, IntoElement, UiHandlerAdvertisement, UiHandlerKind,
     ViewPlacementBinding, WindowLoweringProduct, lower_window_root_at,
 };
+#[cfg(feature = "diagnostics")]
+use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
 use crate::declarative::frame::{ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::{Theme, UiTree};
@@ -59,6 +61,69 @@ impl WindowUiSnapshot {
 
     pub fn child_elements(&self) -> &[Option<crate::GlobalElementId>] {
         &self.child_elements
+    }
+}
+
+/// Owned, code-free element inspection for one current Window publication.
+#[cfg(feature = "diagnostics")]
+#[derive(Debug, Clone)]
+pub struct WindowUiElementInspection {
+    publication: WindowPublicationId,
+    roots: Vec<NodeId>,
+    nodes: HashMap<NodeId, WindowUiElementInspectionNode>,
+}
+
+#[cfg(feature = "diagnostics")]
+impl WindowUiElementInspection {
+    pub const fn publication_id(&self) -> WindowPublicationId {
+        self.publication
+    }
+
+    pub fn roots(&self) -> &[NodeId] {
+        &self.roots
+    }
+
+    pub fn node(&self, node: NodeId) -> Option<&WindowUiElementInspectionNode> {
+        self.nodes.get(&node)
+    }
+}
+
+/// One code-free node in [`WindowUiElementInspection`].
+#[cfg(feature = "diagnostics")]
+#[derive(Debug, Clone)]
+pub struct WindowUiElementInspectionNode {
+    node: NodeId,
+    element: crate::GlobalElementId,
+    kind: &'static str,
+    layout: crate::element::LayoutStyle,
+    opacity: Option<f32>,
+    children: Vec<NodeId>,
+}
+
+#[cfg(feature = "diagnostics")]
+impl WindowUiElementInspectionNode {
+    pub const fn node(&self) -> NodeId {
+        self.node
+    }
+
+    pub const fn element(&self) -> crate::GlobalElementId {
+        self.element
+    }
+
+    pub const fn kind(&self) -> &'static str {
+        self.kind
+    }
+
+    pub const fn layout(&self) -> crate::element::LayoutStyle {
+        self.layout
+    }
+
+    pub const fn opacity(&self) -> Option<f32> {
+        self.opacity
+    }
+
+    pub fn children(&self) -> &[NodeId] {
+        &self.children
     }
 }
 
@@ -330,6 +395,69 @@ impl WindowUiRuntime {
         app: &Application,
         window: AppWindowId,
     ) -> Result<Option<WindowUiSnapshot>, AuthoringError> {
+        let Some(product) = self.current_product(app, window)? else {
+            return Ok(None);
+        };
+        let children = product.tree.children(product.root);
+        let child_elements = children
+            .iter()
+            .map(|node| product.tree.debug_node_element(*node))
+            .collect();
+        Ok(Some(WindowUiSnapshot {
+            publication: product.id,
+            root: product.root,
+            children,
+            child_elements,
+        }))
+    }
+
+    /// Inspect the current typed element tree without exposing retained callbacks or runtime state.
+    #[cfg(feature = "diagnostics")]
+    pub fn current_element_inspection(
+        &self,
+        app: &Application,
+        window: AppWindowId,
+    ) -> Result<Option<WindowUiElementInspection>, AuthoringError> {
+        let Some(product) = self.current_product(app, window)? else {
+            return Ok(None);
+        };
+        let roots = product.tree.children(product.root);
+        let mut nodes = HashMap::with_capacity(product._frame.instances.len());
+        for (node, record) in product._frame.instances.iter() {
+            let children = product
+                ._frame
+                .children
+                .get(node)
+                .map(|children| children.to_vec())
+                .unwrap_or_default();
+            let opacity = match &record.instance {
+                ElementInstance::Opacity(props) => Some(props.opacity),
+                _ => None,
+            };
+            nodes.insert(
+                node,
+                WindowUiElementInspectionNode {
+                    node,
+                    element: record.element,
+                    kind: record.instance.kind_name(),
+                    layout: layout_style_for_instance(&record.instance),
+                    opacity,
+                    children,
+                },
+            );
+        }
+        Ok(Some(WindowUiElementInspection {
+            publication: product.id,
+            roots,
+            nodes,
+        }))
+    }
+
+    fn current_product<'a>(
+        &'a self,
+        app: &Application,
+        window: AppWindowId,
+    ) -> Result<Option<&'a WindowUiPublication>, AuthoringError> {
         let authority = self
             .authority
             .as_ref()
@@ -343,17 +471,7 @@ impl WindowUiRuntime {
             .publications
             .get(&publication)
             .ok_or(AuthoringError::MissingWindowPublication { publication })?;
-        let children = product.tree.children(product.root);
-        let child_elements = children
-            .iter()
-            .map(|node| product.tree.debug_node_element(*node))
-            .collect();
-        Ok(Some(WindowUiSnapshot {
-            publication: product.id,
-            root: product.root,
-            children,
-            child_elements,
-        }))
+        Ok(Some(product))
     }
 
     pub fn close_window(

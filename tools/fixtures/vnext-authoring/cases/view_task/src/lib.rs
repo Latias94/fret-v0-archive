@@ -3,5 +3,5 @@ use fret_ui::ViewCx;
 pub struct ExampleView;
 
 pub fn forbidden(cx: &mut ViewCx<ExampleView>) {
-    let _ = cx.spawn(async {});
+    let _ = cx.task::<()>("forbidden");
 }

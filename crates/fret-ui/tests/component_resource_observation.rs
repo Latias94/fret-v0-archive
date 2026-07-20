@@ -153,6 +153,59 @@ fn nested_components_aggregate_required_and_optional_reads_into_the_view_attempt
 }
 
 #[test]
+fn released_placement_and_entity_cannot_revive_resource_dependencies() {
+    let mut app = Application::new();
+    let (window, scope) = bind_window(&mut app, 0x8309);
+    app.provide_resource(scope, VIEW_REQUIRED, Counter(1))
+        .unwrap();
+    app.provide_resource(scope, NESTED_REQUIRED, Counter(2))
+        .unwrap();
+    let view = app
+        .new_entity(ResourceView {
+            view_required_seen: Rc::new(Cell::new(0)),
+            nested_required_seen: Rc::new(Cell::new(0)),
+            optional_seen: Rc::new(Cell::new(None)),
+        })
+        .unwrap();
+    let weak = view.downgrade();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds(),
+            "released-resource-root",
+            view.clone(),
+        )
+        .unwrap();
+    app.take_invalidated_view_placements();
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds(),
+            "released-resource-root",
+            TextProps::new("replacement"),
+        )
+        .unwrap();
+    app.take_invalidated_view_placements();
+    app.update_resource(scope, VIEW_REQUIRED, |counter, _| counter.0 = 3)
+        .unwrap();
+    assert!(app.take_invalidated_view_placements().is_empty());
+    app.provide_resource(scope, OPTIONAL, Counter(5)).unwrap();
+    assert!(app.take_invalidated_view_placements().is_empty());
+
+    drop(view);
+    assert!(weak.upgrade().is_none());
+    app.update_resource(scope, NESTED_REQUIRED, |counter, _| counter.0 = 4)
+        .unwrap();
+    assert!(app.take_invalidated_view_placements().is_empty());
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
 fn optional_absence_is_isolated_by_window_scope() {
     let mut app = Application::new();
     let (first_window, first_scope) = bind_window(&mut app, 0x8304);

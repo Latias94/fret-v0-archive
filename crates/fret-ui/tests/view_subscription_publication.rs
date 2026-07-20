@@ -1,4 +1,3 @@
-use std::cell::Cell;
 use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
@@ -64,12 +63,15 @@ impl RetainedSpawner {
 
         let waker = Waker::from(Arc::new(NoopWake));
         let mut cx = Context::from_waker(&waker);
-        self.drivers
-            .lock()
-            .unwrap()
-            .iter_mut()
-            .map(|driver| Pin::new(driver).poll(&mut cx))
-            .collect()
+        let mut drivers = self.drivers.lock().unwrap();
+        let mut outcomes = Vec::with_capacity(drivers.len());
+        drivers.retain_mut(|driver| {
+            let outcome = Pin::new(driver).poll(&mut cx);
+            let pending = outcome.is_pending();
+            outcomes.push(outcome);
+            pending
+        });
+        outcomes
     }
 }
 
@@ -117,8 +119,7 @@ unsafe impl Dispatcher for NoopDispatcher {
 
 #[derive(Clone, Default)]
 struct SourceProbe {
-    activations: Rc<Cell<usize>>,
-    receiver: Rc<std::cell::RefCell<Option<WindowSubscriptionReceiver>>>,
+    receivers: Rc<std::cell::RefCell<Vec<WindowSubscriptionReceiver>>>,
 }
 
 #[derive(Clone)]
@@ -156,8 +157,7 @@ unsafe impl WindowSubscriptionSource for TestSource {
             None,
         );
         permit.submit(driver);
-        self.probe.receiver.borrow_mut().replace(receiver);
-        self.probe.activations.set(self.probe.activations.get() + 1);
+        self.probe.receivers.borrow_mut().push(receiver);
         Ok(())
     }
 
@@ -211,7 +211,7 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
     let spawner = RetainedSpawner::default();
     let mut windows =
         WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(spawner.clone())).unwrap();
-    assert_eq!(probe.activations.get(), 0);
+    assert!(probe.receivers.borrow().is_empty());
 
     windows
         .publish_window(
@@ -226,12 +226,8 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
         )
         .unwrap();
 
-    assert_eq!(probe.activations.get(), 1);
-    probe
-        .receiver
-        .borrow()
-        .as_ref()
-        .unwrap()
+    assert_eq!(probe.receivers.borrow().len(), 1);
+    probe.receivers.borrow()[0]
         .submit(Arc::<[u8]>::from([3]))
         .unwrap();
     assert_eq!(windows.drain_subscriptions(&mut app, window).unwrap(), 1);
@@ -251,12 +247,8 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
             view.clone(),
         )
         .unwrap();
-    assert_eq!(probe.activations.get(), 1);
-    probe
-        .receiver
-        .borrow()
-        .as_ref()
-        .unwrap()
+    assert_eq!(probe.receivers.borrow().len(), 1);
+    probe.receivers.borrow()[0]
         .submit(Arc::<[u8]>::from([2]))
         .unwrap();
     assert_eq!(windows.drain_subscriptions(&mut app, window).unwrap(), 1);
@@ -267,6 +259,122 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
     app.poll_async_work();
     windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
+    let mut app = Application::new();
+    let source_window = AppWindowId::default();
+    let target_window = AppWindowId::from(slotmap::KeyData::from_ffi(2));
+    let source_scope = app
+        .create_window_scope(ScopeKey::from_u128(0x8a05), "source window", None)
+        .unwrap();
+    let target_scope = app
+        .create_window_scope(ScopeKey::from_u128(0x8a06), "target window", None)
+        .unwrap();
+    app.bind_platform_window(source_window, source_scope)
+        .unwrap();
+    app.bind_platform_window(target_window, target_scope)
+        .unwrap();
+    app.provide_resource(source_scope, COUNT, 10).unwrap();
+    app.provide_resource(target_scope, COUNT, 20).unwrap();
+    let probe = SourceProbe::default();
+    let view = app
+        .new_entity(SubscriptionView {
+            probe: probe.clone(),
+            total: 0,
+            scale: 1,
+        })
+        .unwrap();
+    let weak = view.downgrade();
+    let spawner = RetainedSpawner::default();
+    let mut windows =
+        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(spawner.clone())).unwrap();
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(320.0), Px(180.0)),
+    );
+
+    windows
+        .publish_window(&mut app, source_window, bounds, "source-root", view.clone())
+        .unwrap();
+    windows
+        .publish_window(&mut app, target_window, bounds, "target-root", view.clone())
+        .unwrap();
+    assert_eq!(probe.receivers.borrow().len(), 2);
+
+    let receivers = probe.receivers.borrow();
+    receivers[0].submit(Arc::<[u8]>::from([1])).unwrap();
+    receivers[1].submit(Arc::<[u8]>::from([2])).unwrap();
+    drop(receivers);
+    assert_eq!(
+        windows
+            .drain_subscriptions(&mut app, source_window)
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        windows
+            .drain_subscriptions(&mut app, target_window)
+            .unwrap(),
+        1
+    );
+    assert_eq!(view.read(&app, |view| view.total).unwrap(), 3);
+    assert_eq!(
+        app.read_resource(source_scope, COUNT, |count| *count)
+            .unwrap(),
+        11
+    );
+    assert_eq!(
+        app.read_resource(target_scope, COUNT, |count| *count)
+            .unwrap(),
+        22
+    );
+
+    windows
+        .publish_window(
+            &mut app,
+            source_window,
+            bounds,
+            "source-root",
+            TextProps::new("moved"),
+        )
+        .unwrap();
+    assert!(
+        probe.receivers.borrow()[0]
+            .submit(Arc::<[u8]>::from([9]))
+            .is_err()
+    );
+    probe.receivers.borrow()[1]
+        .submit(Arc::<[u8]>::from([3]))
+        .unwrap();
+    assert_eq!(
+        windows
+            .drain_subscriptions(&mut app, source_window)
+            .unwrap(),
+        0
+    );
+    assert_eq!(
+        windows
+            .drain_subscriptions(&mut app, target_window)
+            .unwrap(),
+        1
+    );
+    assert_eq!(view.read(&app, |view| view.total).unwrap(), 6);
+    assert_eq!(
+        app.read_resource(target_scope, COUNT, |count| *count)
+            .unwrap(),
+        25
+    );
+    assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()), Poll::Pending]);
+    app.poll_async_work();
+
+    assert!(windows.shutdown(&mut app).is_err());
+    assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
+    app.poll_async_work();
+    windows.shutdown(&mut app).unwrap();
+    drop(view);
+    assert!(weak.upgrade().is_none());
 }
 
 #[test]
@@ -314,8 +422,7 @@ fn post_commit_activation_failure_returns_the_committed_publication_id() {
         app.window_publication_head(scope).unwrap(),
         Some(publication)
     );
-    assert_eq!(probe.activations.get(), 0);
-    assert!(probe.receiver.borrow().is_none());
+    assert!(probe.receivers.borrow().is_empty());
     assert_eq!(
         app.restart_reason(),
         Some(RuntimeRestartReason::UiPlacementWorkFailed)

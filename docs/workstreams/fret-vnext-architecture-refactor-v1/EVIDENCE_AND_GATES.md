@@ -773,8 +773,8 @@ the rest of U8 and U9.
 | 4. ComponentCx capability matrix | Green | Compile-fail cases reject Entity reads, application mutation, persistent local state, Task/Subscription creation, Extension mutation, renderer/platform access, raw ElementContext access, deref, and mutable escape hatches. |
 | 5. ViewCx listener and scoped UpdateCx | Green for the typed activation bridge | `ViewCx::listener` creates a move-only pending owner/epoch carrier; typed Pressable lowering installs it into an inactive segment, retains only a sealed binding advertisement, activates it through immutable current-publication membership, derives Window scope internally, and opens one checked `UpdateCx<V>`. Compile-fail cases reject broader Application/scope authority, borrow escape, Clone, and Send. Pointer, keyboard, accessibility, and specialized-context migration remains U9 work rather than a second raw callback path. |
 | 6. Parent/two-child tear-out journey | Green for the authoring/publication contract | A real parent View stores and directly embeds two child Entities. The test updates one child, publishes the same tear-out Entity in a second Window, omits its source occurrence in the next source publication, re-resolves Window Resources, rejects both retired placements as stale, and proves parent/stationary/final tear-out weak release. The harness consumes exact placement invalidations with explicit whole-Window republishes; this does not claim a production selective-rerender scheduler. |
-| 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; View and nested RenderOnce code propagate failures with `?` through the same IntoElement pipeline; a missing required Resource rejects detached preparation while preserving the current publication. Slot/revision changes target exact current `(Window, placement, publication)` coordinates and stale coordinates are filtered. Full epoch-rebuild behavior remains U10 scenario 7 work. |
-| 8. Same-epoch Window move and placement Subscription | Partial end to end; safe typed path green | Entity identity, independent source/target placements, Window Resource rebinding, and the placement child-owner substrate are proven. Owners survive same-placement republication and close exactly on new candidate-owned placement abort/omission, source retirement, Window close, or ancestor Entity close without closing the target placement. Safe `ViewCx::subscribe` lowers through the sole declaration transaction, which proves stable-key/full-descriptor reuse, distinct source identity across placements, replacement, removal, duplicate rejection, current-head managed ingress, mixed-lane all-source executor reservation with zero-activation partial failure, exclusive post-commit Application authority, activation/reaper panic fencing after cancellation reachability, exact affected-Window retirement, unregister/census reaping, and Window-Resource/shutdown ordering. Native focus registration executes end to end; the browser visibility journey is wasm-linked pending a supported WebDriver. Complete production source families and legacy event-path deletion remain U8/U9/U13/U19 work; typed Entity destruction/recreation from explicit code-free state remains U10 scenario 7. |
+| 7. Direct/nested component Resource observation | Green for the current publication spine | Required and optional reads aggregate into the enclosing View attempt; View and nested RenderOnce code propagate failures with `?` through the same IntoElement pipeline; a missing required Resource rejects detached preparation while preserving the current publication. Slot/revision changes target exact current `(Window, placement, publication)` coordinates, stale coordinates are filtered, and a replacement publication plus final Entity release cannot revive either direct or nested Resource dependencies. Full epoch-rebuild behavior remains U10 scenario 7 work. |
+| 8. Same-epoch Window move and placement Subscription | Green for the safe typed U8 contract | Entity identity, independent source/target placements, Window Resource rebinding, and the placement child-owner substrate are proven. Owners survive same-placement republication and close exactly on new candidate-owned placement abort/omission, source retirement, Window close, or ancestor Entity close without closing the target placement. A composed `ViewCx::subscribe` tear-out publishes one Entity in two Windows, routes each event through its fixed Window Resource scope, removes only the source placement, rejects old source ingress immediately, and keeps the target binding live through unregister acknowledgement. The sole declaration transaction also proves stable-key/full-descriptor reuse, distinct source identity across placements, replacement, removal, duplicate rejection, current-head managed ingress, mixed-lane all-source executor reservation with zero-activation partial failure, exclusive post-commit Application authority, activation/reaper panic fencing after cancellation reachability, exact affected-Window retirement, unregister/census reaping, and Window-Resource/shutdown ordering. Native focus registration executes end to end; the browser visibility journey is wasm-linked pending a supported WebDriver. Complete production source families and legacy event-path deletion remain U9/U13/U19 work; typed Entity destruction/recreation from explicit code-free state remains U10 scenario 7. |
 | 9. Exact default facade | Partial | `fret` precisely re-exports the twelve vNext control-plane nouns and places AuthoringError/Fragment/ParentElement under `fret::authoring`; a facade-only crate names the error and composes Entity, RenderOnce, and Fragment. Legacy `AppUi`, `UiChild`, `IntoUiElement`, and consumer teaching remain until U15/U16/U21/U22 migration and deletion. |
 
 ### Publication and shutdown contracts
@@ -867,13 +867,15 @@ the rest of U8 and U9.
 - Closed render failure ergonomics before broad consumer migration: ordinary View/Component
   Resource reads propagate through a transparent `Result<T, AuthoringError>` output, so authors use
   `?` rather than unwrap while the existing publication remains authoritative on failure.
-- Expose the implemented Window Subscription transaction through one safe typed `ViewCx`
-  declaration API and real native/web source adapters. Do not leak the internal activator,
+- Preserve the implemented Window Subscription transaction behind one safe typed `ViewCx`
+  declaration API and narrow native/web source adapters. Do not leak the internal activator,
   `SendDriverPermit`, raw byte receiver, placement origin, or source ID into ordinary authoring; do
   not add a GPUI-style detach, render-time external registration, retained raw callback, or
   parallel live-handler path.
-- Complete the remaining U8 facade deletion and R29 author scorecard before checking U8 complete.
-  Structural epoch rebuild remains an explicit U10 acceptance contract.
+- Complete U8's production RenderOnce and R29 evidence.
+  Final facade deletion remains a downstream migration acceptance dependency under
+  U15/U16/U21/U22/U23, not another U8 mechanism. Structural epoch rebuild remains an explicit U10
+  acceptance contract.
 
 ## Review tail
 
@@ -1330,3 +1332,62 @@ claiming that the remaining `Any` state or subtree scans are acceptable.
 No additional historical document is deleted in this slice. ADRs 0336/0342, the vNext plan, and
 the active workstream are still live evidence owners; closed or superseded workstreams remain
 traceability records until their valid contracts have focused replacement gates.
+
+## U8 owned-work authoring design audit (2026-07-20)
+
+A candidate that exposed a retained handle plus a raw Task/Subscription setup ticket through
+`UpdateCx` was rejected before commit. It registered an owner but left execution/source setup to the
+caller, had no bounded typed delivery back into that Entity, and was covered only by a compile-only
+fixture that dropped both tickets. That fixture and the incomplete API were deleted.
+
+The replacement Task slice must bind one execution port at the composition root, reserve capacity
+before registration, register the future and typed completion carrier as one owner transaction,
+submit through the reservation, and drain an app-wide bounded origin-tagged completion queue back
+through `UpdateCx`. The later imperative Subscription slice must add a safe source descriptor, a
+reservation, an initially fenced receiver, a bounded code-free event inbox, current-owner/origin
+validation, typed decode, Entity update delivery, and unregister acknowledgement. Internal tickets
+and permits are not ordinary authoring vocabulary.
+
+U8 remains open for those two complete paths, the R29 scorecard schema, and the U8-ready stateful-
+child comparison. Complete source families, code-free Window products, and final consumer/facade/
+current-doc deletion stay assigned to U9/U13/U19/U15/U16/U21/U22/U23.
+
+## U8 production RenderOnce evidence (partial checkpoint 2026-07-20)
+
+U8 remains open for complete owned-work authoring and R29. This slice closes the nominal-only
+component gap in the final package topology rather than adding another implementation to the legacy
+aggregate.
+
+### Outcome and ownership
+
+- `fret-ui-primitives` now exists as the disposition-classified final owner for
+  design-system-neutral UI composition. It depends on `fret-core` and `fret-ui`, not
+  `fret-ui-kit`, a recipe crate, a target host, or a renderer.
+- `AspectRatio<T>` and `VisuallyHidden<T>` retain typed `IntoElement` children and implement only
+  `RenderOnce`. They lower into code-free `ContainerProps`/`SemanticsProps`/`OpacityProps` and typed
+  `ElementNode` values; neither component stores `AnyElement`, an author callback, an ID, or a raw
+  `ElementContext`.
+- The integration test publishes both values directly as `Fragment` children through
+  `WindowUiRuntime`. The authoring call site has no derive, conversion macro, host generic,
+  caller-supplied identity, or context argument.
+- The `diagnostics` feature projects the current publication into owned code-free node records with
+  O(1) lookup by node. The primitive integration test inspects the real published hierarchy through
+  that namespaced projection; it does not add a root-level authoring noun or expose retained state.
+- The old `fret-ui-kit` versions remain frozen migration inputs. They are not re-exported or
+  forwarded by the new owner; U14/U16 migrate consumers and U23 deletes the aggregate.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui-primitives --test render_once_publication` before the trait implementations | Expected red included E0277: both component values lacked `IntoElement` through `RenderOnce` | The publication test detected the nominal-only production gap |
+| `cargo nextest run -p fret-ui-primitives --test render_once_publication` | Pass: 1/1 | Both production components lower as direct typed children in one real Window publication |
+| `cargo nextest run -p fret-ui-primitives --no-fail-fast` | Pass: 4/4 | Ratio normalization, exact layout props, zero-paint visual hiding, and production publication are locked together |
+| `cargo check -p fret-ui-primitives --all-targets` | Pass | Production and integration targets compile together |
+| `cargo clippy -p fret-ui-primitives --all-targets -- -D warnings` | Pass | The new final-owner surface needs no warning allowance |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The primitives owner has only allowed portable/UI dependencies |
+| `python3 tools/check_vnext_topology.py` | Pass: 105 classified packages | Target presence and current package disposition agree on the new final owner |
+
+The remaining independently closable U8 work is complete owned-work authoring plus the executable
+R29 scorecard schema and its U8-ready stateful-child Fret/GPUI comparison. Broader primitive/recipe
+migration remains owned by U14/U16 rather than being hidden inside this checkpoint.

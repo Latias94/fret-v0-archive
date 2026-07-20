@@ -135,7 +135,7 @@ presence_state = "present"
 
 [target_packages."fret-ui-primitives"]
 role = "primitives"
-presence_state = "absent"
+presence_state = "present"
 
 [target_packages."fret-diag-runtime"]
 role = "diagnostics"
@@ -1049,6 +1049,14 @@ path = "ecosystem/fret-ui-headless"
 disposition = "retain"
 targets = ["fret-ui-headless"]
 boundary_role = "headless"
+migration_state = "present"
+publishable = true
+
+[packages."fret-ui-primitives"]
+path = "ecosystem/fret-ui-primitives"
+disposition = "retain"
+targets = ["fret-ui-primitives"]
+boundary_role = "primitives"
 migration_state = "present"
 publishable = true
 

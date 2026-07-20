@@ -513,6 +513,11 @@ The contract is `Partially aligned`. Current evidence is:
   lowering, typed listener and source collection, code-free activation advertisements, combined
   prepare/publish/complete, explicit committed-publication reporting when source activation
   requires restart, and the runtime-owned Window publication head integration);
+- `ecosystem/fret-ui-primitives/src/{aspect_ratio,visually_hidden}.rs` and
+  `ecosystem/fret-ui-primitives/tests/render_once_publication.rs` (production stateless components
+  that retain typed children, implement only `RenderOnce`, and publish through the same Window
+  lowering path without erased elements, raw context access, conversion macros, or the frozen
+  component-policy package);
 - `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
   component_resource_observation,window_ui_publication,view_listener_publication,
   view_subscription_publication,view_tearout}.rs` and
@@ -542,12 +547,15 @@ Full alignment still requires:
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
 - completion of production source families beyond the narrow native-focus and web-document-
   visibility adapter tracers, without widening the ordinary authoring vocabulary;
+- complete ordinary Entity-owned Task authoring with reservation-first execution and bounded typed
+  completion delivery, followed by a separately fenced imperative Subscription event path;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;
 - migration and deletion of the superseded authoring, state, host, and facade documentation rather
   than a supported dual authoring product;
-- production component/recipe migrations and first-hour authoring through the final facade;
+- migration of the remaining production components/recipes and first-hour authoring through the
+  final facade; the first final-owner `fret-ui-primitives` implementations are already live;
 - first-hour, stateful-child, workspace, data-table, and editor-binding authoring probes;
 - a pinned GPUI call-site scorecard with every additional Fret ceremony tied to a named guarantee.
 

@@ -701,11 +701,14 @@ Full alignment still requires all of these to pass:
 - sealed code-free compile tests and negative tests for closures, trait objects, typed `Any`, user
   drop glue, patch-domain generic storage, and raw pointers;
 - owner/slot generation and ABA/stale-ID tests;
+- ordinary Entity-owned Task authoring that atomically reserves execution, registers completion
+  delivery, and submits work, plus a separately fenced and bounded imperative Subscription event
+  path that re-enters the owning Entity through `UpdateCx`;
 - Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
   phases;
 - host-specific external registration fencing and target-runner join tests;
-- safe typed `ViewCx` Window Subscription declarations plus real native/web source adapters that
-  consume the implemented runtime reconciliation and managed-ingress contract;
+- complete native/web source families and target-runner join tests beyond the narrow typed
+  `ViewCx` focus/visibility adapter tracers;
 - reverse-topology teardown, drop panic, ledger underflow, duplicate unregister, and false-zero
   failure injection;
 - safe-point tests proving zero dispatch depth, zero frame leases, no active borrow, and settled

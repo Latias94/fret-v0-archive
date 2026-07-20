@@ -1,0 +1,19 @@
+[package]
+name = "fret-ui-primitives"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
+description = "Design-system-neutral UI primitives for Fret's typed authoring pipeline."
+
+[dependencies]
+fret-core = { version = "0.1.0", path = "../../crates/fret-core" }
+fret-ui = { version = "0.1.0", path = "../../crates/fret-ui" }
+
+[dev-dependencies]
+fret-runtime = { version = "0.1.0", path = "../../crates/fret-runtime" }
+fret-ui = { version = "0.1.0", path = "../../crates/fret-ui", features = ["diagnostics"] }
