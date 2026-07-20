@@ -493,9 +493,56 @@ boundary destroys it; a later element with the same key cannot resurrect it. The
 reclamation setting is now named `node_gc_lag_frames` and has no state-lifetime authority. Current
 diagnostics and memory reports no longer expose the deleted lag implementation.
 
-`tools/check_code_retention_zones.py` now validates seven exact retained fields, ten retained owners,
-five exact temporary debts, six incomplete-owner coverage debts, and twenty-two removed production
-identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the eleven remaining debts.
+Layout-query regions are the first former element-state family moved completely out of the generic
+`(GlobalElementId, TypeId) -> Any` carrier. A private `LayoutQueryRegionStore` owns only a sealed
+`LayoutQueryRegionRecord` keyed by `LayoutQueryRegionId`. Its rendered/candidate buffers implement
+the same consecutive-frame lifetime rule as the target kernel, while
+`ViewCacheBuildBoundaryFrame` retains an exact, code-free list of region IDs for cache hits. Cache
+membership comes only from the final accepted `AnyElement` tree or authoritative mounted
+`WindowFrame`; constructor call order cannot retain a filtered-out region. Cache reuse replays those
+IDs directly, filters stale records, contributes an inner cache hit to every active ancestor cache
+scope, and preserves independently reusable nested boundary products when an outer cache skips
+authoring. Retained virtual-list reconciliation replaces both element and region membership from
+the authoritative post-reconcile `WindowFrame` subtree, including newly attached or keep-alive
+rows, instead of preserving the pre-reconcile visible window. Diagnostics read the typed store, and
+a region absent for a complete frame cannot resurrect its old revision when the same element key
+returns. The current mounted-subtree walk that preserves nested products is explicit partial
+alignment until U9 replaces it with a complete scan-free membership product.
+
+Action-route fallback membership is a separate code-free product rather than an incidental field on
+`ViewCacheBuildBoundaryFrame`. The private `ActionRouteFallbackRootStore` retains sealed
+`ActionRouteFallbackRootId` values for any accepted mounted element. Parent cache hits touch that
+membership while walking the mounted subtree, so an ordinary container remains an explicit
+fallback root across repeated reuse without rerunning authoring code; cache keys still replay only
+for actual `ViewCache` elements. This walk remains partial alignment until the complete scan-free
+cache product owns all descendant membership.
+
+View-cache typed-state membership carries explicit element-identity versus owner-scoped-slot
+provenance. Final accepted element membership and authoring parent edges filter both forms before
+the cache product commits: arbitrary raw state requires its exact element identity, while a
+synthetic slot follows only its accepted owner scope. Cache-hit replay preserves that distinction
+when it enters a retained-row scope, preventing nested retention owners from broadening lifetime.
+The remaining `TypeId` key and rendered/candidate `Any` state are still U9 migration debt.
+
+Retained virtual-list rows use an independent rendered/candidate product store rather than borrowing
+the view-cache build stack. Candidate state accesses distinguish exact element identities from
+owner-scoped slots, and candidate identities carry parent edges. Final element membership commits
+only the reachable identity closure and its scope-owned synthetic slots; a
+constructed-and-discarded branch cannot retain state or claim identity liveness. Accepted elements
+seed that closure even when an advanced
+`AnyElement::new` root has no authored parent edge. A non-empty accepted set also authorizes its
+retention boundary; an empty replay authorizes nothing and cannot extend boundary or slot state.
+Replay first revalidates the exact element set, then touches state, identities, typed regions, and
+accepted hook membership. Observations are deliberately excluded from the synthetic row product.
+Normal authoring uses the active nearest `ViewCache`; post-layout mini reconciliation uses the
+mounted list host, avoiding writes to an already-finalized cache fingerprint. Detached-period
+dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
+post-prepaint callback path is the final virtualizer architecture.
+
+`tools/check_code_retention_zones.py` now validates twelve exact retained fields, twelve retained
+owners, six exact temporary debts, six incomplete-owner coverage debts, and twenty-five removed
+production identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the twelve
+remaining debts.
 This justifies partial alignment only: retained `Widget`, `ElementHostWidget`, `CanvasPaintHooks`,
 the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
 and a complete Window-level render product remain open.
@@ -519,6 +566,35 @@ The later state-lifecycle replacement moves the mechanism baseline contract dige
 `element_state_does_not_resurrect_after_one_unrendered_frame` and
 `unrendered_element_state_drops_at_the_next_frame_boundary`; the existing view-cache state test
 continues to prove explicit reuse.
+
+The typed layout-query slice raises the protected inventory from 997 to 999 tests and moves the
+mechanism contract digest from
+`72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to
+`322415727ea954005a3e4a3450a915fc441c6f797d29545a27f28651d7b746f4`. It adds direct
+cache-reuse and discarded-region regressions and deliberately strengthens the existing retained
+virtual-list oracle with exact typed membership, nested propagation, deterministic removal, and
+diagnostics assertions. No test is deleted or renamed and no prior assertion fingerprint is
+removed, so comparison recognizes the transition as a strict strengthening and requires no
+behavior-relaxation control.
+
+The adjacent action-route lifetime correction raises the protected inventory from 999 to 1,000
+tests and moves the mechanism contract digest from
+`322415727ea954005a3e4a3450a915fc441c6f797d29545a27f28651d7b746f4` to
+`4a117ea5a100aa252dc240d414ed2760e838d4b607f09f035bf5450b505819f5`. The additive
+`non_view_cache_action_route_fallback_root_survives_parent_cache_hits` regression proves an
+ordinary container remains current through three parent-cache hits while the authoring closure runs
+once. No prior test name or assertion fingerprint is removed.
+
+The retained-row and view-cache provenance correction keeps the protected inventory at 1,000 tests
+while strengthening the retained virtual-list oracle. It moves the mechanism contract digest to
+`ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594`. The oracle now binds exact
+retained element membership, element-versus-slot state provenance, mounted observation ownership,
+typed regions, action hooks, real command dispatch, and a public raw element root with no authored
+parent edge. Additive runtime DropProbe regressions prove discarded state is absent from both direct
+and ViewCache-to-retained products while accepted raw and scope-only slot state survives. The real
+keep-alive regression authors a discarded raw state once, verifies two no-access release frames,
+then proves deterministic destruction across detach, rebuild, and reattach. A replay with no valid
+element releases all boundary-owned state. No previous test or assertion fingerprint is removed.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
@@ -568,7 +644,8 @@ full alignment:
 - `crates/fret-ui/src/tree/view_boundary.rs` owns the sealed indexed boundary product and dedicated
   VirtualList slot. `crates/fret-ui/src/elements/runtime.rs` still contains the wider element-local
   typed-state/`TypeId` debts recorded by the retained-zone ledger, but no longer owns an
-  `AnyElement` vector pool.
+  `AnyElement` vector pool or layout-query marker state. Its private typed layout-query store and
+  exact view-cache membership list are the replacement pattern for the remaining kernel families.
 - `ecosystem/fret-code-editor/src/editor/{state.rs,mod.rs,paint/}` provides the first production
   lowering and indexed replay consumer, including fail-closed recovery after Canvas resource
   eviction. Docking and node minimap consumers prove that generic output transport is no longer

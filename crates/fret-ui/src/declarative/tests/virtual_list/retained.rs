@@ -571,6 +571,44 @@ fn retained_virtual_list_prefetches_window_before_escape_without_rerendering_cac
 
 #[test]
 fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() {
+    #[derive(Default)]
+    struct DiscardedRawStateProbe {
+        authored: std::sync::atomic::AtomicBool,
+        drops: AtomicUsize,
+    }
+
+    struct DropProbe(Arc<DiscardedRawStateProbe>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.drops.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    struct RowProducts {
+        boundary: crate::elements::GlobalElementId,
+        element: crate::elements::GlobalElementId,
+        region: crate::elements::GlobalElementId,
+        text: crate::elements::GlobalElementId,
+        leaf: crate::elements::GlobalElementId,
+    }
+
+    #[derive(Clone, Copy)]
+    struct RawRowProducts {
+        boundary: crate::elements::GlobalElementId,
+        element: crate::elements::GlobalElementId,
+        slot: crate::elements::GlobalElementId,
+        discarded: crate::elements::GlobalElementId,
+    }
+
+    #[derive(Default)]
+    struct CapturedProducts {
+        list: Option<crate::elements::GlobalElementId>,
+        rows: std::collections::HashMap<usize, RowProducts>,
+        raw_row: Option<RawRowProducts>,
+    }
+
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
@@ -584,17 +622,27 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
         Size::new(Px(200.0), Px(50.0)),
     );
     let mut text = FakeTextService::default();
+    let captured = Arc::new(std::sync::Mutex::new(CapturedProducts::default()));
+    let outer_builds = Arc::new(AtomicUsize::new(0));
+    let retained_command_calls = Arc::new(AtomicUsize::new(0));
+    let discarded_raw_state_probe = Arc::new(DiscardedRawStateProbe::default());
 
     fn build_tree(
         cx: &mut ElementContext<'_>,
         scroll_handle: &crate::scroll::VirtualListScrollHandle,
+        captured: &Arc<std::sync::Mutex<CapturedProducts>>,
+        outer_cache_key: u64,
+        outer_builds: &Arc<AtomicUsize>,
+        retained_command_calls: &Arc<AtomicUsize>,
+        discarded_raw_state_probe: &Arc<DiscardedRawStateProbe>,
     ) -> AnyElement {
         let mut cache = crate::element::ViewCacheProps::default();
         cache.layout.size.width = crate::element::Length::Fill;
         cache.layout.size.height = crate::element::Length::Fill;
-        cache.cache_key = 1;
+        cache.cache_key = outer_cache_key;
 
         cx.view_cache(cache, move |cx| {
+            outer_builds.fetch_add(1, Ordering::SeqCst);
             let list_layout = crate::element::LayoutStyle {
                 size: crate::element::SizeStyle {
                     width: crate::element::Length::Fill,
@@ -607,23 +655,275 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
 
             let key_at: crate::windowed_surface_host::RetainedVirtualListKeyAtFn =
                 Arc::new(|i| i as crate::ItemKey);
+            let captured_for_rows = Arc::clone(captured);
+            let retained_command_calls_for_rows = Arc::clone(retained_command_calls);
+            let discarded_raw_state_probe_for_rows = Arc::clone(discarded_raw_state_probe);
             let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
-                Arc::new(|cx, i| cx.text(format!("row {i}")));
+                Arc::new(move |cx, i| {
+                    let captured = Arc::clone(&captured_for_rows);
+                    let retained_command_calls = Arc::clone(&retained_command_calls_for_rows);
+                    let boundary = cx.root_id();
+                    if i == 0 {
+                        let element = cx.explicit_keyed_element_id(&"raw-retained-row");
+                        let slot = cx.slot_id();
+                        let discarded = cx.explicit_keyed_element_id(&"discarded-raw-retained-row");
+                        cx.state_for(boundary, || 73_u32, |_| {});
+                        cx.state_for(element, || 97_u64, |_| {});
+                        cx.state_for(slot, || 31_u16, |_| {});
+                        if !discarded_raw_state_probe_for_rows
+                            .authored
+                            .swap(true, Ordering::SeqCst)
+                        {
+                            cx.state_for(
+                                discarded,
+                                || DropProbe(Arc::clone(&discarded_raw_state_probe_for_rows)),
+                                |_| {},
+                            );
+                        }
+                        captured.lock().expect("capture raw retained row").raw_row =
+                            Some(RawRowProducts {
+                                boundary,
+                                element,
+                                slot,
+                                discarded,
+                            });
+                        let mut props = crate::element::ContainerProps::default();
+                        props.layout.size.width = crate::element::Length::Fill;
+                        props.layout.size.height = crate::element::Length::Px(Px(10.0));
+                        return AnyElement::new(
+                            element,
+                            crate::element::ElementKind::Container(props),
+                            Vec::new(),
+                        );
+                    }
+                    let mut region = None;
+                    let mut text = None;
+                    let mut leaf = None;
+                    let element = cx.container(crate::element::ContainerProps::default(), |cx| {
+                        let region_element = cx.layout_query_region_with_id(
+                            crate::element::LayoutQueryRegionProps {
+                                name: Some(Arc::from(format!("keep-alive row {i}"))),
+                                ..Default::default()
+                            },
+                            |cx, id| {
+                                region = Some(id);
+                                let element = cx.text(format!("row {i}"));
+                                text = Some(element.id);
+                                vec![element]
+                            },
+                        );
+                        let leaf_element =
+                            cx.container(crate::element::ContainerProps::default(), |_| Vec::new());
+                        leaf = Some(leaf_element.id);
+                        vec![region_element, leaf_element]
+                    });
+                    let region = region.expect("keep-alive layout-query region");
+                    let text = text.expect("keep-alive row text");
+                    let leaf = leaf.expect("keep-alive row leaf");
+                    cx.state_for(boundary, || 73_u32, |_| {});
+                    cx.command_add_on_command_for(
+                        leaf,
+                        Arc::new(move |_, command| {
+                            if i != 1 || command.as_str() != "test.retained_keep_alive" {
+                                return false;
+                            }
+                            retained_command_calls.fetch_add(1, Ordering::SeqCst);
+                            true
+                        }),
+                    );
+                    cx.command_on_command_availability_for(
+                        leaf,
+                        Arc::new(move |_, command| {
+                            if i == 1 && command.as_str() == "test.retained_keep_alive" {
+                                crate::widget::CommandAvailability::Available
+                            } else {
+                                crate::widget::CommandAvailability::NotHandled
+                            }
+                        }),
+                    );
+                    cx.action_route_fallback_root(leaf);
+                    captured
+                        .lock()
+                        .expect("capture retained row products")
+                        .rows
+                        .insert(
+                            i,
+                            RowProducts {
+                                boundary,
+                                element: element.id,
+                                region,
+                                text,
+                                leaf,
+                            },
+                        );
+                    element
+                });
 
             let options = crate::element::VirtualListOptions::new(Px(10.0), 0).keep_alive(32);
-            vec![cx.virtual_list_keyed_retained_with_layout(
+            let list = cx.virtual_list_keyed_retained_with_layout(
                 list_layout,
                 100,
                 options,
                 scroll_handle,
                 key_at,
                 row,
-            )]
+            );
+            captured.lock().expect("capture retained list").list = Some(list.id);
+            vec![list]
         })
+    }
+
+    fn target_is_kept_alive(
+        app: &mut fret_runtime::Application,
+        window: AppWindowId,
+        list: crate::elements::GlobalElementId,
+        key: crate::ItemKey,
+    ) -> bool {
+        app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
+            let window_state = runtime.for_window_mut(window);
+            window_state
+                .try_with_state_mut::<
+                    crate::windowed_surface_host::RetainedVirtualListKeepAliveState,
+                    _,
+                >(list, |state| state.by_key.contains_key(&key))
+                .unwrap_or(false)
+        })
+    }
+
+    fn target_is_attached(
+        app: &mut fret_runtime::Application,
+        ui: &UiTree,
+        window: AppWindowId,
+        list: crate::elements::GlobalElementId,
+        target: crate::elements::GlobalElementId,
+    ) -> bool {
+        let Some(list_node) =
+            crate::declarative::node_for_element_in_window_frame(app, window, list)
+        else {
+            return false;
+        };
+        let Some(target_node) =
+            crate::declarative::node_for_element_in_window_frame(app, window, target)
+        else {
+            return false;
+        };
+        ui.children(list_node).contains(&target_node)
+    }
+
+    fn assert_row_products(
+        app: &mut fret_runtime::Application,
+        window: AppWindowId,
+        products: RowProducts,
+        phase: &str,
+    ) {
+        assert!(
+            crate::elements::action_route_fallback_roots(app, window).contains(&products.leaf),
+            "{phase}: retained row fallback root must remain admitted"
+        );
+        crate::elements::with_window_state(app, window, |window_state| {
+            assert!(
+                window_state.has_current_frame_state::<u32>(products.boundary),
+                "{phase}: retained row state for {:?} must remain in the current frame",
+                products.boundary
+            );
+            assert_eq!(
+                window_state.try_with_current_frame_state::<crate::action::CommandActionHooks, _>(
+                    products.leaf,
+                    |hooks| hooks.on_command.is_some(),
+                ),
+                Some(true),
+                "{phase}: retained row command hook state must remain live"
+            );
+            assert_eq!(
+                window_state.try_with_current_frame_state::<
+                    crate::action::CommandAvailabilityActionHooks,
+                    _,
+                >(products.leaf, |hooks| hooks.on_command_availability.is_some()),
+                Some(true),
+                "{phase}: retained row command-availability hook must remain live"
+            );
+            for identity in [
+                products.boundary,
+                products.element,
+                products.region,
+                products.text,
+                products.leaf,
+            ] {
+                assert!(
+                    window_state.authoring_identity_seen_in_current_frame(identity),
+                    "{phase}: retained row identity {identity:?} must remain current"
+                );
+            }
+            let mut actual = window_state
+                .retained_subtree_elements_for_boundary(products.boundary)
+                .expect("retained row element membership")
+                .to_vec();
+            actual.sort_by_key(|element| element.0);
+            let mut expected = vec![
+                products.element,
+                products.region,
+                products.text,
+                products.leaf,
+            ];
+            expected.sort_by_key(|element| element.0);
+            assert_eq!(
+                actual, expected,
+                "{phase}: retained row element membership must be exact"
+            );
+            assert!(
+                window_state.layout_query_region_revision(products.region) > 0,
+                "{phase}: retained row layout-query region must remain live"
+            );
+        });
+    }
+
+    fn assert_raw_row_products(
+        app: &mut fret_runtime::Application,
+        window: AppWindowId,
+        products: RawRowProducts,
+        phase: &str,
+    ) {
+        crate::elements::with_window_state(app, window, |window_state| {
+            assert!(
+                window_state.has_current_frame_state::<u32>(products.boundary),
+                "{phase}: raw retained row boundary state must remain current"
+            );
+            assert!(
+                window_state.has_current_frame_state::<u64>(products.element),
+                "{phase}: raw retained row element state must remain current"
+            );
+            assert!(
+                window_state.has_current_frame_state::<u16>(products.slot),
+                "{phase}: raw retained row owner-scoped slot state must remain current"
+            );
+            for identity in [products.boundary, products.element] {
+                assert!(
+                    window_state.authoring_identity_seen_in_current_frame(identity),
+                    "{phase}: raw retained row identity {identity:?} must remain current"
+                );
+            }
+            assert_eq!(
+                window_state.retained_subtree_elements_for_boundary(products.boundary),
+                Some(&[products.element][..]),
+                "{phase}: raw retained row membership must remain exact"
+            );
+            assert!(
+                !window_state.retained_subtree_has_state_access::<DropProbe>(
+                    products.boundary,
+                    products.discarded,
+                ),
+                "{phase}: rejected raw element state must not enter the retained product"
+            );
+        });
     }
 
     // Establish viewport and mount initial children.
     for _frame in 0..3 {
+        let scroll_handle_for_render = scroll_handle.clone();
+        let captured_for_render = Arc::clone(&captured);
+        let outer_builds_for_render = Arc::clone(&outer_builds);
+        let retained_command_calls_for_render = Arc::clone(&retained_command_calls);
+        let discarded_raw_state_probe_for_render = Arc::clone(&discarded_raw_state_probe);
         let root = render_root(
             &mut ui,
             &mut app,
@@ -631,17 +931,32 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
             window,
             bounds,
             "retained-virt-keep-alive",
-            |cx| vec![build_tree(cx, &scroll_handle)],
+            move |cx| {
+                vec![build_tree(
+                    cx,
+                    &scroll_handle_for_render,
+                    &captured_for_render,
+                    1,
+                    &outer_builds_for_render,
+                    &retained_command_calls_for_render,
+                    &discarded_raw_state_probe_for_render,
+                )]
+            },
         );
         ui.set_root(root);
         ui.layout_all(&mut app, &mut text, bounds, 1.0);
         app.advance_frame();
     }
-
-    // Scroll down across the window boundary (forces reconcile + detach).
-    scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(60.0)));
-    let mut kept_alive_any = false;
-    for _frame in 0..2 {
+    assert!(
+        discarded_raw_state_probe.authored.load(Ordering::SeqCst),
+        "the discarded raw state probe must be authored before release frames begin"
+    );
+    for _release_frame in 0..2 {
+        let scroll_handle_for_render = scroll_handle.clone();
+        let captured_for_render = Arc::clone(&captured);
+        let outer_builds_for_render = Arc::clone(&outer_builds);
+        let retained_command_calls_for_render = Arc::clone(&retained_command_calls);
+        let discarded_raw_state_probe_for_render = Arc::clone(&discarded_raw_state_probe);
         let root = render_root(
             &mut ui,
             &mut app,
@@ -649,7 +964,83 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
             window,
             bounds,
             "retained-virt-keep-alive",
-            |cx| vec![build_tree(cx, &scroll_handle)],
+            move |cx| {
+                vec![build_tree(
+                    cx,
+                    &scroll_handle_for_render,
+                    &captured_for_render,
+                    1,
+                    &outer_builds_for_render,
+                    &retained_command_calls_for_render,
+                    &discarded_raw_state_probe_for_render,
+                )]
+            },
+        );
+        ui.set_root(root);
+        ui.layout_all(&mut app, &mut text, bounds, 1.0);
+        assert!(
+            discarded_raw_state_probe.authored.load(Ordering::SeqCst),
+            "discarded raw state must remain authored during release frames"
+        );
+        let raw_products = captured
+            .lock()
+            .expect("captured retained row products during release")
+            .raw_row
+            .expect("raw retained row products during release");
+        assert_raw_row_products(
+            &mut app,
+            window,
+            raw_products,
+            &format!("discarded raw state release frame {_release_frame}"),
+        );
+        app.advance_frame();
+    }
+    assert_eq!(
+        discarded_raw_state_probe.drops.load(Ordering::SeqCst),
+        1,
+        "unmounted raw element state must be released after the authored candidate is rejected"
+    );
+
+    let (list, target_products, raw_products) = {
+        let captured = captured.lock().expect("captured retained row products");
+        (
+            captured.list.expect("retained list identity"),
+            *captured.rows.get(&1).expect("initial row products"),
+            captured.raw_row.expect("raw retained row products"),
+        )
+    };
+
+    // Scroll down across the window boundary (forces reconcile + detach).
+    scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(60.0)));
+    let mut kept_alive_any = false;
+    let mut fully_detached_frames = 0;
+    let mut raw_fully_detached_frames = 0;
+    for frame in 0..3 {
+        let detached_before = target_is_kept_alive(&mut app, window, list, 1);
+        let raw_detached_before = target_is_kept_alive(&mut app, window, list, 0);
+        let scroll_handle_for_render = scroll_handle.clone();
+        let captured_for_render = Arc::clone(&captured);
+        let outer_builds_for_render = Arc::clone(&outer_builds);
+        let retained_command_calls_for_render = Arc::clone(&retained_command_calls);
+        let discarded_raw_state_probe_for_render = Arc::clone(&discarded_raw_state_probe);
+        let root = render_root(
+            &mut ui,
+            &mut app,
+            &mut text,
+            window,
+            bounds,
+            "retained-virt-keep-alive",
+            move |cx| {
+                vec![build_tree(
+                    cx,
+                    &scroll_handle_for_render,
+                    &captured_for_render,
+                    1,
+                    &outer_builds_for_render,
+                    &retained_command_calls_for_render,
+                    &discarded_raw_state_probe_for_render,
+                )]
+            },
         );
         ui.set_root(root);
         ui.layout_all(&mut app, &mut text, bounds, 1.0);
@@ -657,18 +1048,136 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
             .debug_retained_virtual_list_reconciles()
             .iter()
             .any(|r| r.kept_alive_items > 0);
+        let detached_after = target_is_kept_alive(&mut app, window, list, 1);
+        let raw_detached_after = target_is_kept_alive(&mut app, window, list, 0);
+        let attached_after =
+            target_is_attached(&mut app, &ui, window, list, target_products.element);
+        let raw_attached_after = ui
+            .resolve_live_attached_node_for_element(&mut app, Some(window), raw_products.element)
+            .is_some();
+        assert!(
+            !(detached_after && attached_after),
+            "scroll-away frame {frame}: row one cannot be kept alive and attached"
+        );
+        assert!(
+            !(raw_detached_after && raw_attached_after),
+            "raw scroll-away frame {frame}: row zero cannot be kept alive and attached"
+        );
+        if detached_before && detached_after && !attached_after {
+            fully_detached_frames += 1;
+        }
+        if raw_detached_before && raw_detached_after && !raw_attached_after {
+            raw_fully_detached_frames += 1;
+        }
+        if detached_after || attached_after {
+            assert_row_products(
+                &mut app,
+                window,
+                target_products,
+                &format!(
+                    "scroll-away frame {frame} (attached_after={attached_after}, detached_before={detached_before}, detached_after={detached_after})"
+                ),
+            );
+        }
+        if raw_detached_after || raw_attached_after {
+            assert_raw_row_products(
+                &mut app,
+                window,
+                raw_products,
+                &format!(
+                    "raw scroll-away frame {frame} (attached_after={raw_attached_after}, detached_before={raw_detached_before}, detached_after={raw_detached_after})"
+                ),
+            );
+        }
         app.advance_frame();
     }
     assert!(
         kept_alive_any,
         "expected reconcile to retain some keep-alive items"
     );
+    assert!(
+        fully_detached_frames >= 1,
+        "expected row one to remain detached for at least one complete frame"
+    );
+    assert!(
+        raw_fully_detached_frames >= 1,
+        "expected raw row zero to remain detached for at least one complete frame"
+    );
+    assert!(
+        target_is_kept_alive(&mut app, window, list, 1),
+        "expected row one to remain in keep-alive before forcing an outer-cache rebuild"
+    );
+    assert!(
+        target_is_kept_alive(&mut app, window, list, 0),
+        "expected raw row zero to remain in keep-alive before forcing an outer-cache rebuild"
+    );
+
+    let builds_before_forced_rebuild = outer_builds.load(Ordering::SeqCst);
+    let scroll_handle_for_render = scroll_handle.clone();
+    let captured_for_render = Arc::clone(&captured);
+    let outer_builds_for_render = Arc::clone(&outer_builds);
+    let retained_command_calls_for_render = Arc::clone(&retained_command_calls);
+    let discarded_raw_state_probe_for_render = Arc::clone(&discarded_raw_state_probe);
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut text,
+        window,
+        bounds,
+        "retained-virt-keep-alive",
+        move |cx| {
+            vec![build_tree(
+                cx,
+                &scroll_handle_for_render,
+                &captured_for_render,
+                2,
+                &outer_builds_for_render,
+                &retained_command_calls_for_render,
+                &discarded_raw_state_probe_for_render,
+            )]
+        },
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+    assert!(
+        outer_builds.load(Ordering::SeqCst) > builds_before_forced_rebuild,
+        "expected the outer cache to rebuild after its cache key changed"
+    );
+    assert!(
+        target_is_kept_alive(&mut app, window, list, 1),
+        "expected row one to remain in keep-alive across the outer-cache rebuild"
+    );
+    assert!(
+        target_is_kept_alive(&mut app, window, list, 0),
+        "expected raw row zero to remain in keep-alive across the outer-cache rebuild"
+    );
+    assert_row_products(
+        &mut app,
+        window,
+        target_products,
+        "forced outer-cache rebuild while detached",
+    );
+    assert_raw_row_products(
+        &mut app,
+        window,
+        raw_products,
+        "forced outer-cache rebuild while raw row is detached",
+    );
+    app.advance_frame();
 
     // Scroll back to the top; the host should reuse some kept-alive items instead of mounting them
     // again from scratch.
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(0.0)));
     let mut reused_any = false;
-    for _frame in 0..2 {
+    let mut attached_frames_after_detach = 0;
+    let mut raw_attached_frames_after_detach = 0;
+    let mut dispatched_after_reattach = false;
+    for frame in 0..4 {
+        let scroll_handle_for_render = scroll_handle.clone();
+        let captured_for_render = Arc::clone(&captured);
+        let outer_builds_for_render = Arc::clone(&outer_builds);
+        let retained_command_calls_for_render = Arc::clone(&retained_command_calls);
+        let discarded_raw_state_probe_for_render = Arc::clone(&discarded_raw_state_probe);
         let root = render_root(
             &mut ui,
             &mut app,
@@ -676,7 +1185,17 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
             window,
             bounds,
             "retained-virt-keep-alive",
-            |cx| vec![build_tree(cx, &scroll_handle)],
+            move |cx| {
+                vec![build_tree(
+                    cx,
+                    &scroll_handle_for_render,
+                    &captured_for_render,
+                    2,
+                    &outer_builds_for_render,
+                    &retained_command_calls_for_render,
+                    &discarded_raw_state_probe_for_render,
+                )]
+            },
         );
         ui.set_root(root);
         ui.layout_all(&mut app, &mut text, bounds, 1.0);
@@ -684,11 +1203,94 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
             .debug_retained_virtual_list_reconciles()
             .iter()
             .any(|r| r.reused_from_keep_alive_items > 0);
+        let detached_after = target_is_kept_alive(&mut app, window, list, 1);
+        let raw_detached_after = target_is_kept_alive(&mut app, window, list, 0);
+        let attached_after =
+            target_is_attached(&mut app, &ui, window, list, target_products.element);
+        let raw_attached_after = ui
+            .resolve_live_attached_node_for_element(&mut app, Some(window), raw_products.element)
+            .is_some();
+        assert!(
+            !(detached_after && attached_after),
+            "scroll-back frame {frame}: row one cannot be kept alive and attached"
+        );
+        assert!(
+            !(raw_detached_after && raw_attached_after),
+            "raw scroll-back frame {frame}: row zero cannot be kept alive and attached"
+        );
+        if attached_after {
+            attached_frames_after_detach += 1;
+        }
+        if raw_attached_after {
+            raw_attached_frames_after_detach += 1;
+        }
+        if detached_after || attached_after {
+            assert_row_products(
+                &mut app,
+                window,
+                target_products,
+                &format!(
+                    "scroll-back frame {frame} (attached_after={attached_after}, detached_after={detached_after})"
+                ),
+            );
+        }
+        if raw_detached_after || raw_attached_after {
+            assert_raw_row_products(
+                &mut app,
+                window,
+                raw_products,
+                &format!(
+                    "raw scroll-back frame {frame} (attached_after={raw_attached_after}, detached_after={raw_detached_after})"
+                ),
+            );
+        }
+        if attached_frames_after_detach == 2 {
+            assert!(
+                ui.resolve_live_attached_node_for_element(
+                    &mut app,
+                    Some(window),
+                    target_products.leaf,
+                )
+                .is_some(),
+                "expected the retained row command leaf to resolve after reattachment"
+            );
+            assert_eq!(
+                ui.command_availability(&mut app, &CommandId::from("test.retained_keep_alive"),),
+                crate::widget::CommandAvailability::Available,
+                "expected the retained row availability hook to participate after reattachment"
+            );
+            assert!(
+                ui.dispatch_command(
+                    &mut app,
+                    &mut text,
+                    &CommandId::from("test.retained_keep_alive"),
+                ),
+                "expected the retained row command hook to handle dispatch after reattachment"
+            );
+            assert_eq!(
+                retained_command_calls.load(Ordering::SeqCst),
+                1,
+                "expected the retained row command hook to execute exactly once"
+            );
+            dispatched_after_reattach = true;
+        }
         app.advance_frame();
     }
     assert!(
         reused_any,
         "expected reconcile to reuse items from the keep-alive bucket when scrolling back"
+    );
+    assert!(
+        attached_frames_after_detach >= 2,
+        "expected the reused row products to survive reattachment and one following frame"
+    );
+    assert!(
+        raw_attached_frames_after_detach >= 2,
+        "expected the raw accepted root to survive reattachment and one following frame (attached_frames={raw_attached_frames_after_detach})"
+    );
+    assert!(
+        dispatched_after_reattach,
+        "expected command dispatch after the retained row survived a following attached frame"
     );
 }
 
@@ -832,10 +1434,15 @@ fn retained_virtual_list_reconcile_waits_for_authoritative_viewport_before_consu
 
 #[test]
 fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root() {
+    struct PostLayoutGlobalProbe;
+
     #[derive(Default)]
     struct CapturedIds {
         cache_root: Option<crate::elements::GlobalElementId>,
+        boundaries: std::collections::HashMap<usize, crate::elements::GlobalElementId>,
         rows: std::collections::HashMap<usize, crate::elements::GlobalElementId>,
+        layout_query_regions: std::collections::HashMap<usize, crate::elements::GlobalElementId>,
+        observe_rows: bool,
     }
 
     let mut app = TestHost::new();
@@ -874,30 +1481,66 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         let row_ids = Arc::clone(captured_ids);
         let row: crate::windowed_surface_host::RetainedVirtualListRowFn =
             Arc::new(move |cx, index| {
+                let boundary = cx.root_id();
+                row_ids
+                    .lock()
+                    .expect("capture retained row boundary")
+                    .boundaries
+                    .insert(index, boundary);
                 let mut style = crate::element::LayoutStyle::default();
                 style.size.height = crate::element::Length::Px(Px(10.0));
                 let row_ids = Arc::clone(&row_ids);
-                cx.semantics_with_id(
-                    crate::element::SemanticsProps {
-                        role: fret_core::SemanticsRole::ListItem,
-                        label: Some(Arc::<str>::from(format!("Row {index}"))),
+                let region_ids = Arc::clone(&row_ids);
+                let observation_ids = Arc::clone(&row_ids);
+                let element = cx.layout_query_region_with_id(
+                    crate::element::LayoutQueryRegionProps {
+                        name: Some(Arc::<str>::from(format!("Row {index}"))),
                         ..Default::default()
                     },
-                    move |cx, id| {
-                        row_ids
+                    move |cx, region_id| {
+                        region_ids
                             .lock()
-                            .expect("capture row id")
-                            .rows
-                            .insert(index, id);
-                        vec![cx.container(
-                            crate::element::ContainerProps {
-                                layout: style,
+                            .expect("capture layout-query region id")
+                            .layout_query_regions
+                            .insert(index, region_id);
+                        vec![cx.semantics_with_id(
+                            crate::element::SemanticsProps {
+                                role: fret_core::SemanticsRole::ListItem,
+                                label: Some(Arc::<str>::from(format!("Row {index}"))),
                                 ..Default::default()
                             },
-                            |cx| vec![cx.text(format!("Row {index}"))],
+                            move |cx, id| {
+                                row_ids
+                                    .lock()
+                                    .expect("capture row id")
+                                    .rows
+                                    .insert(index, id);
+                                vec![cx.container(
+                                    crate::element::ContainerProps {
+                                        layout: style,
+                                        ..Default::default()
+                                    },
+                                    |cx| vec![cx.text(format!("Row {index}"))],
+                                )]
+                            },
                         )]
                     },
-                )
+                );
+                let observation = {
+                    let captured = observation_ids.lock().expect("capture row observations");
+                    captured.observe_rows.then(|| {
+                        *captured
+                            .layout_query_regions
+                            .get(&index)
+                            .expect("post-layout layout-query region")
+                    })
+                };
+                if let Some(region) = observation {
+                    cx.observe_global::<PostLayoutGlobalProbe>(Invalidation::HitTest);
+                    let _ = cx.environment_scale_factor(Invalidation::Paint);
+                    cx.observe_layout_query_region(region, Invalidation::Layout);
+                }
+                element
             });
 
         cx.virtual_list_keyed_retained_with_layout(
@@ -986,6 +1629,24 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         "expected view-cache warmup to stabilize quickly (renders={baseline_renders})"
     );
 
+    let (cache_root_before_scroll, layout_query_regions_before_scroll) = {
+        let cache_root = captured_ids
+            .lock()
+            .expect("captured ids before scroll")
+            .cache_root
+            .expect("cache root id before scroll");
+        let regions = crate::elements::with_window_state(&mut app, window, |window_state| {
+            window_state
+                .view_cache_layout_query_regions_for_root(cache_root)
+                .expect("layout-query membership before scroll")
+        });
+        (cache_root, regions)
+    };
+    assert!(
+        !layout_query_regions_before_scroll.is_empty(),
+        "expected cached visible rows to register layout-query regions"
+    );
+
     let (vlist_element, vlist_instances) =
         crate::declarative::with_window_frame(&mut app, window, |window_frame| {
             let window_frame = window_frame?;
@@ -1053,6 +1714,11 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         registry_handles > 0,
         "expected scroll handle registry to have handles after warmup (frame_id={registry_frame_id:?}, handles={registry_handles}, by_handle={registry_by_handle})"
     );
+
+    captured_ids
+        .lock()
+        .expect("enable post-layout row observations")
+        .observe_rows = true;
 
     // Jump outside the previously rendered overscan window (e.g. 0..=2 -> 3..=5).
     //
@@ -1122,7 +1788,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
     for _frame in 0..2 {
         let renders_for_closure = Arc::clone(&renders);
         let scroll_handle = scroll_handle.clone();
-        let captured_ids = Arc::clone(&captured_ids);
+        let captured_ids_for_render = Arc::clone(&captured_ids);
         let root_node = render_root(
             &mut ui,
             &mut app,
@@ -1134,7 +1800,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
                 vec![build_cached_list(
                     cx,
                     &scroll_handle,
-                    &captured_ids,
+                    &captured_ids_for_render,
                     Some(renders_for_closure),
                 )]
             },
@@ -1145,6 +1811,66 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         let mut scene = Scene::default();
         ui.paint_all(&mut app, &mut text, bounds, &mut scene, 1.0);
         renders_after_scroll_frames.push(renders.load(Ordering::SeqCst));
+
+        #[cfg(feature = "diagnostics")]
+        if _frame == 0 {
+            let synthetic_boundaries = captured_ids
+                .lock()
+                .expect("captured retained row boundaries")
+                .boundaries
+                .values()
+                .copied()
+                .collect::<std::collections::HashSet<_>>();
+            app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
+                let snapshot = runtime
+                    .diagnostics_snapshot(window)
+                    .expect("post-layout row diagnostics");
+                assert!(
+                    !snapshot
+                        .observed_globals
+                        .iter()
+                        .any(|(element, _)| synthetic_boundaries.contains(element))
+                        && !snapshot
+                            .observed_environment
+                            .iter()
+                            .any(|entry| synthetic_boundaries.contains(&entry.element))
+                        && !snapshot
+                            .observed_layout_queries
+                            .iter()
+                            .any(|entry| synthetic_boundaries.contains(&entry.element)),
+                    "synthetic retained-row boundaries must never own observations"
+                );
+                assert!(
+                    snapshot.observed_globals.iter().any(|(element, deps)| {
+                        *element == vlist_element
+                            && deps
+                                .iter()
+                                .any(|(_, invalidation)| *invalidation == Invalidation::HitTest)
+                    }),
+                    "post-layout global observations must belong to the mounted list host"
+                );
+                assert!(
+                    snapshot.observed_environment.iter().any(|entry| {
+                        entry.element == vlist_element
+                            && entry.keys.iter().any(|key| {
+                                key.key.as_ref() == "scale_factor"
+                                    && key.invalidation == Invalidation::Paint
+                            })
+                    }),
+                    "post-layout environment observations must belong to the mounted list host"
+                );
+                assert!(
+                    snapshot.observed_layout_queries.iter().any(|entry| {
+                        entry.element == vlist_element
+                            && entry
+                                .regions
+                                .iter()
+                                .any(|region| region.invalidation == Invalidation::Layout)
+                    }),
+                    "post-layout layout-query observations must belong to the mounted list host"
+                );
+            });
+        }
 
         app.advance_frame();
     }
@@ -1217,7 +1943,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         expected_start + 2
     );
 
-    let (cache_root, expected_row_membership) = {
+    let (cache_root, expected_row_membership, expected_layout_query_membership) = {
         let captured = captured_ids.lock().expect("captured row ids");
         (
             captured.cache_root.expect("cache root id"),
@@ -1233,8 +1959,34 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
                     )
                 })
                 .collect::<Vec<_>>(),
+            expected_indices
+                .iter()
+                .map(|index| {
+                    (
+                        *index,
+                        *captured
+                            .layout_query_regions
+                            .get(index)
+                            .expect("captured layout-query id for expected row"),
+                    )
+                })
+                .collect::<Vec<_>>(),
         )
     };
+    assert_eq!(cache_root, cache_root_before_scroll);
+    let expected_layout_query_regions = expected_layout_query_membership
+        .iter()
+        .map(|(_, region)| *region)
+        .collect::<std::collections::HashSet<_>>();
+    let stale_layout_query_regions = layout_query_regions_before_scroll
+        .iter()
+        .copied()
+        .filter(|region| !expected_layout_query_regions.contains(region))
+        .collect::<Vec<_>>();
+    assert!(
+        !stale_layout_query_regions.is_empty(),
+        "expected the retained reconcile to remove at least one old visible layout-query region"
+    );
 
     app.with_global_mut(crate::elements::ElementRuntime::new, |runtime, _app| {
         let window_state = runtime.for_window_mut(window);
@@ -1246,6 +1998,27 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
             assert!(
                 elements.contains(row_id),
                 "expected cache-root membership to refresh after retained-host reconcile; missing row index {index} id {row_id:?} from {elements:?}"
+            );
+        }
+
+        let actual_regions = window_state
+            .view_cache_layout_query_regions_for_root(cache_root)
+            .expect("expected layout-query membership after retained-host reconcile");
+        assert_eq!(
+            actual_regions.iter().copied().collect::<std::collections::HashSet<_>>(),
+            expected_layout_query_regions,
+            "expected retained reconcile to replace cache-root layout-query membership from the authoritative post-reconcile subtree"
+        );
+        for (index, region) in &expected_layout_query_membership {
+            assert!(
+                window_state.layout_query_region_revision(*region) > 0,
+                "expected newly attached or preserved row {index} layout-query region to have a live revision"
+            );
+        }
+        for stale_region in &stale_layout_query_regions {
+            assert!(
+                !actual_regions.contains(stale_region),
+                "removed row layout-query region {stale_region:?} must not remain in cache membership"
             );
         }
     });
@@ -1299,6 +2072,44 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         0,
         "expected the retained virtual-list scroll settle frame to skip clean child layout-in calls"
     );
+    crate::elements::with_window_state(&mut app, window, |window_state| {
+        for stale_region in &stale_layout_query_regions {
+            assert_eq!(
+                window_state.layout_query_region_revision(*stale_region),
+                0,
+                "removed row layout-query region {stale_region:?} must be destroyed after one complete absent frame"
+            );
+        }
+        for (index, region) in &expected_layout_query_membership {
+            assert!(
+                window_state.layout_query_region_revision(*region) > 0,
+                "current row {index} layout-query region must survive the cache-hit settle frame"
+            );
+        }
+    });
+    #[cfg(feature = "diagnostics")]
+    app.with_global_mut(crate::elements::ElementRuntime::new, |runtime, _app| {
+        let snapshot = runtime
+            .diagnostics_snapshot(window)
+            .expect("window diagnostics after retained reconcile settle");
+        let diagnostic_regions = snapshot
+            .layout_query_regions
+            .iter()
+            .map(|region| region.region)
+            .collect::<std::collections::HashSet<_>>();
+        for (_, region) in &expected_layout_query_membership {
+            assert!(
+                diagnostic_regions.contains(region),
+                "current layout-query region {region:?} must remain visible in typed diagnostics"
+            );
+        }
+        for stale_region in &stale_layout_query_regions {
+            assert!(
+                !diagnostic_regions.contains(stale_region),
+                "destroyed layout-query region {stale_region:?} must not survive in diagnostics"
+            );
+        }
+    });
 }
 
 #[test]

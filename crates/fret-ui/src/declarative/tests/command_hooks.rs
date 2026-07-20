@@ -580,3 +580,88 @@ fn owner_scoped_action_availability_for_command_coexists_with_text_input_interes
         "unrelated commands should be skipped even when a built-in interest is present"
     );
 }
+
+#[test]
+fn non_view_cache_action_route_fallback_root_survives_parent_cache_hits() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let mut app = TestHost::new();
+    let window = AppWindowId::default();
+    let mut ui: UiTree = UiTree::new();
+    ui.set_window(window);
+    ui.set_view_cache_enabled(true);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(180.0), Px(80.0)),
+    );
+    let mut services = FakeTextService::default();
+    let mut scene = Scene::default();
+    let builds = Arc::new(AtomicUsize::new(0));
+    let fallback_root = Arc::new(std::sync::Mutex::new(None));
+    let discarded_fallback_root = Arc::new(std::sync::Mutex::new(None));
+
+    for frame in 0..4 {
+        let builds = builds.clone();
+        let fallback_root_for_render = fallback_root.clone();
+        let discarded_fallback_root_for_render = discarded_fallback_root.clone();
+        render_root_for_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "non-view-cache-action-route-fallback-root",
+            move |cx| {
+                vec![
+                    cx.view_cache(crate::element::ViewCacheProps::default(), move |cx| {
+                        builds.fetch_add(1, Ordering::SeqCst);
+                        let fallback =
+                            cx.container(crate::element::ContainerProps::default(), |_| Vec::new());
+                        cx.action_route_fallback_root(fallback.id);
+                        *fallback_root_for_render.lock().expect("fallback root") =
+                            Some(fallback.id);
+
+                        let discarded =
+                            cx.container(crate::element::ContainerProps::default(), |_| Vec::new());
+                        cx.action_route_fallback_root(discarded.id);
+                        *discarded_fallback_root_for_render
+                            .lock()
+                            .expect("discarded fallback root") = Some(discarded.id);
+                        vec![fallback]
+                    }),
+                ]
+            },
+        );
+        layout_frame(&mut ui, &mut app, &mut services, bounds);
+        paint_frame(&mut ui, &mut app, &mut services, bounds, &mut scene);
+
+        let fallback_root = fallback_root
+            .lock()
+            .expect("fallback root")
+            .expect("fallback root should be captured on the initial build");
+        assert_eq!(
+            crate::elements::action_route_fallback_roots(&mut app, window),
+            vec![fallback_root],
+            "frame {frame} should retain the accepted non-cache fallback root"
+        );
+        let discarded_fallback_root = discarded_fallback_root
+            .lock()
+            .expect("discarded fallback root")
+            .expect("discarded fallback root should be captured on the initial build");
+        assert_ne!(fallback_root, discarded_fallback_root);
+        assert!(
+            !crate::elements::action_route_fallback_roots(&mut app, window)
+                .contains(&discarded_fallback_root),
+            "frame {frame} must not admit a constructed fallback root that was filtered before mount"
+        );
+
+        app.advance_frame();
+    }
+
+    assert_eq!(
+        builds.load(Ordering::SeqCst),
+        1,
+        "the parent cache should hit for all three reuse frames"
+    );
+}

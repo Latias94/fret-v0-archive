@@ -1,5 +1,6 @@
 use super::*;
 use crate::cache_key::CacheKeyBuilder;
+use crate::elements::GlobalElementId;
 
 const RETAINED_HOST_PREFETCH_STEP_MAX: usize = 12;
 

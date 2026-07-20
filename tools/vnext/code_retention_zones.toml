@@ -25,6 +25,9 @@ identifiers = [
     "lag_state_entries_total",
     "gc_lag_frames",
     "set_gc_lag_frames",
+    "LayoutQueryRegionMarker",
+    "layout_query_region_revisions",
+    "layout_query_regions_changed_this_frame",
 ]
 
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
@@ -37,6 +40,35 @@ item = "TextInputFilterSpec"
 [[sealed_type]]
 path = "crates/fret-ui/src/tree/paint_cache.rs"
 item = "PaintCacheKey"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "LayoutQueryRegionRecord"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "LayoutQueryRegionStore"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "LayoutQueryRegionId"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ActionRouteFallbackRootStore"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ActionRouteFallbackRootId"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "AuthoringIdentityEdge"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/id.rs"
+item = "GlobalElementId"
+rust_paths = ["crate::elements::GlobalElementId"]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
@@ -55,20 +87,47 @@ temporary_coverage_debt = "U9 must recursively classify every remaining retained
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "7c90dd06c0f616ec3b4a99c2157ef46ba8135a26aca085e1ed18f645660a9942"
+field_inventory_sha256 = "3e3bcd3ea91ad183d833580424c0d1123e27ada29303acb6a886a160c4e630fa"
 fully_analyzed_fields = [
     "rendered_state",
     "next_state",
     "observed_globals_rendered",
     "observed_globals_next",
+    "layout_query_regions",
+    "action_route_fallback_roots",
+    "retained_subtree_boundaries",
 ]
 temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
 
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
+item = "RetainedSubtreeBoundaryStore"
+field_inventory_sha256 = "f096fc5c466ba35073da7b9368ca4b9436045f996b2a55fd3625b049883026fd"
+fully_analyzed_fields = [
+    "declared",
+    "rendered_bindings",
+    "next_bindings",
+    "rendered_products",
+    "next_products",
+    "stack",
+]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "RetainedSubtreeProductFrame"
+field_inventory_sha256 = "7ec30c6a59282c9f17ed2e3bce4a06ff53074ef383370212cd5b2ec1e74cbd11"
+fully_analyzed_fields = [
+    "state_accesses",
+    "layout_query_regions",
+    "identity_edges",
+    "elements",
+]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
-field_inventory_sha256 = "9f1e7e8542b825bb92e2820dc7afcb45ab09299dd04c333a185d496cda35af1d"
-fully_analyzed_fields = ["state_keys"]
+field_inventory_sha256 = "edf719a78a9eaafba6086d40600f3bd0ad9e4671a8f45ecda72a1321042dca93"
+fully_analyzed_fields = ["state_accesses", "layout_query_regions", "identity_edges"]
 temporary_coverage_debt = "U9 must fully classify the remaining cached view-boundary membership fields"
 
 [[retained_owner]]
@@ -120,6 +179,26 @@ path = "crates/fret-ui/src/text/input/mod.rs"
 item = "TextInput"
 field = "insert_filter"
 
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "layout_query_regions"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "action_route_fallback_roots"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "retained_subtree_boundaries"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ViewCacheBuildBoundaryFrame"
+field = "layout_query_regions"
+
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
@@ -139,10 +218,18 @@ reason = "U9 must prevent candidate frame state from becoming a cross-frame type
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
-field = "state_keys"
-type_signature = "Option < Vec < ( GlobalElementId , TypeId ) > >"
+field = "state_accesses"
+type_signature = "Option < Vec < ElementStateAccess > >"
 hazards = ["type-id"]
-reason = "U9 must replace cached typed-state membership with sealed state-kind or owner identifiers"
+reason = "U9 must replace cached typed-state access provenance with sealed handler or state identifiers"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "RetainedSubtreeProductFrame"
+field = "state_accesses"
+type_signature = "Vec < ElementStateAccess >"
+hazards = ["type-id"]
+reason = "U9 must replace retained typed-state access provenance with sealed handler or state identifiers"
 
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"

@@ -1718,7 +1718,8 @@ fn action_availability_snapshot_uses_explicit_action_route_fallback_root() {
                 root: action_root_element,
             },
         );
-        st.record_action_route_fallback_root(action_root_element);
+        st.declare_action_route_fallback_root(action_root_element);
+        st.admit_declared_action_route_fallback_root(action_root_element);
     });
 
     let mut services = FakeUiServices;

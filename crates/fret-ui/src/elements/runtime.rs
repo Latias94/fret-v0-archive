@@ -241,19 +241,374 @@ struct ViewCacheBuildBoundaryStore {
 #[derive(Default)]
 struct ViewCacheBuildBoundaryFrame {
     cache_key: Option<u64>,
-    state_keys: Option<Vec<(GlobalElementId, TypeId)>>,
+    state_accesses: Option<Vec<ElementStateAccess>>,
+    layout_query_regions: Option<Vec<LayoutQueryRegionId>>,
     authoring_identities: Option<Vec<GlobalElementId>>,
+    identity_edges: Option<Vec<AuthoringIdentityEdge>>,
     elements: Option<Vec<GlobalElementId>>,
-    action_route_fallback_root: bool,
+}
+
+#[derive(Clone, Copy)]
+struct ElementStateAccess {
+    key: (GlobalElementId, TypeId),
+    owner: GlobalElementId,
+    kind: ElementStateAccessKind,
+}
+
+#[derive(Clone, Copy)]
+enum ElementStateAccessKind {
+    ElementIdentity,
+    OwnerScopedSlot,
 }
 
 impl ViewCacheBuildBoundaryFrame {
     fn is_empty(&self) -> bool {
         self.cache_key.is_none()
-            && self.state_keys.is_none()
+            && self.state_accesses.is_none()
+            && self.layout_query_regions.is_none()
             && self.authoring_identities.is_none()
+            && self.identity_edges.is_none()
             && self.elements.is_none()
-            && !self.action_route_fallback_root
+    }
+}
+
+/// Code-free per-frame membership for explicit command-availability fallback roots.
+///
+/// A fallback root may be any accepted element, so its lifetime is independent from cache-boundary
+/// metadata. Cache reuse touches mounted descendants through this store without retaining hooks.
+#[derive(Default)]
+struct ActionRouteFallbackRootStore {
+    declared: HashSet<ActionRouteFallbackRootId>,
+    rendered: HashSet<ActionRouteFallbackRootId>,
+    next: HashSet<ActionRouteFallbackRootId>,
+}
+
+#[derive(Default)]
+struct RetainedSubtreeProductFrame {
+    state_accesses: Vec<ElementStateAccess>,
+    layout_query_regions: Vec<LayoutQueryRegionId>,
+    identity_edges: Vec<AuthoringIdentityEdge>,
+    elements: Vec<GlobalElementId>,
+}
+
+#[derive(Clone, Copy)]
+struct AuthoringIdentityEdge {
+    identity: GlobalElementId,
+    parent: GlobalElementId,
+}
+
+fn close_accepted_authoring_identities(
+    mut accepted: HashSet<GlobalElementId>,
+    identity_edges: &[AuthoringIdentityEdge],
+) -> HashSet<GlobalElementId> {
+    let mut parents = HashMap::with_capacity(identity_edges.len());
+    for edge in identity_edges.iter().copied() {
+        if let Some(previous) = parents.insert(edge.identity, edge.parent) {
+            debug_assert_eq!(
+                previous, edge.parent,
+                "one authoring identity must not have multiple parents"
+            );
+        }
+    }
+
+    let mut pending = accepted.iter().copied().collect::<Vec<_>>();
+    while let Some(identity) = pending.pop() {
+        if let Some(&parent) = parents.get(&identity)
+            && accepted.insert(parent)
+        {
+            pending.push(parent);
+        }
+    }
+    accepted
+}
+
+impl RetainedSubtreeProductFrame {
+    fn retain_products_for_elements(
+        &mut self,
+        boundary: GlobalElementId,
+        accepted_elements: &HashSet<GlobalElementId>,
+    ) {
+        let mut accepted_identities = HashSet::with_capacity(
+            self.identity_edges
+                .len()
+                .saturating_add(accepted_elements.len())
+                .saturating_add(1),
+        );
+        if !accepted_elements.is_empty() {
+            accepted_identities.insert(boundary);
+            accepted_identities.extend(accepted_elements.iter().copied());
+        }
+        let accepted_identities =
+            close_accepted_authoring_identities(accepted_identities, &self.identity_edges);
+
+        self.identity_edges
+            .retain(|edge| accepted_identities.contains(&edge.identity));
+        self.state_accesses.retain(|access| match access.kind {
+            ElementStateAccessKind::ElementIdentity => accepted_identities.contains(&access.key.0),
+            ElementStateAccessKind::OwnerScopedSlot => accepted_identities.contains(&access.owner),
+        });
+    }
+}
+
+/// Accepted mounted element to retained-row product membership.
+///
+/// Retained rows record state and sealed membership in a dedicated scope stack. The stack must
+/// remain independent from `ViewCacheBuildBoundaryStore::stack`: only a real `ViewCache` may become
+/// an observation/invalidation owner through `current_view_cache_root`.
+#[derive(Default)]
+struct RetainedSubtreeBoundaryStore {
+    declared: HashMap<GlobalElementId, GlobalElementId>,
+    rendered_bindings: HashMap<GlobalElementId, GlobalElementId>,
+    next_bindings: HashMap<GlobalElementId, GlobalElementId>,
+    rendered_products: HashMap<GlobalElementId, RetainedSubtreeProductFrame>,
+    next_products: HashMap<GlobalElementId, RetainedSubtreeProductFrame>,
+    stack: Vec<GlobalElementId>,
+}
+
+impl RetainedSubtreeBoundaryStore {
+    fn prepare_for_frame(&mut self) {
+        for boundary in self.declared.values() {
+            self.next_products.remove(boundary);
+        }
+        self.declared.clear();
+        std::mem::swap(&mut self.rendered_bindings, &mut self.next_bindings);
+        self.next_bindings.clear();
+        std::mem::swap(&mut self.rendered_products, &mut self.next_products);
+        self.next_products.clear();
+        self.stack.clear();
+    }
+
+    fn begin_scope(&mut self, boundary: GlobalElementId) {
+        self.stack.push(boundary);
+        self.next_products.insert(
+            boundary,
+            RetainedSubtreeProductFrame {
+                identity_edges: vec![AuthoringIdentityEdge {
+                    identity: boundary,
+                    parent: boundary,
+                }],
+                ..Default::default()
+            },
+        );
+    }
+
+    fn end_scope(&mut self, boundary: GlobalElementId) {
+        let popped = self.stack.pop();
+        debug_assert_eq!(popped, Some(boundary));
+
+        let Some(frame) = self.next_products.get_mut(&boundary) else {
+            return;
+        };
+        let mut seen_state = HashSet::with_capacity(frame.state_accesses.len());
+        frame
+            .state_accesses
+            .retain(|access| seen_state.insert(access.key));
+        let mut seen_regions = HashSet::with_capacity(frame.layout_query_regions.len());
+        frame
+            .layout_query_regions
+            .retain(|&region| seen_regions.insert(region));
+        let mut identity_parents = HashMap::with_capacity(frame.identity_edges.len());
+        frame.identity_edges.retain(|edge| {
+            let Some(previous) = identity_parents.insert(edge.identity, edge.parent) else {
+                return true;
+            };
+            debug_assert_eq!(
+                previous, edge.parent,
+                "one retained authoring identity must not have multiple parents"
+            );
+            false
+        });
+        let mut seen_elements = HashSet::with_capacity(frame.elements.len());
+        frame
+            .elements
+            .retain(|&element| seen_elements.insert(element));
+    }
+
+    fn record_state_key_access(&mut self, access: ElementStateAccess) {
+        for boundary in self.stack.iter().copied() {
+            self.next_products
+                .entry(boundary)
+                .or_default()
+                .state_accesses
+                .push(access);
+        }
+    }
+
+    fn record_authoring_identity(&mut self, identity: GlobalElementId, parent: GlobalElementId) {
+        for boundary in self.stack.iter().copied() {
+            self.next_products
+                .entry(boundary)
+                .or_default()
+                .identity_edges
+                .push(AuthoringIdentityEdge { identity, parent });
+        }
+    }
+
+    fn record_exact_subtree_membership(
+        &mut self,
+        boundary: GlobalElementId,
+        elements: Vec<GlobalElementId>,
+        layout_query_regions: Vec<LayoutQueryRegionId>,
+    ) {
+        let mut accepted = HashSet::with_capacity(elements.len());
+        let mut exact_elements = Vec::with_capacity(elements.len());
+        for element in elements {
+            if accepted.insert(element) {
+                exact_elements.push(element);
+            }
+        }
+
+        let frame = self.next_products.entry(boundary).or_default();
+        frame.retain_products_for_elements(boundary, &accepted);
+        let mut seen_regions = HashSet::with_capacity(layout_query_regions.len());
+        frame.layout_query_regions = layout_query_regions
+            .into_iter()
+            .filter(|region| {
+                accepted.contains(&GlobalElementId::from(*region)) && seen_regions.insert(*region)
+            })
+            .collect();
+        frame.elements = exact_elements;
+    }
+
+    fn declare(&mut self, element: GlobalElementId, boundary: GlobalElementId) {
+        self.declared.insert(element, boundary);
+    }
+
+    fn admit_if_declared(&mut self, element: GlobalElementId) {
+        let Some(boundary) = self.declared.remove(&element) else {
+            return;
+        };
+        self.rendered_bindings.remove(&element);
+        self.next_bindings.insert(element, boundary);
+    }
+
+    fn touch(&mut self, element: GlobalElementId) -> Option<GlobalElementId> {
+        if let Some(&boundary) = self.next_bindings.get(&element) {
+            return Some(boundary);
+        }
+        let boundary = self.rendered_bindings.remove(&element)?;
+        self.next_bindings.insert(element, boundary);
+        Some(boundary)
+    }
+
+    fn take_rendered_product(
+        &mut self,
+        boundary: GlobalElementId,
+    ) -> Option<RetainedSubtreeProductFrame> {
+        if self.next_products.contains_key(&boundary) {
+            return None;
+        }
+        self.rendered_products.remove(&boundary)
+    }
+
+    fn has_next_product(&self, boundary: GlobalElementId) -> bool {
+        self.next_products.contains_key(&boundary)
+    }
+
+    fn set_next_product(
+        &mut self,
+        boundary: GlobalElementId,
+        product: RetainedSubtreeProductFrame,
+    ) {
+        self.next_products.insert(boundary, product);
+    }
+
+    #[cfg(test)]
+    fn elements_for_boundary(&self, boundary: GlobalElementId) -> Option<&[GlobalElementId]> {
+        self.next_products
+            .get(&boundary)
+            .or_else(|| self.rendered_products.get(&boundary))
+            .map(|frame| frame.elements.as_slice())
+    }
+
+    #[cfg(test)]
+    fn contains_state_access(
+        &self,
+        boundary: GlobalElementId,
+        key: (GlobalElementId, TypeId),
+    ) -> bool {
+        self.next_products
+            .get(&boundary)
+            .or_else(|| self.rendered_products.get(&boundary))
+            .is_some_and(|frame| frame.state_accesses.iter().any(|access| access.key == key))
+    }
+
+    fn remove(&mut self, element: GlobalElementId) -> Option<GlobalElementId> {
+        let declared = self.declared.remove(&element);
+        let next = self.next_bindings.remove(&element);
+        let rendered = self.rendered_bindings.remove(&element);
+        let boundary = declared.or(next).or(rendered);
+        debug_assert!(
+            [declared, next, rendered]
+                .into_iter()
+                .flatten()
+                .all(|candidate| Some(candidate) == boundary),
+            "one retained element must not reference multiple product boundaries"
+        );
+        if let Some(boundary) = boundary {
+            self.rendered_products.remove(&boundary);
+            self.next_products.remove(&boundary);
+            self.stack.retain(|candidate| *candidate != boundary);
+        }
+        boundary
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ActionRouteFallbackRootId(u64);
+
+impl From<GlobalElementId> for ActionRouteFallbackRootId {
+    fn from(root: GlobalElementId) -> Self {
+        Self(root.0)
+    }
+}
+
+impl From<ActionRouteFallbackRootId> for GlobalElementId {
+    fn from(root: ActionRouteFallbackRootId) -> Self {
+        Self(root.0)
+    }
+}
+
+impl ActionRouteFallbackRootStore {
+    fn prepare_for_frame(&mut self) {
+        std::mem::swap(&mut self.rendered, &mut self.next);
+        self.next.clear();
+        self.declared.clear();
+    }
+
+    fn declare(&mut self, root: GlobalElementId) {
+        self.declared.insert(ActionRouteFallbackRootId::from(root));
+    }
+
+    fn admit_if_declared(&mut self, root: GlobalElementId) {
+        let root = ActionRouteFallbackRootId::from(root);
+        if self.declared.remove(&root) {
+            self.rendered.remove(&root);
+            self.next.insert(root);
+        }
+    }
+
+    fn touch(&mut self, root: GlobalElementId) {
+        let root = ActionRouteFallbackRootId::from(root);
+        if self.next.contains(&root) {
+            return;
+        }
+        if self.rendered.remove(&root) {
+            self.next.insert(root);
+        }
+    }
+
+    fn roots(&self) -> Vec<GlobalElementId> {
+        debug_assert!(self.next.is_disjoint(&self.rendered));
+        let mut roots: Vec<GlobalElementId> = self
+            .next
+            .iter()
+            .chain(self.rendered.iter())
+            .copied()
+            .map(GlobalElementId::from)
+            .collect();
+        roots.sort_by_key(|root| root.0);
+        roots
     }
 }
 
@@ -278,6 +633,21 @@ impl ViewCacheBuildBoundaryStore {
         }
     }
 
+    fn record_authoring_identity_edge(
+        &mut self,
+        identity: GlobalElementId,
+        parent: GlobalElementId,
+    ) {
+        for &root in &self.stack {
+            self.next
+                .entry(root)
+                .or_default()
+                .identity_edges
+                .get_or_insert_with(Vec::new)
+                .push(AuthoringIdentityEdge { identity, parent });
+        }
+    }
+
     fn record_element_membership(&mut self, element: GlobalElementId) {
         for idx in 0..self.stack.len() {
             let root = self.stack[idx];
@@ -290,23 +660,28 @@ impl ViewCacheBuildBoundaryStore {
         }
     }
 
-    fn record_state_key_access(&mut self, key: (GlobalElementId, TypeId)) {
+    fn record_state_access(&mut self, access: ElementStateAccess) {
         for idx in 0..self.stack.len() {
             let root = self.stack[idx];
             self.next
                 .entry(root)
                 .or_default()
-                .state_keys
+                .state_accesses
                 .get_or_insert_with(Vec::new)
-                .push(key);
+                .push(access);
         }
     }
 
     fn begin_scope(&mut self, root: GlobalElementId) {
         self.stack.push(root);
         let frame = self.next.entry(root).or_default();
-        frame.state_keys = None;
+        frame.state_accesses = None;
+        frame.layout_query_regions = None;
         frame.authoring_identities = None;
+        frame.identity_edges = Some(vec![AuthoringIdentityEdge {
+            identity: root,
+            parent: root,
+        }]);
         frame.elements = Some(vec![root]);
         self.remove_empty_next(root);
     }
@@ -318,13 +693,31 @@ impl ViewCacheBuildBoundaryStore {
         let Some(frame) = self.next.get_mut(&root) else {
             return;
         };
-        if let Some(keys) = frame.state_keys.as_mut() {
-            let mut seen: HashSet<(GlobalElementId, TypeId)> = HashSet::with_capacity(keys.len());
-            keys.retain(|&key| seen.insert(key));
+        if let Some(accesses) = frame.state_accesses.as_mut() {
+            let mut seen: HashSet<(GlobalElementId, TypeId)> =
+                HashSet::with_capacity(accesses.len());
+            accesses.retain(|access| seen.insert(access.key));
+        }
+        if let Some(regions) = frame.layout_query_regions.as_mut() {
+            let mut seen: HashSet<LayoutQueryRegionId> = HashSet::with_capacity(regions.len());
+            regions.retain(|&region| seen.insert(region));
         }
         if let Some(identities) = frame.authoring_identities.as_mut() {
             let mut seen: HashSet<GlobalElementId> = HashSet::with_capacity(identities.len());
             identities.retain(|&id| seen.insert(id));
+        }
+        if let Some(edges) = frame.identity_edges.as_mut() {
+            let mut identity_parents = HashMap::with_capacity(edges.len());
+            edges.retain(|edge| {
+                let Some(previous) = identity_parents.insert(edge.identity, edge.parent) else {
+                    return true;
+                };
+                debug_assert_eq!(
+                    previous, edge.parent,
+                    "one authoring identity must not have multiple parents"
+                );
+                false
+            });
         }
         if let Some(elements) = frame.elements.as_mut() {
             let mut seen: HashSet<GlobalElementId> = HashSet::with_capacity(elements.len());
@@ -335,25 +728,6 @@ impl ViewCacheBuildBoundaryStore {
 
     fn mark_reuse_root(&mut self, root: GlobalElementId) {
         self.reuse_roots.insert(root);
-    }
-
-    fn record_action_route_fallback_root(&mut self, root: GlobalElementId) {
-        self.next
-            .entry(root)
-            .or_default()
-            .action_route_fallback_root = true;
-    }
-
-    fn action_route_fallback_roots(&self) -> Vec<GlobalElementId> {
-        let mut roots: Vec<GlobalElementId> = self
-            .next
-            .iter()
-            .chain(self.rendered.iter())
-            .filter_map(|(&root, frame)| frame.action_route_fallback_root.then_some(root))
-            .collect();
-        roots.sort_by_key(|root| root.0);
-        roots.dedup();
-        roots
     }
 
     fn should_reuse_root(&self, root: GlobalElementId) -> bool {
@@ -386,6 +760,17 @@ impl ViewCacheBuildBoundaryStore {
         self.next.entry(root).or_default().cache_key = Some(key);
     }
 
+    fn touch_cache_key(&mut self, root: GlobalElementId) {
+        let Some(cache_key) = self.rendered.get(&root).and_then(|frame| frame.cache_key) else {
+            return;
+        };
+        let next = self.next.entry(root).or_default();
+        if next.cache_key.is_none() {
+            next.cache_key = Some(cache_key);
+        }
+        self.remove_empty_next(root);
+    }
+
     fn record_key_mismatch(&mut self, root: GlobalElementId) {
         self.key_mismatch_roots.insert(root);
     }
@@ -394,17 +779,49 @@ impl ViewCacheBuildBoundaryStore {
         self.key_mismatch_roots.contains(&root)
     }
 
-    fn rendered_state_keys(
-        &self,
-        root: GlobalElementId,
-    ) -> Option<&Vec<(GlobalElementId, TypeId)>> {
+    fn rendered_state_accesses(&self, root: GlobalElementId) -> Option<&Vec<ElementStateAccess>> {
         self.rendered
             .get(&root)
-            .and_then(|frame| frame.state_keys.as_ref())
+            .and_then(|frame| frame.state_accesses.as_ref())
     }
 
-    fn set_next_state_keys(&mut self, root: GlobalElementId, keys: Vec<(GlobalElementId, TypeId)>) {
-        self.next.entry(root).or_default().state_keys = Some(keys);
+    fn set_next_state_accesses(
+        &mut self,
+        root: GlobalElementId,
+        accesses: Vec<ElementStateAccess>,
+    ) {
+        self.next.entry(root).or_default().state_accesses = Some(accesses);
+    }
+
+    fn take_rendered_layout_query_regions(
+        &mut self,
+        root: GlobalElementId,
+    ) -> Option<Vec<LayoutQueryRegionId>> {
+        self.rendered
+            .get_mut(&root)
+            .and_then(|frame| frame.layout_query_regions.take())
+    }
+
+    fn set_next_layout_query_regions(
+        &mut self,
+        root: GlobalElementId,
+        regions: Vec<LayoutQueryRegionId>,
+    ) {
+        self.next.entry(root).or_default().layout_query_regions =
+            (!regions.is_empty()).then_some(regions);
+        self.remove_empty_next(root);
+    }
+
+    fn layout_query_regions_for_root(
+        &self,
+        root: GlobalElementId,
+    ) -> Option<&[LayoutQueryRegionId]> {
+        if let Some(frame) = self.next.get(&root) {
+            return Some(frame.layout_query_regions.as_deref().unwrap_or(&[]));
+        }
+        self.rendered
+            .get(&root)
+            .and_then(|frame| frame.layout_query_regions.as_deref())
     }
 
     fn rendered_authoring_identities(
@@ -428,6 +845,56 @@ impl ViewCacheBuildBoundaryStore {
         self.next.entry(root).or_default().elements = Some(elements);
     }
 
+    fn record_exact_subtree_membership(
+        &mut self,
+        root: GlobalElementId,
+        elements: Vec<GlobalElementId>,
+        layout_query_regions: Vec<LayoutQueryRegionId>,
+    ) {
+        let mut accepted = HashSet::with_capacity(elements.len().saturating_add(1));
+        accepted.insert(root);
+        let mut exact_elements = Vec::with_capacity(elements.len().saturating_add(1));
+        exact_elements.push(root);
+        for element in elements {
+            if accepted.insert(element) {
+                exact_elements.push(element);
+            }
+        }
+
+        let frame = self.next.entry(root).or_default();
+        let accepted_identities = close_accepted_authoring_identities(
+            accepted.clone(),
+            frame.identity_edges.as_deref().unwrap_or(&[]),
+        );
+        if let Some(accesses) = frame.state_accesses.as_mut() {
+            accesses.retain(|access| match access.kind {
+                ElementStateAccessKind::ElementIdentity => {
+                    accepted_identities.contains(&access.key.0)
+                }
+                ElementStateAccessKind::OwnerScopedSlot => {
+                    accepted_identities.contains(&access.owner)
+                }
+            });
+        }
+        if let Some(identities) = frame.authoring_identities.as_mut() {
+            identities.retain(|identity| accepted_identities.contains(identity));
+        }
+        if let Some(edges) = frame.identity_edges.as_mut() {
+            edges.retain(|edge| accepted_identities.contains(&edge.identity));
+        }
+        let mut seen_regions = HashSet::with_capacity(layout_query_regions.len());
+        frame.layout_query_regions = Some(
+            layout_query_regions
+                .into_iter()
+                .filter(|region| {
+                    accepted.contains(&GlobalElementId::from(*region))
+                        && seen_regions.insert(*region)
+                })
+                .collect(),
+        );
+        frame.elements = Some(exact_elements);
+    }
+
     fn forget_subtree_elements(&mut self, root: GlobalElementId) {
         Self::forget_subtree_elements_in(&mut self.rendered, root);
         Self::forget_subtree_elements_in(&mut self.next, root);
@@ -440,7 +907,9 @@ impl ViewCacheBuildBoundaryStore {
         let Some(frame) = frames.get_mut(&root) else {
             return;
         };
+        frame.layout_query_regions = None;
         frame.authoring_identities = None;
+        frame.identity_edges = None;
         frame.elements = None;
         if frame.is_empty() {
             frames.remove(&root);
@@ -486,20 +955,20 @@ impl ViewCacheBuildBoundaryStore {
     fn state_key_roots_count(&self) -> u64 {
         self.rendered
             .values()
-            .filter(|frame| frame.state_keys.is_some())
+            .filter(|frame| frame.state_accesses.is_some())
             .count()
             .saturating_add(
                 self.next
                     .values()
-                    .filter(|frame| frame.state_keys.is_some())
+                    .filter(|frame| frame.state_accesses.is_some())
                     .count(),
             ) as u64
     }
 
     #[cfg(feature = "diagnostics")]
     fn state_key_entries_total(&self) -> u64 {
-        Self::count_entries(&self.rendered, |frame| frame.state_keys.as_ref()).saturating_add(
-            Self::count_entries(&self.next, |frame| frame.state_keys.as_ref()),
+        Self::count_entries(&self.rendered, |frame| frame.state_accesses.as_ref()).saturating_add(
+            Self::count_entries(&self.next, |frame| frame.state_accesses.as_ref()),
         )
     }
 
@@ -792,6 +1261,8 @@ pub struct WindowElementState {
     pub(super) rendered_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
     pub(super) next_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
+    action_route_fallback_roots: ActionRouteFallbackRootStore,
+    retained_subtree_boundaries: RetainedSubtreeBoundaryStore,
     raf_notify_roots: HashSet<GlobalElementId>,
     #[cfg(feature = "diagnostics")]
     raf_notify_roots_debug: HashSet<GlobalElementId>,
@@ -818,8 +1289,7 @@ pub struct WindowElementState {
         HashMap<GlobalElementId, Vec<(EnvironmentQueryKey, Invalidation)>>,
     pub(super) observed_environment_next:
         HashMap<GlobalElementId, Vec<(EnvironmentQueryKey, Invalidation)>>,
-    layout_query_region_revisions: HashMap<GlobalElementId, u64>,
-    layout_query_regions_changed_this_frame: HashSet<GlobalElementId>,
+    layout_query_regions: LayoutQueryRegionStore,
     environment_revisions: HashMap<EnvironmentQueryKey, u64>,
     environment_changed_this_frame: HashSet<EnvironmentQueryKey>,
     pub(super) timer_targets: HashMap<TimerToken, TimerTarget>,
@@ -945,9 +1415,123 @@ impl IdentityDiagnosticsRecord {
     }
 }
 
-#[derive(Debug, Default, Clone)]
-pub(crate) struct LayoutQueryRegionMarker {
-    pub name: Option<Arc<str>>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct LayoutQueryRegionId(u64);
+
+impl From<GlobalElementId> for LayoutQueryRegionId {
+    fn from(region: GlobalElementId) -> Self {
+        Self(region.0)
+    }
+}
+
+impl From<LayoutQueryRegionId> for GlobalElementId {
+    fn from(region: LayoutQueryRegionId) -> Self {
+        Self(region.0)
+    }
+}
+
+#[derive(Debug, Default)]
+struct LayoutQueryRegionRecord {
+    name: Option<Arc<str>>,
+    revision: u64,
+}
+
+/// Concrete cross-frame state for layout-query regions.
+///
+/// A record survives only when authoring registers it in consecutive frames or a view-cache hit
+/// replays the region's explicit membership. This keeps region metadata code-free and prevents a
+/// generic `(GlobalElementId, TypeId)` state slot from becoming its hidden owner.
+#[derive(Default)]
+struct LayoutQueryRegionStore {
+    rendered: HashMap<LayoutQueryRegionId, LayoutQueryRegionRecord>,
+    next: HashMap<LayoutQueryRegionId, LayoutQueryRegionRecord>,
+    changed_this_frame: HashSet<LayoutQueryRegionId>,
+}
+
+impl LayoutQueryRegionStore {
+    fn prepare_for_frame(&mut self) {
+        std::mem::swap(&mut self.rendered, &mut self.next);
+        self.next.clear();
+        self.changed_this_frame.clear();
+    }
+
+    fn register(&mut self, region: LayoutQueryRegionId, name: Option<Arc<str>>) {
+        let mut record = self
+            .next
+            .remove(&region)
+            .or_else(|| self.rendered.remove(&region))
+            .unwrap_or_default();
+        record.name = name;
+        self.next.insert(region, record);
+    }
+
+    fn touch(&mut self, region: LayoutQueryRegionId) -> bool {
+        if self.next.contains_key(&region) {
+            return true;
+        }
+        let Some(record) = self.rendered.remove(&region) else {
+            return false;
+        };
+        self.next.insert(region, record);
+        true
+    }
+
+    fn record_size_change(
+        &mut self,
+        region: LayoutQueryRegionId,
+        previous_bounds: Option<Rect>,
+        bounds: Rect,
+    ) {
+        if self.changed_this_frame.contains(&region) {
+            return;
+        }
+        let Some(record) = self.next.get_mut(&region) else {
+            return;
+        };
+
+        // Container queries are primarily sensitive to container size. Ignore origin changes to
+        // avoid rebuild storms when regions move due to reflow or scrolling.
+        const EPS_PX: f32 = 0.5;
+        let changed = record.revision == 0
+            || match previous_bounds {
+                None => true,
+                Some(previous) => {
+                    (previous.size.width.0 - bounds.size.width.0).abs() > EPS_PX
+                        || (previous.size.height.0 - bounds.size.height.0).abs() > EPS_PX
+                }
+            };
+
+        if changed {
+            record.revision = record.revision.saturating_add(1);
+            self.changed_this_frame.insert(region);
+        }
+    }
+
+    fn revision(&self, region: LayoutQueryRegionId) -> u64 {
+        self.next
+            .get(&region)
+            .or_else(|| self.rendered.get(&region))
+            .map(|record| record.revision)
+            .unwrap_or(0)
+    }
+
+    #[cfg(feature = "diagnostics")]
+    fn name(&self, region: LayoutQueryRegionId) -> Option<StdArc<str>> {
+        self.next
+            .get(&region)
+            .or_else(|| self.rendered.get(&region))
+            .and_then(|record| record.name.clone())
+    }
+
+    #[cfg(feature = "diagnostics")]
+    fn changed_this_frame(&self, region: LayoutQueryRegionId) -> bool {
+        self.changed_this_frame.contains(&region)
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    fn current_regions(&self) -> impl Iterator<Item = GlobalElementId> + '_ {
+        self.next.keys().copied().map(GlobalElementId::from)
+    }
 }
 
 impl WindowElementState {
@@ -1025,6 +1609,7 @@ impl WindowElementState {
         self.prepared_frame = frame_id;
 
         self.advance_element_state_buffers();
+        self.layout_query_regions.prepare_for_frame();
 
         let cutoff = frame_id.0.saturating_sub(1);
         self.transient_events
@@ -1033,6 +1618,8 @@ impl WindowElementState {
         #[cfg(feature = "diagnostics")]
         self.raf_notify_roots_debug.clear();
         self.view_cache_build_boundaries.prepare_for_frame();
+        self.action_route_fallback_roots.prepare_for_frame();
+        self.retained_subtree_boundaries.prepare_for_frame();
         self.command_action_availability_demand = None;
         std::mem::swap(
             &mut self.prev_unkeyed_fingerprints,
@@ -1060,7 +1647,6 @@ impl WindowElementState {
             &mut self.observed_layout_queries_next,
         );
         self.observed_layout_queries_next.clear();
-        self.layout_query_regions_changed_this_frame.clear();
 
         std::mem::swap(
             &mut self.observed_environment_rendered,
@@ -1173,14 +1759,36 @@ impl WindowElementState {
                 .is_some_and(|entry| entry.last_seen_frame == self.prepared_frame)
     }
 
-    pub(crate) fn record_action_route_fallback_root(&mut self, element: GlobalElementId) {
-        self.view_cache_build_boundaries
-            .record_action_route_fallback_root(element);
+    #[cfg(test)]
+    pub(crate) fn has_current_frame_state<S: Any>(&self, element: GlobalElementId) -> bool {
+        self.next_state.contains_key(&(element, TypeId::of::<S>()))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn authoring_identity_seen_in_current_frame(
+        &self,
+        element: GlobalElementId,
+    ) -> bool {
+        self.authoring_identities_current_frame.contains(&element)
+    }
+
+    pub(crate) fn declare_action_route_fallback_root(&mut self, element: GlobalElementId) {
+        self.action_route_fallback_roots.declare(element);
+    }
+
+    pub(crate) fn admit_declared_action_route_fallback_root(&mut self, element: GlobalElementId) {
+        self.action_route_fallback_roots.admit_if_declared(element);
     }
 
     pub(crate) fn action_route_fallback_roots(&self) -> Vec<GlobalElementId> {
-        self.view_cache_build_boundaries
-            .action_route_fallback_roots()
+        self.action_route_fallback_roots.roots()
+    }
+
+    pub(crate) fn touch_action_route_fallback_root_if_recorded(
+        &mut self,
+        element: GlobalElementId,
+    ) {
+        self.action_route_fallback_roots.touch(element);
     }
 
     pub(crate) fn take_transient_event(&mut self, element: GlobalElementId, key: u64) -> bool {
@@ -1218,11 +1826,17 @@ impl WindowElementState {
         self.state_any_ref(&key).is_some()
     }
 
+    pub(crate) fn register_layout_query_region(
+        &mut self,
+        element: GlobalElementId,
+        name: Option<Arc<str>>,
+    ) {
+        let region = LayoutQueryRegionId::from(element);
+        self.layout_query_regions.register(region, name);
+    }
+
     pub(crate) fn layout_query_region_revision(&self, element: GlobalElementId) -> u64 {
-        self.layout_query_region_revisions
-            .get(&element)
-            .copied()
-            .unwrap_or(0)
+        self.layout_query_regions.revision(element.into())
     }
 
     pub(crate) fn layout_query_deps_fingerprint_rendered(&self, root: GlobalElementId) -> u64 {
@@ -1494,7 +2108,58 @@ impl WindowElementState {
         // roots still need to keep the child's state alive if the parent reuses without
         // re-rendering that subtree.
         self.view_cache_build_boundaries
-            .record_state_key_access(key);
+            .record_state_access(ElementStateAccess {
+                key,
+                owner: key.0,
+                kind: ElementStateAccessKind::ElementIdentity,
+            });
+    }
+
+    fn record_element_context_state_access(
+        &mut self,
+        key: (GlobalElementId, TypeId),
+        owner: GlobalElementId,
+        kind: ElementStateAccessKind,
+    ) {
+        let access = ElementStateAccess { key, owner, kind };
+        self.view_cache_build_boundaries.record_state_access(access);
+        self.retained_subtree_boundaries
+            .record_state_key_access(access);
+    }
+
+    pub(super) fn record_element_identity_state_access(
+        &mut self,
+        key: (GlobalElementId, TypeId),
+        owner: GlobalElementId,
+    ) {
+        self.record_element_context_state_access(
+            key,
+            owner,
+            ElementStateAccessKind::ElementIdentity,
+        );
+    }
+
+    pub(super) fn record_owner_scoped_slot_state_access(
+        &mut self,
+        key: (GlobalElementId, TypeId),
+        owner: GlobalElementId,
+    ) {
+        self.record_element_context_state_access(
+            key,
+            owner,
+            ElementStateAccessKind::OwnerScopedSlot,
+        );
+    }
+
+    pub(super) fn record_retained_authoring_identity(
+        &mut self,
+        identity: GlobalElementId,
+        parent: GlobalElementId,
+    ) {
+        self.view_cache_build_boundaries
+            .record_authoring_identity_edge(identity, parent);
+        self.retained_subtree_boundaries
+            .record_authoring_identity(identity, parent);
     }
 
     pub(super) fn begin_view_cache_scope(&mut self, root: GlobalElementId) {
@@ -1503,6 +2168,37 @@ impl WindowElementState {
 
     pub(super) fn end_view_cache_scope(&mut self, root: GlobalElementId) {
         self.view_cache_build_boundaries.end_scope(root);
+    }
+
+    pub(super) fn begin_retained_subtree_scope(&mut self, root: GlobalElementId) {
+        self.retained_subtree_boundaries.begin_scope(root);
+    }
+
+    pub(super) fn end_retained_subtree_scope(&mut self, root: GlobalElementId) {
+        self.retained_subtree_boundaries.end_scope(root);
+    }
+
+    pub(super) fn declare_retained_subtree_boundary(
+        &mut self,
+        element: GlobalElementId,
+        boundary: GlobalElementId,
+    ) {
+        self.retained_subtree_boundaries.declare(element, boundary);
+    }
+
+    pub(crate) fn admit_declared_retained_subtree_boundary(&mut self, element: GlobalElementId) {
+        self.retained_subtree_boundaries.admit_if_declared(element);
+    }
+
+    pub(crate) fn touch_retained_subtree_boundary_if_recorded(
+        &mut self,
+        element: GlobalElementId,
+    ) -> Option<GlobalElementId> {
+        self.retained_subtree_boundaries.touch(element)
+    }
+
+    pub(crate) fn forget_retained_subtree_boundary(&mut self, element: GlobalElementId) {
+        let _ = self.retained_subtree_boundaries.remove(element);
     }
 
     pub(crate) fn touch_observed_models_for_element_if_recorded(
@@ -1621,6 +2317,10 @@ impl WindowElementState {
         self.view_cache_build_boundaries.set_key(root, key);
     }
 
+    pub(crate) fn touch_view_cache_key_if_recorded(&mut self, root: GlobalElementId) {
+        self.view_cache_build_boundaries.touch_cache_key(root);
+    }
+
     pub(crate) fn record_view_cache_key_mismatch(&mut self, root: GlobalElementId) {
         self.view_cache_build_boundaries.record_key_mismatch(root);
     }
@@ -1641,18 +2341,52 @@ impl WindowElementState {
     }
 
     pub(crate) fn touch_view_cache_state_keys_if_recorded(&mut self, root: GlobalElementId) {
-        let Some(keys) = self
+        let Some(accesses) = self
             .view_cache_build_boundaries
-            .rendered_state_keys(root)
+            .rendered_state_accesses(root)
             .cloned()
         else {
             return;
         };
-        for &key in &keys {
-            self.touch_state_key(key);
+        for &access in &accesses {
+            self.retained_subtree_boundaries
+                .record_state_key_access(access);
+            self.touch_state_key(access.key);
         }
         self.view_cache_build_boundaries
-            .set_next_state_keys(root, keys);
+            .set_next_state_accesses(root, accesses);
+    }
+
+    pub(super) fn record_retained_view_cache_authoring_identities_if_recorded(
+        &mut self,
+        root: GlobalElementId,
+    ) {
+        let Some(identities) = self
+            .view_cache_build_boundaries
+            .rendered_authoring_identities(root)
+            .cloned()
+        else {
+            return;
+        };
+        for identity in identities {
+            self.retained_subtree_boundaries
+                .record_authoring_identity(identity, root);
+        }
+    }
+
+    pub(crate) fn touch_view_cache_layout_query_regions_if_recorded(
+        &mut self,
+        root: GlobalElementId,
+    ) {
+        let Some(mut regions) = self
+            .view_cache_build_boundaries
+            .take_rendered_layout_query_regions(root)
+        else {
+            return;
+        };
+        regions.retain(|&region| self.layout_query_regions.touch(region));
+        self.view_cache_build_boundaries
+            .set_next_layout_query_regions(root, regions);
     }
 
     pub(crate) fn touch_view_cache_authoring_identities_if_recorded(
@@ -1738,6 +2472,7 @@ impl WindowElementState {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn record_view_cache_subtree_elements(
         &mut self,
         root: GlobalElementId,
@@ -1745,6 +2480,72 @@ impl WindowElementState {
     ) {
         self.view_cache_build_boundaries
             .record_subtree_elements(root, elements);
+    }
+
+    pub(crate) fn record_view_cache_subtree_membership(
+        &mut self,
+        root: GlobalElementId,
+        elements: Vec<GlobalElementId>,
+        layout_query_regions: Vec<GlobalElementId>,
+    ) {
+        let regions = layout_query_regions
+            .into_iter()
+            .map(LayoutQueryRegionId::from)
+            .collect();
+        self.view_cache_build_boundaries
+            .record_exact_subtree_membership(root, elements, regions);
+    }
+
+    pub(crate) fn record_retained_subtree_membership(
+        &mut self,
+        boundary: GlobalElementId,
+        elements: Vec<GlobalElementId>,
+        layout_query_regions: Vec<GlobalElementId>,
+    ) {
+        let regions = layout_query_regions
+            .into_iter()
+            .map(LayoutQueryRegionId::from)
+            .collect();
+        self.retained_subtree_boundaries
+            .record_exact_subtree_membership(boundary, elements, regions);
+    }
+
+    pub(crate) fn replace_view_cache_subtree_membership_from_frame(
+        &mut self,
+        root: GlobalElementId,
+        elements: Vec<GlobalElementId>,
+        layout_query_regions: Vec<(GlobalElementId, Option<Arc<str>>)>,
+    ) {
+        let mut regions = Vec::with_capacity(layout_query_regions.len());
+        for (element, name) in layout_query_regions {
+            self.layout_query_regions.register(element.into(), name);
+            regions.push(element);
+        }
+        self.record_view_cache_subtree_membership(root, elements, regions);
+    }
+
+    pub(super) fn extend_view_cache_layout_query_regions_for_root(
+        &self,
+        root: GlobalElementId,
+        out: &mut Vec<GlobalElementId>,
+    ) {
+        let Some(regions) = self
+            .view_cache_build_boundaries
+            .layout_query_regions_for_root(root)
+        else {
+            return;
+        };
+        out.extend(regions.iter().copied().map(GlobalElementId::from));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn view_cache_layout_query_regions_for_root(
+        &self,
+        root: GlobalElementId,
+    ) -> Option<Vec<GlobalElementId>> {
+        self.view_cache_build_boundaries
+            .layout_query_regions_for_root(root)
+            .map(|regions| regions.iter().copied().map(GlobalElementId::from).collect())
     }
 
     pub(crate) fn forget_view_cache_subtree_elements(&mut self, root: GlobalElementId) {
@@ -1815,11 +2616,96 @@ impl WindowElementState {
         true
     }
 
+    pub(crate) fn touch_retained_subtree_products_if_recorded(
+        &mut self,
+        boundary: GlobalElementId,
+        frame_id: FrameId,
+        root_id: GlobalElementId,
+        mut resolve_reusable_node: impl FnMut(GlobalElementId, Option<NodeId>) -> Option<NodeId>,
+    ) -> bool {
+        if self.retained_subtree_boundaries.has_next_product(boundary) {
+            return true;
+        }
+
+        let Some(mut product) = self
+            .retained_subtree_boundaries
+            .take_rendered_product(boundary)
+        else {
+            return false;
+        };
+
+        let mut authoritative_nodes = Vec::with_capacity(product.elements.len());
+        let mut authoritative_elements = Vec::with_capacity(product.elements.len());
+        for element in std::mem::take(&mut product.elements) {
+            let seeded_entry = self.nodes.get(&element).copied();
+            let Some(node) = resolve_reusable_node(element, seeded_entry.map(|entry| entry.node))
+            else {
+                continue;
+            };
+            let owner_root = seeded_entry.map(|entry| entry.root).unwrap_or(root_id);
+            authoritative_elements.push(element);
+            authoritative_nodes.push((element, node, owner_root));
+        }
+        let accepted: HashSet<GlobalElementId> = authoritative_elements.iter().copied().collect();
+        product.retain_products_for_elements(boundary, &accepted);
+        product.layout_query_regions.retain(|&region| {
+            accepted.contains(&GlobalElementId::from(region))
+                && self.layout_query_regions.touch(region)
+        });
+        product.elements = authoritative_elements;
+
+        for access in product.state_accesses.iter().copied() {
+            self.touch_state_key(access.key);
+        }
+        for edge in product.identity_edges.iter().copied() {
+            self.authoring_identities_current_frame
+                .insert(edge.identity);
+            #[cfg(feature = "diagnostics")]
+            self.touch_debug_identity_for_element(frame_id, edge.identity);
+        }
+        self.retained_subtree_boundaries
+            .set_next_product(boundary, product);
+
+        for (element, node, owner_root) in authoritative_nodes {
+            self.nodes.insert(
+                element,
+                NodeEntry {
+                    node,
+                    last_seen_frame: frame_id,
+                    root: owner_root,
+                },
+            );
+            #[cfg(feature = "diagnostics")]
+            self.touch_debug_identity_for_element(frame_id, element);
+        }
+
+        true
+    }
+
     pub(crate) fn view_cache_elements_for_root(
         &self,
         root: GlobalElementId,
     ) -> Option<&[GlobalElementId]> {
         self.view_cache_build_boundaries.elements_for_root(root)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retained_subtree_elements_for_boundary(
+        &self,
+        boundary: GlobalElementId,
+    ) -> Option<&[GlobalElementId]> {
+        self.retained_subtree_boundaries
+            .elements_for_boundary(boundary)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retained_subtree_has_state_access<S: Any>(
+        &self,
+        boundary: GlobalElementId,
+        element: GlobalElementId,
+    ) -> bool {
+        self.retained_subtree_boundaries
+            .contains_state_access(boundary, (element, TypeId::of::<S>()))
     }
 
     pub(crate) fn active_text_selection(&self) -> Option<ActiveTextSelection> {
@@ -2101,35 +2987,11 @@ impl WindowElementState {
 
     pub(crate) fn record_bounds(&mut self, element: GlobalElementId, bounds: Rect) {
         self.cur_bounds.insert(element, bounds);
-
-        if !self.has_state::<LayoutQueryRegionMarker>(element) {
-            return;
-        }
-        if self
-            .layout_query_regions_changed_this_frame
-            .contains(&element)
-        {
-            return;
-        }
-
-        // Container queries are primarily sensitive to container size. Ignore origin changes to
-        // avoid rebuild storms when regions move due to reflow or scrolling.
-        const EPS_PX: f32 = 0.5;
-        let changed = match self.prev_bounds.get(&element).copied() {
-            None => true,
-            Some(prev) => {
-                (prev.size.width.0 - bounds.size.width.0).abs() > EPS_PX
-                    || (prev.size.height.0 - bounds.size.height.0).abs() > EPS_PX
-            }
-        };
-
-        if changed {
-            self.layout_query_region_revisions
-                .entry(element)
-                .and_modify(|v| *v = v.saturating_add(1))
-                .or_insert(1);
-            self.layout_query_regions_changed_this_frame.insert(element);
-        }
+        self.layout_query_regions.record_size_change(
+            element.into(),
+            self.prev_bounds.get(&element).copied(),
+            bounds,
+        );
     }
 
     pub(crate) fn element_nodes_copy_into(&self, out: &mut Vec<(GlobalElementId, NodeId)>) {
@@ -2492,18 +3354,17 @@ impl WindowElementState {
         };
 
         let layout_query_region_name_for = |element: GlobalElementId| -> Option<StdArc<str>> {
-            let key = (element, TypeId::of::<LayoutQueryRegionMarker>());
-            self.state_any_ref(&key)
-                .and_then(|any| any.downcast_ref::<LayoutQueryRegionMarker>())
-                .and_then(|marker| marker.name.clone())
+            self.layout_query_regions.name(element.into())
         };
 
         let mut layout_query_regions: Vec<LayoutQueryRegionDiagnosticsSnapshot> = self
-            .nodes
-            .iter()
-            .filter(|(_, entry)| entry.last_seen_frame == self.prepared_frame)
-            .map(|(&element, _)| element)
-            .filter(|&element| self.has_state::<LayoutQueryRegionMarker>(element))
+            .layout_query_regions
+            .current_regions()
+            .filter(|element| {
+                self.nodes
+                    .get(element)
+                    .is_some_and(|entry| entry.last_seen_frame == self.prepared_frame)
+            })
             .map(|element| {
                 let committed_bounds = self.prev_bounds.get(&element).copied();
                 let current_bounds = self.cur_bounds.get(&element).copied().or(committed_bounds);
@@ -2512,8 +3373,8 @@ impl WindowElementState {
                     name: layout_query_region_name_for(element),
                     revision: self.layout_query_region_revision(element),
                     changed_this_frame: self
-                        .layout_query_regions_changed_this_frame
-                        .contains(&element),
+                        .layout_query_regions
+                        .changed_this_frame(element.into()),
                     committed_bounds,
                     current_bounds,
                 }
@@ -2534,8 +3395,8 @@ impl WindowElementState {
                                 invalidation: *inv,
                                 region_revision: self.layout_query_region_revision(*region),
                                 region_changed_this_frame: self
-                                    .layout_query_regions_changed_this_frame
-                                    .contains(region),
+                                    .layout_query_regions
+                                    .changed_this_frame((*region).into()),
                                 region_name: layout_query_region_name_for(*region),
                                 region_committed_bounds: self.prev_bounds.get(region).copied(),
                             },
@@ -3192,6 +4053,126 @@ mod tests {
     }
 
     #[test]
+    fn layout_query_region_lifecycle_is_typed_and_does_not_resurrect() {
+        let mut state = WindowElementState::default();
+        let region = GlobalElementId(123);
+        let bounds = Rect::new(
+            fret_core::Point::new(fret_core::Px(0.0), fret_core::Px(0.0)),
+            fret_core::Size::new(fret_core::Px(80.0), fret_core::Px(20.0)),
+        );
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.register_layout_query_region(region, Some(Arc::from("panel")));
+        state.record_bounds(region, bounds);
+
+        assert_eq!(state.layout_query_region_revision(region), 1);
+        assert!(state.rendered_state.is_empty());
+        assert!(state.next_state.is_empty());
+        #[cfg(feature = "diagnostics")]
+        assert_eq!(
+            state.layout_query_regions.name(region.into()).as_deref(),
+            Some("panel")
+        );
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert_eq!(state.layout_query_region_revision(region), 1);
+        assert_eq!(state.layout_query_regions.current_regions().count(), 0);
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert_eq!(state.layout_query_region_revision(region), 0);
+
+        state.register_layout_query_region(region, Some(Arc::from("panel-recreated")));
+        state.record_bounds(region, bounds);
+        assert_eq!(
+            state.layout_query_region_revision(region),
+            1,
+            "a recreated region starts a new concrete lifecycle even when old bounds remain"
+        );
+    }
+
+    #[test]
+    fn nested_view_cache_replays_exact_layout_query_region_membership() {
+        let mut state = WindowElementState::default();
+        let outer = GlobalElementId(1);
+        let inner = GlobalElementId(2);
+        let region = GlobalElementId(3);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.register_layout_query_region(region, Some(Arc::from("cached-region")));
+        state.record_view_cache_subtree_membership(inner, vec![inner, region], vec![region]);
+        state.record_view_cache_subtree_membership(outer, vec![outer, inner, region], vec![region]);
+
+        for root in [outer, inner] {
+            assert_eq!(
+                state
+                    .view_cache_build_boundaries
+                    .next
+                    .get(&root)
+                    .and_then(|frame| frame.layout_query_regions.as_deref()),
+                Some(&[LayoutQueryRegionId::from(region)][..])
+            );
+        }
+        assert!(state.rendered_state.is_empty());
+        assert!(state.next_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.touch_view_cache_layout_query_regions_if_recorded(inner);
+        state.touch_view_cache_layout_query_regions_if_recorded(inner);
+        let mut replayed_inner_regions = Vec::new();
+        state.extend_view_cache_layout_query_regions_for_root(inner, &mut replayed_inner_regions);
+        state.record_view_cache_subtree_membership(
+            outer,
+            vec![outer, inner, region],
+            replayed_inner_regions,
+        );
+        assert_eq!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&outer)
+                .and_then(|frame| frame.layout_query_regions.as_deref()),
+            Some(&[LayoutQueryRegionId::from(region)][..]),
+            "replaying one inner root twice in a frame must not duplicate ancestor membership"
+        );
+        assert_eq!(state.layout_query_regions.current_regions().count(), 1);
+        assert_eq!(state.layout_query_region_revision(region), 0);
+        for root in [outer, inner] {
+            assert_eq!(
+                state
+                    .view_cache_build_boundaries
+                    .next
+                    .get(&root)
+                    .and_then(|frame| frame.layout_query_regions.as_deref()),
+                Some(&[LayoutQueryRegionId::from(region)][..]),
+                "an inner cache hit must join the active outer rebuild membership"
+            );
+        }
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.touch_view_cache_layout_query_regions_if_recorded(outer);
+        assert_eq!(state.layout_query_regions.current_regions().count(), 1);
+        #[cfg(feature = "diagnostics")]
+        assert_eq!(
+            state.layout_query_regions.name(region.into()).as_deref(),
+            Some("cached-region")
+        );
+
+        state.prepare_for_frame(FrameId(4), 0);
+        state.layout_query_regions.rendered.clear();
+        state.touch_view_cache_layout_query_regions_if_recorded(outer);
+        assert_eq!(state.layout_query_regions.current_regions().count(), 0);
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&outer)
+                .and_then(|frame| frame.layout_query_regions.as_ref())
+                .is_none(),
+            "stale cache membership must not resurrect a missing typed record"
+        );
+    }
+
+    #[test]
     #[should_panic(expected = "ownership root overwrite detected")]
     fn strict_ownership_panics_on_root_overwrite() {
         let mut state = WindowElementState::default();
@@ -3352,7 +4333,7 @@ mod tests {
                 .view_cache_build_boundaries
                 .next
                 .get(&root)
-                .and_then(|frame| frame.state_keys.as_ref())
+                .and_then(|frame| frame.state_accesses.as_ref())
                 .is_none(),
             "missing optional state must not leave empty hook keys in the view-cache access set"
         );
@@ -3376,9 +4357,9 @@ mod tests {
                 .view_cache_build_boundaries
                 .next
                 .get(&root)
-                .and_then(|frame| frame.state_keys.as_ref())
-                .map(Vec::as_slice),
-            Some(&[state_key][..])
+                .and_then(|frame| frame.state_accesses.as_ref())
+                .map(|accesses| accesses.iter().map(|access| access.key).collect::<Vec<_>>()),
+            Some(vec![state_key])
         );
     }
 
@@ -3400,6 +4381,289 @@ mod tests {
         );
         assert!(state.next_state.is_empty());
         assert!(state.rendered_state.contains_key(&key));
+    }
+
+    #[test]
+    fn view_cache_product_rejects_discarded_state_and_preserves_provenance_on_retained_replay() {
+        struct DropProbe(Arc<AtomicUsize>);
+
+        impl Drop for DropProbe {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let accepted = GlobalElementId(2);
+        let discarded = GlobalElementId(3);
+        let accepted_slot = GlobalElementId(4);
+        let discarded_slot = GlobalElementId(5);
+        let retained_boundary = GlobalElementId(6);
+        let accepted_drops = Arc::new(AtomicUsize::new(0));
+        let discarded_drops = Arc::new(AtomicUsize::new(0));
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        for (element, owner, kind, drops) in [
+            (
+                cache_root,
+                cache_root,
+                ElementStateAccessKind::ElementIdentity,
+                Arc::clone(&accepted_drops),
+            ),
+            (
+                accepted,
+                cache_root,
+                ElementStateAccessKind::ElementIdentity,
+                Arc::clone(&accepted_drops),
+            ),
+            (
+                accepted_slot,
+                accepted,
+                ElementStateAccessKind::OwnerScopedSlot,
+                Arc::clone(&accepted_drops),
+            ),
+            (
+                discarded,
+                cache_root,
+                ElementStateAccessKind::ElementIdentity,
+                Arc::clone(&discarded_drops),
+            ),
+            (
+                discarded_slot,
+                discarded,
+                ElementStateAccessKind::OwnerScopedSlot,
+                Arc::clone(&discarded_drops),
+            ),
+        ] {
+            state.record_element_context_state_access(
+                (element, TypeId::of::<DropProbe>()),
+                owner,
+                kind,
+            );
+            state.with_state_mut(element, || DropProbe(drops), |_| {});
+        }
+        state.record_view_cache_subtree_membership(cache_root, vec![accepted], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        let cached_accesses = state
+            .view_cache_build_boundaries
+            .next
+            .get(&cache_root)
+            .and_then(|frame| frame.state_accesses.as_ref())
+            .expect("accepted view-cache state product");
+        assert_eq!(
+            cached_accesses
+                .iter()
+                .map(|access| access.key.0)
+                .collect::<Vec<_>>(),
+            vec![cache_root, accepted, accepted_slot]
+        );
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.begin_retained_subtree_scope(retained_boundary);
+        state.touch_view_cache_state_keys_if_recorded(cache_root);
+        state.record_retained_subtree_membership(
+            retained_boundary,
+            vec![cache_root, accepted],
+            Vec::new(),
+        );
+        state.end_retained_subtree_scope(retained_boundary);
+
+        let retained_accesses = &state
+            .retained_subtree_boundaries
+            .next_products
+            .get(&retained_boundary)
+            .expect("view-cache product transferred into retained scope")
+            .state_accesses;
+        assert_eq!(
+            retained_accesses
+                .iter()
+                .map(|access| access.key.0)
+                .collect::<Vec<_>>(),
+            vec![cache_root, accepted, accepted_slot]
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert_eq!(discarded_drops.load(Ordering::SeqCst), 2);
+        assert_eq!(accepted_drops.load(Ordering::SeqCst), 0);
+        assert!(state.touch_retained_subtree_products_if_recorded(
+            retained_boundary,
+            FrameId(3),
+            retained_boundary,
+            |element, _| {
+                matches!(element, e if e == cache_root || e == accepted)
+                    .then_some(NodeId::default())
+            },
+        ));
+        state.prepare_for_frame(FrameId(4), 0);
+        assert_eq!(accepted_drops.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn retained_subtree_product_rejects_state_from_discarded_authoring_branches() {
+        struct DropProbe(Arc<AtomicUsize>);
+
+        impl Drop for DropProbe {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let mut state = WindowElementState::default();
+        let boundary = GlobalElementId(1);
+        let accepted = GlobalElementId(2);
+        let discarded = GlobalElementId(3);
+        let accepted_slot = GlobalElementId(4);
+        let discarded_slot = GlobalElementId(5);
+        let accepted_drops = Arc::new(AtomicUsize::new(0));
+        let discarded_drops = Arc::new(AtomicUsize::new(0));
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_retained_subtree_scope(boundary);
+        // `accepted` and `discarded` model public `AnyElement::new` identities without
+        // ElementContext-generated parent edges. Only exact mounted membership may retain them.
+        for (element, owner, kind, drops) in [
+            (
+                boundary,
+                boundary,
+                ElementStateAccessKind::ElementIdentity,
+                Arc::clone(&accepted_drops),
+            ),
+            (
+                accepted,
+                boundary,
+                ElementStateAccessKind::ElementIdentity,
+                Arc::clone(&accepted_drops),
+            ),
+            (
+                accepted_slot,
+                accepted,
+                ElementStateAccessKind::OwnerScopedSlot,
+                Arc::clone(&accepted_drops),
+            ),
+            (
+                discarded,
+                boundary,
+                ElementStateAccessKind::ElementIdentity,
+                Arc::clone(&discarded_drops),
+            ),
+            (
+                discarded_slot,
+                discarded,
+                ElementStateAccessKind::OwnerScopedSlot,
+                Arc::clone(&discarded_drops),
+            ),
+        ] {
+            state
+                .retained_subtree_boundaries
+                .record_state_key_access(ElementStateAccess {
+                    key: (element, TypeId::of::<DropProbe>()),
+                    owner,
+                    kind,
+                });
+            state.with_state_mut(element, || DropProbe(drops), |_| {});
+        }
+
+        state.record_retained_subtree_membership(boundary, vec![accepted], Vec::new());
+        state.end_retained_subtree_scope(boundary);
+
+        let product = state
+            .retained_subtree_boundaries
+            .next_products
+            .get(&boundary)
+            .expect("accepted retained product");
+        assert_eq!(
+            product
+                .state_accesses
+                .iter()
+                .map(|access| access.key.0)
+                .collect::<Vec<_>>(),
+            vec![boundary, accepted, accepted_slot]
+        );
+        assert_eq!(
+            product
+                .identity_edges
+                .iter()
+                .map(|edge| edge.identity)
+                .collect::<Vec<_>>(),
+            vec![boundary]
+        );
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert!(state.touch_retained_subtree_products_if_recorded(
+            boundary,
+            FrameId(2),
+            boundary,
+            |element, _| (element == accepted).then_some(NodeId::default()),
+        ));
+        state.prepare_for_frame(FrameId(3), 0);
+
+        assert_eq!(discarded_drops.load(Ordering::SeqCst), 2);
+        assert_eq!(accepted_drops.load(Ordering::SeqCst), 0);
+        assert!(
+            state
+                .rendered_state
+                .contains_key(&(accepted, TypeId::of::<DropProbe>()))
+        );
+        assert!(
+            state
+                .rendered_state
+                .contains_key(&(accepted_slot, TypeId::of::<DropProbe>()))
+        );
+    }
+
+    #[test]
+    fn retained_subtree_product_releases_state_when_no_element_replays() {
+        struct DropProbe(Arc<AtomicUsize>);
+
+        impl Drop for DropProbe {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+        }
+
+        let mut state = WindowElementState::default();
+        let boundary = GlobalElementId(1);
+        let element = GlobalElementId(2);
+        let drops = Arc::new(AtomicUsize::new(0));
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_retained_subtree_scope(boundary);
+        for key in [boundary, element] {
+            state
+                .retained_subtree_boundaries
+                .record_state_key_access(ElementStateAccess {
+                    key: (key, TypeId::of::<DropProbe>()),
+                    owner: boundary,
+                    kind: ElementStateAccessKind::ElementIdentity,
+                });
+            state.with_state_mut(key, || DropProbe(Arc::clone(&drops)), |_| {});
+        }
+        state.record_retained_subtree_membership(boundary, vec![element], Vec::new());
+        state.end_retained_subtree_scope(boundary);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert!(state.touch_retained_subtree_products_if_recorded(
+            boundary,
+            FrameId(2),
+            boundary,
+            |_, _| None,
+        ));
+        state.prepare_for_frame(FrameId(3), 0);
+
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
+        assert!(
+            !state
+                .rendered_state
+                .contains_key(&(boundary, TypeId::of::<DropProbe>()))
+        );
+        assert!(
+            !state
+                .rendered_state
+                .contains_key(&(element, TypeId::of::<DropProbe>()))
+        );
     }
 
     #[test]

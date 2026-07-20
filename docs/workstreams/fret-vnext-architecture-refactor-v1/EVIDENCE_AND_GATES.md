@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-19
+Last updated: 2026-07-20
 
 ## Baseline
 
@@ -1253,3 +1253,80 @@ preparation starts; the typed carrier is scheduled for deletion, so this checkpo
 second temporary retention mechanism around it. Historical JSON remains readable through Serde's
 unknown-field and default-field behavior, but the two retired lag metrics are intentionally no
 longer queryable through the current memory-summary CLI.
+
+## U9 typed layout-query and retained-row product evidence (partial checkpoint 2026-07-20)
+
+U9 and ADRs 0336/0342 remain partially aligned. This slice removes one complete kernel-state
+family from the generic element-state carrier and establishes the typed replacement pattern without
+claiming that the remaining `Any` state or subtree scans are acceptable.
+
+### Outcome
+
+- `LayoutQueryRegionMarker` and the separate revision/changed maps are deleted. The private
+  `LayoutQueryRegionStore` retains only sealed `LayoutQueryRegionRecord` values behind private
+  `LayoutQueryRegionId` keys; no public authoring noun is added.
+- Rendered/candidate buffers retain a record only through consecutive authoring or explicit cache
+  membership. A record absent for one complete frame is destroyed, and a later region with the same
+  element key starts at revision one instead of reviving the old revision.
+- `ViewCacheBuildBoundaryFrame` records exact code-free region IDs for every active nested cache
+  root. The accepted `AnyElement` tree or authoritative mounted frame is the only source of
+  membership; a region constructed and filtered out before mount is absent from the product. Cache
+  hits replay IDs directly, filter missing records, propagate inner hits into all active ancestor
+  builds, preserve independently reusable nested products when an outer cache skips authoring, and
+  do not recover regions through `TypeId`, downcast, or marker-state lookup. The first replay moves
+  the recorded ID vector from rendered to candidate state; later inheritance for the same root in
+  that frame is a no-op rather than a second clone or propagation. The current mounted-subtree walk
+  is still an explicit U9 scan debt.
+- View-cache typed-state membership now carries element-identity versus owner-scoped-slot
+  provenance plus authoring parent edges. Exact raw state survives only when its element is in the
+  accepted tree; synthetic slot state follows only an accepted owner. Cache-hit replay preserves
+  those access kinds when it enters a retained-row scope. The `TypeId` keys and rendered/candidate
+  `Any` state remain two of the six exact field debts.
+- Retained virtual-list reconciliation now replaces both element and layout-query membership from
+  the authoritative post-reconcile `WindowFrame` subtree. Newly attached or keep-alive rows are
+  registered in the current typed lifecycle, removed rows leave the cache product, and diagnostics
+  omit them after one complete absent frame. This corrective subtree walk is not the final
+  scan-free architecture: ADR 0343 still requires deleting post-prepaint mini reconciliation in
+  favor of placement-owned code-free window products.
+- Production diagnostics read the typed store. Size changes above the existing tolerance advance
+  revision once per frame; origin-only movement and small jitter retain the previous behavior.
+- Explicit action-route fallback roots now use a private sealed rendered/candidate ID store instead
+  of a boolean on `ViewCacheBuildBoundaryFrame`. Reused parent caches touch every accepted mounted
+  descendant, so a non-cache container remains a fallback root through three consecutive hits while
+  the authoring closure runs once. Cache-key replay remains restricted to actual cache boundaries.
+- Retained rows now publish through `RetainedSubtreeBoundaryStore`, whose stack is independent from
+  `ViewCacheBuildBoundaryStore`. Candidate identity-parent edges and exact-element/owner-slot state
+  accesses are filtered through the final accepted element closure. Accepted elements seed the
+  closure even when a public raw root has no authored parent edge; a non-empty accepted set also
+  seeds its retention boundary. Replay validates reusable elements before touching state or
+  identity, so constructed-and-discarded branches cannot remain live while accepted scope-only slots
+  still survive, and a replay with no valid element touches no boundary or slot state. Normal authoring
+  observations stay on the active nearest `ViewCache`; post-layout observations stay on the mounted
+  list host instead of mutating an already-finalized cache fingerprint. The synthetic retention
+  boundary owns none. Detached-period dependency freshness remains an ADR 0343/U9 gap.
+- The retention ledger now proves twelve exact fields and twenty-five absent deleted identifiers
+  while keeping six exact field debts and six coverage debts visible. U9 is not complete until all
+  twelve remaining debts and the broader scan fallbacks are removed.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo check -p fret-ui --all-features --tests` | Pass | Typed stores, accepted-only provenance, authoring owner capture, cache replay, mount inheritance, diagnostics, and tests compile together |
+| `cargo nextest run -p fret-ui --all-features --lib -E 'test(/layout_query/) or test(/nested_view_cache_replays_exact_layout_query_region_membership/) or test(/layout_query_region_lifecycle_is_typed/) or test(/retained_virtual_list_host_updates_window_without_rerendering_view_cache_root/)' --no-fail-fast` | Pass: 7/7 | Typed lifetime/no-resurrection, outer rebuild with inner reuse, discarded-region exclusion, one-build production cache reuse, retained-list membership replacement and diagnostics cleanup, frame-lag invalidation, and jitter/origin behavior |
+| `cargo nextest run -p fret-ui --all-features non_view_cache_action_route_fallback_root_survives_parent_cache_hits --no-fail-fast` | Pass: 1/1 | An accepted ordinary container keeps explicit fallback membership through three parent-cache hits while its authoring closure runs once |
+| `cargo nextest run -p fret-ui --all-features --lib -E 'test(retained_virtual_list_host_updates_window_without_rerendering_view_cache_root) or test(view_cache_product_rejects_discarded_state_and_preserves_provenance_on_retained_replay) or test(retained_subtree_product_rejects_state_from_discarded_authoring_branches) or test(retained_subtree_product_releases_state_when_no_element_replays) or test(retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back)' --no-fail-fast` | Pass: 5/5 | Accepted raw roots and owner-scoped slots survive direct and nested ViewCache-to-retained replay; discarded raw state never enters either product and drops after two explicit no-access release frames; empty replay touches no state |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 60/60 | Parser, sealed-type, exact-field, owner-digest, removed-symbol, and CLI policy regressions |
+| `python3 tools/check_code_retention_zones.py` | Pass: 12 owners, 12 exact fields, 6 field debts, 6 coverage debts, and 25 removed identifiers absent from 6,841 production Rust files | Typed stores, retained-row provenance, and cache membership are exact retained zones; all twelve remaining debts stay explicit |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations | Six typed field debts and six incomplete-owner coverage debts still block U9 closeout |
+| `python3 tools/check_vnext_mechanism_baseline.py` and `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299` | Pass: 1,000 protected tests, 995 minimum, digest `ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594` | Three production cache regressions remain additive; the retained-list oracle gains exact element/slot provenance, no-access release, and product-exclusion assertions without removing a prior test name or assertion |
+| `python3 tools/check_vnext_mechanism_baseline.py --verify-compiled-inventory` | Pass | Every host-applicable tracked test is present in the compiled nextest inventory |
+| `cargo nextest run -p fret-ui --all-features --lib --no-fail-fast --status-level fail` | Pass: 1,271/1,271 | Complete all-feature UI unit suite after the typed-region, action-route, ViewCache provenance, retained-row, and empty-replay regressions were added |
+| `cargo nextest run -p fret-ui --all-features --no-fail-fast --status-level fail` | Pass: 1,312/1,312 across 12 binaries | Complete UI package mechanism, integration, publication, and feature regression suite |
+| `cargo clippy -p fret-ui --all-targets --all-features -- -D warnings` | Pass | Production, unit, integration, example, and feature targets add no warning allowance |
+| `python3 tools/check_layering.py`, `python3 tools/check_vnext_topology.py`, and `python3 tools/check_surface_policy.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299` | Pass: 103 package roles; 104 classified packages; surface policy green | The private typed registry changes no crate or taught public boundary |
+| `cargo fmt --all -- --check` | Pass | Workspace Rust formatting is stable |
+
+No additional historical document is deleted in this slice. ADRs 0336/0342, the vNext plan, and
+the active workstream are still live evidence owners; closed or superseded workstreams remain
+traceability records until their valid contracts have focused replacement gates.

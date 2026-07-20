@@ -582,11 +582,58 @@ hook are deleted rather than allowing a partial product to masquerade as authori
 input. Ordinary UI currently uses explicit `FlatCompat`; U12/U18 own the complete Window-level
 producer and chunk-native performance closure.
 
-At this checkpoint the checker validates seven exact retained fields, binds ten retained owners to
-field-inventory digests, records five exact temporary field debts plus six incomplete-owner coverage
-debts, and rejects drift across twenty-two removed production identifiers while scanning 6,841 Rust
-files. Normal mode accepts those eleven explicitly named migration debts;
-`--require-zero-debt` rejects all eleven. The sealed scene product and its nested `SceneChunk`
+Layout-query region metadata and revisions no longer use an element-local `Any` marker. A private
+`LayoutQueryRegionStore` retains sealed records behind stable private IDs, and the view-cache build
+product records exact code-free region membership. Registration and membership are derived only
+from the accepted `AnyElement` tree or authoritative mounted `WindowFrame`; constructing and then
+discarding a region cannot grant it cache-backed lifetime. Its candidate record expires after a
+complete absent frame unless another accepted product names it. Cache hits replay membership
+directly, propagate inner hits into active ancestor builds, and preserve still-mounted nested cache
+products when an outer cache skips authoring. Retained virtual-list reconciliation replaces
+membership from the authoritative post-reconcile frame subtree, so newly attached or keep-alive
+rows join the cache product while removed rows cannot be revived by stale membership. Records
+missing for a complete frame are destroyed and cannot restore an old revision by key. The
+mounted-subtree preservation walk remains a U9 scan debt rather than the target product shape.
+
+View-cache typed-state membership now preserves explicit access provenance instead of caching bare
+`(GlobalElementId, TypeId)` keys. An element-identity access survives only when that exact identity
+is present in the accepted element closure; an owner-scoped slot survives only when the slot owner
+is in that closure. Authoring parent edges close accepted descendants back to their legitimate
+scopes, while a public raw identity with no parent edge must itself be accepted. Cache-hit replay
+transfers the same provenance into an active retained-row product, so nesting the two retention
+owners cannot widen lifetime. This fixes candidate selection; the retained `TypeId` keys and typed
+`Any` state remain explicit U9 debts rather than final code-free products.
+
+Explicit command-availability fallback roots no longer piggyback on
+`ViewCacheBuildBoundaryFrame`. A private `ActionRouteFallbackRootStore` retains only sealed
+`ActionRouteFallbackRootId` values and advances them through the same rendered/candidate frame
+lifecycle. Cache reuse touches the store for every accepted mounted descendant, including ordinary
+containers, while cache-key replay remains restricted to actual `ViewCache` boundaries. This keeps
+fallback membership alive without retaining action hooks or teaching a non-cache element to own
+cache metadata. The mounted-subtree touch remains part of the same U9 scan debt.
+
+Retained virtual-list rows now publish accepted products through a dedicated
+`RetainedSubtreeBoundaryStore`; its scope stack is independent from the view-cache stack and can
+never become an observation owner. Candidate authoring records identity-to-parent edges and marks
+each state access as exact element identity or owner-scoped synthetic slot. Only identities
+reachable from the final accepted element tree, plus synthetic slot state owned by that accepted
+identity closure, enter the retained product.
+An accepted element seeds the closure even when a public `AnyElement::new` root has no authored
+parent edge. A non-empty accepted set also seeds its retention boundary, preserving legitimate
+boundary and synthetic-slot state; if replay validates no element, neither the boundary nor any
+scope state is touched. Constructed-and-discarded branches are rejected, and replay resolves
+reusable elements before it touches state or identity liveness. Model, global, environment, and
+layout-query observations never belong to the synthetic row boundary. Normal authoring attributes
+them to the active nearest `ViewCache`; post-layout mini reconciliation attributes newly
+constructed rows to the mounted list host. This avoids mutating a cache fingerprint after that
+cache has already finalized for the frame. Detached-period dependency freshness remains open under
+ADR 0343.
+
+At this checkpoint the checker validates twelve exact retained fields, binds twelve retained owners
+to field-inventory digests, records six exact temporary field debts plus six incomplete-owner
+coverage debts, and rejects drift across twenty-five removed production identifiers while scanning
+6,841 Rust files. Normal mode accepts those twelve explicitly named migration debts;
+`--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk`
 graph are registered owners, but the latter still has an explicit recursive-coverage debt. This is
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
 

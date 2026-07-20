@@ -144,6 +144,304 @@ fn layout_query_bounds_are_frame_lagged_and_invalidate_view_cache_next_frame() {
 }
 
 #[test]
+fn cached_layout_query_region_replays_typed_membership_without_rebuilding() {
+    #[derive(Clone, Copy, Default)]
+    struct CapturedIds {
+        outer: Option<crate::elements::GlobalElementId>,
+        inner: Option<crate::elements::GlobalElementId>,
+        region: Option<crate::elements::GlobalElementId>,
+        leaf: Option<crate::elements::GlobalElementId>,
+    }
+
+    struct NestedCacheGlobalProbe;
+
+    let mut app = TestHost::new();
+    let mut ui: UiTree = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    ui.set_view_cache_enabled(true);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(240.0), Px(120.0)),
+    );
+    let mut services = FakeTextService::default();
+    let outer_builds = Arc::new(AtomicUsize::new(0));
+    let inner_builds = Arc::new(AtomicUsize::new(0));
+    let region_id = Arc::new(Mutex::new(None));
+    let captured_ids = Arc::new(Mutex::new(CapturedIds::default()));
+    let observed_model = app.models_mut().insert(7_u32);
+    let layout_observation_probe = crate::elements::GlobalElementId(0xA11CE);
+    let _ = ui.propagate_pending_model_changes(&mut app);
+    let mut root = None;
+    let mut revisions = Vec::new();
+    let mut outer_builds_by_frame = Vec::new();
+    let mut inner_builds_by_frame = Vec::new();
+
+    for frame in 0..4 {
+        let outer_builds_for_build = outer_builds.clone();
+        let inner_builds_for_build = inner_builds.clone();
+        let region_id_for_build = region_id.clone();
+        let captured_ids_for_build = captured_ids.clone();
+        let observed_model_for_build = observed_model.clone();
+        let root_node = render_root(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "layout-query-typed-cache-membership",
+            move |cx| {
+                let mut outer_props = crate::element::ViewCacheProps::default();
+                outer_props.cache_key = u64::from(frame >= 2);
+                vec![cx.view_cache(outer_props, move |cx| {
+                    outer_builds_for_build.fetch_add(1, Ordering::SeqCst);
+                    captured_ids_for_build.lock().unwrap().outer = Some(cx.root_id());
+                    let captured_ids_for_inner = captured_ids_for_build.clone();
+                    vec![
+                        cx.view_cache(crate::element::ViewCacheProps::default(), move |cx| {
+                            inner_builds_for_build.fetch_add(1, Ordering::SeqCst);
+                            let inner = cx.root_id();
+                            let mut props = crate::element::LayoutQueryRegionProps::default();
+                            props.name = Some(Arc::from("cached-region"));
+                            let mut region = None;
+                            let region_element = cx.layout_query_region_with_id(props, |cx, id| {
+                                region = Some(id);
+                                vec![cx.text("region")]
+                            });
+                            let region = region.expect("layout-query region identity");
+                            *region_id_for_build.lock().unwrap() = Some(region);
+
+                            let leaf = cx
+                                .container(crate::element::ContainerProps::default(), |cx| {
+                                    vec![cx.text("cached leaf")]
+                                });
+                            cx.state_for(leaf.id, || 41_u32, |_| {});
+                            cx.action_route_fallback_root(leaf.id);
+                            cx.observe_model(&observed_model_for_build, Invalidation::Paint);
+                            cx.observe_global::<NestedCacheGlobalProbe>(Invalidation::HitTest);
+                            let _ = cx.environment_scale_factor(Invalidation::Paint);
+                            cx.observe_layout_query_region(
+                                layout_observation_probe,
+                                Invalidation::Layout,
+                            );
+
+                            let mut ids = captured_ids_for_inner.lock().unwrap();
+                            ids.inner = Some(inner);
+                            ids.region = Some(region);
+                            ids.leaf = Some(leaf.id);
+                            vec![region_element, leaf]
+                        }),
+                    ]
+                })]
+            },
+        );
+
+        if root.is_none() {
+            root = Some(root_node);
+            ui.set_root(root_node);
+        }
+        ui.layout_all(&mut app, &mut services, bounds, 1.0);
+        let mut scene = Scene::default();
+        ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
+
+        let region = region_id
+            .lock()
+            .unwrap()
+            .expect("the initial cache build should publish its region identity");
+        let revision =
+            app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
+                runtime
+                    .for_window(window)
+                    .expect("window state")
+                    .layout_query_region_revision(region)
+            });
+        revisions.push(revision);
+
+        let ids = *captured_ids.lock().unwrap();
+        let outer = ids.outer.expect("outer cache identity");
+        let inner = ids.inner.expect("inner cache identity");
+        let leaf = ids.leaf.expect("inner leaf identity");
+        assert_eq!(ids.region, Some(region));
+
+        outer_builds_by_frame.push(outer_builds.load(Ordering::SeqCst));
+        inner_builds_by_frame.push(inner_builds.load(Ordering::SeqCst));
+        assert_eq!(
+            crate::elements::action_route_fallback_roots(&mut app, window),
+            vec![leaf],
+            "frame {frame} should retain the inner ordinary fallback root"
+        );
+
+        crate::elements::with_observed_deps_for_element(
+            &mut app,
+            window,
+            inner,
+            |models, globals| {
+                assert!(models.contains(&(observed_model.id(), Invalidation::Paint)));
+                assert!(globals.contains(&(
+                    std::any::TypeId::of::<NestedCacheGlobalProbe>(),
+                    Invalidation::HitTest,
+                )));
+            },
+        );
+
+        app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
+            let window_state = runtime.for_window(window).expect("window state");
+            assert!(window_state.has_current_frame_state::<u32>(leaf));
+            assert!(window_state.authoring_identity_seen_in_current_frame(inner));
+            assert!(window_state.authoring_identity_seen_in_current_frame(leaf));
+            for cache_root in [outer, inner] {
+                let members = window_state
+                    .view_cache_elements_for_root(cache_root)
+                    .expect("cache membership");
+                assert!(members.contains(&inner));
+                assert!(members.contains(&region));
+                assert!(members.contains(&leaf));
+            }
+        });
+
+        #[cfg(feature = "diagnostics")]
+        app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
+            let snapshot = runtime
+                .diagnostics_snapshot(window)
+                .expect("window diagnostics");
+            let environment = snapshot
+                .observed_environment
+                .iter()
+                .find(|entry| entry.element == inner)
+                .expect("inner environment observation");
+            assert!(environment.keys.iter().any(|key| {
+                key.key.as_ref() == "scale_factor" && key.invalidation == Invalidation::Paint
+            }));
+            let layout = snapshot
+                .observed_layout_queries
+                .iter()
+                .find(|entry| entry.element == inner)
+                .expect("inner layout-query observation");
+            assert!(layout.regions.iter().any(|entry| {
+                entry.region == layout_observation_probe
+                    && entry.invalidation == Invalidation::Layout
+            }));
+        });
+
+        app.advance_frame();
+    }
+
+    assert_eq!(outer_builds.load(Ordering::SeqCst), 2);
+    assert_eq!(inner_builds.load(Ordering::SeqCst), 1);
+    assert_eq!(outer_builds_by_frame, vec![1, 1, 2, 2]);
+    assert_eq!(inner_builds_by_frame, vec![1, 1, 1, 1]);
+    assert_eq!(revisions, vec![1, 1, 1, 1]);
+}
+
+#[test]
+fn discarded_layout_query_region_does_not_enter_view_cache_membership() {
+    #[derive(Default)]
+    struct CapturedIds {
+        cache_root: Option<crate::elements::GlobalElementId>,
+        region: Option<crate::elements::GlobalElementId>,
+    }
+
+    let mut app = TestHost::new();
+    let mut ui: UiTree = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    ui.set_view_cache_enabled(true);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(240.0), Px(120.0)),
+    );
+    let mut services = FakeTextService::default();
+    let builds = Arc::new(AtomicUsize::new(0));
+    let captured_ids = Arc::new(Mutex::new(CapturedIds::default()));
+    let mut root = None;
+    let mut revisions = Vec::new();
+    let mut membership = Vec::new();
+    #[cfg(feature = "diagnostics")]
+    let mut diagnostic_membership = Vec::new();
+
+    for frame in 0..6 {
+        let (cache_key, include_region) = match frame {
+            0 | 1 => (0, true),
+            2..=4 => (1, false),
+            5 => (2, true),
+            _ => unreachable!(),
+        };
+        let builds = builds.clone();
+        let captured_ids_for_build = captured_ids.clone();
+        let root_node = render_root(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            "layout-query-discarded-cache-member",
+            move |cx| {
+                let mut cache_props = crate::element::ViewCacheProps::default();
+                cache_props.cache_key = cache_key;
+                vec![cx.view_cache(cache_props, move |cx| {
+                    builds.fetch_add(1, Ordering::SeqCst);
+                    captured_ids_for_build.lock().unwrap().cache_root = Some(cx.root_id());
+
+                    let captured_region = captured_ids_for_build.clone();
+                    let region = cx.layout_query_region_with_id(
+                        crate::element::LayoutQueryRegionProps::default(),
+                        move |cx, id| {
+                            captured_region.lock().unwrap().region = Some(id);
+                            vec![cx.text("region")]
+                        },
+                    );
+                    include_region.then_some(region)
+                })]
+            },
+        );
+
+        if root.is_none() {
+            root = Some(root_node);
+            ui.set_root(root_node);
+        }
+        ui.layout_all(&mut app, &mut services, bounds, 1.0);
+        let mut scene = Scene::default();
+        ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
+
+        let captured = captured_ids.lock().unwrap();
+        let cache_root = captured.cache_root.expect("cache root identity");
+        let region = captured.region.expect("constructed region identity");
+        drop(captured);
+        app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
+            let window_state = runtime.for_window(window).expect("window state");
+            revisions.push(window_state.layout_query_region_revision(region));
+            let regions = window_state
+                .view_cache_layout_query_regions_for_root(cache_root)
+                .expect("current cache membership");
+            membership.push(regions.contains(&region));
+
+            #[cfg(feature = "diagnostics")]
+            diagnostic_membership.push(
+                runtime
+                    .diagnostics_snapshot(window)
+                    .expect("window diagnostics")
+                    .layout_query_regions
+                    .iter()
+                    .any(|record| record.region == region),
+            );
+        });
+
+        app.advance_frame();
+    }
+
+    assert_eq!(builds.load(Ordering::SeqCst), 3);
+    assert_eq!(revisions, vec![1, 1, 1, 0, 0, 1]);
+    assert_eq!(membership, vec![true, true, false, false, false, true]);
+    #[cfg(feature = "diagnostics")]
+    assert_eq!(
+        diagnostic_membership,
+        vec![true, true, false, false, false, true]
+    );
+}
+
+#[test]
 fn bounds_for_element_reflects_current_frame_layout_after_layout_all() {
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();

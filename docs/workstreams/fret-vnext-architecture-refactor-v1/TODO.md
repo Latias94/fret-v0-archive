@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-19
+Last updated: 2026-07-20
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -128,18 +128,44 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   it drops at the next frame boundary and cannot resurrect by key. Node/debug-identity reclamation
   remains a separate `node_gc_lag_frames` policy, and current diagnostics no longer publish lag
   metrics.
+- Layout-query region metadata and revisions no longer use a generic element-state marker. A
+  private sealed typed store owns the records, while each view-cache build boundary records exact
+  code-free region IDs derived from accepted elements or the authoritative mounted frame. A
+  constructed region filtered out before mounting has no retained effect. Cache hits replay only
+  those IDs, inner reuse joins every active ancestor build, outer reuse preserves independently
+  reusable nested products, and retained virtual-list reconciliation replaces membership from the
+  authoritative post-reconcile frame subtree. Stale records are filtered, removed rows leave cache
+  membership, and a region missing for a complete frame cannot restore an old revision when its
+  element key returns. The mounted-subtree preservation walk remains an explicit scan debt.
+- Explicit action-route fallback roots no longer occupy a boolean field on arbitrary
+  `ViewCacheBuildBoundaryFrame` entries. A private sealed frame store owns only fallback IDs;
+  accepted ordinary descendants touch that membership during parent-cache reuse, while cache-key
+  replay remains restricted to actual cache boundaries. A four-frame regression proves three
+  consecutive hits retain the root and execute the authoring closure once.
+- Retained virtual-list rows now use an independent rendered/candidate product. Both ViewCache and
+  retained-row state membership distinguish exact element identities from owner-scoped slots;
+  candidate identity-parent edges and state provenance commit only when reachable from the final
+  accepted element tree, and cache-hit propagation preserves the distinction. Replay resolves
+  reusable elements before touching state or identity.
+  Accepted public raw roots seed the closure even without a parent edge, and a non-empty accepted
+  set preserves legitimate boundary/synthetic state; a replay with no valid element preserves
+  neither. Discarded branch state drops while accepted scope-only slot state remains live. Normal
+  authoring observations stay on the active nearest `ViewCache`; post-layout observations stay on
+  the mounted list host, never the synthetic row boundary or an already-finalized cache
+  fingerprint. Detached-period dependency freshness remains an ADR 0343/U9 gap.
 - The obsolete declarative-only migration plan is deleted rather than amended: it taught
   the frozen aggregate kit, a direct legacy render entrypoint, and retained behavior objects as
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds ten retained owners, analyzes seven exact retained fields,
-  reports five exact field debts plus six owner-coverage debts, and prevents resurrection of
-  twenty-two removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode
-  rejects all eleven remaining debts. The mechanism baseline still protects 997 tests above its
+- The exact retention gate now binds twelve retained owners, analyzes twelve exact retained fields,
+  reports six exact field debts plus six owner-coverage debts, and prevents resurrection of
+  twenty-five removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode
+  rejects all twelve remaining debts. The mechanism baseline now protects 1,000 tests above its
   unchanged 995-test minimum and now has contract digest
-  `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b`; two tests that endorsed
-  lag retention were replaced one-for-one by no-resurrection and deterministic-drop contracts.
+  `ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594`; the added layout-query
+  and action-route regressions plus strengthened retained virtual-list oracle remove no prior name
+  or assertion fingerprint, so they need no behavior-relaxation control.
 - U9 remains open. `SceneChunk` and `VirtualListPrepaintWindowOutput` are explicitly partial owner
   graphs until the six coverage debts are eliminated. The boundary-local scene product is not a
   complete Window frame manifest, so ordinary UI intentionally remains on FlatCompat; U12/U18 own

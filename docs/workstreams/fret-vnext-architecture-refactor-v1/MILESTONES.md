@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-19
+Last updated: 2026-07-20
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -145,17 +145,43 @@ The arbitrary element-state lag ring and its diagnostic/reporting surface are de
 is absent for one complete frame drops at the next boundary unless an explicit view-cache product
 touches it; node/debug identity uses the separately named `node_gc_lag_frames` policy.
 
+Layout-query region metadata and revisions now use a private sealed typed store instead of generic
+element state. View-cache products record exact code-free region IDs, including nested cache
+membership, and replay them without marker downcasts. Membership comes only from accepted elements
+or the authoritative mounted frame, so a constructed-and-discarded region cannot leak into the
+product. Inner cache hits join active ancestor builds, outer hits preserve independently reusable
+nested products, and retained virtual-list reconciliation replaces membership from the
+post-reconcile frame subtree. Missing records are filtered, removed row regions leave the cache
+product, and absence for a complete frame prevents revision resurrection when an element key
+returns. The mounted-subtree preservation walk remains a U9 scan debt.
+
+Explicit action-route fallback membership is now a separate sealed frame store rather than a field
+on arbitrary cache-boundary records. Parent-cache reuse touches accepted ordinary descendants while
+cache keys remain cache-boundary-only; a four-frame regression proves three consecutive hits retain
+the fallback root without rerunning its authoring closure.
+
+Retained virtual-list rows now publish a separate product instead of borrowing the view-cache build
+stack. View-cache and retained-row state products distinguish exact element identities from
+owner-scoped slots, preserve authoring parent edges, and filter both through the final accepted
+element closure. Cache-hit propagation retains that provenance across nested owners, so discarded
+branches lose state and identity liveness while legitimate scope-only slots survive. Accepted raw
+element roots remain valid even without an authored parent edge, while an empty replay authorizes
+neither the boundary nor its state. Replay validates reusable elements first. Normal authoring
+observations belong to the active nearest `ViewCache`; post-layout
+observations belong to the mounted list host, never the synthetic row boundary or an
+already-finalized cache fingerprint. Detached-period dependency freshness remains open.
+
 The obsolete declarative-only migration plan is also deleted. It still taught the frozen
 aggregate kit, a direct legacy render entrypoint, and retained behavior objects as target
 architecture even though ADRs 0338 and 0342 assign different final owners. Normative references now
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds ten retained owners, analyzes seven exact retained fields, scans 6,841
-Rust files, and rejects resurrection of twenty-two removed identifiers. Five exact field debts plus
-six owner-coverage debts remain, so zero-debt mode intentionally rejects eleven findings. The
-mechanism baseline still protects 997 tests above its unchanged 995-test minimum and now has
-contract digest `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b`.
+The retention gate binds twelve retained owners, analyzes twelve exact retained fields, scans 6,841
+Rust files, and rejects resurrection of twenty-five removed identifiers. Six exact field debts plus
+six owner-coverage debts remain, so zero-debt mode intentionally rejects twelve findings. The
+mechanism baseline protects 1,000 tests above its unchanged 995-test minimum and now has contract
+digest `ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594`.
 
 This does not complete U9 or M2. The boundary scene product is local replay/diagnostic state, not a
 complete Window frame manifest; ordinary UI therefore remains explicitly on FlatCompat until

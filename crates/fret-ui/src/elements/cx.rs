@@ -56,9 +56,9 @@ use crate::{SvgSource, Theme};
 use fret_core::window::WindowMetricsService;
 
 use super::hash::{callsite_hash, derive_child_id, stable_hash};
+use super::runtime::EnvironmentQueryKey;
 #[cfg(feature = "diagnostics")]
 use super::runtime::IdentityDiagnosticsRecord;
-use super::runtime::{EnvironmentQueryKey, LayoutQueryRegionMarker};
 use super::{ContinuousFrames, ElementRuntime, GlobalElementId, WindowElementState, global_root};
 
 fn chain_timer_handlers(existing: Option<OnTimer>, handler: OnTimer) -> Option<OnTimer> {
@@ -89,6 +89,8 @@ pub struct ElementContext<'a> {
     render_pass_id: u64,
     window_state: &'a mut WindowElementState,
     stack: Vec<GlobalElementId>,
+    observation_owner_overrides: Vec<GlobalElementId>,
+    state_slot_owners: HashMap<GlobalElementId, GlobalElementId>,
     callsite_counters: Vec<CallsiteCounters>,
     view_cache_should_reuse: Option<&'a mut dyn FnMut(NodeId) -> bool>,
 }
@@ -186,7 +188,23 @@ impl<'a> ElementContext<'a> {
         index: usize,
         row: &crate::windowed_surface_host::RetainedVirtualListRowFn,
     ) -> AnyElement {
-        self.keyed(key, |cx| (row)(cx, index))
+        let observation_owner = self.observation_owner();
+        self.keyed(key, |cx| {
+            let boundary = cx.root_id();
+            cx.window_state.begin_retained_subtree_scope(boundary);
+            cx.observation_owner_overrides.push(observation_owner);
+            let element = (row)(cx, index);
+            let popped_owner = cx.observation_owner_overrides.pop();
+            debug_assert_eq!(popped_owner, Some(observation_owner));
+            cx.record_retained_subtree_declarative_membership(
+                boundary,
+                std::slice::from_ref(&element),
+            );
+            cx.window_state.end_retained_subtree_scope(boundary);
+            cx.window_state
+                .declare_retained_subtree_boundary(element.id, boundary);
+            element
+        })
     }
 
     pub fn new(
@@ -211,6 +229,8 @@ impl<'a> ElementContext<'a> {
             render_pass_id: next_render_pass_id(),
             window_state,
             stack: vec![root],
+            observation_owner_overrides: Vec::new(),
+            state_slot_owners: HashMap::new(),
             callsite_counters: vec![CallsiteCounters::new()],
             view_cache_should_reuse: None,
         }
@@ -218,6 +238,11 @@ impl<'a> ElementContext<'a> {
 
     pub(crate) fn set_view_cache_should_reuse(&mut self, f: &'a mut dyn FnMut(NodeId) -> bool) {
         self.view_cache_should_reuse = Some(f);
+    }
+
+    pub(crate) fn set_observation_owner_override(&mut self, owner: GlobalElementId) {
+        debug_assert!(self.observation_owner_overrides.is_empty());
+        self.observation_owner_overrides.push(owner);
     }
 
     pub fn new_for_root_name(
@@ -282,6 +307,8 @@ impl<'a> ElementContext<'a> {
             render_pass_id: next_render_pass_id(),
             window_state,
             stack: vec![root],
+            observation_owner_overrides: Vec::new(),
+            state_slot_owners: HashMap::new(),
             callsite_counters: vec![CallsiteCounters::new()],
             view_cache_should_reuse: None,
         }
@@ -321,6 +348,13 @@ impl<'a> ElementContext<'a> {
         *self.stack.last().expect("root exists")
     }
 
+    fn observation_owner(&self) -> GlobalElementId {
+        self.window_state
+            .current_view_cache_root()
+            .or_else(|| self.observation_owner_overrides.last().copied())
+            .unwrap_or_else(|| self.root_id())
+    }
+
     pub(crate) fn application(&self) -> &Application {
         self.app
     }
@@ -342,23 +376,29 @@ impl<'a> ElementContext<'a> {
         AnyElement::new(id, kind, children).with_layout_direction(layout_direction)
     }
 
-    fn record_view_cache_declarative_subtree_membership(
-        &mut self,
-        root: GlobalElementId,
+    fn collect_declarative_subtree_membership(
+        &self,
         children: &[AnyElement],
-    ) {
-        let mut elements: Vec<GlobalElementId> = Vec::with_capacity(children.len() + 1);
-        elements.push(root);
+    ) -> (Vec<GlobalElementId>, Vec<GlobalElementId>) {
+        let mut elements: Vec<GlobalElementId> = Vec::with_capacity(children.len());
+        let mut layout_query_regions: Vec<GlobalElementId> = Vec::new();
 
         let mut stack: Vec<&AnyElement> = children.iter().rev().collect();
         while let Some(element) = stack.pop() {
             elements.push(element.id);
+            if matches!(element.kind, ElementKind::LayoutQueryRegion(_)) {
+                layout_query_regions.push(element.id);
+            }
 
-            if matches!(element.kind, ElementKind::ViewCache(_))
-                && element.children.is_empty()
-                && let Some(recorded) = self.window_state.view_cache_elements_for_root(element.id)
-            {
-                elements.extend(recorded.iter().copied().filter(|id| *id != element.id));
+            if matches!(element.kind, ElementKind::ViewCache(_)) && element.children.is_empty() {
+                if let Some(recorded) = self.window_state.view_cache_elements_for_root(element.id) {
+                    elements.extend(recorded.iter().copied().filter(|id| *id != element.id));
+                }
+                self.window_state
+                    .extend_view_cache_layout_query_regions_for_root(
+                        element.id,
+                        &mut layout_query_regions,
+                    );
             }
 
             for child in element.children.iter().rev() {
@@ -366,8 +406,35 @@ impl<'a> ElementContext<'a> {
             }
         }
 
-        self.window_state
-            .record_view_cache_subtree_elements(root, elements);
+        (elements, layout_query_regions)
+    }
+
+    fn record_view_cache_declarative_subtree_membership(
+        &mut self,
+        root: GlobalElementId,
+        children: &[AnyElement],
+    ) {
+        let (elements, layout_query_regions) =
+            self.collect_declarative_subtree_membership(children);
+        self.window_state.record_view_cache_subtree_membership(
+            root,
+            elements,
+            layout_query_regions,
+        );
+    }
+
+    fn record_retained_subtree_declarative_membership(
+        &mut self,
+        boundary: GlobalElementId,
+        children: &[AnyElement],
+    ) {
+        let (elements, layout_query_regions) =
+            self.collect_declarative_subtree_membership(children);
+        self.window_state.record_retained_subtree_membership(
+            boundary,
+            elements,
+            layout_query_regions,
+        );
     }
 
     /// Returns the nearest ancestor state value of type `S` in the current element scope stack.
@@ -545,6 +612,7 @@ impl<'a> ElementContext<'a> {
 
     pub fn with_root_name<R>(&mut self, root_name: &str, f: impl FnOnce(&mut Self) -> R) -> R {
         let root = global_root(self.window, root_name);
+        let parent = self.root_id();
 
         let prev_stack = std::mem::take(&mut self.stack);
         let prev_counters = std::mem::take(&mut self.callsite_counters);
@@ -552,6 +620,8 @@ impl<'a> ElementContext<'a> {
         self.stack = vec![root];
         self.callsite_counters = vec![CallsiteCounters::new()];
         self.window_state.mark_authoring_identity_seen(root);
+        self.window_state
+            .record_retained_authoring_identity(root, parent);
 
         let out = f(self);
 
@@ -715,6 +785,8 @@ impl<'a> ElementContext<'a> {
             stable_hash(&namespace),
         );
         self.window_state.mark_authoring_identity_seen(id);
+        self.window_state
+            .record_retained_authoring_identity(id, parent);
         self.stack.push(id);
         self.callsite_counters.push(CallsiteCounters::new());
         let output = f(self);
@@ -900,6 +972,15 @@ impl<'a> ElementContext<'a> {
         init: impl FnOnce() -> S,
         f: impl FnOnce(&mut S) -> R,
     ) -> R {
+        let key = (element, TypeId::of::<S>());
+        let owner = self.root_id();
+        if self.state_slot_owners.get(&element) == Some(&owner) {
+            self.window_state
+                .record_owner_scoped_slot_state_access(key, owner);
+        } else {
+            self.window_state
+                .record_element_identity_state_access(key, owner);
+        }
         self.window_state.with_state_mut(element, init, f)
     }
 
@@ -1009,10 +1090,7 @@ impl<'a> ElementContext<'a> {
     }
 
     pub fn observe_model_id(&mut self, model: ModelId, invalidation: Invalidation) {
-        let id = self
-            .window_state
-            .current_view_cache_root()
-            .unwrap_or_else(|| self.root_id());
+        let id = self.observation_owner();
         self.window_state.record_observed_deps_presence(id);
         let list = self
             .window_state
@@ -1033,10 +1111,7 @@ impl<'a> ElementContext<'a> {
     }
 
     pub fn observe_global_id(&mut self, global: TypeId, invalidation: Invalidation) {
-        let id = self
-            .window_state
-            .current_view_cache_root()
-            .unwrap_or_else(|| self.root_id());
+        let id = self.observation_owner();
         self.window_state.record_observed_deps_presence(id);
         let list = self
             .window_state
@@ -1053,10 +1128,7 @@ impl<'a> ElementContext<'a> {
     }
 
     fn observe_environment_query(&mut self, key: EnvironmentQueryKey, invalidation: Invalidation) {
-        let id = self
-            .window_state
-            .current_view_cache_root()
-            .unwrap_or_else(|| self.root_id());
+        let id = self.observation_owner();
         let list = self
             .window_state
             .observed_environment_next
@@ -1076,10 +1148,7 @@ impl<'a> ElementContext<'a> {
         region: GlobalElementId,
         invalidation: Invalidation,
     ) {
-        let id = self
-            .window_state
-            .current_view_cache_root()
-            .unwrap_or_else(|| self.root_id());
+        let id = self.observation_owner();
         let list = self
             .window_state
             .observed_layout_queries_next
@@ -1423,6 +1492,8 @@ impl<'a> ElementContext<'a> {
         let child_salt = key_hash.unwrap_or(slot);
         let id = derive_child_id(parent, callsite, child_salt);
         self.window_state.mark_authoring_identity_seen(id);
+        self.window_state
+            .record_retained_authoring_identity(id, parent);
 
         #[cfg(feature = "diagnostics")]
         self.window_state.record_debug_child(
@@ -1465,6 +1536,8 @@ impl<'a> ElementContext<'a> {
         let _key_hash = stable_hash(key);
         let id = self.explicit_keyed_child_id(key);
         self.window_state.mark_authoring_identity_seen(id);
+        self.window_state
+            .record_retained_authoring_identity(id, _parent);
 
         #[cfg(feature = "diagnostics")]
         self.window_state.record_debug_child(
@@ -1510,7 +1583,9 @@ impl<'a> ElementContext<'a> {
             .expect("callsite counters exist");
         let slot = bump_callsite_counter(counters, callsite);
         let child_salt = key_hash.unwrap_or(slot);
-        derive_child_id(parent, callsite, child_salt)
+        let id = derive_child_id(parent, callsite, child_salt);
+        self.state_slot_owners.entry(id).or_insert(parent);
+        id
     }
 
     #[track_caller]
@@ -1654,6 +1729,10 @@ impl<'a> ElementContext<'a> {
                 cx.window_state.mark_view_cache_reuse_root(id);
                 cx.window_state.touch_view_cache_state_keys_if_recorded(id);
                 cx.window_state
+                    .record_retained_view_cache_authoring_identities_if_recorded(id);
+                cx.window_state
+                    .touch_view_cache_layout_query_regions_if_recorded(id);
+                cx.window_state
                     .touch_observed_models_for_element_if_recorded(id);
                 cx.window_state
                     .touch_observed_globals_for_element_if_recorded(id);
@@ -1720,6 +1799,8 @@ impl<'a> ElementContext<'a> {
                 cx.window_state.mark_view_cache_reuse_root(id);
                 cx.window_state.touch_view_cache_state_keys_if_recorded(id);
                 cx.window_state
+                    .touch_view_cache_layout_query_regions_if_recorded(id);
+                cx.window_state
                     .touch_observed_models_for_element_if_recorded(id);
                 cx.window_state
                     .touch_observed_globals_for_element_if_recorded(id);
@@ -1785,10 +1866,6 @@ impl<'a> ElementContext<'a> {
     {
         self.scope(|cx| {
             let id = cx.root_id();
-            let name = props.name.clone();
-            cx.state_for(id, LayoutQueryRegionMarker::default, |marker| {
-                marker.name = name.clone();
-            });
             let built = f(cx, id);
             let children = cx.collect_children(built);
             cx.new_any_element(id, ElementKind::LayoutQueryRegion(props), children)
@@ -3427,7 +3504,8 @@ impl<'a> ElementContext<'a> {
     }
 
     pub fn action_route_fallback_root(&mut self, element: GlobalElementId) {
-        self.window_state.record_action_route_fallback_root(element);
+        self.window_state
+            .declare_action_route_fallback_root(element);
     }
 
     pub fn action_add_on_command_for_owner<Owner: Any>(

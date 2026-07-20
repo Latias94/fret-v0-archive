@@ -718,6 +718,22 @@ where
             // authoritative predicate for GC.
             let liveness_roots = ui.all_layer_roots();
             let keep_alive_roots = collect_live_retained_keep_alive_roots(ui, window_state);
+            with_window_frame(app, window, |window_frame| {
+                let Some(window_frame) = window_frame else {
+                    return;
+                };
+                for &keep_alive_root in &keep_alive_roots {
+                    inherit_cached_products_for_existing_subtree(
+                        ui,
+                        window_state,
+                        window_frame,
+                        keep_alive_root,
+                        frame_id,
+                        root_id,
+                        true,
+                    );
+                }
+            });
             let mut stale: Vec<StaleNodeRecord> = Vec::new();
             let mut reachable_from_layers = ui.take_scratch_gc_reachable_from_layers();
             reachable_from_layers.clear();
@@ -1191,6 +1207,22 @@ where
             // liveness comes from build-time recorded membership rather than retained subtree scans.
             let liveness_roots = ui.all_layer_roots();
             let keep_alive_roots = collect_live_retained_keep_alive_roots(ui, window_state);
+            with_window_frame(app, window, |window_frame| {
+                let Some(window_frame) = window_frame else {
+                    return;
+                };
+                for &keep_alive_root in &keep_alive_roots {
+                    inherit_cached_products_for_existing_subtree(
+                        ui,
+                        window_state,
+                        window_frame,
+                        keep_alive_root,
+                        frame_id,
+                        root_id,
+                        true,
+                    );
+                }
+            });
             let mut stale: Vec<StaleNodeRecord> = Vec::new();
             let mut reachable_from_layers = ui.take_scratch_gc_reachable_from_layers();
             reachable_from_layers.clear();
@@ -1543,6 +1575,11 @@ fn mount_element(
 ) -> NodeId {
     let mut element = element;
     let id = element.id;
+    window_state.admit_declared_action_route_fallback_root(id);
+    window_state.admit_declared_retained_subtree_boundary(id);
+    if let ElementKind::LayoutQueryRegion(props) = &element.kind {
+        window_state.register_layout_query_region(id, props.name.clone());
+    }
     let inherited_foreground = element.inherited_foreground;
     let local_inherited_text_style = element.inherited_text_style.clone();
     let inherited_text_style = match (
@@ -1931,7 +1968,15 @@ fn mount_element(
         // remains interactive.
         window_state.touch_view_cache_action_hook_state_for_subtree_elements(id);
 
-        inherit_observations_for_existing_subtree(ui, window_state, window_frame, node);
+        inherit_cached_products_for_existing_subtree(
+            ui,
+            window_state,
+            window_frame,
+            node,
+            frame_id,
+            root_id,
+            false,
+        );
         collect_scroll_handle_bindings_for_existing_subtree(
             ui,
             window_frame,
@@ -2302,6 +2347,15 @@ fn reconcile_retained_virtual_list_hosts(
                 })
                 .or_else(|| existing_by_key.get(&item.key).copied())
             {
+                inherit_cached_products_for_existing_subtree(
+                    ui,
+                    window_state,
+                    window_frame,
+                    existing,
+                    frame_id,
+                    root_id,
+                    true,
+                );
                 next_children.push(existing);
                 preserved = preserved.saturating_add(1);
                 continue;
@@ -2309,6 +2363,15 @@ fn reconcile_retained_virtual_list_hosts(
 
             if let Some(existing) = keep_alive_by_key.remove(&item.key) {
                 window_state.remove_retained_virtual_list_keep_alive_root(existing);
+                inherit_cached_products_for_existing_subtree(
+                    ui,
+                    window_state,
+                    window_frame,
+                    existing,
+                    frame_id,
+                    root_id,
+                    true,
+                );
                 next_children.push(existing);
                 preserved = preserved.saturating_add(1);
                 reused_from_keep_alive = reused_from_keep_alive.saturating_add(1);
@@ -2324,6 +2387,7 @@ fn reconcile_retained_virtual_list_hosts(
                     element,
                     window_state,
                 );
+                cx.set_observation_owner_override(element);
                 let ui_ref: &UiTree = &*ui;
                 let mut should_reuse_view_cache =
                     |node: NodeId| ui_ref.should_reuse_view_cache_node(node);
@@ -2355,14 +2419,25 @@ fn reconcile_retained_virtual_list_hosts(
             if !keep_alive_by_key.is_empty() {
                 for node in keep_alive_by_key.values().copied() {
                     window_state.remove_retained_virtual_list_keep_alive_root(node);
+                    forget_retained_subtree_boundary_for_node(window_state, window_frame, node);
                 }
                 keep_alive_by_key.clear();
             }
             keep_alive_order.clear();
         } else {
             for (key, child) in detached_by_key {
+                inherit_cached_products_for_existing_subtree(
+                    ui,
+                    window_state,
+                    window_frame,
+                    child,
+                    frame_id,
+                    root_id,
+                    true,
+                );
                 if let Some(prev) = keep_alive_by_key.remove(&key) {
                     window_state.remove_retained_virtual_list_keep_alive_root(prev);
+                    forget_retained_subtree_boundary_for_node(window_state, window_frame, prev);
                 }
                 keep_alive_by_key.insert(key, child);
                 keep_alive_order.push_back(key);
@@ -2376,6 +2451,7 @@ fn reconcile_retained_virtual_list_hosts(
                         continue;
                     };
                     window_state.remove_retained_virtual_list_keep_alive_root(evicted);
+                    forget_retained_subtree_boundary_for_node(window_state, window_frame, evicted);
                     evicted_keep_alive = evicted_keep_alive.saturating_add(1);
                 }
             }
@@ -2449,6 +2525,17 @@ fn reconcile_retained_virtual_list_hosts(
             },
         );
     }
+}
+
+fn forget_retained_subtree_boundary_for_node(
+    window_state: &mut crate::elements::WindowElementState,
+    window_frame: &WindowFrame,
+    node: NodeId,
+) {
+    let Some(record) = window_frame.instances.get(node) else {
+        return;
+    };
+    window_state.forget_retained_subtree_boundary(record.element);
 }
 
 #[derive(Clone, Copy)]
@@ -3185,18 +3272,32 @@ fn apply_pending_invalidations(ui: &mut UiTree, pending: &mut HashMap<NodeId, u8
     }
 }
 
-fn collect_declarative_elements_for_frame_subtree(
+#[derive(Default)]
+struct ViewCacheFrameSubtreeMembership {
+    elements: Vec<GlobalElementId>,
+    layout_query_regions: Vec<(GlobalElementId, Option<Arc<str>>)>,
+}
+
+fn collect_view_cache_membership_for_frame_subtree(
     window_frame: &WindowFrame,
     root: NodeId,
-) -> Vec<GlobalElementId> {
-    let mut out: Vec<GlobalElementId> = Vec::new();
-    let mut seen: HashSet<GlobalElementId> = HashSet::new();
+) -> ViewCacheFrameSubtreeMembership {
+    let mut membership = ViewCacheFrameSubtreeMembership::default();
+    let mut seen_elements: HashSet<GlobalElementId> = HashSet::new();
+    let mut seen_regions: HashSet<GlobalElementId> = HashSet::new();
     let mut stack: Vec<NodeId> = vec![root];
     while let Some(node) = stack.pop() {
-        if let Some(element) = window_frame.instances.get(node).map(|r| r.element)
-            && seen.insert(element)
-        {
-            out.push(element);
+        if let Some(record) = window_frame.instances.get(node) {
+            if seen_elements.insert(record.element) {
+                membership.elements.push(record.element);
+            }
+            if let ElementInstance::LayoutQueryRegion(props) = &record.instance
+                && seen_regions.insert(record.element)
+            {
+                membership
+                    .layout_query_regions
+                    .push((record.element, props.name.clone()));
+            }
         }
 
         if let Some(children) = window_frame.children.get(node) {
@@ -3205,7 +3306,7 @@ fn collect_declarative_elements_for_frame_subtree(
             }
         }
     }
-    out
+    membership
 }
 
 fn refresh_view_cache_membership_for_ancestor_roots(
@@ -3221,8 +3322,12 @@ fn refresh_view_cache_membership_for_ancestor_roots(
             && matches!(record.instance, ElementInstance::ViewCache(_))
             && visited_roots.insert(record.element)
         {
-            let elements = collect_declarative_elements_for_frame_subtree(window_frame, node);
-            window_state.record_view_cache_subtree_elements(record.element, elements);
+            let membership = collect_view_cache_membership_for_frame_subtree(window_frame, node);
+            window_state.replace_view_cache_subtree_membership_from_frame(
+                record.element,
+                membership.elements,
+                membership.layout_query_regions,
+            );
         }
         current = ui.node_parent_in_layer_tree(node);
     }
@@ -3717,25 +3822,84 @@ fn push_existing_subtree_children(
     }
 }
 
-fn inherit_observations_for_existing_subtree(
-    ui: &UiTree,
+fn inherit_cached_products_for_existing_subtree(
+    ui: &mut UiTree,
     window_state: &mut crate::elements::WindowElementState,
     window_frame: &WindowFrame,
     root: NodeId,
+    frame_id: FrameId,
+    root_id: GlobalElementId,
+    allow_detached: bool,
 ) {
     let mut stack: Vec<NodeId> = vec![root];
     while let Some(node) = stack.pop() {
         if let Some(record) = window_frame.instances.get(node) {
             let element = record.element;
+            window_state.mark_authoring_identity_seen(element);
             window_state.touch_observed_models_for_element_if_recorded(element);
             window_state.touch_observed_globals_for_element_if_recorded(element);
+            window_state.touch_observed_environment_for_element_if_recorded(element);
+            window_state.touch_observed_layout_queries_for_element_if_recorded(element);
+            window_state.touch_action_route_fallback_root_if_recorded(element);
+            if let Some(boundary) =
+                window_state.touch_retained_subtree_boundary_if_recorded(element)
+            {
+                inherit_retention_boundary_products(
+                    ui,
+                    window_state,
+                    boundary,
+                    frame_id,
+                    root_id,
+                    allow_detached,
+                );
+            }
             if matches!(record.instance, ElementInstance::ViewCache(_)) {
+                // A reused parent skips every nested authoring closure. Preserve each accepted
+                // nested cache boundary from the mounted subtree so it remains independently
+                // reusable if an ancestor rebuilds on the next frame.
+                window_state.touch_view_cache_key_if_recorded(element);
                 window_state.touch_view_cache_state_keys_if_recorded(element);
+                window_state.touch_view_cache_layout_query_regions_if_recorded(element);
+                window_state.touch_view_cache_authoring_identities_if_recorded(element);
+                let _ = window_state.touch_view_cache_subtree_elements_if_recorded(
+                    element,
+                    frame_id,
+                    root_id,
+                    |member, seeded| {
+                        if allow_detached {
+                            ui.resolve_reusable_node_for_element_seeded(member, seeded)
+                        } else {
+                            ui.resolve_live_attached_node_for_element_seeded(member, seeded)
+                        }
+                    },
+                );
             }
         }
 
         push_existing_subtree_children(ui, window_frame, node, &mut stack);
     }
+}
+
+fn inherit_retention_boundary_products(
+    ui: &mut UiTree,
+    window_state: &mut crate::elements::WindowElementState,
+    boundary: GlobalElementId,
+    frame_id: FrameId,
+    root_id: GlobalElementId,
+    allow_detached: bool,
+) {
+    let _ = window_state.touch_retained_subtree_products_if_recorded(
+        boundary,
+        frame_id,
+        root_id,
+        |member, seeded| {
+            if allow_detached {
+                ui.resolve_reusable_node_for_element_seeded(member, seeded)
+            } else {
+                ui.resolve_live_attached_node_for_element_seeded(member, seeded)
+            }
+        },
+    );
 }
 
 fn collect_scroll_handle_bindings(
