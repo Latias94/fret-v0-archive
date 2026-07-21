@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-19
+Last amended: 2026-07-21
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, and retirement
@@ -60,12 +60,16 @@ inactive owner/epoch handler installation, immutable handler membership, current
 invocation, stable-key/full-descriptor Window Subscription source reconciliation, post-commit
 source activation, current-head managed ingress, and deferred retirement. U8 now connects that
 transaction to safe typed `ViewCx::subscribe` authoring and a namespaced unsafe adapter protocol,
-with narrow native focus and web document-visibility tracers in the future host owners. The older
+with narrow native focus and web document-visibility tracers in the future host owners. Source
+activation now uses the same construction-bound Application execution ports as Entity-owned Tasks;
+`WindowUiRuntime` no longer owns a replaceable executor handle. A source-bearing candidate without
+those ports fails before the head swap, while a source-free candidate remains valid. The older
 tree/runtime products listed above have not all moved into that spine. The vNext activation-listener
-and source paths are protected by the head, but legacy callback-bearing products can still diverge
-from the dependency graph or update a membership index independently. This remains a correctness
-risk and makes structural live-code replacement unprovable because a safe point needs one exact
-answer to "which complete UI generation is live?"
+and source paths are
+protected by the head, but legacy callback-bearing products can still diverge from the dependency
+graph or update a membership index independently. This remains a correctness risk and makes
+structural live-code replacement unprovable because a safe point needs one exact answer to "which
+complete UI generation is live?"
 
 GPUI demonstrates the ergonomic value of Entity-backed Views and placement-local rendering. Fret
 keeps that authoring outcome, but requires a stronger publication protocol so code-free retention,
@@ -348,6 +352,13 @@ source. After the single Window head swap, an explicit post-commit phase activat
 That phase first reserves executor admission for every new source. If any reservation fails, every
 already-acquired permit is abandoned and no source activator runs.
 
+The dispatcher/spawner pair is fixed when the `Application` is constructed. Window UI code cannot
+install, replace, or retrieve it, and a `WindowUiRuntime` cannot carry an independent spawner. The
+post-commit activation capability passes the exact Application dispatcher to every source adapter;
+an adapter cannot retain a separately configured dispatcher for its managed driver or ingress wake
+path. A source-bearing candidate validates both ports before inactive handlers or sources become
+committed products; absence preserves the old Window head and starts no registration.
+
 The declaration identity is exactly `(placement, stable key)`. Reuse compatibility separately
 requires exact equality of the complete code-free source descriptor, including every parameter
 that changes which external source is registered and whether its unregister driver is `Send` or
@@ -362,9 +373,10 @@ Executor admission is reserved for the declared send/local lane of every new sou
 first activator runs. Mixed-lane partial failure abandons every acquired permit and activates zero
 sources. The public authoring method is safe; implementing a source is an unsafe advanced adapter
 contract. The adapter must provide a complete canonical descriptor, emit only payloads accepted by
-its decoder, and submit the complete unregister driver before making runtime ingress reachable. The
-executor lane is constructed into that descriptor; there is no independent adapter constant that
-can disagree with reconciliation identity.
+its decoder, consume the dispatcher supplied by activation, and submit the complete unregister
+driver before making runtime ingress reachable. The executor lane is constructed into that
+descriptor; there is no independent adapter constant or dispatcher that can disagree with
+reconciliation identity and Application execution ownership.
 Raw receivers, permits, source IDs, placement ownership, and publication coordinates never enter
 ordinary View authoring.
 
@@ -586,7 +598,9 @@ The contract is now partially aligned:
   all-source mixed send/local executor reservation before activation; sticky-restart post-commit
   failure with an explicit committed-publication result; stable placement/key activation order;
   all-tail cleanup after partial activation; unbound-Window prepared-source abort; exact source
-  reaping; shutdown fencing; and fail-closed Window/UI authority;
+  reaping; shutdown fencing; one shared construction-bound process-lifetime Application
+  execution-port pair with no late install or getter rather than a Window-owned spawner; and
+  fail-closed Window/UI authority;
 - `crates/fret-runtime/src/resource/{application,dependency}.rs` records Resource observations as
   placement/publication consumers and filters invalidation through current-head reachability;
 - `crates/fret-ui/src/{authoring,view,component,publication,window_subscription}.rs` lowers
@@ -599,12 +613,13 @@ The contract is now partially aligned:
 - crate-internal tests in `crates/fret-runtime/src/window_publication/tests/`,
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs`, and
   `crates/fret-ui/tests/{window_ui_publication,view_listener_publication,
-  view_subscription_publication,view_tearout}.rs` cover
+  view_subscription_publication,view_task_publication,view_tearout}.rs` cover
   candidate preservation, exact invalidation, owner/source Entity freshness rejection,
   placement-owner Subscription quiescence after physical retirement, parent/child close merging,
   poisoned-owner cancellation and exact retry while another managed Window remains untouched,
   Window Resource teardown after unregister acknowledgement, source reuse/replacement/removal,
-  duplicate-key rejection, current-membership dispatch, raw-ingress rejection, post-commit
+  duplicate-key rejection, current-membership dispatch, raw-ingress rejection, missing execution
+  ports rejected before commit, post-commit
   reservation/activation failure, exact committed-publication error reporting, stable activation
   order under reversed declaration input, same-kind handler reordering without callback crossing,
   distinct-placement Subscription callback association, middle-source failure with complete

@@ -130,6 +130,7 @@ impl View for FocusView {
 }
 
 fn setup(
+    mut app: Application,
     source: FocusSource,
 ) -> (
     Application,
@@ -137,7 +138,6 @@ fn setup(
     ScopeId,
     fret_runtime::Entity<FocusView>,
 ) {
-    let mut app = Application::new();
     let window = AppWindowId::default();
     let scope = app
         .create_window_scope(
@@ -178,12 +178,16 @@ fn publish(
 
 #[test]
 fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
-    let hub = FocusSourceHub::new(Arc::new(NoopDispatcher));
+    let dispatcher = Arc::new(NoopDispatcher);
+    let hub = FocusSourceHub::new();
     let generation = FocusSourceGeneration::INITIAL;
-    let (mut app, window, _scope, view) = setup(hub.source(generation));
     let spawner = RetainedSpawner::default();
-    let mut windows =
-        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(spawner.clone())).unwrap();
+    let app = fret_runtime::execution::integration::new_application_with_execution_ports(
+        dispatcher,
+        Arc::new(spawner.clone()),
+    );
+    let (mut app, window, _scope, view) = setup(app, hub.source(generation));
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
 
     publish(&mut windows, &mut app, window, view.clone()).unwrap();
 
@@ -231,11 +235,15 @@ fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
 
 #[test]
 fn driver_drop_during_activation_cannot_publish_or_resurrect_registration() {
-    let hub = FocusSourceHub::new(Arc::new(NoopDispatcher));
+    let dispatcher = Arc::new(NoopDispatcher);
+    let hub = FocusSourceHub::new();
     let generation = FocusSourceGeneration::new(7);
-    let (mut app, window, _scope, view) = setup(hub.source(generation));
-    let mut windows =
-        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(DroppingSpawner)).unwrap();
+    let app = fret_runtime::execution::integration::new_application_with_execution_ports(
+        dispatcher,
+        Arc::new(DroppingSpawner),
+    );
+    let (mut app, window, _scope, view) = setup(app, hub.source(generation));
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
 
     assert!(publish(&mut windows, &mut app, window, view).is_err());
 

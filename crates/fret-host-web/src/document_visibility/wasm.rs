@@ -147,8 +147,8 @@ pub(super) fn activate(
         receiver,
         ticket,
         permit,
+        dispatcher,
     } = activation.into_local()?;
-    let dispatcher = hub.dispatcher.clone();
 
     let callback_document = document.clone();
     let callback_dispatcher = dispatcher.clone();
@@ -187,7 +187,7 @@ mod tests {
         LocalDriverPermit, Runnable, SendDriver,
     };
     use fret_runtime::resource::ScopeKey;
-    use fret_runtime::{Application, Dispatcher, ExecCapabilities};
+    use fret_runtime::{Dispatcher, ExecCapabilities};
     use fret_ui::element::TextProps;
     use fret_ui::publication::WindowUiRuntime;
     use fret_ui::{IntoElement, View, ViewCx};
@@ -351,7 +351,7 @@ mod tests {
             callback,
         ))));
 
-        let hub = DocumentVisibilityHub::new(Arc::new(BrowserTestDispatcher::default()));
+        let hub = DocumentVisibilityHub::new();
         drop(DomListenerCleanup::new(Rc::clone(&registration), hub.inner));
         assert!(attach_registration(&registration).is_err());
         dispatch_visibility(&document);
@@ -364,9 +364,11 @@ mod tests {
             .and_then(|window| window.document())
             .expect("browser Document should exist");
         let dispatcher = Arc::new(BrowserTestDispatcher::default());
-        let source =
-            DocumentVisibilityHub::new(dispatcher.clone()).source(DocumentGeneration::INITIAL);
-        let mut app = Application::new();
+        let source = DocumentVisibilityHub::new().source(DocumentGeneration::INITIAL);
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            dispatcher.clone(),
+            Arc::new(BrowserTestSpawner::default()),
+        );
         let window = AppWindowId::default();
         let scope = app
             .create_window_scope(
@@ -384,8 +386,7 @@ mod tests {
             })
             .expect("View Entity should construct");
         let mut windows =
-            WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(BrowserTestSpawner::default()))
-                .expect("Window UI runtime should attach");
+            WindowUiRuntime::attach(&mut app).expect("Window UI runtime should attach");
 
         windows
             .publish_window(&mut app, window, bounds(), "visibility-root", view.clone())

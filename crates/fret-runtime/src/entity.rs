@@ -1,4 +1,5 @@
 use std::any::Any;
+use std::future::Future;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
@@ -10,6 +11,7 @@ use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
 use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
+use crate::task::{Task, TaskError};
 
 slotmap::new_key_type! {
     struct EntitySlot;
@@ -116,6 +118,13 @@ pub(crate) struct RemovedEntity {
     pub(crate) carrier: CarrierId,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum EntityUpdateAdmission {
+    Ready,
+    Busy,
+    Gone,
+}
+
 pub(crate) struct EntityStore {
     runtime: RuntimeId,
     entries: SlotMap<EntitySlot, EntityEntry>,
@@ -154,6 +163,23 @@ impl EntityStore {
         self.entries
             .get(entity.slot)
             .is_some_and(|entry| entry.lease_alive)
+    }
+
+    pub(crate) fn update_admission(
+        &self,
+        entity: EntityId,
+        origin: CodeOrigin,
+    ) -> EntityUpdateAdmission {
+        let Ok(entry) = self.entry(entity) else {
+            return EntityUpdateAdmission::Gone;
+        };
+        if !entry.lease_alive || entry.origin != origin {
+            EntityUpdateAdmission::Gone
+        } else if entry.value.is_none() {
+            EntityUpdateAdmission::Busy
+        } else {
+            EntityUpdateAdmission::Ready
+        }
     }
 
     pub(crate) fn revision(
@@ -380,6 +406,7 @@ impl Application {
             let mut cx = UpdateCx {
                 app: self,
                 entity,
+                origin,
                 scope,
                 _type: PhantomData,
             };
@@ -578,6 +605,7 @@ impl<T> std::fmt::Debug for WeakEntity<T> {
 pub struct UpdateCx<'a, T> {
     app: &'a mut Application,
     entity: EntityId,
+    origin: CodeOrigin,
     scope: ScopeId,
     _type: PhantomData<fn() -> T>,
 }
@@ -585,6 +613,33 @@ pub struct UpdateCx<'a, T> {
 impl<T> UpdateCx<'_, T> {
     pub fn entity_id(&self) -> EntityId {
         self.entity
+    }
+
+    /// Start one sendable Task owned by this Entity and deliver its result at a main-thread
+    /// runtime boundary.
+    ///
+    /// Dropping the returned handle requests cancellation. The completion callback is invoked at
+    /// most once while the same Entity owner and code epoch remain open; Window placement changes
+    /// do not cancel the Task.
+    pub fn task<O, Fut, C>(
+        &mut self,
+        label: &'static str,
+        future: Fut,
+        complete: C,
+    ) -> Result<Task<O>, TaskError>
+    where
+        T: 'static,
+        O: Send + 'static,
+        Fut: Future<Output = O> + Send + 'static,
+        C: for<'cx> FnOnce(&mut T, O, &mut UpdateCx<'cx, T>) + 'static,
+    {
+        self.app.start_entity_task::<T, O, Fut, C>(
+            self.entity,
+            self.origin,
+            label,
+            future,
+            complete,
+        )
     }
 
     pub fn update<U: Any, R>(

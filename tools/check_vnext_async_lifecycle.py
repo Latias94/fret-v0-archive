@@ -53,8 +53,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     print(
         "[vnext-async-lifecycle] ok: runtime owner roots fully scanned; managed spawners accept "
-        "only opaque owner-bound drivers; managed detach and discarded spawn results are barred; legacy "
-        "query/mutation and direct-dispatcher budgets are frozen"
+        "only opaque owner-bound drivers; Application execution ports remain construction-bound; "
+        "managed detach and discarded spawn results are barred; legacy query/mutation and "
+        "direct-dispatcher budgets are frozen"
     )
     return 0
 

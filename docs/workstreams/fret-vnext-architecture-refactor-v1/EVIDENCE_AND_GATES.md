@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-20
+Last updated: 2026-07-21
 
 ## Baseline
 
@@ -1340,23 +1340,76 @@ A candidate that exposed a retained handle plus a raw Task/Subscription setup ti
 caller, had no bounded typed delivery back into that Entity, and was covered only by a compile-only
 fixture that dropped both tickets. That fixture and the incomplete API were deleted.
 
-The replacement Task slice must bind one execution port at the composition root, reserve capacity
-before registration, register the future and typed completion carrier as one owner transaction,
-submit through the reservation, and drain an app-wide bounded origin-tagged completion queue back
-through `UpdateCx`. The later imperative Subscription slice must add a safe source descriptor, a
-reservation, an initially fenced receiver, a bounded code-free event inbox, current-owner/origin
-validation, typed decode, Entity update delivery, and unregister acknowledgement. Internal tickets
-and permits are not ordinary authoring vocabulary.
+The replacement sendable Task slice now binds one dispatcher/spawner pair at the composition root,
+reserves execution and completion capacity before registration, registers the future and typed
+completion carrier as one owner transaction, submits through the reservation, and drains an
+app-wide bounded origin-tagged completion queue back through `UpdateCx`. The queue has 4,096
+admission permits, dispatches at most 1,024 notifications per fixed point, fairly interleaves Busy
+deferrals with new arrivals, and has no overflow bit or registry scan. `CompletionPending` remains
+unfinished until callback delivery or stale-owner discard. The later local `!Send` Task, native/web
+runner fixed-point integration, and imperative Subscription slice must add their own target/source
+gates; the Subscription path still needs a safe source descriptor, reservation, initially fenced
+receiver, bounded code-free event inbox, current-owner/origin validation, typed decode, Entity
+update delivery, and unregister acknowledgement. Internal tickets and permits are not ordinary
+authoring vocabulary.
 
-U8 remains open for those two complete paths, the R29 scorecard schema, and the U8-ready stateful-
-child comparison. Complete source families, code-free Window products, and final consumer/facade/
-current-doc deletion stay assigned to U9/U13/U19/U15/U16/U21/U22/U23.
+U8 remains open for the local/runner Task pieces, imperative Subscription, the R29 scorecard schema,
+and the U8-ready stateful-child comparison. Complete source families, code-free Window products,
+and final consumer/facade/current-doc deletion stay assigned to U9/U13/U19/U15/U16/U21/U22/U23.
+
+### U8 sendable Entity Task checkpoint (2026-07-21)
+
+The portable Task contract is now evidenced by:
+
+- `crates/fret-runtime/src/application.rs`, `src/application/entity_task.rs`, and
+  `src/execution.rs`: construction-bound execution ports, no late-install/getter surface,
+  reservation-first admission, focused Entity-task orchestration, and internal composition-root
+  wiring;
+- `crates/fret-runtime/src/task.rs` and `src/task/entity_completion.rs`: typed owner record,
+  `CompletionPending`, admission-reserved completion permits, fixed batch/fairness policy, Busy
+  deferral, stale/abandoned discard, terminal cancellation/quarantine permit release, and
+  accounting-failure restart;
+- `crates/fret-runtime/src/entity.rs`: exact Ready/Busy/Gone admission without consuming the
+  Entity value;
+- `crates/fret-runtime/tests/entity_task_authoring.rs` and the application unit tests: immediate
+  and retained executors, non-Clone output, output-drop thread, cancellation, owner close,
+  cancellation/owner-close acknowledgement of pending output, shutdown discard of undelivered
+  `CompletionPending` output, exact 4,096/4,097 admission and permit reuse, chained completion,
+  burst delivery, exact-Entity Busy retry coalescing, same-batch fairness, full-batch arrival wakeup,
+  Extension-close reopening, callback panic, and rejected admission;
+- `crates/fret-ui/src/window_subscription.rs` and the native/web adapters: activation transports the
+  exact Application dispatcher into driver construction and any adapter-scheduled ingress wakeup;
+  source hubs no longer retain a separately configurable dispatcher;
+- `tools/fixtures/vnext-authoring/` and `tools/test_vnext_authoring.py`: positive authoring plus
+  compile-fail proof that ordinary code cannot late-install execution ports.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime --test entity_task_authoring --no-fail-fast` | Pass: 14/14 | Typed completion, public pending-state semantics, cancellation, owner close, shutdown discard, exact capacity/reuse, burst bound, rejection, panic, chaining, and output destruction |
+| `cargo nextest run -p fret-runtime --lib -E 'test(/entity_completion/)' --no-fail-fast` | Pass: 7/7 | Lazy mailbox allocation, admission capacity, retained-terminal permit release, 4,096 reserved notifications, strict batch drain, exact-Entity deferred retry, final-probe wake classification, deferred/new fairness, and disconnected-receiver terminal state |
+| `cargo nextest run -p fret-runtime --lib -E 'test(/entity_task_completion_tests/)' --no-fail-fast` | Pass: 4/4 | Busy output/carrier retention, same-batch progress, a newly arrived completion after a full Busy batch, and Extension-close reopen wakeup |
+| `cargo nextest run -p fret-host-winit --test focus_source --no-fail-fast` | Pass: 2/2 | Native source activation consumes the Application dispatcher while preserving delivery and registration fencing |
+| `cargo check -p fret-host-web --target wasm32-unknown-unknown --all-targets` | Pass | Browser source activation consumes the Application dispatcher across the compiled wasm path |
+| `python3 tools/test_vnext_authoring.py` | Pass: 8/8 | Production authoring plus no-late-execution-install compile failure |
+| `python3 tools/test_check_vnext_async_lifecycle.py` | Pass: 105/105 | Parser and policy mutation coverage for opaque drivers, managed spawners, exact file/declaration/full-signature-bound composition and driver-owner allowlists, runtime-owner execution-capability impl rejection including aliases in every block scope, projections, nonnominal targets, const blocks, and literal or parameterized local macros, exact file/unconditional-top-level-definition-fingerprint/no-shadow-import/unqualified-top-level-invocation-multiset binding for internal macro exceptions, crate-root-anchored all-item-block inline/out-of-line production-vs-test reachability with distinct source-file/default-module path anchors, direct and conditional inline-module rebasing, predicate-safe nested `cfg_attr` parsing, raw-string parsing, escaped/unresolved-path fail-closed behavior, and no path-name or type-graph false positives, trait/free-function/value execution-port and managed-driver leaks, transitive alias/import/wrapper and associated-type leaks, permit/drain authority, retention-boundary name collisions, extern functions, reservations, rejection ownership, and method/UFCS/method-item caller budgets |
+| `python3 tools/check_vnext_async_lifecycle.py` | Pass | Runtime owner roots, managed driver surfaces, name-independent execution-port surface rejection through the runtime named-type graph, detach policy, and exact method/UFCS direct-dispatcher budgets |
+| `cargo check -p fret-runtime --all-targets` and `cargo check -p fret-ui --tests` | Pass | Runtime/UI production and test targets agree on construction-time execution ownership |
+| `cargo nextest run -p fret-runtime -p fret-ui -p fret-host-winit --all-features --no-fail-fast` | Pass: 1,814/1,814 | Full shared Task/Subscription, Extension, Window publication, shutdown, retained UI, and native-source regression surface |
+| `cargo clippy -p fret-runtime -p fret-ui -p fret-host-winit --all-targets --all-features -- -D warnings` | Pass | Native runtime, UI, host, tests, and feature combinations are warning-free |
+| `cargo clippy -p fret-host-web --target wasm32-unknown-unknown --all-targets --all-features -- -D warnings` | Pass | Browser host and its runtime/UI dependency path are warning-free on wasm |
+| `python3 tools/check_layering.py` and `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: 104 package roles; surface policy pass | Execution integration stays within the existing package roles and no responsibility drift is introduced |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Reviewed | New production owners remain below 800 lines (`application/entity_task.rs`: 219; `task/entity_completion.rs`: 649) and do not enter the workspace top 30 |
+
+This checkpoint does not claim runner integration, local `!Send` Task authoring, imperative
+Subscription authoring, or final U8/R29 closure.
 
 ## U8 production RenderOnce evidence (partial checkpoint 2026-07-20)
 
-U8 remains open for complete owned-work authoring and R29. This slice closes the nominal-only
-component gap in the final package topology rather than adding another implementation to the legacy
-aggregate.
+U8 remains open for remaining owned-work lanes, runner integration, and R29. This slice closes the
+nominal-only component gap in the final package topology rather than adding another implementation
+to the legacy aggregate.
 
 ### Outcome and ownership
 
@@ -1388,6 +1441,7 @@ aggregate.
 | `python3 tools/check_layering.py` | Pass: 104 package roles | The primitives owner has only allowed portable/UI dependencies |
 | `python3 tools/check_vnext_topology.py` | Pass: 105 classified packages | Target presence and current package disposition agree on the new final owner |
 
-The remaining independently closable U8 work is complete owned-work authoring plus the executable
-R29 scorecard schema and its U8-ready stateful-child Fret/GPUI comparison. Broader primitive/recipe
+The remaining independently closable U8 work is local Task authoring, native/web runner polling,
+imperative Subscription authoring, plus the executable R29 scorecard schema and its U8-ready
+stateful-child Fret/GPUI comparison. Broader primitive/recipe
 migration remains owned by U14/U16 rather than being hidden inside this checkpoint.

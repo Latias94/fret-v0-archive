@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use fret_runtime::execution::DispatcherHandle;
 use fret_ui::window_subscription::{
     WindowSubscriptionActivation, WindowSubscriptionDriverKind, WindowSubscriptionSource,
     WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
@@ -71,10 +70,16 @@ pub struct DocumentVisibilityHub {
     inner: Arc<DocumentVisibilityHubInner>,
 }
 
+impl Default for DocumentVisibilityHub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl DocumentVisibilityHub {
-    pub fn new(dispatcher: DispatcherHandle) -> Self {
+    pub fn new() -> Self {
         Self {
-            inner: Arc::new(DocumentVisibilityHubInner { dispatcher }),
+            inner: Arc::new(DocumentVisibilityHubInner),
         }
     }
 
@@ -97,9 +102,7 @@ impl std::fmt::Debug for DocumentVisibilityHub {
     }
 }
 
-struct DocumentVisibilityHubInner {
-    dispatcher: DispatcherHandle,
-}
+struct DocumentVisibilityHubInner;
 
 impl DocumentVisibilityHubInner {
     fn identity(&self) -> u128 {

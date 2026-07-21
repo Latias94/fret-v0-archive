@@ -4,10 +4,6 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use fret_core::{AppWindowId, NodeId, Rect};
 use fret_runtime::Application;
-use fret_runtime::execution::{
-    FutureDrain, FutureDrainClaimed, FutureSpawnRejected, FutureSpawner, FutureSpawnerHandle,
-    SendDriver,
-};
 use fret_runtime::window_publication::{
     PreparedWindowHandlerBinding, WindowHandlerBinding, WindowPublicationError,
     WindowPublicationId, WindowSubscriptionActivationOutcome, WindowUiAuthority,
@@ -131,24 +127,6 @@ impl WindowUiElementInspectionNode {
 pub struct WindowUiRuntime {
     authority: Option<WindowUiAuthority>,
     publications: HashMap<WindowPublicationId, WindowUiPublication>,
-    spawner: Option<FutureSpawnerHandle>,
-}
-
-struct NoSubscriptionSpawner;
-
-// SAFETY: this process-lifetime sentinel never accepts a driver. It is used only after lowering has
-// proved that a publication contains no source declarations.
-unsafe impl FutureSpawner for NoSubscriptionSpawner {
-    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
-        Err(FutureSpawnRejected::new(
-            fret_runtime::execution::FutureSpawnRejectReason::Unsupported,
-            driver,
-        ))
-    }
-
-    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
-        Ok(Box::pin(std::future::ready(Ok(()))))
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,18 +161,7 @@ impl WindowUiRuntime {
         Ok(Self {
             authority: Some(app.acquire_window_ui_authority()?),
             publications: HashMap::new(),
-            spawner: None,
         })
-    }
-
-    /// Attach the Window UI owner with the executor used for post-commit source activation.
-    pub fn attach_with_spawner(
-        app: &mut Application,
-        spawner: FutureSpawnerHandle,
-    ) -> Result<Self, AuthoringError> {
-        let mut runtime = Self::attach(app)?;
-        runtime.spawner = Some(spawner);
-        Ok(runtime)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -253,9 +220,6 @@ impl WindowUiRuntime {
             pending_subscriptions,
             handler_advertisements,
         } = lowered;
-        if !pending_subscriptions.is_empty() && self.spawner.is_none() {
-            return Err(AuthoringError::SubscriptionExecutorUnavailable);
-        }
         let mut tree = UiTree::new();
         let mut frame = WindowFrame::default();
         let (mounted_root, scroll_bindings) = crate::declarative::mount_detached_root(
@@ -322,8 +286,7 @@ impl WindowUiRuntime {
                 retirement_panicked = Some(retired_id);
             }
         }
-        let spawner: &dyn FutureSpawner = self.spawner.as_deref().unwrap_or(&NoSubscriptionSpawner);
-        let activation = runtime.complete(spawner);
+        let activation = runtime.complete();
         if let Some(retired) = retirement_panicked {
             authority.request_retirement_restart(app, window_scope, retired)?;
         }

@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use fret_core::AppWindowId;
-use fret_runtime::DispatcherHandle;
 use fret_runtime::subscription::SubscriptionUnregisterError;
 use fret_ui::window_subscription::{
     SendWindowSubscriptionActivation, WindowSubscriptionActivation, WindowSubscriptionDriverKind,
@@ -81,11 +80,16 @@ pub struct FocusSourceHub {
     inner: Arc<FocusSourceHubInner>,
 }
 
+impl Default for FocusSourceHub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl FocusSourceHub {
-    pub fn new(dispatcher: DispatcherHandle) -> Self {
+    pub fn new() -> Self {
         Self {
             inner: Arc::new(FocusSourceHubInner {
-                dispatcher,
                 state: Mutex::new(FocusSourceHubState {
                     next_registration: 1,
                     registrations: HashMap::new(),
@@ -224,13 +228,13 @@ unsafe impl WindowSubscriptionSource for FocusSource {
             receiver,
             ticket,
             permit,
+            dispatcher,
         } = activation.into_send()?;
         let control = Arc::new(RegistrationControl::new());
         let cleanup = RegistrationCleanup {
             hub: self.hub.inner.clone(),
             control: control.clone(),
         };
-        let dispatcher = self.hub.inner.dispatcher.clone();
         let driver = ticket.into_send_driver(
             move || async move {
                 cleanup.unregister();
@@ -253,7 +257,6 @@ unsafe impl WindowSubscriptionSource for FocusSource {
 }
 
 struct FocusSourceHubInner {
-    dispatcher: DispatcherHandle,
     state: Mutex<FocusSourceHubState>,
 }
 
@@ -373,37 +376,11 @@ impl Drop for RegistrationCleanup {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use fret_runtime::{DispatchPriority, Dispatcher, ExecCapabilities, Runnable};
-
-    #[derive(Default)]
-    struct NoopDispatcher;
-
-    // SAFETY: this test dispatcher executes or drops every submitted closure synchronously and
-    // retains no patch-domain code.
-    unsafe impl Dispatcher for NoopDispatcher {
-        fn dispatch_on_main_thread(&self, task: Runnable) {
-            task();
-        }
-
-        fn dispatch_background(&self, task: Runnable, _priority: DispatchPriority) {
-            task();
-        }
-
-        fn dispatch_after(&self, _delay: std::time::Duration, task: Runnable) {
-            task();
-        }
-
-        fn wake(&self, _window: Option<AppWindowId>) {}
-
-        fn exec_capabilities(&self) -> ExecCapabilities {
-            ExecCapabilities::default()
-        }
-    }
 
     #[test]
     fn descriptor_covers_hub_identity_and_native_generation() {
-        let first = FocusSourceHub::new(Arc::new(NoopDispatcher));
-        let second = FocusSourceHub::new(Arc::new(NoopDispatcher));
+        let first = FocusSourceHub::new();
+        let second = FocusSourceHub::new();
 
         let first_initial = first.source(FocusSourceGeneration::INITIAL).descriptor();
         let first_next = first.source(FocusSourceGeneration::new(1)).descriptor();
@@ -416,7 +393,7 @@ mod tests {
 
     #[test]
     fn maps_only_real_winit_focus_events() {
-        let hub = FocusSourceHub::new(Arc::new(NoopDispatcher));
+        let hub = FocusSourceHub::new();
         let window = AppWindowId::default();
 
         let focused = hub
@@ -431,7 +408,7 @@ mod tests {
 
     #[test]
     fn unregister_before_activation_prevents_registration_resurrection() {
-        let hub = FocusSourceHub::new(Arc::new(NoopDispatcher));
+        let hub = FocusSourceHub::new();
         let control = Arc::new(RegistrationControl::new());
         let cleanup = RegistrationCleanup {
             hub: hub.inner.clone(),

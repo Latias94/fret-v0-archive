@@ -6,7 +6,7 @@ use std::sync::Arc;
 use slotmap::SlotMap;
 
 use crate::application::RuntimeInner;
-use crate::execution::{FutureSpawnRejectReason, FutureSpawner};
+use crate::execution::{DispatcherHandle, FutureSpawnRejectReason, FutureSpawner};
 use crate::owner::{CodeOrigin, RuntimeId};
 use crate::subscription::{
     ManagedSubscriptionCapability, Subscription, SubscriptionId, SubscriptionIngress,
@@ -378,8 +378,10 @@ impl PreparedSourceActivation {
         window: fret_core::AppWindowId,
         ticket: SubscriptionTicket,
         permit: WindowSubscriptionDriverPermit,
+        dispatcher: DispatcherHandle,
     ) -> Result<(), WindowSubscriptionSourceError> {
-        self.activation.run(window, self.receiver, ticket, permit)
+        self.activation
+            .run(window, self.receiver, ticket, permit, dispatcher)
     }
 }
 
@@ -603,7 +605,8 @@ impl crate::application::Application {
     pub(in crate::window_publication) fn activate_window_subscription_sources(
         &mut self,
         publication: WindowPublicationId,
-        spawner: &dyn FutureSpawner,
+        dispatcher: Option<DispatcherHandle>,
+        spawner: Option<&dyn FutureSpawner>,
     ) -> WindowSubscriptionActivationOutcome {
         let runtime = Rc::clone(self.runtime());
         let window = match runtime
@@ -640,6 +643,15 @@ impl crate::application::Application {
         if prepared_sources.is_empty() {
             return WindowSubscriptionActivationOutcome::Activated;
         }
+        let (Some(dispatcher), Some(spawner)) = (dispatcher, spawner) else {
+            runtime.abort_prepared_window_subscription_sources(
+                window,
+                publication,
+                &prepared_sources,
+            );
+            runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            return WindowSubscriptionActivationOutcome::RestartRequired;
+        };
 
         let platform_window = match runtime
             .window_publications
@@ -735,7 +747,7 @@ impl crate::application::Application {
                     }
                 };
             let ingress = ticket.ingress();
-            match activation.run(platform_window, ticket, permit) {
+            match activation.run(platform_window, ticket, permit, dispatcher.clone()) {
                 Ok(()) => {
                     runtime.window_subscriptions.borrow_mut().mark_active(
                         source,

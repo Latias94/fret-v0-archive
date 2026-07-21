@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-20
+Last updated: 2026-07-21
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -100,17 +100,23 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   initially missing provider can recover through an explicit publication retry. Automatic
   failed-candidate retry interests remain U9 scheduling work.
 - Review rejected exposing raw Task/Subscription setup tickets through `UpdateCx`: registration
-  without atomic execution or bounded owner delivery is not an ordinary authoring API. U8 remains
-  open for one-time execution-port binding, reservation-first Task start and typed completion
-  delivery, then a separately fenced imperative Subscription event inbox. Tickets and permits stay
-  internal integration capabilities.
+  without atomic execution or bounded owner delivery is not an ordinary authoring API. The
+  replacement sendable Task path now binds one dispatcher/spawner pair only during Application
+  construction, reserves execution plus a 4,096-slot completion permit before carrier publication,
+  and delivers typed output through 1,024-entry fair fixed-point batches. `CompletionPending` stays
+  unfinished until dispatch; Busy Entities retain output, route, carrier, and permit for retry
+  without blocking newly arrived completions. There is no late install, full-spawner getter,
+  overflow scan, or author-visible ticket/permit. Cancellation and owner close preserve that public
+  pending state until runtime acknowledgement, while source adapters receive the exact Application
+  dispatcher instead of owning a duplicate. U8 remains open for native/web runner polling, a local
+  `!Send` Task lane, and the separately fenced imperative Subscription event inbox.
 - Released placement/Entity Resource dependencies now stay dead, and a composed cross-Window
   `ViewCx::subscribe` tear-out retires only the source binding while the target keeps its fixed
   Window Resource scope and callback. The final `fret-ui-primitives` owner now provides production
   `AspectRatio` and `VisuallyHidden` components through `RenderOnce`, with typed children and no
-  legacy kit/context/conversion dependency. U8 remains open for complete owned-work authoring, the
-  executable R29 author scorecard schema, and the U8-ready stateful-child comparison. Complete
-  input/source families belong to U9/U13/U19;
+  legacy kit/context/conversion dependency. U8 remains open for the remaining owned-work lanes,
+  runner integration, the executable R29 author scorecard schema, and the U8-ready stateful-child
+  comparison. Complete input/source families belong to U9/U13/U19;
   complete code-free Window products belong to U9; final facade, consumer, example, and current-doc
   deletion belongs to U15/U16/U21/U22/U23. Those downstream migrations remain final U8 acceptance
   dependencies, but they are not additional U8 mechanism implementations. Structural epoch rebuild

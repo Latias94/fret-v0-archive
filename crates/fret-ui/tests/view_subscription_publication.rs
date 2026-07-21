@@ -12,6 +12,7 @@ use fret_runtime::execution::{
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::subscription::SubscriptionUnregisterError;
+use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{Application, Dispatcher, ExecCapabilities};
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
@@ -117,6 +118,16 @@ unsafe impl Dispatcher for NoopDispatcher {
     }
 }
 
+fn application_with_spawner<S>(spawner: Arc<S>) -> Application
+where
+    S: FutureSpawner,
+{
+    fret_runtime::execution::integration::new_application_with_execution_ports(
+        Arc::new(NoopDispatcher),
+        spawner,
+    )
+}
+
 #[derive(Clone, Default)]
 struct SourceProbe {
     receivers: Rc<std::cell::RefCell<Vec<WindowSubscriptionReceiver>>>,
@@ -149,11 +160,12 @@ unsafe impl WindowSubscriptionSource for TestSource {
             receiver,
             ticket,
             permit,
+            dispatcher,
             ..
         } = activation.into_send()?;
         let driver = ticket.into_send_driver(
             || async { Ok::<_, SubscriptionUnregisterError>(()) },
-            Arc::new(NoopDispatcher),
+            dispatcher,
             None,
         );
         permit.submit(driver);
@@ -192,8 +204,60 @@ impl View for SubscriptionView {
 }
 
 #[test]
-fn view_subscription_activates_only_after_commit_and_drains_through_current_membership() {
+fn subscription_publication_without_construction_time_execution_ports_fails_before_commit() {
     let mut app = Application::new();
+    let window = AppWindowId::default();
+    let scope = app
+        .create_window_scope(
+            ScopeKey::from_u128(0x8a00),
+            "missing execution ports window",
+            None,
+        )
+        .unwrap();
+    app.bind_platform_window(window, scope).unwrap();
+    app.provide_resource(scope, COUNT, 0).unwrap();
+    let probe = SourceProbe::default();
+    let view = app
+        .new_entity(SubscriptionView {
+            probe: probe.clone(),
+            total: 0,
+            scale: 1,
+        })
+        .unwrap();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+
+    let error = windows
+        .publish_window(
+            &mut app,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(320.0), Px(180.0)),
+            ),
+            "missing-execution-ports-root",
+            view.clone(),
+        )
+        .unwrap_err();
+
+    assert!(
+        matches!(
+            &error,
+            AuthoringError::WindowPublication(
+                WindowPublicationError::SubscriptionExecutionUnavailable
+            )
+        ),
+        "unexpected publication error: {error:?}"
+    );
+    assert!(probe.receivers.borrow().is_empty());
+    assert_eq!(app.window_publication_head(scope).unwrap(), None);
+    assert_eq!(view.read(&app, |view| view.total).unwrap(), 0);
+    assert_eq!(app.restart_reason(), None);
+}
+
+#[test]
+fn view_subscription_activates_only_after_commit_and_drains_through_current_membership() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_spawner(Arc::new(spawner.clone()));
     let window = AppWindowId::default();
     let scope = app
         .create_window_scope(ScopeKey::from_u128(0x8a03), "subscription window", None)
@@ -208,9 +272,7 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
             scale: 1,
         })
         .unwrap();
-    let spawner = RetainedSpawner::default();
-    let mut windows =
-        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(spawner.clone())).unwrap();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
     assert!(probe.receivers.borrow().is_empty());
 
     windows
@@ -263,7 +325,8 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
 
 #[test]
 fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
-    let mut app = Application::new();
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_spawner(Arc::new(spawner.clone()));
     let source_window = AppWindowId::default();
     let target_window = AppWindowId::from(slotmap::KeyData::from_ffi(2));
     let source_scope = app
@@ -287,9 +350,7 @@ fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
         })
         .unwrap();
     let weak = view.downgrade();
-    let spawner = RetainedSpawner::default();
-    let mut windows =
-        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(spawner.clone())).unwrap();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
@@ -379,7 +440,7 @@ fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
 
 #[test]
 fn post_commit_activation_failure_returns_the_committed_publication_id() {
-    let mut app = Application::new();
+    let mut app = application_with_spawner(Arc::new(RejectingReservationSpawner));
     let window = AppWindowId::default();
     let scope = app
         .create_window_scope(
@@ -398,9 +459,7 @@ fn post_commit_activation_failure_returns_the_committed_publication_id() {
             scale: 1,
         })
         .unwrap();
-    let mut windows =
-        WindowUiRuntime::attach_with_spawner(&mut app, Arc::new(RejectingReservationSpawner))
-            .unwrap();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
 
     let error = windows
         .publish_window(

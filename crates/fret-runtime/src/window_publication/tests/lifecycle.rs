@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn prepare_failure_aborts_the_candidate_before_releasing_render_pins() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let draft = app.begin_window_publication(&authority, window).unwrap();
@@ -30,7 +30,7 @@ fn prepare_failure_aborts_the_candidate_before_releasing_render_pins() {
 
 #[test]
 fn last_strong_release_does_not_mutate_the_current_publication_record() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -57,7 +57,7 @@ fn last_strong_release_does_not_mutate_the_current_publication_record() {
 
 #[test]
 fn beginning_a_publication_enrolls_the_window_in_authority_managed_lifecycle() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
 
@@ -74,7 +74,7 @@ fn beginning_a_publication_enrolls_the_window_in_authority_managed_lifecycle() {
 
 #[test]
 fn poisoned_placement_cancels_async_work_and_platform_close_resumes_after_restart() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let other_window = app
         .create_window_scope(ScopeKey::from_u128(0x3444_0004), "other Window", None)
@@ -171,7 +171,7 @@ fn poisoned_placement_cancels_async_work_and_platform_close_resumes_after_restar
 
 #[test]
 fn candidate_abort_isolates_placement_carrier_drop_panic() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -206,7 +206,7 @@ fn candidate_abort_isolates_placement_carrier_drop_panic() {
 
 #[test]
 fn retired_head_isolates_placement_carrier_drop_panic() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -252,7 +252,7 @@ fn retired_head_isolates_placement_carrier_drop_panic() {
 
 #[test]
 fn retiring_placement_then_dropping_last_entity_merges_owner_closures() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -372,7 +372,7 @@ fn retiring_placement_then_dropping_last_entity_merges_owner_closures() {
 
 #[test]
 fn window_close_waits_for_placement_subscription_ack_before_resource_drop() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let unregisters = Arc::new(AtomicUsize::new(0));
@@ -446,7 +446,7 @@ fn window_close_waits_for_placement_subscription_ack_before_resource_drop() {
 
 #[test]
 fn window_close_waits_for_managed_source_ack_before_resource_drop() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let unregisters = Arc::new(AtomicUsize::new(0));
@@ -482,7 +482,7 @@ fn window_close_waits_for_managed_source_ack_before_resource_drop() {
         .unwrap()
         .publish();
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
 
@@ -507,7 +507,7 @@ fn window_close_waits_for_managed_source_ack_before_resource_drop() {
 
 #[test]
 fn window_retirement_fences_every_placement_before_isolating_drop_panics() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let first_entity = app.new_entity(0_u64).unwrap();

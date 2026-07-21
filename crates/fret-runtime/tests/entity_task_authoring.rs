@@ -1,0 +1,741 @@
+use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
+
+use fret_core::AppWindowId;
+use fret_runtime::census::CodeCarrierKind;
+use fret_runtime::execution::integration::new_application_with_execution_ports as application_with_execution_ports;
+use fret_runtime::execution::{
+    DispatchPriority, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+    FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+};
+use fret_runtime::restart::RuntimeRestartReason;
+use fret_runtime::task::{Task, TaskError, TaskStatus};
+use fret_runtime::{Application, Dispatcher, ExecCapabilities};
+
+#[derive(Clone, Default)]
+struct TestDispatcher {
+    wakes: Arc<AtomicUsize>,
+}
+
+unsafe impl Dispatcher for TestDispatcher {
+    fn dispatch_on_main_thread(&self, task: Runnable) {
+        task();
+    }
+
+    fn dispatch_background(&self, task: Runnable, _priority: DispatchPriority) {
+        task();
+    }
+
+    fn dispatch_after(&self, _delay: std::time::Duration, task: Runnable) {
+        task();
+    }
+
+    fn wake(&self, window: Option<AppWindowId>) {
+        assert_eq!(window, None, "Entity Tasks use the app-wide wake lane");
+        self.wakes.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn exec_capabilities(&self) -> ExecCapabilities {
+        ExecCapabilities::default()
+    }
+}
+
+#[derive(Clone, Default)]
+struct RetainedSpawner {
+    drivers: Arc<Mutex<Vec<SendDriver>>>,
+}
+
+fn poll_driver_once(driver: &mut SendDriver) -> Poll<()> {
+    let mut cx = Context::from_waker(Waker::noop());
+    Pin::new(driver).poll(&mut cx)
+}
+
+unsafe impl FutureSpawner for RetainedSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        self.drivers.lock().unwrap().push(driver);
+        Ok(())
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        let drivers = self.drivers.clone();
+        Ok(unsafe {
+            SendDriverPermit::new(move |driver| drivers.lock().unwrap().push(driver), || {})
+        })
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
+impl RetainedSpawner {
+    fn poll_drivers(&self) -> Vec<Poll<()>> {
+        let mut drivers = self.drivers.lock().unwrap();
+        let mut outcomes = Vec::with_capacity(drivers.len());
+        drivers.retain_mut(|driver| {
+            let outcome = poll_driver_once(driver);
+            outcomes.push(outcome);
+            outcome.is_pending()
+        });
+        outcomes
+    }
+
+    fn complete_next_on_worker(&self) {
+        let mut driver = self.drivers.lock().unwrap().remove(0);
+        std::thread::spawn(move || {
+            assert_eq!(poll_driver_once(&mut driver), Poll::Ready(()));
+        })
+        .join()
+        .unwrap();
+    }
+}
+
+#[derive(Clone, Default)]
+struct ImmediateSpawner {
+    submissions: Arc<AtomicUsize>,
+}
+
+unsafe impl FutureSpawner for ImmediateSpawner {
+    fn spawn_send(&self, mut driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        self.submissions.fetch_add(1, Ordering::SeqCst);
+        assert_eq!(poll_driver_once(&mut driver), Poll::Ready(()));
+        Ok(())
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        let submissions = self.submissions.clone();
+        Ok(unsafe {
+            SendDriverPermit::new(
+                move |mut driver| {
+                    submissions.fetch_add(1, Ordering::SeqCst);
+                    assert_eq!(poll_driver_once(&mut driver), Poll::Ready(()));
+                },
+                || {},
+            )
+        })
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
+struct RejectingSpawner(FutureSpawnRejectReason);
+
+unsafe impl FutureSpawner for RejectingSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        Err(FutureSpawnRejected::new(self.0, driver))
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        Err(self.0)
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
+struct NonCloneOutput(String);
+
+#[derive(Default)]
+struct TaskState {
+    value: Option<String>,
+    completions: usize,
+    task: Option<Task<NonCloneOutput>>,
+}
+
+#[test]
+fn task_result_enters_the_original_entity_once_at_the_runtime_boundary() {
+    let dispatcher = TestDispatcher::default();
+    let spawner = RetainedSpawner::default();
+    let mut app =
+        application_with_execution_ports(Arc::new(dispatcher.clone()), Arc::new(spawner.clone()));
+    let entity = app.new_entity(TaskState::default()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.task = Some(
+                cx.task(
+                    "load non-clone output",
+                    async { NonCloneOutput("ready".to_owned()) },
+                    |state, output, _cx| {
+                        state.value = Some(output.0);
+                        state.completions += 1;
+                        state.task.take();
+                    },
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert_eq!(
+        entity
+            .read(&app, |state| state.task.as_ref().map(Task::status))
+            .unwrap(),
+        Some(TaskStatus::CompletionPending)
+    );
+    assert!(
+        !entity
+            .read(&app, |state| state.task.as_ref().unwrap().is_finished())
+            .unwrap()
+    );
+    assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
+    assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 0);
+
+    app.poll_async_work();
+
+    assert_eq!(
+        entity
+            .read(&app, |state| (state.value.clone(), state.completions))
+            .unwrap(),
+        (Some("ready".to_owned()), 1)
+    );
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+    app.poll_async_work();
+    assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
+}
+
+struct DropThreadProbe(Arc<Mutex<Vec<std::thread::ThreadId>>>);
+
+impl Drop for DropThreadProbe {
+    fn drop(&mut self) {
+        self.0.lock().unwrap().push(std::thread::current().id());
+    }
+}
+
+#[test]
+fn worker_result_is_destroyed_only_at_the_main_thread_completion_boundary() {
+    let main_thread = std::thread::current().id();
+    let drops = Arc::new(Mutex::new(Vec::new()));
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let entity = app.new_entity(None::<Task<DropThreadProbe>>).unwrap();
+    let worker_output_drops = drops.clone();
+
+    entity
+        .update(&mut app, |task, cx| {
+            *task = Some(
+                cx.task(
+                    "main-thread output drop",
+                    async move { DropThreadProbe(worker_output_drops) },
+                    |task, output, _cx| {
+                        task.take();
+                        drop(output);
+                    },
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+
+    spawner.complete_next_on_worker();
+    assert!(drops.lock().unwrap().is_empty());
+    app.poll_async_work();
+
+    assert_eq!(&*drops.lock().unwrap(), &[main_thread]);
+}
+
+#[test]
+fn application_shutdown_discards_completion_pending_output_on_the_runtime_thread() {
+    let main_thread = std::thread::current().id();
+    let drops = Arc::new(Mutex::new(Vec::new()));
+    let completions = Arc::new(AtomicUsize::new(0));
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(ImmediateSpawner::default()),
+    );
+    let entity = app.new_entity(None::<Task<DropThreadProbe>>).unwrap();
+    let output_drops = drops.clone();
+    let completion_count = completions.clone();
+
+    entity
+        .update(&mut app, |task, cx| {
+            *task = Some(
+                cx.task(
+                    "shutdown pending completion",
+                    async move { DropThreadProbe(output_drops) },
+                    move |_task, output, _cx| {
+                        completion_count.fetch_add(1, Ordering::SeqCst);
+                        drop(output);
+                    },
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(
+        entity
+            .read(&app, |task| task.as_ref().map(Task::status))
+            .unwrap(),
+        Some(TaskStatus::CompletionPending)
+    );
+
+    drop(app);
+
+    assert_eq!(completions.load(Ordering::SeqCst), 0);
+    assert_eq!(&*drops.lock().unwrap(), &[main_thread]);
+}
+
+#[test]
+fn update_panic_after_task_start_cancels_the_driver_and_reaps_the_carrier() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let ran = Arc::new(AtomicUsize::new(0));
+    let completed = Arc::new(AtomicUsize::new(0));
+
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        entity
+            .update(&mut app, |_state, cx| {
+                let work_ran = ran.clone();
+                let completion_ran = completed.clone();
+                let _task = cx
+                    .task(
+                        "cancel during update unwind",
+                        async move {
+                            work_ran.fetch_add(1, Ordering::SeqCst);
+                        },
+                        move |_state, (), _cx| {
+                            completion_ran.fetch_add(1, Ordering::SeqCst);
+                        },
+                    )
+                    .unwrap();
+                panic!("update panic after Task start");
+            })
+            .unwrap();
+    }));
+    assert!(panic.is_err());
+
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    app.poll_async_work();
+
+    assert_eq!(ran.load(Ordering::SeqCst), 0);
+    assert_eq!(completed.load(Ordering::SeqCst), 0);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+    assert_eq!(app.restart_reason(), None);
+}
+
+#[test]
+fn synchronous_executor_completion_waits_for_the_next_runtime_boundary() {
+    let spawner = ImmediateSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let entity = app.new_entity(TaskState::default()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            let task = cx
+                .task(
+                    "immediately ready task",
+                    async { NonCloneOutput("ready".to_owned()) },
+                    |state, output, _cx| {
+                        state.value = Some(output.0);
+                        state.completions += 1;
+                        state.task.take();
+                    },
+                )
+                .unwrap();
+            assert_eq!(state.completions, 0);
+            state.task = Some(task);
+        })
+        .unwrap();
+
+    assert_eq!(spawner.submissions.load(Ordering::SeqCst), 1);
+    assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 0);
+
+    app.poll_async_work();
+
+    assert_eq!(
+        entity
+            .read(&app, |state| (state.value.clone(), state.completions))
+            .unwrap(),
+        (Some("ready".to_owned()), 1)
+    );
+}
+
+#[test]
+fn dropping_a_ready_task_handle_suppresses_its_queued_completion() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let completions = Arc::new(AtomicUsize::new(0));
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let observed = completions.clone();
+    let task = entity
+        .update(&mut app, |_state, cx| {
+            cx.task(
+                "abandoned ready task",
+                async { 42_u32 },
+                move |_state, _output, _cx| {
+                    observed.fetch_add(1, Ordering::SeqCst);
+                },
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    drop(task);
+    app.poll_async_work();
+
+    assert_eq!(completions.load(Ordering::SeqCst), 0);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+}
+
+#[test]
+fn cancelling_a_pending_completion_stays_unfinished_until_runtime_discard() {
+    let spawner = ImmediateSpawner::default();
+    let mut app =
+        application_with_execution_ports(Arc::new(TestDispatcher::default()), Arc::new(spawner));
+    let completions = Arc::new(AtomicUsize::new(0));
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let observed = completions.clone();
+    let task = entity
+        .update(&mut app, |_state, cx| {
+            cx.task(
+                "cancel pending completion",
+                async { 42_u32 },
+                move |_state, _output, _cx| {
+                    observed.fetch_add(1, Ordering::SeqCst);
+                },
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(task.status(), TaskStatus::CompletionPending);
+    task.cancel();
+    assert_eq!(task.status(), TaskStatus::CompletionPending);
+    assert!(!task.is_finished());
+    assert!(task.is_cancel_requested());
+
+    app.poll_async_work();
+
+    assert_eq!(task.status(), TaskStatus::Cancelled);
+    assert!(task.is_finished());
+    assert_eq!(completions.load(Ordering::SeqCst), 0);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+}
+
+#[test]
+fn owner_close_acknowledges_a_pending_completion_for_an_external_handle() {
+    let spawner = ImmediateSpawner::default();
+    let mut app =
+        application_with_execution_ports(Arc::new(TestDispatcher::default()), Arc::new(spawner));
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let task = entity
+        .update(&mut app, |_state, cx| {
+            cx.task(
+                "owner close pending completion",
+                async { 7_u32 },
+                |_state, _output, _cx| {},
+            )
+        })
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(task.status(), TaskStatus::CompletionPending);
+    drop(entity);
+    app.poll_async_work();
+
+    assert_eq!(task.status(), TaskStatus::Cancelled);
+    assert!(task.is_finished());
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+}
+
+#[derive(Default)]
+struct BurstTaskState {
+    tasks: Vec<Task<usize>>,
+    completions: usize,
+}
+
+#[derive(Default)]
+struct CompletionCapacityState {
+    tasks: Vec<Task<usize>>,
+    completions: usize,
+}
+
+#[test]
+fn completion_burst_over_the_queue_bound_delivers_without_a_false_restart() {
+    const TASKS: usize = 1025;
+
+    let dispatcher = TestDispatcher::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(dispatcher.clone()),
+        Arc::new(ImmediateSpawner::default()),
+    );
+    let entity = app.new_entity(BurstTaskState::default()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            for output in 0..TASKS {
+                let task = cx
+                    .task(
+                        "burst completion",
+                        async move { output },
+                        |state, _output, _cx| state.completions += 1,
+                    )
+                    .unwrap();
+                state.tasks.push(task);
+            }
+        })
+        .unwrap();
+
+    app.poll_async_work();
+    assert_eq!(
+        entity.read(&app, |state| state.completions).unwrap(),
+        TASKS - 1,
+        "one fixed point must honor the completion batch limit"
+    );
+    app.poll_async_work();
+
+    assert_eq!(entity.read(&app, |state| state.completions).unwrap(), TASKS);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+    assert_eq!(app.restart_reason(), None);
+    assert!(dispatcher.wakes.load(Ordering::SeqCst) >= TASKS);
+}
+
+#[test]
+fn authoring_completion_capacity_rejects_the_next_task_and_reuses_a_released_slot() {
+    const CAPACITY: usize = 4096;
+
+    let spawner = ImmediateSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let entity = app.new_entity(CompletionCapacityState::default()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            for output in 0..CAPACITY {
+                state.tasks.push(
+                    cx.task(
+                        "completion capacity boundary",
+                        async move { output },
+                        |state, _output, _cx| state.completions += 1,
+                    )
+                    .unwrap(),
+                );
+            }
+            let error = cx
+                .task(
+                    "completion capacity rejection",
+                    async { CAPACITY },
+                    |_state, _output, _cx| {},
+                )
+                .unwrap_err();
+            assert_eq!(error, TaskError::CompletionCapacity { limit: CAPACITY });
+        })
+        .unwrap();
+
+    assert_eq!(spawner.submissions.load(Ordering::SeqCst), CAPACITY);
+    assert_eq!(
+        app.census().count(origin, CodeCarrierKind::AsyncWork),
+        CAPACITY
+    );
+
+    app.poll_async_work();
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.tasks.push(
+                cx.task(
+                    "reused completion capacity",
+                    async { CAPACITY + 1 },
+                    |state, _output, _cx| state.completions += 1,
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(spawner.submissions.load(Ordering::SeqCst), CAPACITY + 1);
+}
+
+#[test]
+fn missing_or_rejected_execution_admission_leaves_no_task_carrier() {
+    for rejection in [
+        None,
+        Some(FutureSpawnRejectReason::Closed),
+        Some(FutureSpawnRejectReason::Unsupported),
+        Some(FutureSpawnRejectReason::Unavailable),
+    ] {
+        let mut app = match rejection {
+            Some(reason) => application_with_execution_ports(
+                Arc::new(TestDispatcher::default()),
+                Arc::new(RejectingSpawner(reason)),
+            ),
+            None => Application::new(),
+        };
+        let entity = app.new_entity(()).unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let observed = ran.clone();
+
+        let error = entity
+            .update(&mut app, |_state, cx| {
+                cx.task(
+                    "rejected task",
+                    async move {
+                        observed.fetch_add(1, Ordering::SeqCst);
+                    },
+                    |_state, (), _cx| {},
+                )
+                .unwrap_err()
+            })
+            .unwrap();
+
+        match rejection {
+            None => assert_eq!(error, TaskError::ExecutionUnavailable),
+            Some(reason) => assert_eq!(error, TaskError::ExecutionRejected { reason }),
+        }
+        assert_eq!(ran.load(Ordering::SeqCst), 0);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+    }
+}
+
+#[test]
+fn completed_result_is_fenced_when_the_entity_owner_closes_first() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let completions = Arc::new(AtomicUsize::new(0));
+    let entity = app.new_entity(TaskState::default()).unwrap();
+    let weak = entity.downgrade();
+    let observed = completions.clone();
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.task = Some(
+                cx.task(
+                    "stale completion",
+                    async { NonCloneOutput("late".to_owned()) },
+                    move |_state, _output, _cx| {
+                        observed.fetch_add(1, Ordering::SeqCst);
+                    },
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    drop(entity);
+
+    app.poll_async_work();
+
+    assert_eq!(completions.load(Ordering::SeqCst), 0);
+    assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn completion_callback_panic_preserves_entity_identity_and_requests_sticky_restart() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let entity = app.new_entity(TaskState::default()).unwrap();
+    let weak = entity.downgrade();
+    let origin = app.entity_origin(entity.id()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.task = Some(
+                cx.task(
+                    "panicking completion",
+                    async { NonCloneOutput("committed before panic".to_owned()) },
+                    |state, output, _cx| {
+                        state.value = Some(output.0);
+                        panic!("completion callback panic");
+                    },
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        app.poll_async_work();
+    }));
+
+    assert!(panic.is_err());
+    assert!(weak.upgrade().is_some());
+    let Some(RuntimeRestartReason::TaskDispatchPanicked { owner, .. }) = app.restart_reason()
+    else {
+        panic!("completion panic must request the precise restart reason");
+    };
+    assert_eq!(owner, origin.owner());
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
+}
+
+#[derive(Default)]
+struct ChainedTaskState {
+    tasks: Vec<Task<u32>>,
+    outputs: Vec<u32>,
+}
+
+#[test]
+fn completion_may_start_the_next_task_without_reentering_the_current_update() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let entity = app.new_entity(ChainedTaskState::default()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            let first = cx
+                .task("first task", async { 1 }, |state, output, cx| {
+                    state.outputs.push(output);
+                    let second = cx
+                        .task("second task", async { 2 }, |state, output, _cx| {
+                            state.outputs.push(output)
+                        })
+                        .unwrap();
+                    state.tasks.push(second);
+                })
+                .unwrap();
+            state.tasks.push(first);
+        })
+        .unwrap();
+
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    app.poll_async_work();
+    assert_eq!(
+        entity.read(&app, |state| state.outputs.clone()).unwrap(),
+        [1]
+    );
+
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    app.poll_async_work();
+    assert_eq!(
+        entity.read(&app, |state| state.outputs.clone()).unwrap(),
+        [1, 2]
+    );
+}

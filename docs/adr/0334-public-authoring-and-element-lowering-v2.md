@@ -42,7 +42,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-19
+Last amended: 2026-07-21
 
 Decision owner: public authoring, Entity/View identity, and the sole element-lowering call-site
 contract.
@@ -72,8 +72,13 @@ first owner-bound `ViewCx::listener` path with a fixed Window-scoped `UpdateCx`,
 placement-local source declaration through `ViewCx::subscribe`. Source declarations lower into the
 same Window transaction and activate only after commit. Fallible View and Component renders may
 propagate `AuthoringError` with `?` through a transparent `Result` output instead of unwrapping a
-framework failure or panicking. The old facade and consumer generation still coexist during
-migration, and complete event ingress, retention, and final author-journey evidence remain open.
+framework failure or panicking. `UpdateCx::task` now also owns the portable sendable Task journey:
+one process-lifetime dispatcher/spawner pair bound during Application construction, reservation
+before registration, a typed completion route back into the same Entity, and bounded app-wide
+completion delivery independent of Window placement. There is no safe late-install or
+execution-port getter. The foreground `!Send` Task lane, target-runner fixed-point integration,
+imperative Subscription authoring, old facade and consumer removal, complete event ingress,
+retention, and final author-journey evidence remain open.
 Implementation evidence is tracked separately in
 `IMPLEMENTATION_ALIGNMENT.md`.
 
@@ -480,6 +485,7 @@ The production-backed fixture proves:
 - a type that implements both lanes fails with E0119;
 - a multi-root View tuple fails to compile while an explicit Fragment preserves every root;
 - `ComponentCx` cannot read an Entity or recover broader runtime authority;
+- ordinary code cannot late-install Application execution ports after construction;
 - View and nested Component Resource reads use `?`; missing required Resources return a structured
   authoring error without replacing the current Window publication;
 - no derive, host generic, ID, raw context, or user adapter appears at the component call site.
@@ -489,7 +495,15 @@ The contract is `Partially aligned`. Current evidence is:
 - `crates/fret-runtime/src/application.rs` (`Application::new_entity`, owner-bound typed-state
   registration, and changed-Entity collection);
 - `crates/fret-runtime/src/entity.rs` (`Entity`, `WeakEntity`, fixed-scope `UpdateCx` Entity/Resource
-  operations, and the generational store);
+  operations, sendable Entity-owned Task authoring, and the generational store);
+- `crates/fret-runtime/src/{application,execution,task}.rs` and
+  `crates/fret-runtime/src/application/entity_task.rs`,
+  `crates/fret-runtime/src/task/entity_completion.rs`, and
+  `crates/fret-runtime/tests/entity_task_authoring.rs` (construction-bound process-lifetime
+  execution ports, reservation-first driver submission, typed main-thread completion,
+  `CompletionPending` delivery state, cancellation and owner fencing, admission-reserved bounded
+  batches without registry scans, Busy-Entity retry/fairness, panic isolation, and runtime-thread
+  output destruction);
 - `crates/fret-runtime/tests/entity_lifecycle.rs` and
   `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, reentry, unwind,
   revision/change reporting, teardown, wrong-application, and destructor-panic outcomes);
@@ -520,7 +534,7 @@ The contract is `Partially aligned`. Current evidence is:
   component-policy package);
 - `crates/fret-ui/tests/{render_once_into_element,view_authoring,fragment_roots,
   component_resource_observation,window_ui_publication,view_listener_publication,
-  view_subscription_publication,view_tearout}.rs` and
+  view_subscription_publication,view_task_publication,view_tearout}.rs` and
   crate-internal `crates/fret-runtime/src/window_publication/tests/` plus
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs` (direct child
   lowering, independent placements, Fragment behavior, nested observations, invalidation, runtime
@@ -536,7 +550,8 @@ The contract is `Partially aligned`. Current evidence is:
   production wasm executor lane; browser tests are linked but not executed on the current host);
 - `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
   fallible Resource render, listener invocation, and compile-fail capability, overlap,
-  multiple-root, move-only listener, and transaction-serialization contracts);
+  multiple-root, move-only listener, transaction-serialization, and no-late-execution-install
+  contracts);
 - `ecosystem/fret/src/lib.rs` and `tools/test_vnext_facade_authoring.py` (positive re-export of the
   twelve control-plane nouns plus the namespaced `AuthoringError`/composition helpers through the
   `fret` package while the old consumer surface remains a migration-only lane).
@@ -547,8 +562,9 @@ Full alignment still requires:
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
 - completion of production source families beyond the narrow native-focus and web-document-
   visibility adapter tracers, without widening the ordinary authoring vocabulary;
-- complete ordinary Entity-owned Task authoring with reservation-first execution and bounded typed
-  completion delivery, followed by a separately fenced imperative Subscription event path;
+- the foreground/local `!Send` Entity Task lane, final runner fixed-point integration, and a
+  separately fenced imperative Subscription event path; the sendable Entity-owned Task path is
+  implemented without exposing tickets, permits, dispatcher handles, or Window scope;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;

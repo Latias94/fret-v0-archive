@@ -84,6 +84,13 @@ unsafe impl Dispatcher for NoopDispatcher {
     }
 }
 
+fn test_application() -> Application {
+    Application::new_with_execution_ports(
+        Arc::new(NoopDispatcher),
+        Arc::new(RetainedDriverSpawner::default()),
+    )
+}
+
 fn poll_driver(driver: &mut SendDriver) -> Poll<()> {
     let waker = Waker::noop();
     let mut context = Context::from_waker(waker);
@@ -400,7 +407,7 @@ fn test_window_subscription(
         attempt.window_subscription(
             WindowSubscriptionKey::new(key),
             descriptor,
-            move |_window, receiver, ticket, permit| {
+            move |_window, receiver, ticket, permit, dispatcher| {
                 let WindowSubscriptionDriverPermit::Send(permit) = permit else {
                     panic!("the test source requires send-driver admission");
                 };
@@ -412,7 +419,7 @@ fn test_window_subscription(
                             Ok(())
                         }
                     },
-                    Arc::new(NoopDispatcher),
+                    dispatcher,
                     None,
                 );
                 permit.submit(driver);

@@ -15,6 +15,12 @@ FIXTURE_ROOT = REPO_ROOT / "tools" / "fixtures" / "vnext-authoring"
 POSITIVE_MANIFEST = FIXTURE_ROOT / "Cargo.toml"
 REAL_FRET_UI_MANIFEST = (REPO_ROOT / "crates" / "fret-ui" / "Cargo.toml").resolve()
 NEGATIVE_CASES = (
+    (
+        "application_execution_late_install",
+        "case-application-execution-late-install",
+        "E0599",
+        "install_execution_ports",
+    ),
     ("overlap", "case-overlap", "E0119", "ConflictingElement"),
     ("multiple_roots", "case-multiple-roots", "E0277", "IntoElement"),
     ("component_app_mut", "case-component-app-mut", "E0599", "app_mut"),
@@ -167,6 +173,7 @@ NEGATIVE_CASES = (
 )
 
 POSITIVE_CASES = (
+    ("update_task", "case-update-task"),
     ("view_subscribe", "case-view-subscribe"),
 )
 

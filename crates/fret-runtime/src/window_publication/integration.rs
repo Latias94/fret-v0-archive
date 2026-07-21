@@ -283,7 +283,6 @@ impl Application {
                 publication: preparation.id(),
             });
         }
-
         let mut seen = HashSet::with_capacity(preparation.attempts().len());
         let mut attempt_owners = HashMap::with_capacity(preparation.attempts().len());
         for attempt in preparation.attempts() {
@@ -376,6 +375,9 @@ impl Application {
             }
             pending_handlers.push(handler);
             subscription_parts.push(parts);
+        }
+        if !subscription_parts.is_empty() && !self.has_execution_ports() {
+            return Err(WindowPublicationError::SubscriptionExecutionUnavailable);
         }
 
         pending_handlers.sort_unstable_by_key(|handler| handler.site_id().sequence());

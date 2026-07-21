@@ -218,6 +218,8 @@ pub enum WindowPublicationError {
     },
     #[error("Window Subscription source accounting failed for publication {publication:?}")]
     SubscriptionSourceAccounting { publication: WindowPublicationId },
+    #[error("Window Subscription declarations require installed Application execution ports")]
+    SubscriptionExecutionUnavailable,
     #[error("Window Subscription source {source_id:?} is stale or not in the current publication")]
     StaleWindowSubscription {
         source_id: super::WindowSubscriptionSourceId,

@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-20
+Last updated: 2026-07-21
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -85,9 +85,10 @@ sticky restart without rolling back the head.
 Production-backed downstream fixtures lock the direct child, advanced parent, listener, facade
 error/import, and composition surfaces. The final `fret-ui-primitives` owner now contributes real
 `AspectRatio` and `VisuallyHidden` RenderOnce components without the legacy kit or context. This
-does not close U8 or M2: complete owned-work authoring, the R29 scorecard, U9 retention proof, U25
-manifests, and U10 structural epoch coordination remain open. Complete event ingress, publication
-products, and consumer/facade deletion remain under their later owning units.
+does not close U8 or M2: remaining owned-work lanes and runner integration, the R29 scorecard,
+U9 retention proof, U25 manifests, and U10 structural epoch coordination remain open. Complete
+event ingress, publication products, and consumer/facade deletion remain under their later owning
+units.
 
 U8 typed Window source checkpoint (2026-07-19): ordinary Views now declare typed placement-local
 sources with `ViewCx::subscribe`; lowering feeds the existing atomic Window publication transaction,
@@ -108,8 +109,25 @@ U8 owned-work authoring design audit (2026-07-20): a candidate that returned a p
 raw setup ticket from `UpdateCx` was rejected before commit. It registered ownership but did not
 atomically reserve and submit execution or deliver bounded typed completions/events back into the
 owning Entity, so its compile-only fixture was a false-positive usability gate and was deleted.
-U8 remains open for a complete Task path and a separately fenced imperative Subscription path. The
-underlying owner lifecycle remains valid internal mechanism evidence. Independently, a released
+
+U8 sendable Entity Task checkpoint (2026-07-21): `UpdateCx::task` now binds one dispatcher/spawner
+pair only at the Application composition root, reserves executor admission and a fixed completion
+permit before registering a carrier, stores typed output in the Task record, and publishes only a
+code-free `(TaskId, CodeOrigin)` envelope. `CompletionPending` distinguishes driver exit from
+callback delivery. A 1,024-entry fixed-point batch is fair to both deferred Busy-Entity work and
+new arrivals; the 4,096-slot admission bound removes overflow bits and registry scans. Busy retry is
+armed only by a successful boundary on that exact Entity, duplicate retry wakes coalesce, and the
+tail wake observes live runnable/incoming state after callbacks. Terminal cancellation/quarantine
+returns unused permits, and shutdown discards undelivered `CompletionPending` records. Cancellation
+and owner close do not report pending output as terminal before runtime acknowledgement. Window
+source activation receives the same Application dispatcher, so native/web source hubs no longer own
+a second dispatcher.
+Owner close, cancellation, stale identity, exact capacity/reuse, full-batch arrival wakeup,
+Extension-close reopening, callback panic, output-drop thread, rejection, and no-late-port-install
+compile cases are covered. The portable runtime slice is still partial:
+native/web runner polling, local `!Send` Tasks, and imperative Subscriptions remain open.
+
+The underlying owner lifecycle remains valid internal mechanism evidence. Independently, a released
 placement plus final Entity release cannot revive direct, nested, or optional Resource dependencies,
 and a composed cross-Window `ViewCx::subscribe` tear-out routes through each Window's fixed Resource
 scope, retires only the source ingress/driver, and keeps the target binding live.

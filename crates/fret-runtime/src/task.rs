@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::Waker;
 
 use fret_core::AppWindowId;
@@ -14,12 +14,23 @@ use slotmap::SlotMap;
 
 use crate::census::CarrierId;
 use crate::driver_exit::ExitWakeOnce;
+use crate::entity::EntityId;
 use crate::execution::{DispatcherHandle, LocalDriver, Runnable, SendDriver};
 use crate::origin::OriginEnvelope;
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
 use crate::restart::RuntimeEntryError;
 use crate::task_future::{LocalTaskFuture, TaskFuture};
 use crate::task_group::QuiescenceDeadline;
+
+mod entity_completion;
+
+pub(crate) const TASK_COMPLETION_BATCH_LIMIT: usize = 1024;
+pub(crate) const TASK_COMPLETION_CAPACITY: usize = 4096;
+
+pub(crate) use entity_completion::{
+    EntityTaskCompletionRoute, TaskCompletionEnvelope, TaskCompletionPermit, TaskCompletionQueue,
+    TaskCompletionSender, TaskCompletionSignal,
+};
 
 slotmap::new_key_type! {
     struct TaskSlot;
@@ -32,11 +43,12 @@ const EXITING_COMPLETED: u8 = 3;
 const EXITING_CANCELLED: u8 = 4;
 const EXITING_PANICKED: u8 = 5;
 const EXITING_ABORTED: u8 = 6;
-const COMPLETED: u8 = 7;
-const CANCELLED: u8 = 8;
-const PANICKED: u8 = 9;
-const ABORTED: u8 = 10;
-const QUARANTINED: u8 = 11;
+const COMPLETION_PENDING: u8 = 7;
+const COMPLETED: u8 = 8;
+const CANCELLED: u8 = 9;
+const PANICKED: u8 = 10;
+const ABORTED: u8 = 11;
+const QUARANTINED: u8 = 12;
 
 /// Generational identity for one owner-bound unit of asynchronous work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -58,6 +70,9 @@ pub enum TaskStatus {
     Running,
     CancellationRequested,
     DriverExitPending,
+    /// The driver exited successfully and its result awaits the owning Entity's runtime boundary.
+    /// Cancellation or owner close does not make this terminal until that boundary discards it.
+    CompletionPending,
     Completed,
     Cancelled,
     Panicked,
@@ -72,6 +87,7 @@ pub(crate) struct TaskControl {
     waker: Mutex<Option<Waker>>,
     timing: Mutex<TaskTiming>,
     exit_wake: ExitWakeOnce,
+    completion: OnceLock<Box<TaskCompletionSignal>>,
 }
 
 #[derive(Default)]
@@ -89,6 +105,7 @@ impl TaskControl {
             waker: Mutex::new(None),
             timing: Mutex::new(TaskTiming::default()),
             exit_wake: ExitWakeOnce::new(),
+            completion: OnceLock::new(),
         }
     }
 
@@ -100,6 +117,7 @@ impl TaskControl {
             EXITING_COMPLETED | EXITING_CANCELLED | EXITING_PANICKED | EXITING_ABORTED => {
                 TaskStatus::DriverExitPending
             }
+            COMPLETION_PENDING => TaskStatus::CompletionPending,
             COMPLETED if self.abandoned.load(Ordering::Acquire) => TaskStatus::Cancelled,
             COMPLETED => TaskStatus::Completed,
             CANCELLED => TaskStatus::Cancelled,
@@ -125,7 +143,9 @@ impl TaskControl {
                 },
                 CANCELLATION_REQUESTED => return,
                 EXITING_COMPLETED | EXITING_CANCELLED | EXITING_PANICKED | EXITING_ABORTED
-                | COMPLETED | CANCELLED | PANICKED | ABORTED | QUARANTINED => return,
+                | COMPLETION_PENDING | COMPLETED | CANCELLED | PANICKED | ABORTED | QUARANTINED => {
+                    return;
+                }
                 _ => {
                     self.quarantine();
                     return;
@@ -253,7 +273,7 @@ impl TaskControl {
                 (QUEUED | RUNNING, outcome) => outcome,
                 (
                     EXITING_COMPLETED | EXITING_CANCELLED | EXITING_PANICKED | EXITING_ABORTED
-                    | COMPLETED | CANCELLED | PANICKED | ABORTED,
+                    | COMPLETION_PENDING | COMPLETED | CANCELLED | PANICKED | ABORTED,
                     _,
                 ) => return None,
                 _ => {
@@ -290,16 +310,29 @@ impl TaskControl {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .terminal_at
             .get_or_insert(terminal_at);
+        let completion = self.completion.get();
+        let terminal_phase = if outcome == TaskOutcome::Completed && completion.is_some() {
+            COMPLETION_PENDING
+        } else {
+            outcome.terminal_phase()
+        };
         if self
             .phase
             .compare_exchange(
                 outcome.exiting_phase(),
-                outcome.terminal_phase(),
+                terminal_phase,
                 Ordering::AcqRel,
                 Ordering::Acquire,
             )
             .is_ok()
         {
+            if let Some(completion) = completion {
+                if outcome == TaskOutcome::Completed {
+                    completion.notify();
+                } else {
+                    completion.discard();
+                }
+            }
             self.exit_wake.notify_after_commit();
         } else if self.phase.load(Ordering::Acquire) != QUARANTINED {
             self.quarantine();
@@ -308,6 +341,9 @@ impl TaskControl {
 
     fn quarantine(&self) {
         self.phase.store(QUARANTINED, Ordering::Release);
+        if let Some(completion) = self.completion.get() {
+            completion.discard();
+        }
         self.exit_wake.notify_after_commit();
     }
 
@@ -315,11 +351,42 @@ impl TaskControl {
         self.exit_wake.bind(dispatcher, window)
     }
 
+    fn bind_completion(&self, completion: TaskCompletionSignal) -> bool {
+        self.completion.set(Box::new(completion)).is_ok()
+    }
+
     fn is_acknowledged(&self) -> bool {
         matches!(
             self.phase.load(Ordering::Acquire),
-            COMPLETED | CANCELLED | PANICKED | ABORTED
+            COMPLETION_PENDING | COMPLETED | CANCELLED | PANICKED | ABORTED
         )
+    }
+
+    fn is_finished(&self) -> bool {
+        matches!(
+            self.status(),
+            TaskStatus::Completed
+                | TaskStatus::Cancelled
+                | TaskStatus::Panicked
+                | TaskStatus::Aborted
+                | TaskStatus::Quarantined
+        )
+    }
+
+    fn mark_completion_delivered(&self) {
+        if self
+            .phase
+            .compare_exchange(
+                COMPLETION_PENDING,
+                COMPLETED,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            )
+            .is_err()
+            && self.phase.load(Ordering::Acquire) != QUARANTINED
+        {
+            self.quarantine();
+        }
     }
 
     fn is_quarantined(&self) -> bool {
@@ -337,7 +404,7 @@ impl TaskControl {
                 .map_or(deadline, |current| current.earliest(deadline)),
         );
         drop(timing);
-        self.request_cancel();
+        self.abandon();
     }
 
     fn terminal_after_close_deadline(&self) -> bool {
@@ -426,13 +493,17 @@ impl<T> Task<T> {
     }
 
     pub fn is_finished(&self) -> bool {
-        self.control.is_acknowledged()
+        self.control.is_finished()
     }
 
     pub fn is_cancel_requested(&self) -> bool {
         self.control.is_cancel_requested() || self.control.is_abandoned()
     }
 
+    /// Request cancellation and abandon any result that has not entered its completion callback.
+    ///
+    /// A Task already in [`TaskStatus::CompletionPending`] remains unfinished until the runtime
+    /// acknowledges and discards its retained output at an application boundary.
     pub fn cancel(&self) {
         self.control.abandon();
     }
@@ -482,14 +553,22 @@ impl<T> TaskPayload<T> {
 
 trait ErasedTaskPayload: Any {
     fn as_any(&self) -> &dyn Any;
+    fn take_boxed(&self) -> Option<(CodeOrigin, Box<dyn Any + Send + 'static>)>;
 }
 
 impl<T: Send + 'static> ErasedTaskPayload for TaskPayload<T> {
     fn as_any(&self) -> &dyn Any {
         self
     }
+
+    fn take_boxed(&self) -> Option<(CodeOrigin, Box<dyn Any + Send + 'static>)> {
+        let output = self.take()?;
+        let origin = output.origin();
+        Some((origin, Box::new(output.into_payload())))
+    }
 }
 
+#[doc(hidden)]
 pub struct TaskTicket<T> {
     id: TaskId,
     origin: CodeOrigin,
@@ -751,6 +830,7 @@ pub(crate) struct TaskRecord {
     type_id: TypeId,
     control: Arc<TaskControl>,
     payload: Arc<dyn ErasedTaskPayload>,
+    completion: Option<EntityTaskCompletionRoute>,
 }
 
 impl TaskRecord {
@@ -759,7 +839,7 @@ impl TaskRecord {
     }
 
     pub(crate) fn cancel(&self) {
-        self.control.request_cancel();
+        self.control.abandon();
     }
 
     pub(crate) fn is_quarantined(&self) -> bool {
@@ -768,6 +848,10 @@ impl TaskRecord {
 
     pub(crate) fn terminal_after_close_deadline(&self) -> bool {
         self.control.terminal_after_close_deadline()
+    }
+
+    pub(crate) fn mark_completion_delivered(&self) {
+        self.control.mark_completion_delivered();
     }
 }
 
@@ -787,6 +871,15 @@ pub(crate) struct TaskRegistry {
     by_owner: HashMap<OwnerId, HashSet<TaskSlot>>,
 }
 
+enum TaskCompletionRegistration {
+    Manual,
+    Entity {
+        route: EntityTaskCompletionRoute,
+        sender: TaskCompletionSender,
+        permit: TaskCompletionPermit,
+    },
+}
+
 impl TaskRegistry {
     pub(crate) fn new(runtime: RuntimeId) -> Self {
         Self {
@@ -802,6 +895,45 @@ impl TaskRegistry {
         carrier: CarrierId,
         label: &'static str,
     ) -> (Task<T>, TaskTicket<T>) {
+        self.register_inner(origin, carrier, label, TaskCompletionRegistration::Manual)
+    }
+
+    pub(crate) fn register_entity<T: Send + 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+        completion: EntityTaskCompletionRoute,
+        completion_sender: TaskCompletionSender,
+        completion_permit: TaskCompletionPermit,
+    ) -> (Task<T>, TaskTicket<T>) {
+        self.register_inner(
+            origin,
+            carrier,
+            label,
+            TaskCompletionRegistration::Entity {
+                route: completion,
+                sender: completion_sender,
+                permit: completion_permit,
+            },
+        )
+    }
+
+    fn register_inner<T: Send + 'static>(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+        completion: TaskCompletionRegistration,
+    ) -> (Task<T>, TaskTicket<T>) {
+        let (completion, completion_signal) = match completion {
+            TaskCompletionRegistration::Manual => (None, None),
+            TaskCompletionRegistration::Entity {
+                route,
+                sender,
+                permit,
+            } => (Some(route), Some((sender, permit))),
+        };
         let control = Arc::new(TaskControl::new());
         let payload = Arc::new(TaskPayload::new());
         let erased_payload: Arc<dyn ErasedTaskPayload> = payload.clone();
@@ -813,12 +945,18 @@ impl TaskRegistry {
             type_id: TypeId::of::<T>(),
             control: control.clone(),
             payload: erased_payload,
+            completion,
         });
         self.by_owner
             .entry(origin.owner())
             .or_default()
             .insert(slot);
         let id = TaskId::new(self.runtime, slot);
+        if let Some((sender, permit)) = completion_signal {
+            let installed =
+                control.bind_completion(TaskCompletionSignal::new(sender, id, origin, permit));
+            debug_assert!(installed, "a Task completion signal installs exactly once");
+        }
         (
             Task {
                 id,
@@ -862,6 +1000,9 @@ impl TaskRegistry {
             .tasks
             .get(task.id.slot)
             .expect("a validated Task record must remain live");
+        if record.completion.is_some() {
+            return Err(TaskError::ManagedCompletion { task: task.id });
+        }
         if record.control.is_abandoned() {
             return Err(TaskError::Cancelled { task: task.id });
         }
@@ -890,6 +1031,83 @@ impl TaskRegistry {
             .remove(task.id)
             .ok_or(TaskError::Stale { task: task.id })?;
         Ok((output.into_payload(), record))
+    }
+
+    pub(crate) fn take_entity_completion(
+        &mut self,
+        completion: TaskCompletionEnvelope,
+    ) -> Result<
+        (
+            Box<dyn Any + Send + 'static>,
+            EntityTaskCompletionRoute,
+            TaskRecord,
+        ),
+        TaskError,
+    > {
+        let task = completion.task();
+        let record = self.validated_entity_completion_record(&completion)?;
+        let (origin, output) = record
+            .payload
+            .take_boxed()
+            .ok_or(TaskError::MissingOutput { task })?;
+        if origin != record.origin {
+            record.control.quarantine();
+            return Err(TaskError::Stale { task });
+        }
+        let mut record = self.remove(task).ok_or(TaskError::Stale { task })?;
+        let route = record
+            .completion
+            .take()
+            .expect("a managed Entity Task retains one completion route");
+        Ok((output, route, record))
+    }
+
+    pub(crate) fn inspect_entity_completion(
+        &self,
+        completion: &TaskCompletionEnvelope,
+    ) -> Result<EntityId, TaskError> {
+        Ok(self
+            .validated_entity_completion_record(completion)?
+            .completion
+            .as_ref()
+            .expect("a validated Entity completion retains one route")
+            .target())
+    }
+
+    fn validated_entity_completion_record(
+        &self,
+        completion: &TaskCompletionEnvelope,
+    ) -> Result<&TaskRecord, TaskError> {
+        let task = completion.task();
+        if task.runtime != self.runtime {
+            return Err(TaskError::WrongApplication);
+        }
+        let record = self.get(task).ok_or(TaskError::Stale { task })?;
+        if record.origin != completion.origin() {
+            return Err(TaskError::Stale { task });
+        }
+        if record.completion.is_none() {
+            return Err(TaskError::UnmanagedCompletion { task });
+        }
+        if record.control.is_abandoned() {
+            return Err(TaskError::Cancelled { task });
+        }
+        match record.status() {
+            TaskStatus::CompletionPending => Ok(record),
+            TaskStatus::Cancelled | TaskStatus::Aborted => Err(TaskError::Cancelled { task }),
+            TaskStatus::Panicked | TaskStatus::Quarantined => Err(TaskError::Panicked { task }),
+            _ => Err(TaskError::NotReady { task }),
+        }
+    }
+
+    pub(crate) fn discard_entity_completion(
+        &mut self,
+        completion: &TaskCompletionEnvelope,
+    ) -> Result<TaskRecord, TaskError> {
+        self.validated_entity_completion_record(completion)?;
+        let task = completion.task();
+        let record = self.remove(task).ok_or(TaskError::Stale { task })?;
+        Ok(record)
     }
 
     pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
@@ -921,7 +1139,10 @@ impl TaskRegistry {
                 record.control.is_acknowledged()
                     && (closing.contains(&record.origin.owner())
                         || record.control.is_abandoned()
-                        || !matches!(record.status(), TaskStatus::Completed))
+                        || !matches!(
+                            record.status(),
+                            TaskStatus::Completed | TaskStatus::CompletionPending
+                        ))
             })
             .map(|record| record.id)
             .collect()
@@ -978,6 +1199,8 @@ pub enum TaskError {
     #[error(transparent)]
     Runtime(#[from] RuntimeEntryError),
     #[error(transparent)]
+    Entity(#[from] crate::entity::EntityError),
+    #[error(transparent)]
     Owner(#[from] OwnerError),
     #[error("task belongs to another application")]
     WrongApplication,
@@ -993,6 +1216,18 @@ pub enum TaskError {
     Panicked { task: TaskId },
     #[error("task {task:?} acknowledged completion without an output")]
     MissingOutput { task: TaskId },
+    #[error("task {task:?} is owned by an automatic Entity completion route")]
+    ManagedCompletion { task: TaskId },
+    #[error("task completion {task:?} has no automatic Entity route")]
+    UnmanagedCompletion { task: TaskId },
+    #[error("owner-bound Task authoring requires installed Application execution ports")]
+    ExecutionUnavailable,
+    #[error("automatic Task completion capacity {limit} is exhausted")]
+    CompletionCapacity { limit: usize },
+    #[error("the managed executor rejected Task admission: {reason}")]
+    ExecutionRejected {
+        reason: crate::execution::FutureSpawnRejectReason,
+    },
     #[error("Extension-owned tasks require a declared activation capability")]
     ExtensionCapabilityRequired,
 }

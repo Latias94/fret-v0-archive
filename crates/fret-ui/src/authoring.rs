@@ -58,8 +58,6 @@ pub enum AuthoringError {
     HandlerBindingCapacity,
     #[error("runtime handler bindings do not match the lowered UI advertisements")]
     HandlerBindingMismatch,
-    #[error("Window Subscription declarations require a managed FutureSpawner")]
-    SubscriptionExecutorUnavailable,
     #[error(
         "Window UI publication {publication:?} committed, but Window Subscription activation requires a supervised restart"
     )]

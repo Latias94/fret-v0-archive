@@ -7,7 +7,9 @@ mod store;
 mod subscription_binding;
 mod transaction;
 
+#[doc(hidden)]
 pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
+#[doc(hidden)]
 pub use authority::WindowUiAuthority;
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, RenderAttemptId, ViewPlacementId,
@@ -24,6 +26,7 @@ pub use subscription_binding::{
     WindowSubscriptionSourceFingerprint, WindowSubscriptionSourceId,
     WindowSubscriptionSourceKindId, WindowSubscriptionSubmitError,
 };
+#[doc(hidden)]
 pub use transaction::{PreparedWindowPublication, WindowPublicationDraft, WindowPublicationSwap};
 
 pub(crate) use store::WindowPublicationStore;

@@ -10,6 +10,7 @@ use crate::task::dispose_panic_payload;
 use super::{RenderAttemptId, WindowPublicationError, WindowPublicationId};
 
 /// One in-progress placement render. Observations remain private until sealing.
+#[doc(hidden)]
 pub struct ViewRenderAttempt {
     pub(super) runtime: Weak<RuntimeInner>,
     pub(super) publication: WindowPublicationId,
@@ -127,6 +128,7 @@ impl std::fmt::Debug for ViewRenderAttempt {
 
 /// A code-free observation product ready for publication validation.
 #[derive(Debug)]
+#[doc(hidden)]
 pub struct SealedViewRenderAttempt {
     pub(super) publication: WindowPublicationId,
     pub(super) window: ScopeId,

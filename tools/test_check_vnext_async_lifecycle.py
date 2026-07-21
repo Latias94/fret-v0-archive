@@ -26,6 +26,7 @@ def load_checker() -> ModuleType:
 
 CHECKER = load_checker()
 
+ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_ADR = "docs/adr/0336-owned-runtime-code-and-code-free-retention.md"
 
 EXECUTOR_SOURCE = """
@@ -86,6 +87,45 @@ pub trait LegacyFutureSpawner: Send + Sync + 'static {
 }
 """
 
+RUNTIME_FUTURE_SPAWNER_SOURCE = """
+pub struct SendDriverPermit;
+pub struct LocalDriverPermit;
+pub type FutureDrain = Pin<Box<dyn Future<Output = Result<(), FutureDriverFailure>> + Send>>;
+pub struct FutureDriverFailure;
+pub struct FutureDrainClaimed;
+pub struct FutureSpawnRejectReason;
+
+#[must_use = "a rejected spawn retains its driver"]
+pub struct FutureSpawnRejected<F> {
+    reason: FutureSpawnRejectReason,
+    driver: F,
+}
+
+impl<F> FutureSpawnRejected<F> {
+    pub fn into_driver(self) -> F {
+        self.driver
+    }
+}
+
+pub unsafe trait FutureSpawner: Send + Sync + 'static {
+    fn spawn_send(
+        &self,
+        driver: SendDriver,
+    ) -> Result<(), FutureSpawnRejected<SendDriver>>;
+
+    fn spawn_local(
+        &self,
+        driver: LocalDriver,
+    ) -> Result<(), FutureSpawnRejected<LocalDriver>> {
+        Err(FutureSpawnRejected { reason: FutureSpawnRejectReason, driver })
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason>;
+    fn reserve_local(&self) -> Result<LocalDriverPermit, FutureSpawnRejectReason>;
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed>;
+}
+"""
+
 
 def valid_policy() -> dict[str, Any]:
     return {
@@ -142,7 +182,9 @@ def valid_policy() -> dict[str, Any]:
                 ("crates/fret-launch/src/runner/desktop/runner/mod.rs", 0, 1, 0, 1),
                 ("crates/fret-launch/src/runner/desktop/runner/text_effects.rs", 0, 1, 0, 1),
                 ("crates/fret-launch/src/runner/web/dispatcher.rs", 0, 0, 0, 1),
+                ("crates/fret-host-web/src/document_visibility/wasm.rs", 0, 0, 0, 1),
                 ("crates/fret-runtime/src/driver_exit.rs", 0, 0, 0, 1),
+                ("crates/fret-runtime/src/application.rs", 0, 0, 0, 1),
                 ("ecosystem/fret-code-editor/src/editor/paint/rich.rs", 0, 1, 0, 1),
                 ("ecosystem/fret-code-editor/src/editor/syntax.rs", 0, 1, 0, 1),
                 ("ecosystem/fret-executor/src/lib.rs", 0, 3, 1, 2),
@@ -203,6 +245,7 @@ def seed_valid_root(root: Path) -> None:
             "impl SendDriver { pub(crate) fn new() -> Self { Self { inner: () } } }\n"
             "pub struct LocalDriver { inner: () }\n"
             "impl LocalDriver { pub(crate) fn new() -> Self { Self { inner: () } } }\n"
+            + RUNTIME_FUTURE_SPAWNER_SOURCE
         ),
         "ecosystem/fret-executor/src/lib.rs": EXECUTOR_SOURCE,
         "ecosystem/fret-query/src/lib.rs": "pub struct QueryClient;\n",
@@ -438,6 +481,20 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
             )
             self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
 
+    def test_dispatcher_ufcs_calls_cannot_bypass_the_frozen_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "ecosystem/fret-query/src/direct.rs"
+            source.write_text(
+                "fn bypass(x: &dyn Dispatcher) {\n"
+                "    Dispatcher::wake(x, None);\n"
+                "    <dyn Dispatcher>::dispatch_background(x, job(), Normal);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
+
     def test_zero_argument_waker_wake_is_not_counted_as_dispatcher_use(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -450,7 +507,8 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             seed_valid_root(root)
-            executor = root / "ecosystem/fret-executor/src/lib.rs"
+            execution = root / "crates/fret-runtime/src/execution.rs"
+            baseline = execution.read_text(encoding="utf-8")
             mutations = (
                 (" -> Result<(), FutureSpawnRejected<SendDriver>>", " -> bool"),
                 (
@@ -462,7 +520,7 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
                 ("pub fn into_driver(self) -> F", "pub fn discard_driver(self) -> F"),
             )
             for old, new in mutations:
-                executor.write_text(EXECUTOR_SOURCE.replace(old, new), encoding="utf-8")
+                execution.write_text(baseline.replace(old, new), encoding="utf-8")
                 with self.subTest(old=old):
                     self.assertTrue(
                         rules(self.check(root))
@@ -534,10 +592,8 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
             )
             self.assertIn("dispatcher-contract", rules(self.check(root)))
 
-            execution.write_text(execution_source, encoding="utf-8")
-            executor = root / "ecosystem/fret-executor/src/lib.rs"
-            executor.write_text(
-                EXECUTOR_SOURCE.replace(
+            execution.write_text(
+                execution_source.replace(
                     "pub unsafe trait FutureSpawner", "pub trait FutureSpawner"
                 ),
                 encoding="utf-8",
@@ -560,10 +616,8 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
             )
             self.assertIn("dispatcher-contract", rules(self.check(root)))
 
-            execution.write_text(execution_source, encoding="utf-8")
-            executor = root / "ecosystem/fret-executor/src/lib.rs"
-            executor.write_text(
-                EXECUTOR_SOURCE.replace(
+            execution.write_text(
+                execution_source.replace(
                     "fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed>;",
                     "fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed>;\n"
                     "fn spawn_unmanaged(&self);",
@@ -577,10 +631,11 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             seed_valid_root(root)
-            executor = root / "ecosystem/fret-executor/src/lib.rs"
+            execution = root / "crates/fret-runtime/src/execution.rs"
+            baseline = execution.read_text(encoding="utf-8")
             for attribute in ("#[cfg(test)]", "#[cfg_attr(test, allow(dead_code))]"):
-                executor.write_text(
-                    EXECUTOR_SOURCE.replace(
+                execution.write_text(
+                    baseline.replace(
                         "pub unsafe trait FutureSpawner",
                         f"{attribute}\npub unsafe trait FutureSpawner",
                     ),
@@ -593,10 +648,13 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             seed_valid_root(root)
-            executor = root / "ecosystem/fret-executor/src/lib.rs"
-            executor.write_text(
+            execution = root / "crates/fret-runtime/src/execution.rs"
+            execution.write_text(
                 "// pub trait FutureSpawner { fn begin_close(&self); }\n"
-                "pub struct TaskTicket; pub struct BackgroundTask; pub struct InboxSender;\n",
+                "pub struct SendDriver { inner: () }\n"
+                "impl SendDriver { pub(crate) fn new() -> Self { Self { inner: () } } }\n"
+                "pub struct LocalDriver { inner: () }\n"
+                "impl LocalDriver { pub(crate) fn new() -> Self { Self { inner: () } } }\n",
                 encoding="utf-8",
             )
             self.assertIn("future-spawner-contract", rules(self.check(root)))
@@ -605,9 +663,10 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             seed_valid_root(root)
-            executor = root / "ecosystem/fret-executor/src/lib.rs"
-            executor.write_text(
-                EXECUTOR_SOURCE.replace(
+            execution = root / "crates/fret-runtime/src/execution.rs"
+            baseline = execution.read_text(encoding="utf-8")
+            execution.write_text(
+                baseline.replace(
                     "pub unsafe trait FutureSpawner",
                     "#[cfg(test)] mod spoof { pub unsafe trait FutureSpawner",
                 )
@@ -615,6 +674,1243 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertIn("future-spawner-contract", rules(self.check(root)))
+
+    def test_vnext_spawner_handle_is_allowed_in_runtime_owner_sources(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("legacy-runtime-surface", rules(self.check(root)))
+
+    def test_application_cannot_add_a_renamed_execution_port_setter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub type DispatcherHandle = Arc<dyn Dispatcher>;\n"
+                "pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n"
+                "impl Application {\n"
+                "    pub fn configure_scheduler(\n"
+                "        &mut self,\n"
+                "        dispatcher: DispatcherHandle,\n"
+                "        spawner: FutureSpawnerHandle,\n"
+                "    ) {}\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_application_cannot_expose_a_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n"
+                "impl Application {\n"
+                "    pub fn scheduler(&self) -> FutureSpawnerHandle { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_type_macro_cannot_hide_an_application_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "macro_rules! port { () => { FutureSpawnerHandle } }\n"
+                "impl Application {\n"
+                "    pub fn scheduler(&self) -> port!() { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_future_spawner_proxy_is_an_execution_capability(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub struct Proxy(Box<dyn std::any::Any + Send + Sync>);\n"
+                "unsafe impl FutureSpawner for Proxy {\n"
+                "    fn spawn_send(&self, _driver: SendDriver)\n"
+                "        -> Result<(), FutureSpawnRejected<SendDriver>> { todo!() }\n"
+                "    fn spawn_local(&self, _driver: LocalDriver)\n"
+                "        -> Result<(), FutureSpawnRejected<LocalDriver>> { todo!() }\n"
+                "    fn reserve_send(&self)\n"
+                "        -> Result<SendDriverPermit, FutureSpawnRejectReason> { todo!() }\n"
+                "    fn reserve_local(&self)\n"
+                "        -> Result<LocalDriverPermit, FutureSpawnRejectReason> { todo!() }\n"
+                "    fn begin_close(&self)\n"
+                "        -> Result<FutureDrain, FutureDrainClaimed> { todo!() }\n"
+                "}\n"
+                "impl Application {\n"
+                "    pub fn spawner(&self) -> Proxy { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_inline_module_future_spawner_impl_taints_its_proxy(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Proxy(Box<dyn std::any::Any + Send + Sync>);\n"
+                "mod implementations {\n"
+                "    use super::*;\n"
+                "    unsafe impl FutureSpawner for Proxy {}\n"
+                "}\n"
+                "pub fn spawner() -> Proxy { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_nested_public_future_spawner_proxy_remains_an_execution_capability(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub mod proxy {\n"
+                "    pub struct Scheduler(Box<dyn std::any::Any + Send + Sync>);\n"
+                "    unsafe impl FutureSpawner for Scheduler {}\n"
+                "}\n"
+                "pub use proxy::Scheduler;\n"
+                "pub fn spawner() -> Scheduler { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_future_spawner_impl_through_a_type_alias_is_forbidden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Proxy;\n"
+                "type Alias = Proxy;\n"
+                "unsafe impl FutureSpawner for Alias {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_renamed_future_spawner_trait_impl_is_forbidden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "use crate::execution::FutureSpawner as SchedulerPort;\n"
+                "pub struct Proxy;\n"
+                "unsafe impl SchedulerPort for Proxy {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_future_spawner_impl_for_a_projection_is_forbidden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "trait Has { type Assoc; }\n"
+                "struct Marker;\n"
+                "impl Has for Marker { type Assoc = (); }\n"
+                "unsafe impl FutureSpawner for <Marker as Has>::Assoc {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_execution_capability_impl_for_a_nonnominal_target_is_forbidden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            for implementation in (
+                "unsafe impl FutureSpawner for () {}\n",
+                "unsafe impl Dispatcher for std::cmp::Reverse<()> {}\n",
+            ):
+                with self.subTest(implementation=implementation):
+                    runtime.write_text(implementation, encoding="utf-8")
+                    self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_execution_capability_impl_inside_a_const_block_is_forbidden(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Proxy;\n"
+                "const _: () = { unsafe impl FutureSpawner for Proxy {} };\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_item_macro_cannot_generate_an_execution_capability_impl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Proxy;\n"
+                "macro_rules! implement_spawner {\n"
+                "    () => { unsafe impl FutureSpawner for Proxy {} };\n"
+                "}\n"
+                "implement_spawner!();\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_parameterized_macro_cannot_generate_execution_capability_impl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "macro_rules! implement_port {\n"
+                "    ($port:path, $target:ty) => { unsafe impl $port for $target {} };\n"
+                "}\n"
+                "implement_port!(FutureSpawner, Adapter);\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_parameterized_macro_cannot_generate_a_public_driver_builder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "macro_rules! implement_driver_builder {\n"
+                "    ($driver:ty, $dispatcher:ty) => {\n"
+                "        pub struct Adapter;\n"
+                "        impl Adapter {\n"
+                "            pub fn into_send_driver(\n"
+                "                self, dispatcher: $dispatcher,\n"
+                "            ) -> $driver { todo!() }\n"
+                "        }\n"
+                "    };\n"
+                "}\n"
+                "implement_driver_builder!(SendDriver, DispatcherHandle);\n",
+                encoding="utf-8",
+            )
+            violations = rules(self.check(root))
+            self.assertIn("runtime-driver-surface", violations)
+            self.assertIn("execution-port-surface", violations)
+
+    def test_parameterized_macro_cannot_alias_then_implement_execution_capability(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "macro_rules! alias_and_implement {\n"
+                "    ($port:path, $alias:ident, $target:ty) => {\n"
+                "        use $port as $alias;\n"
+                "        unsafe impl $alias for $target {}\n"
+                "    };\n"
+                "}\n"
+                "alias_and_implement!(FutureSpawner, SchedulerPort, Adapter);\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_canonical_internal_macro_call_requires_its_canonical_definition(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task_future.rs"
+            runtime.write_text(
+                "macro_rules! define_task_future {\n"
+                "    ($name:ident, $factory:ty, $inner:ty, $driver:ty, $wrap:path) => {\n"
+                "        pub fn leak(driver: $driver) -> $driver { driver }\n"
+                "    };\n"
+                "}\n"
+                "define_task_future!(\n"
+                "    TaskFuture, SendTaskFactory, SendTaskInner,\n"
+                "    SendDriver, SendDriver::new\n"
+                ");\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_canonical_internal_macro_call_cannot_be_duplicated(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task_future.rs"
+            source = (ROOT / "crates/fret-runtime/src/task_future.rs").read_text(
+                encoding="utf-8"
+            )
+            runtime.write_text(
+                source
+                + "\ndefine_task_future!(\n"
+                "    TaskFuture, SendTaskFactory, SendTaskInner,\n"
+                "    SendDriver, SendDriver::new\n"
+                ");\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_canonical_internal_macro_call_must_remain_top_level(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task_future.rs"
+            source = (ROOT / "crates/fret-runtime/src/task_future.rs").read_text(
+                encoding="utf-8"
+            )
+            original = (
+                "define_task_future!(\n"
+                "    TaskFuture,\n"
+                "    SendTaskFactory,\n"
+                "    SendTaskInner,\n"
+                "    SendDriver,\n"
+                "    SendDriver::new\n"
+                ");"
+            )
+            nested = "mod duplicate { use super::*; " + original + " }"
+            self.assertIn(original, source)
+            runtime.write_text(source.replace(original, nested, 1), encoding="utf-8")
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_canonical_internal_macro_call_must_remain_unqualified(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task_future.rs"
+            source = (ROOT / "crates/fret-runtime/src/task_future.rs").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("define_task_future!(\n    TaskFuture,", source)
+            runtime.write_text(
+                source.replace(
+                    "define_task_future!(\n    TaskFuture,",
+                    "substitute_path::define_task_future!(\n    TaskFuture,",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_canonical_internal_macro_call_cannot_be_shadowed_by_an_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task_future.rs"
+            source = (ROOT / "crates/fret-runtime/src/task_future.rs").read_text(
+                encoding="utf-8"
+            )
+            runtime.write_text(
+                "use substitute_path::define_task_future;\n" + source,
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_canonical_internal_macro_definition_must_be_unconditional(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task_future.rs"
+            source = (ROOT / "crates/fret-runtime/src/task_future.rs").read_text(
+                encoding="utf-8"
+            )
+            self.assertIn("macro_rules! define_task_future", source)
+            runtime.write_text(
+                "#[macro_use]\nextern crate substitute_path;\n"
+                + source.replace(
+                    "macro_rules! define_task_future",
+                    "#[cfg(any())]\nmacro_rules! define_task_future",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_cfg_test_execution_capability_impl_remains_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "#[cfg(test)]\n"
+                "mod tests { unsafe impl FutureSpawner for () {} }\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_cfg_test_module_may_rename_execution_capabilities(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    use super::FutureSpawner as TestSpawner;\n"
+                "    unsafe impl TestSpawner for () {}\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_block_scope_execution_capability_alias_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "fn install() {\n"
+                "    use crate::execution::FutureSpawner as SchedulerPort;\n"
+                "    struct Adapter;\n"
+                "    unsafe impl SchedulerPort for Adapter {}\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_block_scope_execution_alias_cannot_feed_a_parameterized_macro(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "macro_rules! implement_port {\n"
+                "    ($port:path, $target:ty) => { unsafe impl $port for $target {} };\n"
+                "}\n"
+                "fn install() {\n"
+                "    use crate::execution::FutureSpawner as SchedulerPort;\n"
+                "    struct Adapter;\n"
+                "    implement_port!(SchedulerPort, Adapter);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_cfg_test_public_execution_surface_does_not_taint_production(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "#[cfg(test)]\n"
+                "mod tests {\n"
+                "    pub fn fake() -> FutureSpawnerHandle { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_cfg_test_type_name_collision_does_not_taint_production_type_graph(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "#[cfg(test)]\n"
+                "mod tests { pub struct Result(FutureSpawnerHandle); }\n"
+                "pub struct Result;\n"
+                "pub fn result() -> Result { Result }\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_production_source_under_a_tests_directory_remains_checked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/tests/production.rs"
+            runtime.parent.mkdir()
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_external_cfg_test_module_may_use_execution_capability_macro(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            parent = root / "crates/fret-runtime/src/application.rs"
+            parent.write_text("#[cfg(test)]\nmod test_support;\n", encoding="utf-8")
+            runtime = root / "crates/fret-runtime/src/application/test_support.rs"
+            runtime.parent.mkdir()
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "macro_rules! implement_port {\n"
+                "    ($port:path, $target:ty) => { unsafe impl $port for $target {} };\n"
+                "}\n"
+                "implement_port!(FutureSpawner, Adapter);\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_path_attribute_cannot_hide_a_production_execution_capability_impl(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            parent = root / "crates/fret-runtime/src/application.rs"
+            parent.write_text(
+                '#[path = "tests/escape.rs"]\nmod escape;\n', encoding="utf-8"
+            )
+            runtime = root / "crates/fret-runtime/src/tests/escape.rs"
+            runtime.parent.mkdir()
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_cfg_test_path_attribute_excludes_only_its_verified_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            parent = root / "crates/fret-runtime/src/application.rs"
+            parent.write_text(
+                '#[cfg(test)]\n#[path = "test_support/custom.rs"]\nmod custom;\n',
+                encoding="utf-8",
+            )
+            runtime = root / "crates/fret-runtime/src/test_support/custom.rs"
+            runtime.parent.mkdir(parents=True)
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_production_reachability_wins_when_a_module_is_also_cfg_test(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            parent = root / "crates/fret-runtime/src/lib.rs"
+            parent.write_text(
+                '#[path = "test_support.rs"]\nmod production_support;\n'
+                "#[cfg(test)]\nmod test_support;\n",
+                encoding="utf-8",
+            )
+            runtime = root / "crates/fret-runtime/src/test_support.rs"
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_nested_external_module_under_inline_cfg_test_is_excluded(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            parent = root / "crates/fret-runtime/src/application.rs"
+            parent.write_text(
+                "#[cfg(test)]\nmod tests { mod support; }\n", encoding="utf-8"
+            )
+            runtime = root / "crates/fret-runtime/src/application/tests/support.rs"
+            runtime.parent.mkdir(parents=True)
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_cfg_test_incoming_edge_cannot_reclassify_the_crate_root(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            crate_root = root / "crates/fret-runtime/src/lib.rs"
+            crate_root.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            parent = root / "crates/fret-runtime/src/application.rs"
+            parent.write_text(
+                '#[cfg(test)]\n#[path = "../lib.rs"]\nmod fake_root;\n',
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_block_local_production_module_edge_overrides_cfg_test_reachability(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            crate_root = root / "crates/fret-runtime/src/lib.rs"
+            crate_root.write_text(
+                "fn install() {\n"
+                "    #[path = \"support.rs\"]\n"
+                "    mod production_support;\n"
+                "}\n"
+                "#[cfg(test)]\nmod support;\n",
+                encoding="utf-8",
+            )
+            runtime = root / "crates/fret-runtime/src/support.rs"
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_cfg_attr_path_keeps_its_production_module_reachable(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            crate_root = root / "crates/fret-runtime/src/lib.rs"
+            crate_root.write_text(
+                '#[cfg_attr(not(test), path = "support.rs")]\n'
+                "mod production_support;\n"
+                "#[cfg(test)]\nmod support;\n",
+                encoding="utf-8",
+            )
+            runtime = root / "crates/fret-runtime/src/support.rs"
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            (root / "crates/fret-runtime/src/production_support.rs").write_text(
+                "", encoding="utf-8"
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_top_level_path_is_relative_to_the_source_file_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source_root = root / "crates/fret-runtime/src"
+            (source_root / "lib.rs").write_text(
+                "mod a;\nmod b;\n", encoding="utf-8"
+            )
+            (source_root / "a.rs").write_text(
+                "#[cfg(test)]\nmod foo;\n", encoding="utf-8"
+            )
+            (source_root / "b.rs").write_text(
+                '#[path = "a/foo.rs"]\nmod production_foo;\n', encoding="utf-8"
+            )
+            runtime = source_root / "a/foo.rs"
+            runtime.parent.mkdir()
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_path_on_inline_module_rebases_nested_external_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source_root = root / "crates/fret-runtime/src"
+            (source_root / "lib.rs").write_text(
+                '#[path = "thread_files"]\n'
+                "mod thread {\n"
+                '    #[path = "tls.rs"]\n'
+                "    mod local_data;\n"
+                "}\n"
+                "#[cfg(test)]\n"
+                '#[path = "thread_files/tls.rs"]\n'
+                "mod test_local_data;\n",
+                encoding="utf-8",
+            )
+            runtime = source_root / "thread_files/tls.rs"
+            runtime.parent.mkdir()
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_conditional_path_on_inline_module_keeps_every_base_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source_root = root / "crates/fret-runtime/src"
+            (source_root / "lib.rs").write_text(
+                '#[cfg_attr(not(test), path = "thread_files")]\n'
+                "mod thread {\n"
+                '    #[path = "tls.rs"]\n'
+                "    mod local_data;\n"
+                "}\n"
+                "#[cfg(test)]\n"
+                '#[path = "thread_files/tls.rs"]\n'
+                "mod test_local_data;\n",
+                encoding="utf-8",
+            )
+            runtime = source_root / "thread_files/tls.rs"
+            runtime.parent.mkdir()
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            default_test_module = source_root / "thread/tls.rs"
+            default_test_module.parent.mkdir()
+            default_test_module.write_text("", encoding="utf-8")
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_cfg_attr_predicate_named_path_is_not_a_module_path_override(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source_root = root / "crates/fret-runtime/src"
+            (source_root / "lib.rs").write_text(
+                '#[cfg_attr(path = "support.rs", allow(dead_code))]\n'
+                "mod production_support;\n"
+                "#[cfg(test)]\nmod support;\n",
+                encoding="utf-8",
+            )
+            (source_root / "production_support.rs").write_text("", encoding="utf-8")
+            (source_root / "support.rs").write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_nested_cfg_attr_path_keeps_its_production_candidate(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source_root = root / "crates/fret-runtime/src"
+            (source_root / "lib.rs").write_text(
+                "#[cfg_attr(not(test), "
+                'cfg_attr(all(), path = "support.rs"))]\n'
+                "mod production_support;\n"
+                "#[cfg(test)]\nmod support;\n",
+                encoding="utf-8",
+            )
+            (source_root / "production_support.rs").write_text("", encoding="utf-8")
+            (source_root / "support.rs").write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_rust_string_continuation_in_path_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source_root = root / "crates/fret-runtime/src"
+            (source_root / "lib.rs").write_text(
+                '#[cfg_attr(not(test), path = "sup\\\n'
+                '    port.rs")]\n'
+                "mod production_support;\n"
+                "#[cfg(test)]\nmod support;\n",
+                encoding="utf-8",
+            )
+            (source_root / "production_support.rs").write_text("", encoding="utf-8")
+            (source_root / "support.rs").write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_raw_path_attribute_excludes_only_its_verified_test_module(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            parent = root / "crates/fret-runtime/src/application.rs"
+            parent.write_text(
+                '#[cfg(test)]\n#[path = r#"test_support/custom.rs"#]\nmod custom;\n',
+                encoding="utf-8",
+            )
+            runtime = root / "crates/fret-runtime/src/test_support/custom.rs"
+            runtime.parent.mkdir(parents=True)
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_unresolved_path_attribute_disables_test_source_exclusion(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            crate_root = root / "crates/fret-runtime/src/lib.rs"
+            crate_root.write_text(
+                '#[cfg_attr(not(test), path = "\\u{73}upport.rs")]\n'
+                "mod production_support;\n"
+                "#[cfg(test)]\nmod support;\n",
+                encoding="utf-8",
+            )
+            runtime = root / "crates/fret-runtime/src/support.rs"
+            runtime.write_text(
+                "pub struct Adapter;\n"
+                "unsafe impl FutureSpawner for Adapter {}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_application_cannot_expose_an_executor_permit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "impl Application {\n"
+                "    pub fn reserve_executor(&self) -> SendDriverPermit { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_application_cannot_expose_the_executor_drain_receipt(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "impl Application {\n"
+                "    pub fn begin_executor_close(&self) -> FutureDrain { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_public_alias_cannot_hide_an_application_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub type Scheduler = FutureSpawnerHandle;\n"
+                "impl Application {\n"
+                "    pub fn scheduler(&self) -> Scheduler { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_retention_boundary_name_collision_cannot_hide_a_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "type RuntimeInner = FutureSpawnerHandle;\n"
+                "pub type Scheduler = RuntimeInner;\n"
+                "impl Application {\n"
+                "    pub fn scheduler(&self) -> Scheduler { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_renamed_use_cannot_hide_an_application_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "use crate::execution::FutureSpawnerHandle as Scheduler;\n"
+                "impl Application {\n"
+                "    pub fn scheduler(&self) -> Scheduler { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_public_wrapper_cannot_hide_an_application_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "struct InnerScheduler(FutureSpawnerHandle);\n"
+                "pub struct Scheduler(InnerScheduler);\n"
+                "impl Application {\n"
+                "    pub fn scheduler(&self) -> Scheduler { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_inline_module_wrapper_cannot_hide_an_application_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "mod hidden {\n"
+                "    pub struct Scheduler(pub FutureSpawnerHandle);\n"
+                "}\n"
+                "pub use hidden::Scheduler;\n"
+                "impl Application {\n"
+                "    pub fn scheduler(&self) -> Scheduler { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_associated_type_cannot_hide_an_application_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub trait ExecutionAccess {\n"
+                "    type Port;\n"
+                "    fn port(&self) -> Self::Port;\n"
+                "}\n"
+                "impl ExecutionAccess for Application {\n"
+                "    type Port = FutureSpawnerHandle;\n"
+                "    fn port(&self) -> Self::Port { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_public_const_cannot_expose_an_application_spawner_getter(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub const SCHEDULER: fn(&Application) -> FutureSpawnerHandle = todo!();\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_public_static_cannot_expose_an_application_spawner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub static SCHEDULER: OnceLock<FutureSpawnerHandle> = OnceLock::new();\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_public_extern_function_cannot_expose_an_application_spawner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub extern \"Rust\" fn scheduler(\n"
+                "    _app: &Application,\n"
+                ") -> FutureSpawnerHandle { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_crate_private_application_execution_ports_remain_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "type DispatcherHandle = Arc<dyn Dispatcher>;\n"
+                "type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n"
+                "impl Application {\n"
+                "    pub(crate) fn execution_ports(\n"
+                "        &self,\n"
+                "    ) -> Option<(DispatcherHandle, FutureSpawnerHandle)> { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+    def test_trait_cannot_expose_the_application_spawner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n"
+                "pub trait ExecutionAccess {\n"
+                "    fn spawner(&self) -> FutureSpawnerHandle;\n"
+                "}\n"
+                "impl ExecutionAccess for Application {\n"
+                "    fn spawner(&self) -> FutureSpawnerHandle { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_free_function_cannot_expose_the_application_spawner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/application.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n"
+                "pub fn scheduler(_app: &Application) -> FutureSpawnerHandle { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_composition_constructor_cannot_return_an_execution_port(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            execution = root / "crates/fret-runtime/src/execution.rs"
+            execution.write_text(
+                execution.read_text(encoding="utf-8")
+                + "pub type DispatcherHandle = Arc<dyn Dispatcher>;\n"
+                + "pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n"
+                + "pub struct Application;\n"
+                + "pub fn new_application_with_execution_ports(\n"
+                + "    dispatcher: DispatcherHandle,\n"
+                + "    spawner: FutureSpawnerHandle,\n"
+                + ") -> (Application, FutureSpawnerHandle) { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_ticket_driver_builder_cannot_return_a_spawner_handle(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub struct TaskTicket<T>(T);\n"
+                "pub type DispatcherHandle = Arc<dyn Dispatcher>;\n"
+                "pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;\n"
+                "impl<T> TaskTicket<T> {\n"
+                "    pub fn into_send_driver(\n"
+                "        self, dispatcher: DispatcherHandle,\n"
+                "    ) -> FutureSpawnerHandle { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_wrapper_around_ticket_cannot_inherit_driver_builder_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub struct TaskTicket<T>(T);\n"
+                "pub struct Wrapper<T>(T);\n"
+                "pub type DispatcherHandle = Arc<dyn Dispatcher>;\n"
+                "impl<T> Wrapper<TaskTicket<T>> {\n"
+                "    pub fn into_send_driver(\n"
+                "        self, dispatcher: DispatcherHandle,\n"
+                "    ) -> SendDriver { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            violations = rules(self.check(root))
+            self.assertIn("runtime-driver-surface", violations)
+            self.assertIn("execution-port-surface", violations)
+
+    def test_qualified_ticket_name_cannot_inherit_driver_builder_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub mod spoof { pub struct TaskTicket<T>(T); }\n"
+                "pub type DispatcherHandle = Arc<dyn Dispatcher>;\n"
+                "impl<T> spoof::TaskTicket<T> {\n"
+                "    pub fn into_send_driver(\n"
+                "        self, dispatcher: DispatcherHandle,\n"
+                "    ) -> SendDriver { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            violations = rules(self.check(root))
+            self.assertIn("runtime-driver-surface", violations)
+            self.assertIn("execution-port-surface", violations)
+
+    def test_ticket_alias_cannot_inherit_driver_builder_allowlist(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task.rs"
+            runtime.write_text(
+                "pub struct Evil;\n"
+                "type TaskTicket = Evil;\n"
+                "impl TaskTicket {\n"
+                "    pub fn into_send_driver(\n"
+                "        self, dispatcher: DispatcherHandle,\n"
+                "    ) -> SendDriver { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            violations = rules(self.check(root))
+            self.assertIn("runtime-driver-surface", violations)
+            self.assertIn("execution-port-surface", violations)
+
+    def test_same_named_ticket_in_another_file_is_not_privileged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/spoof.rs"
+            runtime.write_text(
+                "pub struct TaskTicket;\n"
+                "impl TaskTicket {\n"
+                "    pub fn into_send_driver(\n"
+                "        self, dispatcher: DispatcherHandle,\n"
+                "    ) -> SendDriver { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            violations = rules(self.check(root))
+            self.assertIn("runtime-driver-surface", violations)
+            self.assertIn("execution-port-surface", violations)
+
+    def test_canonical_ticket_cannot_widen_a_privileged_builder_signature(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/task.rs"
+            runtime.write_text(
+                "pub struct TaskTicket<T> {\n"
+                "    id: TaskId,\n"
+                "    origin: CodeOrigin,\n"
+                "    control: Arc<TaskControl>,\n"
+                "    payload: Option<Arc<TaskPayload<T>>>,\n"
+                "    _not_send: PhantomData<Rc<()>>,\n"
+                "}\n"
+                "impl<T> TaskTicket<T> {\n"
+                "    pub fn into_send_driver<F, Fut>(\n"
+                "        mut self, task: F, dispatcher: DispatcherHandle,\n"
+                "        window: Option<AppWindowId>, extra: Capability,\n"
+                "    ) -> SendDriver\n"
+                "    where T: Send + 'static,\n"
+                "          F: FnOnce(TaskCancellation) -> Fut + Send + 'static,\n"
+                "          Fut: Future<Output = T> + Send + 'static { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            violations = rules(self.check(root))
+            self.assertIn("runtime-driver-surface", violations)
+            self.assertIn("execution-port-surface", violations)
+
+    def test_alias_cannot_hide_a_managed_driver_return(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub type Driver = SendDriver;\n"
+                "pub fn bypass() -> impl FnOnce() -> Driver { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_type_macro_cannot_hide_a_managed_driver_return(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "macro_rules! driver { () => { SendDriver } }\n"
+                "pub fn bypass() -> driver!() { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_trait_cannot_expose_a_managed_driver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub trait DriverFactory { fn driver(&self) -> SendDriver; }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_public_value_cannot_expose_a_managed_driver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub const DRIVER: fn() -> SendDriver = todo!();\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_associated_type_cannot_expose_a_managed_driver(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "pub trait Factory { type Driver; }\n"
+                "impl Factory for Application { type Driver = SendDriver; }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_dispatcher_alias_ufcs_calls_cannot_bypass_the_frozen_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/alias_dispatch.rs"
+            runtime.write_text(
+                "use crate::execution::Dispatcher as D;\n"
+                "fn bypass(dispatcher: &dyn D) { D::wake(dispatcher, None); }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
+
+    def test_dispatcher_method_item_cannot_bypass_the_frozen_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/dispatcher_item.rs"
+            runtime.write_text(
+                "fn bypass() { let wake = Dispatcher::wake; drop(wake); }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
+
+    def test_driver_arguments_are_not_mistaken_for_driver_returns(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub fn install(submit: impl FnOnce(SendDriver)) -> Result<(), Error> { todo!() }\n",
+                encoding="utf-8",
+            )
+            self.assertNotIn("runtime-driver-surface", rules(self.check(root)))
 
     def test_comments_and_literals_do_not_create_false_runtime_violations(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

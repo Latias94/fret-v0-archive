@@ -1,3 +1,6 @@
+#[cfg(feature = "case-application-execution-late-install")]
+#[path = "../cases/application_execution_late_install/src/lib.rs"]
+mod application_execution_late_install;
 #[cfg(feature = "case-component-app-mut")]
 #[path = "../cases/component_app_mut/src/lib.rs"]
 mod component_app_mut;
@@ -109,6 +112,9 @@ mod view_imperative_subscription;
 #[cfg(feature = "case-view-subscribe")]
 #[path = "../cases/view_subscribe/src/lib.rs"]
 mod view_subscribe;
+#[cfg(feature = "case-update-task")]
+#[path = "../cases/update_task/src/lib.rs"]
+mod update_task;
 #[cfg(feature = "case-window-ui-prepare")]
 #[path = "../cases/window_ui_prepare/src/lib.rs"]
 mod window_ui_prepare;

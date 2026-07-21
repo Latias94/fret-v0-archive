@@ -3,7 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use crate::application::{Application, RuntimeInner};
-use crate::execution::FutureSpawner;
+use crate::execution::{DispatcherHandle, FutureSpawner};
 use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
 
@@ -15,6 +15,7 @@ use super::{
 };
 
 /// A detached Window candidate. Dropping it aborts the candidate.
+#[doc(hidden)]
 pub struct WindowPublicationDraft {
     pub(super) runtime: Weak<RuntimeInner>,
     pub(super) id: WindowPublicationId,
@@ -184,6 +185,7 @@ impl Drop for WindowPublicationPreparation {
 /// The exclusive `Application` borrow is the commit capability. While this guard exists, safe
 /// code cannot mutate Entity or Resource state, rebind scopes, close the Window, or prepare a
 /// competing head through the same application.
+#[doc(hidden)]
 pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) app: Option<&'app mut Application>,
     pub(super) _authority: &'authority WindowUiAuthority,
@@ -248,6 +250,7 @@ impl Drop for PreparedWindowPublication<'_, '_> {
 }
 
 /// Result of an already-completed Window head swap.
+#[doc(hidden)]
 pub struct WindowPublicationSwap<'app> {
     app: &'app mut Application,
     publication: WindowPublicationId,
@@ -292,11 +295,29 @@ impl WindowPublicationSwap<'_> {
     /// The Window head has already changed. A restart outcome never means the old head was
     /// restored.
     #[doc(hidden)]
-    pub fn complete(mut self, spawner: &dyn FutureSpawner) -> WindowSubscriptionActivationOutcome {
+    pub fn complete(self) -> WindowSubscriptionActivationOutcome {
+        let (dispatcher, spawner) = self.app.execution_ports().unzip();
+        self.complete_with_optional_execution(dispatcher, spawner.as_deref())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn complete_with_spawner(
+        self,
+        spawner: &dyn FutureSpawner,
+    ) -> WindowSubscriptionActivationOutcome {
+        let dispatcher = self.app.execution_ports().map(|(dispatcher, _)| dispatcher);
+        self.complete_with_optional_execution(dispatcher, Some(spawner))
+    }
+
+    fn complete_with_optional_execution(
+        mut self,
+        dispatcher: Option<DispatcherHandle>,
+        spawner: Option<&dyn FutureSpawner>,
+    ) -> WindowSubscriptionActivationOutcome {
         let runtime = Rc::clone(self.app.runtime());
-        let outcome = self
-            .app
-            .activate_window_subscription_sources(self.publication, spawner);
+        let outcome =
+            self.app
+                .activate_window_subscription_sources(self.publication, dispatcher, spawner);
         runtime.finish_window_publication_swap(self.publication, self.retired);
         self.active = false;
         outcome

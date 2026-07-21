@@ -15,8 +15,10 @@ use crate::code_registry::{CodeEntry, TakeCodeError};
 use crate::commands::OriginatedCommand;
 use crate::effect::{Effect, OriginatedEffect};
 use crate::entity::{
-    Entity, EntityError, EntityId, EntityRenderPin, EntityStore, RejectedEntity, RemovedEntity,
+    Entity, EntityError, EntityId, EntityRenderPin, EntityStore, EntityUpdateAdmission,
+    RejectedEntity, RemovedEntity,
 };
+use crate::execution::{ApplicationExecutionPorts, DispatcherHandle, FutureSpawnerHandle};
 use crate::extension::{ExtensionLedger, ExtensionRestartReason};
 use crate::handler::{
     HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
@@ -37,11 +39,15 @@ use crate::subscription::{
     ManagedSubscriptionCapability, Subscription, SubscriptionError, SubscriptionIngress,
     SubscriptionReachability, SubscriptionRegistry, SubscriptionTicket,
 };
-use crate::task::{Task, TaskError, TaskRegistry, TaskStatus, TaskTicket};
+use crate::task::{
+    Task, TaskCompletionQueue, TaskError, TaskRegistry, TaskStatus, TaskTicket,
+    dispose_panic_payload,
+};
 use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
 use crate::window_publication::{WindowPublicationStore, WindowSubscriptionRegistry};
 use crate::{CommandId, CommandRegistry};
 
+mod entity_task;
 mod ui_services;
 
 const DEFAULT_QUIESCENCE_TIMEOUT: Duration = Duration::from_secs(1);
@@ -184,8 +190,10 @@ pub(crate) struct RuntimeInner {
     pub(crate) extensions: RefCell<ExtensionLedger>,
     pub(crate) handlers: RefCell<HandlerRegistry>,
     tasks: RefCell<TaskRegistry>,
+    task_completions: TaskCompletionQueue,
     subscriptions: RefCell<SubscriptionRegistry>,
     task_groups: RefCell<TaskGroups>,
+    execution_ports: Option<ApplicationExecutionPorts>,
     quiescence_timeout: Cell<Duration>,
     entities: RefCell<EntityStore>,
     changed_entities: RefCell<ChangedEntities>,
@@ -241,6 +249,17 @@ impl Default for Application {
 
 impl Application {
     pub fn new() -> Self {
+        Self::new_inner(None)
+    }
+
+    pub(crate) fn new_with_execution_ports(
+        dispatcher: DispatcherHandle,
+        spawner: FutureSpawnerHandle,
+    ) -> Self {
+        Self::new_inner(Some(ApplicationExecutionPorts::new(dispatcher, spawner)))
+    }
+
+    fn new_inner(execution_ports: Option<ApplicationExecutionPorts>) -> Self {
         let epoch = CodeEpoch::initial();
         let runtime = RuntimeId::allocate();
         let owners = OwnerArena::new(runtime, epoch);
@@ -265,8 +284,10 @@ impl Application {
                 extensions: RefCell::new(ExtensionLedger::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
                 tasks: RefCell::new(TaskRegistry::new(runtime)),
+                task_completions: TaskCompletionQueue::new(),
                 subscriptions: RefCell::new(SubscriptionRegistry::new(runtime)),
                 task_groups: RefCell::new(TaskGroups::default()),
+                execution_ports,
                 quiescence_timeout: Cell::new(DEFAULT_QUIESCENCE_TIMEOUT),
                 entities: RefCell::new(EntityStore::new(runtime)),
                 changed_entities: RefCell::new(ChangedEntities::default()),
@@ -285,6 +306,17 @@ impl Application {
 
     pub fn code_epoch(&self) -> CodeEpoch {
         self.inner.epoch.get()
+    }
+
+    pub(crate) fn has_execution_ports(&self) -> bool {
+        self.inner.execution_ports.is_some()
+    }
+
+    pub(crate) fn execution_ports(&self) -> Option<(DispatcherHandle, FutureSpawnerHandle)> {
+        self.inner
+            .execution_ports
+            .as_ref()
+            .map(|ports| (ports.dispatcher(), ports.spawner()))
     }
 
     pub fn origin(&self) -> CodeOrigin {
@@ -1040,6 +1072,7 @@ impl Application {
         }
     }
 
+    #[doc(hidden)]
     pub fn register_task<T: Send + 'static>(
         &mut self,
         origin: CodeOrigin,
@@ -1084,6 +1117,7 @@ impl Application {
     /// The callback receives `T` by value so non-`Clone` results can move directly into an Entity,
     /// Resource, or another owner-attributed runtime value. Any result retained after the callback
     /// returns must remain covered by such a runtime carrier.
+    #[doc(hidden)]
     pub fn dispatch_task<T: Send + 'static>(
         &mut self,
         task: &Task<T>,
@@ -1276,6 +1310,7 @@ impl Application {
 
     /// Reap acknowledged async carriers and advance pending owner closures without blocking.
     pub fn poll_async_work(&mut self) {
+        self.dispatch_entity_task_completions();
         self.inner.reap_acknowledged_async_work();
         self.inner.reap_pending_owner_closures_after_async_reap();
     }
@@ -1417,8 +1452,28 @@ impl RuntimeInner {
 
     pub(crate) fn finish_extension_close(&self) {
         let mut gate = self.runtime_gate.borrow_mut();
-        if matches!(*gate, RuntimeGate::ExtensionClosing) {
+        let reopened = if matches!(*gate, RuntimeGate::ExtensionClosing) {
             *gate = RuntimeGate::Open;
+            true
+        } else {
+            false
+        };
+        drop(gate);
+        if reopened
+            && (self.task_completions.has_incoming_work()
+                || self.task_completions.has_runnable_work())
+        {
+            self.wake_async_work();
+        }
+    }
+
+    fn wake_async_work(&self) {
+        let Some(ports) = self.execution_ports.as_ref() else {
+            return;
+        };
+        let dispatcher = ports.dispatcher();
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| dispatcher.wake(None))) {
+            let _ = dispose_panic_payload(panic);
         }
     }
 
@@ -1674,6 +1729,9 @@ impl RuntimeInner {
     }
 
     fn drop_task_record(&self, record: crate::task::TaskRecord) -> Option<PanicPayload> {
+        if record.status() == TaskStatus::CompletionPending {
+            record.mark_completion_delivered();
+        }
         self.prepare_task_record_drop(&record);
         let origin = record.origin;
         let carrier = record.carrier;
@@ -1766,6 +1824,11 @@ impl RuntimeInner {
         if let Some(removed) = removed {
             self.queue_entity_close(removed);
         }
+        if self.task_completions.arm_deferred_retry(entity)
+            && self.require_user_dispatch_open().is_ok()
+        {
+            self.wake_async_work();
+        }
         Ok(())
     }
 
@@ -1795,6 +1858,14 @@ impl RuntimeInner {
 
     pub(crate) fn entity_is_live(&self, entity: EntityId) -> bool {
         self.entities.borrow().is_live(entity)
+    }
+
+    pub(crate) fn entity_update_admission(
+        &self,
+        entity: EntityId,
+        origin: CodeOrigin,
+    ) -> EntityUpdateAdmission {
+        self.entities.borrow().update_admission(entity, origin)
     }
 
     pub(crate) fn release_entity_render_pin(&self, entity: EntityId) {
@@ -2508,6 +2579,7 @@ impl RuntimeInner {
                 || !matches!(
                     record.status(),
                     TaskStatus::Completed
+                        | TaskStatus::CompletionPending
                         | TaskStatus::Cancelled
                         | TaskStatus::Panicked
                         | TaskStatus::Aborted
@@ -2694,5 +2766,350 @@ mod panic_tests {
 
         assert!(primary.is_err());
         assert_eq!(payload_drops.load(Ordering::SeqCst), 0);
+    }
+}
+
+#[cfg(test)]
+mod entity_task_completion_tests {
+    use std::future::Future;
+    use std::pin::Pin;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Poll, Waker};
+
+    use fret_core::AppWindowId;
+
+    use super::Application;
+    use crate::ExecCapabilities;
+    use crate::census::CodeCarrierKind;
+    use crate::execution::{
+        DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+        FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+    };
+    use crate::task::{TASK_COMPLETION_BATCH_LIMIT, Task, TaskStatus};
+
+    #[derive(Default)]
+    struct TestDispatcher {
+        wakes: Arc<AtomicUsize>,
+    }
+
+    unsafe impl Dispatcher for TestDispatcher {
+        fn dispatch_on_main_thread(&self, task: Runnable) {
+            task();
+        }
+
+        fn dispatch_background(&self, task: Runnable, _priority: DispatchPriority) {
+            task();
+        }
+
+        fn dispatch_after(&self, _delay: std::time::Duration, task: Runnable) {
+            task();
+        }
+
+        fn wake(&self, _window: Option<AppWindowId>) {
+            self.wakes.fetch_add(1, Ordering::SeqCst);
+        }
+
+        fn exec_capabilities(&self) -> ExecCapabilities {
+            ExecCapabilities::default()
+        }
+    }
+
+    struct ImmediateSpawner;
+
+    fn complete_driver(mut driver: SendDriver) {
+        let waker = Waker::noop();
+        let mut context = Context::from_waker(waker);
+        assert_eq!(Pin::new(&mut driver).poll(&mut context), Poll::Ready(()));
+    }
+
+    #[derive(Clone, Default)]
+    struct RetainedSpawner {
+        drivers: Arc<Mutex<Vec<SendDriver>>>,
+    }
+
+    unsafe impl FutureSpawner for RetainedSpawner {
+        fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            self.drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(driver);
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            let drivers = self.drivers.clone();
+            Ok(unsafe {
+                SendDriverPermit::new(
+                    move |driver| {
+                        drivers
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .push(driver);
+                    },
+                    || {},
+                )
+            })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    impl RetainedSpawner {
+        fn complete_next(&self) {
+            let mut driver = self
+                .drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .remove(0);
+            let waker = Waker::noop();
+            let mut context = Context::from_waker(waker);
+            assert_eq!(Pin::new(&mut driver).poll(&mut context), Poll::Ready(()));
+        }
+    }
+
+    unsafe impl FutureSpawner for ImmediateSpawner {
+        fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            complete_driver(driver);
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            Ok(unsafe { SendDriverPermit::new(complete_driver, || {}) })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    #[derive(Default)]
+    struct BusyCompletionState {
+        task: Option<Task<u32>>,
+        completions: usize,
+    }
+
+    #[derive(Default)]
+    struct BusyBatchCompletionState {
+        tasks: Vec<Task<u32>>,
+        completions: usize,
+    }
+
+    #[test]
+    fn busy_entity_defers_completion_without_consuming_output_or_carrier() {
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let mut app =
+            Application::new_with_execution_ports(dispatcher.clone(), Arc::new(ImmediateSpawner));
+        let entity = app.new_entity(BusyCompletionState::default()).unwrap();
+        let unrelated = app.new_entity(()).unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        entity
+            .update(&mut app, |state, cx| {
+                state.task = Some(
+                    cx.task(
+                        "busy Entity completion",
+                        async { 7_u32 },
+                        |state, output, _cx| {
+                            assert_eq!(output, 7);
+                            state.completions += 1;
+                            state.task.take();
+                        },
+                    )
+                    .unwrap(),
+                );
+            })
+            .unwrap();
+
+        let runtime = std::rc::Rc::clone(app.runtime());
+        let (value, taken_origin, _revision, active) = runtime
+            .take_entity::<BusyCompletionState>(entity.id(), "busy completion test lease")
+            .unwrap();
+
+        app.poll_async_work();
+
+        assert_eq!(value.completions, 0);
+        assert_eq!(
+            value.task.as_ref().map(Task::status),
+            Some(TaskStatus::CompletionPending)
+        );
+        assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
+        assert_eq!(app.restart_reason(), None);
+        assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
+
+        unrelated.update(&mut app, |_state, _cx| {}).unwrap();
+        assert_eq!(
+            dispatcher.wakes.load(Ordering::SeqCst),
+            1,
+            "restoring an unrelated Entity must not retry a Busy completion"
+        );
+
+        runtime
+            .restore_entity(entity.id(), taken_origin, value, false)
+            .unwrap();
+        assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 2);
+        drop(active);
+        app.poll_async_work();
+
+        assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn busy_entity_does_not_block_other_completion_callbacks_in_the_same_batch() {
+        let mut app = Application::new_with_execution_ports(
+            Arc::new(TestDispatcher::default()),
+            Arc::new(ImmediateSpawner),
+        );
+        let busy = app.new_entity(BusyCompletionState::default()).unwrap();
+        let ready = app.new_entity(BusyCompletionState::default()).unwrap();
+
+        for (entity, output) in [(&busy, 1_u32), (&ready, 2_u32)] {
+            entity
+                .update(&mut app, |state, cx| {
+                    state.task = Some(
+                        cx.task(
+                            "independent Entity completion",
+                            async move { output },
+                            move |state, completed, _cx| {
+                                assert_eq!(completed, output);
+                                state.completions += 1;
+                                state.task.take();
+                            },
+                        )
+                        .unwrap(),
+                    );
+                })
+                .unwrap();
+        }
+
+        let runtime = std::rc::Rc::clone(app.runtime());
+        let (busy_value, busy_origin, _revision, active) = runtime
+            .take_entity::<BusyCompletionState>(busy.id(), "busy batch completion test lease")
+            .unwrap();
+
+        app.poll_async_work();
+
+        assert_eq!(busy_value.completions, 0);
+        assert_eq!(
+            busy_value.task.as_ref().map(Task::status),
+            Some(TaskStatus::CompletionPending)
+        );
+        assert_eq!(ready.read(&app, |state| state.completions).unwrap(), 1);
+        assert!(ready.read(&app, |state| state.task.is_none()).unwrap());
+        assert_eq!(app.restart_reason(), None);
+
+        runtime
+            .restore_entity(busy.id(), busy_origin, busy_value, false)
+            .unwrap();
+        drop(active);
+        app.poll_async_work();
+
+        assert_eq!(busy.read(&app, |state| state.completions).unwrap(), 1);
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn new_completion_after_a_full_busy_batch_requests_another_boundary() {
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let mut app =
+            Application::new_with_execution_ports(dispatcher.clone(), Arc::new(ImmediateSpawner));
+        let busy = app.new_entity(BusyBatchCompletionState::default()).unwrap();
+        let ready = app.new_entity(BusyCompletionState::default()).unwrap();
+
+        busy.update(&mut app, |state, cx| {
+            for output in 0..TASK_COMPLETION_BATCH_LIMIT {
+                state.tasks.push(
+                    cx.task(
+                        "full Busy Entity completion batch",
+                        async move { output as u32 },
+                        |state, _output, _cx| state.completions += 1,
+                    )
+                    .unwrap(),
+                );
+            }
+        })
+        .unwrap();
+        ready
+            .update(&mut app, |state, cx| {
+                state.task = Some(
+                    cx.task(
+                        "completion after full Busy batch",
+                        async { 7_u32 },
+                        |state, output, _cx| {
+                            assert_eq!(output, 7);
+                            state.completions += 1;
+                            state.task.take();
+                        },
+                    )
+                    .unwrap(),
+                );
+            })
+            .unwrap();
+
+        let runtime = std::rc::Rc::clone(app.runtime());
+        let (busy_value, busy_origin, _revision, active) = runtime
+            .take_entity::<BusyBatchCompletionState>(busy.id(), "full Busy completion batch lease")
+            .unwrap();
+        let wakes_before_poll = dispatcher.wakes.load(Ordering::SeqCst);
+
+        app.poll_async_work();
+
+        assert_eq!(ready.read(&app, |state| state.completions).unwrap(), 0);
+        assert!(
+            dispatcher.wakes.load(Ordering::SeqCst) > wakes_before_poll,
+            "the unexamined incoming completion must request another runtime boundary"
+        );
+
+        app.poll_async_work();
+
+        assert_eq!(ready.read(&app, |state| state.completions).unwrap(), 1);
+        runtime
+            .restore_entity(busy.id(), busy_origin, busy_value, false)
+            .unwrap();
+        drop(active);
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn extension_close_reopens_and_wakes_a_completion_that_arrived_during_the_gate() {
+        let dispatcher = Arc::new(TestDispatcher::default());
+        let spawner = Arc::new(RetainedSpawner::default());
+        let mut app = Application::new_with_execution_ports(dispatcher.clone(), spawner.clone());
+        let entity = app.new_entity(BusyCompletionState::default()).unwrap();
+        let completions = Arc::new(AtomicUsize::new(0));
+        let observed = completions.clone();
+
+        entity
+            .update(&mut app, |state, cx| {
+                state.task = Some(
+                    cx.task(
+                        "completion during extension close",
+                        async { 7_u32 },
+                        move |state, output, _cx| {
+                            assert_eq!(output, 7);
+                            state.completions += 1;
+                            observed.fetch_add(1, Ordering::SeqCst);
+                            state.task.take();
+                        },
+                    )
+                    .unwrap(),
+                );
+            })
+            .unwrap();
+        let close = app.begin_extension_close_guard(Vec::new()).unwrap();
+        spawner.complete_next();
+        app.poll_async_work();
+        assert_eq!(completions.load(Ordering::SeqCst), 0);
+
+        let wakes_before_reopen = dispatcher.wakes.load(Ordering::SeqCst);
+        close.finish();
+        assert!(dispatcher.wakes.load(Ordering::SeqCst) > wakes_before_reopen);
+        app.poll_async_work();
+
+        assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
+        assert_eq!(app.restart_reason(), None);
     }
 }

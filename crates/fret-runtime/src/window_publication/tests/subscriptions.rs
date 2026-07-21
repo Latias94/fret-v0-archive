@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn dropping_uninstalled_source_reaps_a_placement_blocked_only_by_its_activator() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -35,7 +35,7 @@ fn dropping_uninstalled_source_reaps_a_placement_blocked_only_by_its_activator()
 
 #[test]
 fn unbound_window_without_sources_completes_without_a_restart() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = unbound_window(&mut app);
     let draft = app.begin_window_publication(&authority, window).unwrap();
@@ -45,7 +45,7 @@ fn unbound_window_without_sources_completes_without_a_restart() {
         .publish();
 
     assert_eq!(
-        swap.complete(&RetainedDriverSpawner::default()),
+        swap.complete_with_spawner(&RetainedDriverSpawner::default()),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert_eq!(app.restart_reason(), None);
@@ -55,7 +55,7 @@ fn unbound_window_without_sources_completes_without_a_restart() {
 
 #[test]
 fn unbound_window_aborts_prepared_sources_before_requesting_restart() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = unbound_window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -85,7 +85,7 @@ fn unbound_window_aborts_prepared_sources_before_requesting_restart() {
         .publish();
 
     assert_eq!(
-        swap.complete(&RetainedDriverSpawner::default()),
+        swap.complete_with_spawner(&RetainedDriverSpawner::default()),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(
@@ -117,7 +117,7 @@ fn unbound_window_aborts_prepared_sources_before_requesting_restart() {
 
 #[test]
 fn discarded_candidate_never_activates_its_window_subscription_source() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -144,7 +144,7 @@ fn discarded_candidate_never_activates_its_window_subscription_source() {
 
 #[test]
 fn window_subscription_activates_only_after_commit_and_dispatches_through_current_head() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -166,7 +166,7 @@ fn window_subscription_activates_only_after_commit_and_dispatches_through_curren
     assert_eq!(probe.activations.get(), 0);
     let spawner = RetainedDriverSpawner::default();
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert_eq!(probe.activations.get(), 1);
@@ -180,7 +180,7 @@ fn window_subscription_activates_only_after_commit_and_dispatches_through_curren
 
 #[test]
 fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -203,7 +203,7 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
         .unwrap()
         .publish();
     assert_eq!(
-        first_swap.complete(&spawner),
+        first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     let receiver = probe.receiver(0);
@@ -224,7 +224,7 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
 
     assert!(receiver.submit(Arc::<[u8]>::from([2_u8])).is_ok());
     assert_eq!(
-        second_swap.complete(&spawner),
+        second_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert_eq!(app.drain_window_subscription(&receiver).unwrap(), 1);
@@ -236,7 +236,7 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
 
 #[test]
 fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -266,7 +266,7 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
         .unwrap()
         .publish();
     assert_eq!(
-        first_swap.complete(&spawner),
+        first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     let old_receiver = probe.receiver(0);
@@ -288,7 +288,7 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
     assert!(old_receiver.submit(Arc::<[u8]>::from([9_u8])).is_ok());
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 0);
     assert_eq!(
-        second_swap.complete(&spawner),
+        second_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert!(matches!(
@@ -325,7 +325,7 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
 
 #[test]
 fn duplicate_window_subscription_key_fails_prepare_without_activation() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -355,7 +355,7 @@ fn duplicate_window_subscription_key_fails_prepare_without_activation() {
 
 #[test]
 fn reversed_equal_subscription_keys_on_distinct_placements_keep_exact_callbacks() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -379,7 +379,7 @@ fn reversed_equal_subscription_keys_on_distinct_placements_keep_exact_callbacks(
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert_eq!(probe.activations.get(), 2);
@@ -395,7 +395,7 @@ fn reversed_equal_subscription_keys_on_distinct_placements_keep_exact_callbacks(
 
 #[test]
 fn subscription_activation_uses_stable_placement_then_key_order() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -419,7 +419,7 @@ fn subscription_activation_uses_stable_placement_then_key_order() {
         .publish();
 
     assert_eq!(
-        swap.complete(&RetainedDriverSpawner::default()),
+        swap.complete_with_spawner(&RetainedDriverSpawner::default()),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert_eq!(
@@ -430,7 +430,7 @@ fn subscription_activation_uses_stable_placement_then_key_order() {
 
 #[test]
 fn removing_one_window_subscription_retires_only_that_source() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -461,7 +461,7 @@ fn removing_one_window_subscription_retires_only_that_source() {
         .unwrap()
         .publish();
     assert_eq!(
-        first_swap.complete(&spawner),
+        first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     let keep_receiver = probe.receiver(0);
@@ -484,7 +484,7 @@ fn removing_one_window_subscription_retires_only_that_source() {
     assert!(keep_receiver.submit(Arc::<[u8]>::from([2_u8])).is_ok());
 
     assert_eq!(
-        second_swap.complete(&spawner),
+        second_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert!(matches!(
@@ -511,7 +511,7 @@ fn removing_one_window_subscription_retires_only_that_source() {
 
 #[test]
 fn activation_reservation_failure_keeps_committed_head_and_requests_restart() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -532,7 +532,7 @@ fn activation_reservation_failure_keeps_committed_head_and_requests_restart() {
         .publish();
 
     assert_eq!(
-        swap.complete(&RejectingReservationSpawner),
+        swap.complete_with_spawner(&RejectingReservationSpawner),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(
@@ -549,7 +549,7 @@ fn activation_reservation_failure_keeps_committed_head_and_requests_restart() {
 
 #[test]
 fn partial_activation_reservation_failure_abandons_permits_without_activating_any_source() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -572,7 +572,7 @@ fn partial_activation_reservation_failure_abandons_permits_without_activating_an
     let spawner = PartiallyRejectingReservationSpawner::default();
 
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(spawner.reserve_calls.load(Ordering::SeqCst), 2);
@@ -595,7 +595,7 @@ fn partial_activation_reservation_failure_abandons_permits_without_activating_an
 
 #[test]
 fn mixed_driver_reservation_failure_abandons_send_before_any_source_activation() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -617,7 +617,7 @@ fn mixed_driver_reservation_failure_abandons_send_before_any_source_activation()
         attempt.window_subscription(
             WindowSubscriptionKey::new("a-send"),
             send_descriptor,
-            move |_window, _receiver, _ticket, _permit| {
+            move |_window, _receiver, _ticket, _permit, _dispatcher| {
                 send_activations.set(send_activations.get() + 1);
                 Ok(())
             },
@@ -638,7 +638,7 @@ fn mixed_driver_reservation_failure_abandons_send_before_any_source_activation()
         attempt.window_subscription(
             WindowSubscriptionKey::new("b-local"),
             local_descriptor,
-            move |_window, _receiver, _ticket, _permit| {
+            move |_window, _receiver, _ticket, _permit, _dispatcher| {
                 local_activations.set(local_activations.get() + 1);
                 Ok(())
             },
@@ -657,7 +657,7 @@ fn mixed_driver_reservation_failure_abandons_send_before_any_source_activation()
     let spawner = SendThenRejectLocalReservationSpawner::default();
 
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(spawner.send_reserve_calls.load(Ordering::SeqCst), 1);
@@ -680,7 +680,7 @@ fn mixed_driver_reservation_failure_abandons_send_before_any_source_activation()
 
 #[test]
 fn raw_subscription_ingress_cannot_bypass_window_publication_membership() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -700,16 +700,12 @@ fn raw_subscription_ingress_cannot_bypass_window_publication_membership() {
         attempt.window_subscription(
             WindowSubscriptionKey::new("capability-gate"),
             descriptor,
-            move |_window, _receiver, ticket, permit| {
+            move |_window, _receiver, ticket, permit, dispatcher| {
                 let WindowSubscriptionDriverPermit::Send(permit) = permit else {
                     panic!("the test source requires send-driver admission");
                 };
                 captured_ingress.replace(Some(ticket.ingress()));
-                permit.submit(ticket.into_send_driver(
-                    || async { Ok(()) },
-                    Arc::new(NoopDispatcher),
-                    None,
-                ));
+                permit.submit(ticket.into_send_driver(|| async { Ok(()) }, dispatcher, None));
                 Ok(())
             },
             |_value: &mut u64, _payload, _cx| {},
@@ -726,7 +722,7 @@ fn raw_subscription_ingress_cannot_bypass_window_publication_membership() {
         .publish();
     let spawner = RetainedDriverSpawner::default();
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
 
@@ -740,7 +736,7 @@ fn raw_subscription_ingress_cannot_bypass_window_publication_membership() {
 
 #[test]
 fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -762,7 +758,7 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
         attempt.window_subscription(
             WindowSubscriptionKey::new("failing-source"),
             descriptor,
-            move |_window, _receiver, _ticket, _permit| {
+            move |_window, _receiver, _ticket, _permit, _dispatcher| {
                 observed_activations.set(observed_activations.get() + 1);
                 Err(WindowSubscriptionSourceError::new("source unavailable"))
             },
@@ -781,7 +777,7 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(activations.get(), 1);
@@ -797,7 +793,7 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
 
 #[test]
 fn middle_activation_failure_aborts_the_unstarted_batch_tail() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -820,7 +816,7 @@ fn middle_activation_failure_aborts_the_unstarted_batch_tail() {
         attempt.window_subscription(
             WindowSubscriptionKey::new("b-fail"),
             descriptor,
-            move |_window, _receiver, _ticket, _permit| {
+            move |_window, _receiver, _ticket, _permit, _dispatcher| {
                 activation_order.borrow_mut().push("b-fail");
                 Err(WindowSubscriptionSourceError::new("middle source failed"))
             },
@@ -840,7 +836,7 @@ fn middle_activation_failure_aborts_the_unstarted_batch_tail() {
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(
@@ -873,7 +869,7 @@ fn middle_activation_failure_aborts_the_unstarted_batch_tail() {
 
 #[test]
 fn source_activation_panic_is_normalized_after_commit_and_requests_restart() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();
@@ -898,7 +894,12 @@ fn source_activation_panic_is_normalized_after_commit_and_requests_restart() {
         attempt.window_subscription(
             WindowSubscriptionKey::new("panicking-source"),
             descriptor,
-            |_window, _receiver, _ticket, _permit| -> Result<(), WindowSubscriptionSourceError> {
+            |_window,
+             _receiver,
+             _ticket,
+             _permit,
+             _dispatcher|
+             -> Result<(), WindowSubscriptionSourceError> {
                 panic!("source activator panic")
             },
             |_value: &mut u64, _payload, _cx| {},
@@ -915,7 +916,7 @@ fn source_activation_panic_is_normalized_after_commit_and_requests_restart() {
         .publish();
 
     assert_eq!(
-        swap.complete(&RetainedDriverSpawner::default()),
+        swap.complete_with_spawner(&RetainedDriverSpawner::default()),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(
@@ -943,7 +944,7 @@ fn owner_reap_panic_after_activation_keeps_the_source_cancellation_reachable() {
         }
     }
 
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let blocked_drops = Rc::new(Cell::new(0));
@@ -983,7 +984,7 @@ fn owner_reap_panic_after_activation_keeps_the_source_cancellation_reachable() {
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
-        swap.complete(&spawner),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(blocked_drops.get(), 1);
@@ -1014,7 +1015,7 @@ fn owner_reap_panic_after_activation_keeps_the_source_cancellation_reachable() {
 #[test]
 fn application_shutdown_closes_external_window_subscription_receivers() {
     let receiver = {
-        let mut app = Application::new();
+        let mut app = test_application();
         let authority = app.acquire_window_ui_authority().unwrap();
         let window = window(&mut app);
         let entity = app.new_entity(0_u64).unwrap();
@@ -1034,7 +1035,7 @@ fn application_shutdown_closes_external_window_subscription_receivers() {
             .publish();
         let spawner = RetainedDriverSpawner::default();
         assert_eq!(
-            swap.complete(&spawner),
+            swap.complete_with_spawner(&spawner),
             WindowSubscriptionActivationOutcome::Activated
         );
         let receiver = probe.receiver(0);
@@ -1050,7 +1051,7 @@ fn application_shutdown_closes_external_window_subscription_receivers() {
 
 #[test]
 fn dropping_committed_activation_plan_never_runs_the_source_activator() {
-    let mut app = Application::new();
+    let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
     let entity = app.new_entity(0_u64).unwrap();

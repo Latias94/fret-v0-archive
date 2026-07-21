@@ -1,0 +1,219 @@
+use std::future::Future;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+
+use crate::census::CodeCarrierKind;
+use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
+use crate::owner::CodeOrigin;
+use crate::restart::RuntimeRestartReason;
+use crate::task::{EntityTaskCompletionRoute, TASK_COMPLETION_CAPACITY, Task, TaskError};
+
+use super::{Application, resume_first_panic};
+
+impl Application {
+    pub(crate) fn start_entity_task<V, O, Fut, C>(
+        &mut self,
+        entity: EntityId,
+        origin: CodeOrigin,
+        label: &'static str,
+        future: Fut,
+        complete: C,
+    ) -> Result<Task<O>, TaskError>
+    where
+        V: 'static,
+        O: Send + 'static,
+        Fut: Future<Output = O> + Send + 'static,
+        C: for<'a> FnOnce(&mut V, O, &mut crate::entity::UpdateCx<'a, V>) + 'static,
+    {
+        self.require_user_dispatch_open()?;
+        let (dispatcher, spawner) = self
+            .inner
+            .execution_ports
+            .as_ref()
+            .map(|ports| (ports.dispatcher(), ports.spawner()))
+            .ok_or(TaskError::ExecutionUnavailable)?;
+        let completion_permit =
+            self.inner
+                .task_completions
+                .reserve()
+                .ok_or(TaskError::CompletionCapacity {
+                    limit: TASK_COMPLETION_CAPACITY,
+                })?;
+        let execution_permit = spawner
+            .reserve_send()
+            .map_err(|reason| TaskError::ExecutionRejected { reason })?;
+
+        // Reservation precedes every owner/code-bearing registration. Revalidate after the
+        // external admission boundary before anything becomes runtime-reachable.
+        self.require_user_dispatch_open()?;
+        self.validate_origin(origin)?;
+        if self.entity_origin(entity)? != origin {
+            return Err(EntityError::Stale { entity }.into());
+        }
+
+        let carrier = self
+            .inner
+            .register_static_carrier(origin, CodeCarrierKind::AsyncWork, label);
+        let completion = EntityTaskCompletionRoute::new::<V, O, C>(entity, complete);
+        let (task, ticket) = self.inner.tasks.borrow_mut().register_entity(
+            origin,
+            carrier,
+            label,
+            completion,
+            self.inner.task_completions.sender(),
+            completion_permit,
+        );
+        let driver = ticket.into_send_driver(move |_cancellation| future, dispatcher, None);
+        execution_permit.submit(driver);
+        Ok(task)
+    }
+
+    pub(super) fn dispatch_entity_task_completions(&mut self) {
+        if self.require_user_dispatch_open().is_err() {
+            return;
+        }
+        if self.inner.task_completions.take_accounting_failure() {
+            self.inner
+                .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                    owner: self.owner(),
+                });
+            return;
+        }
+        let batch = self.inner.task_completions.take_ready();
+        for completion in batch.ready {
+            let origin = completion.origin();
+            if self.validate_origin(origin).is_err() {
+                continue;
+            }
+            let target = match self
+                .inner
+                .tasks
+                .borrow()
+                .inspect_entity_completion(&completion)
+            {
+                Ok(target) => target,
+                Err(TaskError::Stale { .. } | TaskError::Cancelled { .. }) => {
+                    continue;
+                }
+                Err(TaskError::Panicked { task }) => {
+                    self.inner
+                        .request_restart(RuntimeRestartReason::TaskPanicked {
+                            owner: origin.owner(),
+                            task,
+                        });
+                    break;
+                }
+                Err(_) => {
+                    self.inner
+                        .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                            owner: origin.owner(),
+                        });
+                    break;
+                }
+            };
+            match self.inner.entity_update_admission(target, origin) {
+                EntityUpdateAdmission::Busy => {
+                    self.inner.task_completions.defer(target, completion);
+                    continue;
+                }
+                EntityUpdateAdmission::Gone => {
+                    let discarded = self
+                        .inner
+                        .tasks
+                        .borrow_mut()
+                        .discard_entity_completion(&completion);
+                    match discarded {
+                        Ok(record) => {
+                            let panic = self.inner.drop_task_record(record);
+                            resume_first_panic(panic);
+                        }
+                        Err(TaskError::Stale { .. } | TaskError::Cancelled { .. }) => {}
+                        Err(_) => {
+                            self.inner
+                                .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                                    owner: origin.owner(),
+                                });
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                EntityUpdateAdmission::Ready => {}
+            }
+            let active = self.inner.register_static_code(
+                origin,
+                CodeCarrierKind::ActiveExecution,
+                "Entity Task completion dispatch",
+            );
+            let taken = self
+                .inner
+                .tasks
+                .borrow_mut()
+                .take_entity_completion(completion);
+            let (output, route, record) = match taken {
+                Ok(taken) => taken,
+                Err(TaskError::Stale { .. } | TaskError::Cancelled { .. }) => {
+                    drop(active);
+                    continue;
+                }
+                Err(TaskError::Panicked { task }) => {
+                    self.inner
+                        .request_restart(RuntimeRestartReason::TaskPanicked {
+                            owner: origin.owner(),
+                            task,
+                        });
+                    drop(active);
+                    break;
+                }
+                Err(_) => {
+                    self.inner
+                        .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                            owner: origin.owner(),
+                        });
+                    drop(active);
+                    break;
+                }
+            };
+
+            let task = record.id;
+            let result = catch_unwind(AssertUnwindSafe(|| route.dispatch(self, output)));
+            match result {
+                Ok(Ok(()))
+                | Ok(Err(
+                    EntityError::Runtime(_) | EntityError::Stale { .. } | EntityError::Owner(_),
+                )) => {
+                    let panic = self.inner.drop_task_record(record);
+                    drop(active);
+                    resume_first_panic(panic);
+                }
+                Ok(Err(_)) => {
+                    self.inner
+                        .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                            owner: origin.owner(),
+                        });
+                    let panic = self.inner.drop_task_record(record);
+                    drop(active);
+                    resume_first_panic(panic);
+                    break;
+                }
+                Err(panic) => {
+                    self.inner
+                        .request_restart(RuntimeRestartReason::TaskDispatchPanicked {
+                            owner: origin.owner(),
+                            task,
+                        });
+                    // The callback may have moved output into restored Entity state or its panic
+                    // payload. Keep a permanent census blocker until supervised restart.
+                    std::mem::forget(record);
+                    drop(active);
+                    resume_unwind(panic);
+                }
+            }
+        }
+        if self.user_dispatch_open()
+            && (self.inner.task_completions.has_runnable_work()
+                || self.inner.task_completions.has_incoming_work())
+        {
+            self.inner.wake_async_work();
+        }
+    }
+}

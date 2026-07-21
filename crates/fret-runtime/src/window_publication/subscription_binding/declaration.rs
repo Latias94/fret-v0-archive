@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use crate::application::RuntimeInner;
 use crate::census::{CarrierId, CodeCarrierKind};
-use crate::execution::{LocalDriverPermit, SendDriverPermit};
+use crate::execution::{DispatcherHandle, LocalDriverPermit, SendDriverPermit};
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
 use crate::subscription::SubscriptionTicket;
@@ -33,6 +33,7 @@ type WindowSubscriptionActivator = dyn FnOnce(
         WindowSubscriptionReceiver,
         SubscriptionTicket,
         WindowSubscriptionDriverPermit,
+        DispatcherHandle,
     ) -> Result<(), WindowSubscriptionSourceError>
     + 'static;
 
@@ -74,6 +75,7 @@ impl WindowSubscriptionActivation {
         receiver: WindowSubscriptionReceiver,
         ticket: SubscriptionTicket,
         permit: WindowSubscriptionDriverPermit,
+        dispatcher: DispatcherHandle,
     ) -> Result<(), WindowSubscriptionSourceError> {
         let runtime = self.runtime.upgrade().ok_or_else(|| {
             WindowSubscriptionSourceError::new("the Application runtime was released")
@@ -96,7 +98,7 @@ impl WindowSubscriptionActivation {
             .take()
             .expect("a source activation can run exactly once");
         let result = catch_unwind(AssertUnwindSafe(|| {
-            activation(window, receiver, ticket, permit)
+            activation(window, receiver, ticket, permit, dispatcher)
         }));
         let accounting_failed = runtime.unregister_static_carrier(carrier).is_err();
         if accounting_failed {
@@ -276,6 +278,7 @@ impl ViewRenderAttempt {
             WindowSubscriptionReceiver,
             SubscriptionTicket,
             WindowSubscriptionDriverPermit,
+            DispatcherHandle,
         ) -> Result<(), WindowSubscriptionSourceError>
         + 'static,
         callback: impl for<'a> FnMut(&mut V, Arc<[u8]>, &mut crate::entity::UpdateCx<'a, V>) + 'static,

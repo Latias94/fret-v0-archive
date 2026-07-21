@@ -321,6 +321,52 @@ pub unsafe trait FutureSpawner: Send + Sync + 'static {
 
 pub type FutureSpawnerHandle = Arc<dyn FutureSpawner>;
 
+/// Composition-root adapters for process-lifetime runtime infrastructure.
+///
+/// Ordinary application and component code receive an already-constructed Application and cannot
+/// install, replace, or retrieve these capabilities.
+#[doc(hidden)]
+pub mod integration {
+    use super::{DispatcherHandle, FutureSpawnerHandle};
+    use crate::Application;
+
+    /// Construct an Application with its sole dispatcher and managed executor already bound.
+    ///
+    /// Both ports and every scheduler wrapper they retain must remain outside patch domains. The
+    /// constructor is intentionally namespaced away from ordinary authoring APIs; there is no
+    /// corresponding late-install or getter capability.
+    #[doc(hidden)]
+    pub fn new_application_with_execution_ports(
+        dispatcher: DispatcherHandle,
+        spawner: FutureSpawnerHandle,
+    ) -> Application {
+        Application::new_with_execution_ports(dispatcher, spawner)
+    }
+}
+
+/// Process-lifetime execution capabilities shared by every owner in one Application.
+pub(crate) struct ApplicationExecutionPorts {
+    dispatcher: DispatcherHandle,
+    spawner: FutureSpawnerHandle,
+}
+
+impl ApplicationExecutionPorts {
+    pub(crate) fn new(dispatcher: DispatcherHandle, spawner: FutureSpawnerHandle) -> Self {
+        Self {
+            dispatcher,
+            spawner,
+        }
+    }
+
+    pub(crate) fn dispatcher(&self) -> DispatcherHandle {
+        self.dispatcher.clone()
+    }
+
+    pub(crate) fn spawner(&self) -> FutureSpawnerHandle {
+        self.spawner.clone()
+    }
+}
+
 /// Portable execution surface provided by the runner.
 ///
 /// This is a semantic contract (ADRs 0184 and 0336). Implementations live in platform runners and

@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-07-20",
+  "updated": "2026-07-21",
   "scope_kind": "execution",
   "problem": "Fret's proven GPU UI mechanisms are split across competing authoring, state, extension, host, and live-code doctrines; this lane converges them on the single vNext contract and removes the superseded generation without a compatibility product.",
   "authoritative_docs": [
@@ -29,9 +29,12 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths including released-dependency rejection, cross-Window typed Subscription tear-out, final-owner production RenderOnce primitives, and exact compact publication-local handler-site association, and U9's code-free text policy, sealed indexed boundary products, frame-local element-child collection, no-lag element-state lifecycle, typed layout-query retention, independent action-route fallback-root retention, accepted-only retained-row products including raw roots and empty replay, and exact debt ledger. U8 remains open for complete Entity-owned Task/Subscription authoring and the R29 scorecard; final source-family, publication-product, consumer, facade, and current-doc cutover remains assigned to the later owning units. U9 remains open for exhaustive retained-owner coverage, twelve debt removals, detached-period dependency freshness, the remaining scan-free indexes, interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
+    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths including released-dependency rejection, cross-Window typed Subscription tear-out, final-owner production RenderOnce primitives, exact compact publication-local handler-site association, and the sendable Entity Task checkpoint, and U9's code-free text policy, sealed indexed boundary products, frame-local element-child collection, no-lag element-state lifecycle, typed layout-query retention, independent action-route fallback-root retention, accepted-only retained-row products including raw roots and empty replay, and exact debt ledger. U8 remains open for native/web runner Task integration, local !Send Tasks, imperative Subscriptions, and the R29 scorecard; final source-family, publication-product, consumer, facade, and current-doc cutover remains assigned to the later owning units. U9 remains open for exhaustive retained-owner coverage, twelve debt removals, detached-period dependency freshness, the remaining scan-free indexes, interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
+      "cargo nextest run -p fret-runtime --test entity_task_authoring --no-fail-fast",
+      "cargo nextest run -p fret-runtime --lib -E 'test(/entity_completion/)' --no-fail-fast",
+      "cargo nextest run -p fret-runtime --lib -E 'test(/entity_task_completion_tests/)' --no-fail-fast",
       "cargo nextest run -p fret-ui-primitives --no-fail-fast",
       "python3 tools/test_vnext_facade_authoring.py",
       "cargo nextest run -p fret-runtime --test view_publication",
@@ -106,6 +109,18 @@
     {
       "name": "u8-production-authoring",
       "command": "python3 tools/test_vnext_authoring.py"
+    },
+    {
+      "name": "u8-entity-task-authoring",
+      "command": "cargo nextest run -p fret-runtime --test entity_task_authoring --no-fail-fast"
+    },
+    {
+      "name": "u8-entity-task-completion-mailbox",
+      "command": "cargo nextest run -p fret-runtime --lib -E 'test(/entity_completion/)' --no-fail-fast"
+    },
+    {
+      "name": "u8-entity-task-boundary-wakeup",
+      "command": "cargo nextest run -p fret-runtime --lib -E 'test(/entity_task_completion_tests/)' --no-fail-fast"
     },
     {
       "name": "u8-production-primitives",
@@ -330,6 +345,9 @@
     "crates/fret-runtime/tests/view_publication.rs",
     "crates/fret-runtime/tests/window_handler_publication.rs",
     "crates/fret-runtime/src/task.rs",
+    "crates/fret-runtime/src/application/entity_task.rs",
+    "crates/fret-runtime/src/task/entity_completion.rs",
+    "crates/fret-runtime/tests/entity_task_authoring.rs",
     "crates/fret-runtime/src/subscription.rs",
     "crates/fret-runtime/src/task_group.rs",
     "crates/fret-runtime/src/platform_completion.rs",
