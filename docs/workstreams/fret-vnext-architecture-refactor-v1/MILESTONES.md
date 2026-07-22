@@ -163,6 +163,22 @@ no production native/web runner consumes `AsyncWorkPoll`, complete source/event 
 execution remain later work, and the scorecard still needs native/web, first-hour, workspace,
 data-table, and editor-binding journeys.
 
+U8 production runner async checkpoint (2026-07-22): this supersedes only the runner-consumption gap
+in the preceding checkpoint. A shared `AsyncWorkTurn` lets the current native and web `fret-launch`
+runners spend one `Application::poll_async_work` budget per event-loop turn opened by `new_events`.
+`Yielded` requests one coalesced `EventLoopProxy::wake_up`; another drain inside the same effect fixed
+point cannot poll again. Native retains the pending repoll and selects `ControlFlow::Poll` until a
+later turn consumes it, covering Winit's documented best-effort Windows wake. A 1,025-Task regression
+proves that 1,024 callbacks complete in the first boundary, the final callback waits for the next
+turn, and no duplicate follow-up is requested. Web retains the same pending state, queues a redraw,
+and selects `ControlFlow::Poll` so a same-batch proxy wake cannot strand the final callback. The async
+lifecycle gate requires both target edges, their exact wake callback, and both target fallbacks; it
+rejects conditional, misbound, or deferred calls, function-item aliases, and a second poll reference
+owner in the runner tree.
+U8 remains partial for complete source/event families, browser execution, and expansion of the
+scorecard into final native/web and first-hour author journeys. The U13/U19 replacement hosts still
+own final composition, registration fencing, and join tests.
+
 The underlying owner lifecycle remains valid internal mechanism evidence. Independently, a released
 placement plus final Entity release cannot revive direct, nested, or optional Resource dependencies,
 and a composed cross-Window `ViewCx::subscribe` tear-out routes through each Window's fixed Resource

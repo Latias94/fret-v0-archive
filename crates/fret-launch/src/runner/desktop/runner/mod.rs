@@ -58,7 +58,7 @@ use tracing::error;
 use winit::{
     application::ApplicationHandler,
     dpi::{PhysicalPosition, Position},
-    event::{DeviceEvent, ElementState, WindowEvent},
+    event::{DeviceEvent, ElementState, StartCause, WindowEvent},
     event_loop::{ActiveEventLoop, EventLoopProxy},
     window::{Window, WindowId, WindowLevel},
 };
@@ -286,6 +286,7 @@ pub struct WinitRunner<D: WinitAppDriver> {
     pub driver: D,
     asset_reload: Option<asset_reload::AssetReloadController>,
     dispatcher: DesktopDispatcher,
+    async_work_turn: crate::runner::common::async_work::AsyncWorkTurn,
     event_loop_proxy: Option<EventLoopProxy>,
     proxy_events: Arc<Mutex<Vec<RunnerUserEvent>>>,
     is_suspended: bool,

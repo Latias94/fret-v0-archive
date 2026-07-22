@@ -1560,12 +1560,49 @@ scorecard is intentionally only the U8 corpus, not a claim of full first-hour or
 | `python3 tools/test_vnext_author_scorecard.py` | Pass: 10/10 | Scorecard baseline, frozen corpus/policy, explicit zero-allowance rejection, raw-manifest integrity, direct delta rejection, unsafe-block, parser-mutation, and pinned-reference-drift gates |
 | `python3 tools/check_vnext_author_scorecard.py --json` | Pass | Fret-only corpus compiles and reports no unexplained per-metric delta against pinned GPUI evidence |
 | `python3 tools/test_vnext_ci_wiring.py` | Pass: 15/15 | Scorecard test and enforcement are wired into consistency CI and pre-release checks |
-| `python3 tools/test_check_vnext_async_lifecycle.py` and `python3 tools/check_vnext_async_lifecycle.py` | Pass: 114/114 and pass | The protected managed-driver macro remains checksum-bound to its lifecycle policy after Source diagnostics changed it |
+| `python3 tools/test_check_vnext_async_lifecycle.py` and `python3 tools/check_vnext_async_lifecycle.py` | Pass: 124/124 and pass | The protected managed-driver macro remains checksum-bound; both native/web event-loop-turn edges, the exact yielded wake, both durable target fallbacks, and the sole runner poll owner are frozen by mutation tests |
 | `python3 tools/test_check_execution_surface.py` and `python3 tools/check_execution_surface.py` | Pass: 3/3 and pass | Production ecosystem/app code cannot bypass owned execution with raw thread, sleep, or channel mechanisms; framework test harnesses are not misclassified as authoring code |
 | `python3 tools/test_legacy_surface_policy.py` and `python3 tools/check_surface_policy.py --compare-ref 2d35b5e84ca5b4a000ac45d8379b7f615797f42a` | Pass: 82/82 and pass | A PR base preceding v3 activation replays only the first committed binding after proving both its ledger and source tree retain the complete checkpoint baseline; unreadable, malformed, or pre-shrunk bindings remain rejected |
 
-One runner-bound risk remains explicit: if a process-lifetime `Dispatcher::wake` implementation
-unwinds while the runner is idle, Source submission records an accounting failure but cannot
-guarantee another boundary that observes it. Full runner integration must either make wake
-no-unwind by contract and implementation or publish a supervisor-visible failure signal that does
-not depend on the failed wake.
+One target-host trust risk remains explicit: the native yielded-work path now survives a best-effort
+proxy wake because `repoll_pending` keeps `ControlFlow::Poll` active, but an independent
+process-lifetime `Dispatcher::wake` can still unwind while its host is idle. Source submission then
+records an accounting failure without guaranteeing another boundary that observes it. U13/U19 must
+either make producer wakes no-unwind by contract and implementation or publish a supervisor-visible
+failure signal that does not depend on the failed wake.
+
+### U8 native/web runner async-boundary evidence (partial checkpoint 2026-07-22)
+
+- `crates/fret-launch/src/runner/common/async_work.rs` owns the only direct runtime poll and
+  `needs_repoll` decision in the current runner tree. `AsyncWorkTurn` admits one bounded poll until
+  the next event-loop turn opened by `ApplicationHandler::new_events`.
+- Native and web effect drains call the shared coordinator after dispatcher work and map `Yielded`
+  to one `EventLoopProxy::wake_up`; the wake is a notification, not the budget boundary. A repeated
+  effect drain in the same event-loop turn observes no second runtime budget. Native also retains
+  `repoll_pending` and selects `ControlFlow::Poll` until a later turn consumes it, so a best-effort
+  Windows proxy wake cannot strand the yielded runtime work. Web retains the same pending state,
+  queues a redraw from `about_to_wait`, and selects `ControlFlow::Poll`; this is required because
+  Winit Web may consume the local proxy wake inside the current event batch without opening a new
+  `new_events` boundary.
+- The real-runtime regression creates 1,025 immediately completed Entity Tasks. The first turn
+  delivers exactly the 1,024-callback budget and schedules one follow-up, a same-turn second poll is
+  rejected, and the next turn delivers the final callback without another wake.
+- The async lifecycle source gate binds the common poll/repoll owner to the exact native/web runner
+  field, requires both unconditional `new_events` begin edges, both consume edges, each yielded wake,
+  and both pending-repoll control-flow joins including the Web redraw. Missing, duplicated,
+  conditionally compiled, wrong-receiver, deferred-closure, reversed-guard, dead-helper, UFCS, and
+  function-item alias mutations fail `runner-async-repoll`.
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-launch` | Pass: 112/112 | Shared coordinator regression plus the complete native runner unit surface |
+| `cargo check -p fret-launch --all-targets` | Pass | Native production and test targets compile with the bounded async coordinator |
+| `cargo check -p fret-launch --target wasm32-unknown-unknown` | Pass | The web production runner compiles with the same event-loop-turn coordinator |
+| `cargo clippy -p fret-launch --all-targets -- -D warnings` | Pass | Changed native production and test targets are warning-free |
+| `python3 tools/test_check_vnext_async_lifecycle.py` and `python3 tools/check_vnext_async_lifecycle.py` | Pass: 124/124 and pass | Event-loop begin, exact receiver, unconditional consume/wake, native/Web fallback, deferred closure, reversed guard, UFCS, and function-item mutations fail closed |
+
+The wasm `--all-targets -D warnings` lane still encounters pre-existing warnings in legacy web
+platform and runner files outside this slice; wasm compilation succeeds. This checkpoint closes the
+current production `fret-launch` poll-consumption gap, not the U13/U19 final-host composition, browser
+execution, registration-fencing, or join-test work. U8 also remains open for complete source/event
+families and expansion of the scorecard to final author journeys.

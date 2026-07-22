@@ -6,7 +6,7 @@ use wasm_bindgen::JsCast as _;
 use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::spawn_local;
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{StartCause, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, ControlFlow};
 use winit::platform::web::{WindowAttributesWeb, WindowExtWeb};
 use winit::window::{Window, WindowAttributes, WindowId};
@@ -16,6 +16,10 @@ use crate::runner::common::scheduling;
 use super::{GfxState, WinitAppDriver, WinitRunner};
 
 impl<D: WinitAppDriver> ApplicationHandler for WinitRunner<D> {
+    fn new_events(&mut self, _event_loop: &dyn ActiveEventLoop, _cause: StartCause) {
+        self.async_work_turn.begin();
+    }
+
     fn can_create_surfaces(&mut self, event_loop: &dyn ActiveEventLoop) {
         self.resumed(event_loop);
     }
@@ -411,6 +415,16 @@ impl<D: WinitAppDriver> ApplicationHandler for WinitRunner<D> {
         {
             self.flush_raf_redraw_requests(window.as_ref());
         }
-        event_loop.set_control_flow(ControlFlow::Wait);
+        // Winit Web can consume a local proxy wake inside the current event batch. Keep a redraw
+        // queued and open another scheduled turn until the bounded runtime poll stops yielding.
+        let wants_async_repoll = self.async_work_turn.repoll_pending();
+        if wants_async_repoll && let Some(window) = self.window.as_ref() {
+            self.request_sink_redraw(window.as_ref());
+        }
+        event_loop.set_control_flow(if wants_async_repoll {
+            ControlFlow::Poll
+        } else {
+            ControlFlow::Wait
+        });
     }
 }

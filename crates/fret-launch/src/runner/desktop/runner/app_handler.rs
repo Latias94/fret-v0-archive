@@ -5,6 +5,10 @@ use super::*;
 use fret_core::time::Instant;
 
 impl<D: WinitAppDriver> ApplicationHandler for WinitRunner<D> {
+    fn new_events(&mut self, _event_loop: &dyn ActiveEventLoop, _cause: StartCause) {
+        self.async_work_turn.begin();
+    }
+
     fn device_event(
         &mut self,
         event_loop: &dyn ActiveEventLoop,

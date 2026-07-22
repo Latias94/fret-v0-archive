@@ -17,8 +17,10 @@ from .rust_contract import (
     MIXED_VNEXT_IDENTIFIERS,
     canonical_macro_declared,
     canonical_owner_declared,
+    conditional_compilation_attribute_count,
     contains_discarded_spawn,
     contains_with_wake,
+    direct_statement_sequence_count_at_brace_depth,
     direct_dispatcher_call_counts,
     dispatcher_contract_errors,
     execution_capability_alias_errors,
@@ -28,17 +30,26 @@ from .rust_contract import (
     external_module_declarations,
     future_spawner_contract_errors,
     identifiers,
+    impl_method_bodies,
     legacy_future_call_counts,
     legacy_future_spawner_contract_errors,
     managed_driver_type_names,
+    method_reference_count,
     opaque_driver_contract_errors,
     parse_rust,
     production_contract_tokens,
     protected_macro_invocation_errors,
     rejection_ownership_errors,
     runtime_driver_surface_errors,
+    self_field_let_method_bindings,
+    self_field_method_call_arguments,
+    simple_let_method_bindings,
+    struct_fields_with_type,
     subscription_raw_surface_errors,
     subscription_raw_type_names,
+    token_sequence_count,
+    token_sequence_count_at_brace_depth,
+    top_level_arguments,
 )
 
 
@@ -113,6 +124,32 @@ CANONICAL_INTERNAL_DRIVER_MACROS = {
         ),
     ),
 }
+RUNNER_ASYNC_REPOLL_ROOT = "crates/fret-launch/src/runner"
+RUNNER_ASYNC_REPOLL_OWNER = "crates/fret-launch/src/runner/common/async_work.rs"
+RUNNER_ASYNC_REPOLL_TARGETS = {
+    "native": (
+        "crates/fret-launch/src/runner/desktop/runner/mod.rs",
+        "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
+        "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+        1,
+    ),
+    "web": (
+        "crates/fret-launch/src/runner/web/mod.rs",
+        "crates/fret-launch/src/runner/web/app_handler.rs",
+        "crates/fret-launch/src/runner/web/effects.rs",
+        0,
+    ),
+}
+RUNNER_ASYNC_REPOLL_NATIVE_CONTROL_FLOW = (
+    "crates/fret-launch/src/runner/desktop/runner/event_loop.rs",
+    "handle_about_to_wait_control_flow",
+)
+RUNNER_ASYNC_REPOLL_WEB_CONTROL_FLOW = (
+    "crates/fret-launch/src/runner/web/app_handler.rs",
+    "about_to_wait",
+)
+
+
 @dataclass(frozen=True, order=True)
 class Violation:
     rule: str
@@ -297,6 +334,409 @@ def _check_packages(
         )
 
 
+def _runner_method_body(
+    root: Path,
+    cache: dict[Path, list[Any] | None],
+    collector: Collector,
+    *,
+    relative: str,
+    owner: str,
+    trait: str | None,
+    method: str,
+) -> tuple[Any, ...] | None:
+    path = root / relative
+    if not path.is_file():
+        collector.add(
+            "runner-async-repoll",
+            f"missing async repoll integration method {owner}::{method}",
+            relative,
+        )
+        return None
+    tokens = _tokens(root, path, cache, collector)
+    if tokens is None:
+        return None
+    bodies = impl_method_bodies(
+        production_contract_tokens(tokens),
+        owner=owner,
+        trait=trait,
+        method=method,
+    )
+    if len(bodies) != 1:
+        collector.add(
+            "runner-async-repoll",
+            f"expected exactly one {owner}::{method} body, observed {len(bodies)}",
+            relative,
+        )
+        return None
+    return bodies[0]
+
+
+def _check_runner_async_repoll(
+    root: Path,
+    cache: dict[Path, list[Any] | None],
+    collector: Collector,
+) -> None:
+    runner_root = root / RUNNER_ASYNC_REPOLL_ROOT
+    observed_poll_owners: dict[str, int] = {}
+    if runner_root.is_dir():
+        for path in _rust_files(root, runner_root, collector):
+            tokens = _tokens(root, path, cache, collector)
+            if tokens is None:
+                continue
+            production = production_contract_tokens(tokens)
+            count = method_reference_count(production, "poll_async_work")
+            if count:
+                observed_poll_owners[_relative(root, path)] = count
+
+    expected_poll_owners = {RUNNER_ASYNC_REPOLL_OWNER: 1}
+    if observed_poll_owners != expected_poll_owners:
+        collector.add(
+            "runner-async-repoll",
+            "fret-launch runners must delegate exactly one runtime poll "
+            f"to {RUNNER_ASYNC_REPOLL_OWNER}; observed {observed_poll_owners}",
+            RUNNER_ASYNC_REPOLL_ROOT,
+        )
+
+    coordinator = _runner_method_body(
+        root,
+        cache,
+        collector,
+        relative=RUNNER_ASYNC_REPOLL_OWNER,
+        owner="AsyncWorkTurn",
+        trait=None,
+        method="poll_once",
+    )
+    if coordinator is not None:
+        if conditional_compilation_attribute_count(coordinator):
+            collector.add(
+                "runner-async-repoll",
+                "AsyncWorkTurn::poll_once must not conditionally compile its contract",
+                RUNNER_ASYNC_REPOLL_OWNER,
+            )
+        if simple_let_method_bindings(
+            coordinator, "poll_async_work", depth=0
+        ) != (("poll", "app"),):
+            collector.add(
+                "runner-async-repoll",
+                "AsyncWorkTurn::poll_once must bind exactly one app.poll_async_work result",
+                RUNNER_ASYNC_REPOLL_OWNER,
+            )
+        repoll_decision = (
+            "self",
+            ".",
+            "repoll_pending",
+            "=",
+            "poll",
+            ".",
+            "needs_repoll",
+            "(",
+            ")",
+            ";",
+            "if",
+            "self",
+            ".",
+            "repoll_pending",
+            "{",
+            "schedule_repoll",
+            "(",
+            ")",
+            ";",
+            "}",
+        )
+        has_deferred_closure = token_sequence_count(coordinator, ("||",)) > 0 or any(
+            token.text == "|" for token in coordinator
+        )
+        if (
+            token_sequence_count_at_brace_depth(
+                coordinator, repoll_decision, depth=0
+            )
+            != 1
+            or has_deferred_closure
+        ):
+            collector.add(
+                "runner-async-repoll",
+                "AsyncWorkTurn::poll_once must derive pending state from the exact poll result "
+                "and invoke the host repoll callback under that direct guard",
+                RUNNER_ASYNC_REPOLL_OWNER,
+            )
+
+    target_fields: dict[str, tuple[str, ...]] = {}
+    for target, (state_relative, handler_relative, effects_relative, poll_depth) in (
+        RUNNER_ASYNC_REPOLL_TARGETS.items()
+    ):
+        state_path = root / state_relative
+        fields: tuple[str, ...] = ()
+        if not state_path.is_file():
+            collector.add(
+                "runner-async-repoll",
+                f"missing {target} runner state",
+                state_relative,
+            )
+        else:
+            tokens = _tokens(root, state_path, cache, collector)
+            if tokens is not None:
+                fields = struct_fields_with_type(
+                    production_contract_tokens(tokens),
+                    owner="WinitRunner",
+                    type_name="AsyncWorkTurn",
+                )
+            if len(fields) != 1:
+                collector.add(
+                    "runner-async-repoll",
+                    f"{target} WinitRunner must own exactly one unconditional AsyncWorkTurn field; "
+                    f"observed {fields}",
+                    state_relative,
+                )
+        target_fields[target] = fields
+
+        handler = _runner_method_body(
+            root,
+            cache,
+            collector,
+            relative=handler_relative,
+            owner="WinitRunner",
+            trait="ApplicationHandler",
+            method="new_events",
+        )
+        if handler is not None:
+            expected_handler = (
+                ("self", ".", fields[0], ".", "begin", "(", ")", ";")
+                if len(fields) == 1
+                else ()
+            )
+            observed_handler = tuple(token.text for token in handler)
+            if (
+                conditional_compilation_attribute_count(handler)
+                or observed_handler != expected_handler
+            ):
+                collector.add(
+                    "runner-async-repoll",
+                    f"{target} new_events must directly open its declared AsyncWorkTurn exactly once",
+                    handler_relative,
+                )
+
+        effects = _runner_method_body(
+            root,
+            cache,
+            collector,
+            relative=effects_relative,
+            owner="WinitRunner",
+            trait=None,
+            method="drain_effects",
+        )
+        if effects is None:
+            continue
+        poll_calls = self_field_method_call_arguments(
+            effects, "poll_once", depth=poll_depth
+        )
+        if len(poll_calls) != 1 or not fields or poll_calls[0][0] != fields[0]:
+            collector.add(
+                "runner-async-repoll",
+                f"{target} drain_effects must poll its declared AsyncWorkTurn exactly once",
+                effects_relative,
+            )
+            continue
+        arguments = top_level_arguments(poll_calls[0][1])
+        callback = arguments[1] if len(arguments) == 2 else ()
+        callback_closures = token_sequence_count(callback, ("||",))
+        callback_single_pipes = sum(token.text == "|" for token in callback)
+        wake_guard = (
+            "if",
+            "let",
+            "Some",
+            "(",
+            "proxy",
+            ")",
+            "=",
+            "repoll_proxy",
+            "{",
+            "proxy",
+            ".",
+            "wake_up",
+            "(",
+            ")",
+            ";",
+            "}",
+            "else",
+            "{",
+        )
+        callback_wakes = token_sequence_count_at_brace_depth(
+            callback, wake_guard, depth=1
+        )
+        if (
+            callback_wakes != 1
+            or callback_closures != 1
+            or callback_single_pipes != 0
+            or conditional_compilation_attribute_count(callback)
+        ):
+            collector.add(
+                "runner-async-repoll",
+                f"{target} poll_once callback must directly invoke exactly one proxy wake; "
+                f"observed wakes={callback_wakes}, closures={callback_closures}, "
+                f"single_pipes={callback_single_pipes}",
+                effects_relative,
+            )
+
+    fallback_relative, fallback_method = RUNNER_ASYNC_REPOLL_NATIVE_CONTROL_FLOW
+    fallback = _runner_method_body(
+        root,
+        cache,
+        collector,
+        relative=fallback_relative,
+        owner="WinitRunner",
+        trait=None,
+        method=fallback_method,
+    )
+    native_fields = target_fields.get("native", ())
+    if fallback is not None:
+        pending = self_field_let_method_bindings(
+            fallback, "repoll_pending", depth=0
+        )
+        expected_pending = (
+            (("wants_async_repoll", native_fields[0]),)
+            if len(native_fields) == 1
+            else ()
+        )
+        joined = token_sequence_count_at_brace_depth(
+            fallback,
+            (
+                "let",
+                "wants_poll",
+                "=",
+                "drag_poll",
+                "||",
+                "follow_poll",
+                "||",
+                "wants_async_repoll",
+                ";",
+            ),
+            depth=0,
+        )
+        drives_poll = direct_statement_sequence_count_at_brace_depth(
+            fallback,
+            (
+                "if",
+                "wants_poll",
+                "||",
+                "flushed_raf_this_turn",
+                "{",
+                "event_loop",
+                ".",
+                "set_control_flow",
+                "(",
+                "ControlFlow",
+                "::",
+                "Poll",
+                ")",
+                ";",
+            ),
+            depth=0,
+        )
+        if pending != expected_pending or joined != 1 or drives_poll != 1:
+            collector.add(
+                "runner-async-repoll",
+                "native control flow must stay polling while the AsyncWorkTurn repoll is pending",
+                fallback_relative,
+            )
+
+    web_relative, web_method = RUNNER_ASYNC_REPOLL_WEB_CONTROL_FLOW
+    web_fallback = _runner_method_body(
+        root,
+        cache,
+        collector,
+        relative=web_relative,
+        owner="WinitRunner",
+        trait="ApplicationHandler",
+        method=web_method,
+    )
+    web_fields = target_fields.get("web", ())
+    if web_fallback is not None:
+        pending = self_field_let_method_bindings(
+            web_fallback, "repoll_pending", depth=0
+        )
+        expected_pending = (
+            (("wants_async_repoll", web_fields[0]),)
+            if len(web_fields) == 1
+            else ()
+        )
+        queues_redraw = token_sequence_count_at_brace_depth(
+            web_fallback,
+            (
+                "if",
+                "wants_async_repoll",
+                "&&",
+                "let",
+                "Some",
+                "(",
+                "window",
+                ")",
+                "=",
+                "self",
+                ".",
+                "window",
+                ".",
+                "as_ref",
+                "(",
+                ")",
+                "{",
+                "self",
+                ".",
+                "request_sink_redraw",
+                "(",
+                "window",
+                ".",
+                "as_ref",
+                "(",
+                ")",
+                ")",
+                ";",
+                "}",
+            ),
+            depth=0,
+        )
+        selects_poll = token_sequence_count_at_brace_depth(
+            web_fallback,
+            (
+                "event_loop",
+                ".",
+                "set_control_flow",
+                "(",
+                "if",
+                "wants_async_repoll",
+                "{",
+                "ControlFlow",
+                "::",
+                "Poll",
+                "}",
+                "else",
+                "{",
+                "ControlFlow",
+                "::",
+                "Wait",
+                "}",
+                ")",
+                ";",
+            ),
+            depth=0,
+        )
+        has_deferred_closure = token_sequence_count(web_fallback, ("||",)) > 0 or any(
+            token.text == "|" for token in web_fallback
+        )
+        if (
+            conditional_compilation_attribute_count(web_fallback)
+            or pending != expected_pending
+            or queues_redraw != 1
+            or selects_poll != 1
+            or has_deferred_closure
+        ):
+            collector.add(
+                "runner-async-repoll",
+                "web control flow must queue a redraw and schedule a later event-loop turn while "
+                "the AsyncWorkTurn repoll is pending",
+                web_relative,
+            )
+
+
 def _check_sources(root: Path, policy: PolicyContract, collector: Collector) -> int:
     cache: dict[Path, list[Any] | None] = {}
     scanned: set[Path] = set()
@@ -379,6 +819,8 @@ def _check_sources(root: Path, policy: PolicyContract, collector: Collector) -> 
                 f"{observed} exceed frozen main/background/after/wake ceiling {ceiling}",
                 path,
             )
+
+    _check_runner_async_repoll(root, cache, collector)
 
     runtime_sources: list[tuple[Path, list[Any]]] = []
     for source_root in policy.runtime_owner_roots:

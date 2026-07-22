@@ -13,7 +13,11 @@ from types import ModuleType
 from typing import Any
 
 from vnext_async_lifecycle.checker import CANONICAL_INTERNAL_DRIVER_MACROS
-from vnext_async_lifecycle.rust_contract import canonical_macro_declared, parse_rust
+from vnext_async_lifecycle.rust_contract import (
+    canonical_macro_declared,
+    impl_method_bodies,
+    parse_rust,
+)
 
 
 def load_checker() -> ModuleType:
@@ -31,6 +35,21 @@ CHECKER = load_checker()
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTRACT_ADR = "docs/adr/0336-owned-runtime-code-and-code-free-retention.md"
+
+NATIVE_POLL_ONCE_EDGE = (
+    "self.async_work_turn.poll_once(app, || {\n"
+    "                if let Some(proxy) = repoll_proxy {\n"
+    "                    proxy.wake_up();\n"
+    "                } else {}\n"
+    "            });"
+)
+WEB_POLL_ONCE_EDGE = (
+    "self.async_work_turn.poll_once(app, || {\n"
+    "            if let Some(proxy) = repoll_proxy {\n"
+    "                proxy.wake_up();\n"
+    "            } else {}\n"
+    "        });"
+)
 
 EXECUTOR_SOURCE = """
 pub struct TaskTicket;
@@ -254,6 +273,81 @@ def seed_valid_root(root: Path) -> None:
         "ecosystem/fret-executor/src/lib.rs": EXECUTOR_SOURCE,
         "ecosystem/fret-query/src/lib.rs": "pub struct QueryClient;\n",
         "ecosystem/fret-mutation/src/lib.rs": "pub struct MutationHandle;\n",
+        "crates/fret-launch/src/runner/common/async_work.rs": (
+            "struct AsyncWorkTurn { repoll_pending: bool }\n"
+            "impl AsyncWorkTurn {\n"
+            "    fn poll_once(&mut self, app: &mut Application, schedule_repoll: impl FnOnce()) {\n"
+            "        let poll = app.poll_async_work();\n"
+            "        self.repoll_pending = poll.needs_repoll();\n"
+            "        if self.repoll_pending { schedule_repoll(); }\n"
+            "    }\n"
+            "    fn repoll_pending(&self) -> bool { self.repoll_pending }\n"
+            "}\n"
+        ),
+        "crates/fret-launch/src/runner/desktop/runner/mod.rs": (
+            "struct WinitRunner { async_work_turn: AsyncWorkTurn }\n"
+        ),
+        "crates/fret-launch/src/runner/desktop/runner/app_handler.rs": (
+            "impl ApplicationHandler for WinitRunner {\n"
+            "    fn new_events(&mut self) { self.async_work_turn.begin(); }\n"
+            "}\n"
+        ),
+        "crates/fret-launch/src/runner/desktop/runner/effects.rs": (
+            "impl WinitRunner {\n"
+            "    fn drain_effects(&mut self, app: &mut Application) {\n"
+            "        drain_bounded(|| {\n"
+            "            self.async_work_turn.poll_once(app, || {\n"
+            "                if let Some(proxy) = repoll_proxy {\n"
+            "                    proxy.wake_up();\n"
+            "                } else {}\n"
+            "            });\n"
+            "        });\n"
+            "    }\n"
+            "}\n"
+        ),
+        "crates/fret-launch/src/runner/desktop/runner/event_loop.rs": (
+            "impl WinitRunner {\n"
+            "    fn handle_about_to_wait_control_flow(&mut self) {\n"
+            "        let drag_poll = false;\n"
+            "        let follow_poll = false;\n"
+            "        let wants_async_repoll = self.async_work_turn.repoll_pending();\n"
+            "        let wants_poll = drag_poll || follow_poll || wants_async_repoll;\n"
+            "        if wants_poll || flushed_raf_this_turn {\n"
+            "            event_loop.set_control_flow(ControlFlow::Poll);\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+        ),
+        "crates/fret-launch/src/runner/web/mod.rs": (
+            "struct WinitRunner { async_work_turn: AsyncWorkTurn }\n"
+        ),
+        "crates/fret-launch/src/runner/web/app_handler.rs": (
+            "impl ApplicationHandler for WinitRunner {\n"
+            "    fn new_events(&mut self) { self.async_work_turn.begin(); }\n"
+            "    fn about_to_wait(&mut self) {\n"
+            "        let wants_async_repoll = self.async_work_turn.repoll_pending();\n"
+            "        if wants_async_repoll && let Some(window) = self.window.as_ref() {\n"
+            "            self.request_sink_redraw(window.as_ref());\n"
+            "        }\n"
+            "        event_loop.set_control_flow(if wants_async_repoll {\n"
+            "            ControlFlow::Poll\n"
+            "        } else {\n"
+            "            ControlFlow::Wait\n"
+            "        });\n"
+            "    }\n"
+            "}\n"
+        ),
+        "crates/fret-launch/src/runner/web/effects.rs": (
+            "impl WinitRunner {\n"
+            "    fn drain_effects(&mut self, app: &mut Application) {\n"
+            "        self.async_work_turn.poll_once(app, || {\n"
+            "            if let Some(proxy) = repoll_proxy {\n"
+            "                proxy.wake_up();\n"
+            "            } else {}\n"
+            "        });\n"
+            "    }\n"
+            "}\n"
+        ),
     }
     for baseline in valid_policy()["direct_dispatcher_caller"]:
         sources.setdefault(baseline["path"], "")
@@ -473,6 +567,382 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
+
+    def test_runner_async_repoll_contract_requires_every_native_and_web_edge(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            mutations = (
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "let poll = app.poll_async_work();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "poll.needs_repoll();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "schedule_repoll();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
+                    "self.async_work_turn.begin();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    NATIVE_POLL_ONCE_EDGE,
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    "proxy.wake_up();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/event_loop.rs",
+                    "self.async_work_turn.repoll_pending();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/app_handler.rs",
+                    "self.async_work_turn.begin();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/app_handler.rs",
+                    "self.async_work_turn.repoll_pending();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/app_handler.rs",
+                    "self.request_sink_redraw(window.as_ref());",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/app_handler.rs",
+                    "ControlFlow::Poll",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/effects.rs",
+                    WEB_POLL_ONCE_EDGE,
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/effects.rs",
+                    "proxy.wake_up();",
+                ),
+            )
+            for relative, removed in mutations:
+                path = root / relative
+                baseline = path.read_text(encoding="utf-8")
+                self.assertIn(removed, baseline)
+                path.write_text(baseline.replace(removed, ""), encoding="utf-8")
+                with self.subTest(path=relative, removed=removed):
+                    self.assertIn("runner-async-repoll", rules(self.check(root)))
+                path.write_text(baseline, encoding="utf-8")
+
+    def test_runner_async_repoll_contract_rejects_duplicate_production_wakes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            for relative in (
+                "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                "crates/fret-launch/src/runner/web/effects.rs",
+            ):
+                path = root / relative
+                baseline = path.read_text(encoding="utf-8")
+                path.write_text(
+                    baseline.replace("proxy.wake_up();", "proxy.wake_up(); proxy.wake_up();"),
+                    encoding="utf-8",
+                )
+                with self.subTest(path=relative):
+                    self.assertIn("runner-async-repoll", rules(self.check(root)))
+                path.write_text(baseline, encoding="utf-8")
+
+    def test_runtime_async_poll_cannot_move_or_gain_a_second_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-launch/src/runner/web/extra.rs"
+            source.write_text(
+                "fn bypass(app: &mut Application) { app.poll_async_work(); }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runner-async-repoll", rules(self.check(root)))
+
+    def test_runner_async_calls_in_dead_helpers_do_not_satisfy_live_edges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            mutations = (
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "let poll = app.poll_async_work();",
+                    "fn dead(app: &mut Application) { app.poll_async_work(); }\n",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
+                    "self.async_work_turn.begin();",
+                    "fn dead(runner: &mut WinitRunner) { runner.async_work_turn.begin(); }\n",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    NATIVE_POLL_ONCE_EDGE,
+                    "fn dead(runner: &mut WinitRunner, app: &mut Application) {\n"
+                    "    runner.async_work_turn.poll_once(app, || {});\n"
+                    "}\n",
+                ),
+            )
+            for relative, removed, dead_helper in mutations:
+                path = root / relative
+                baseline = path.read_text(encoding="utf-8")
+                self.assertIn(removed, baseline)
+                path.write_text(
+                    baseline.replace(removed, "") + dead_helper,
+                    encoding="utf-8",
+                )
+                with self.subTest(path=relative):
+                    self.assertIn("runner-async-repoll", rules(self.check(root)))
+                path.write_text(baseline, encoding="utf-8")
+
+    def test_runtime_async_poll_ufcs_cannot_bypass_the_single_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-launch/src/runner/web/extra.rs"
+            source.write_text(
+                "fn bypass(app: &mut Application) { Application::poll_async_work(app); }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("runner-async-repoll", rules(self.check(root)))
+
+    def test_runtime_async_poll_function_items_cannot_bypass_the_single_owner(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-launch/src/runner/web/extra.rs"
+            for body in (
+                "let poll = Application::poll_async_work; poll(app);",
+                "(Application::poll_async_work)(app);",
+            ):
+                source.write_text(
+                    f"fn bypass(app: &mut Application) {{ {body} }}\n",
+                    encoding="utf-8",
+                )
+                with self.subTest(body=body):
+                    self.assertIn("runner-async-repoll", rules(self.check(root)))
+
+    def test_runner_async_repoll_contract_rejects_wrong_receivers(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            mutations = (
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "let poll = app.poll_async_work();",
+                    "let poll = unrelated.poll_async_work();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "poll.needs_repoll();",
+                    "unrelated.needs_repoll();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
+                    "self.async_work_turn.begin();",
+                    "self.unrelated.begin();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
+                    "self.async_work_turn.begin();",
+                    "let _deferred = || self.async_work_turn.begin();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    "self.async_work_turn.poll_once",
+                    "self.unrelated.poll_once",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    "proxy.wake_up();",
+                    "unrelated.wake_up();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    "proxy.wake_up();",
+                    "let wake = EventLoopProxy::wake_up; drop(wake);",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    "app, || {",
+                    "app, | | {",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/event_loop.rs",
+                    "let wants_poll = drag_poll || follow_poll || wants_async_repoll;",
+                    "let _deferred = || {\n"
+                    "            let wants_poll = drag_poll || follow_poll || wants_async_repoll;\n"
+                    "        };",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/event_loop.rs",
+                    "if wants_poll || flushed_raf_this_turn {\n"
+                    "            event_loop.set_control_flow(ControlFlow::Poll);\n"
+                    "        }",
+                    "let _deferred = || if wants_poll || flushed_raf_this_turn {\n"
+                    "            event_loop.set_control_flow(ControlFlow::Poll);\n"
+                    "        };",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/event_loop.rs",
+                    "if wants_poll || flushed_raf_this_turn {\n"
+                    "            event_loop.set_control_flow(ControlFlow::Poll);\n"
+                    "        }",
+                    "let _deferred = | | if wants_poll || flushed_raf_this_turn {\n"
+                    "            event_loop.set_control_flow(ControlFlow::Poll);\n"
+                    "        };",
+                ),
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "if self.repoll_pending { schedule_repoll(); }",
+                    "if !self.repoll_pending { schedule_repoll(); }",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/app_handler.rs",
+                    "self.async_work_turn.begin();",
+                    "let _deferred = || self.async_work_turn.begin();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/app_handler.rs",
+                    "if wants_async_repoll && let Some(window)",
+                    "if !wants_async_repoll && let Some(window)",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/effects.rs",
+                    "proxy.wake_up();",
+                    "unrelated.wake_up();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/effects.rs",
+                    "proxy.wake_up();",
+                    "let wake = EventLoopProxy::wake_up; drop(wake);",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/effects.rs",
+                    "app, || {",
+                    "app, | | {",
+                ),
+            )
+            for relative, before, after in mutations:
+                path = root / relative
+                baseline = path.read_text(encoding="utf-8")
+                self.assertIn(before, baseline)
+                path.write_text(baseline.replace(before, after), encoding="utf-8")
+                with self.subTest(path=relative, after=after):
+                    self.assertIn("runner-async-repoll", rules(self.check(root)))
+                path.write_text(baseline, encoding="utf-8")
+
+    def test_runner_async_repoll_contract_rejects_cfg_disabled_edges(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            mutations = (
+                (
+                    "crates/fret-launch/src/runner/common/async_work.rs",
+                    "let poll = app.poll_async_work();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
+                    "self.async_work_turn.begin();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+                    "proxy.wake_up();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/desktop/runner/event_loop.rs",
+                    "self.async_work_turn.repoll_pending();",
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/effects.rs",
+                    WEB_POLL_ONCE_EDGE,
+                ),
+                (
+                    "crates/fret-launch/src/runner/web/app_handler.rs",
+                    "self.request_sink_redraw(window.as_ref());",
+                ),
+            )
+            for relative, edge in mutations:
+                path = root / relative
+                baseline = path.read_text(encoding="utf-8")
+                self.assertIn(edge, baseline)
+                path.write_text(
+                    baseline.replace(edge, f"#[cfg(any())] {{ {edge} }}"),
+                    encoding="utf-8",
+                )
+                with self.subTest(path=relative, edge=edge):
+                    self.assertIn("runner-async-repoll", rules(self.check(root)))
+                path.write_text(baseline, encoding="utf-8")
+
+    def test_impl_method_body_matching_distinguishes_hrtb_from_trait_for(self) -> None:
+        inherent = parse_rust(
+            "impl<T> WinitRunner<T> where T: for<'a> Marker<'a> {"
+            "fn drain_effects(&mut self) {}"
+            "}"
+        )
+        trait_impl = parse_rust(
+            "impl<T> ApplicationHandler for WinitRunner<T> where T: for<'a> Marker<'a> {"
+            "fn new_events(&mut self) {}"
+            "}"
+        )
+        self.assertEqual(
+            1,
+            len(
+                impl_method_bodies(
+                    inherent,
+                    owner="WinitRunner",
+                    trait=None,
+                    method="drain_effects",
+                )
+            ),
+        )
+        self.assertEqual(
+            1,
+            len(
+                impl_method_bodies(
+                    trait_impl,
+                    owner="WinitRunner",
+                    trait="ApplicationHandler",
+                    method="new_events",
+                )
+            ),
+        )
+
+    def test_unrelated_repoll_diagnostics_and_runner_field_renames_are_allowed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            diagnostics = root / "crates/fret-launch/src/runner/web/diagnostics.rs"
+            diagnostics.write_text(
+                "fn record(poll: AsyncWorkPoll) { poll.needs_repoll(); }\n",
+                encoding="utf-8",
+            )
+            handler = root / "crates/fret-launch/src/runner/web/app_handler.rs"
+            handler.write_text(
+                handler.read_text(encoding="utf-8").replace(
+                    "async_work_turn", "runtime_turn"
+                ),
+                encoding="utf-8",
+            )
+            effects = root / "crates/fret-launch/src/runner/web/effects.rs"
+            effects.write_text(
+                effects.read_text(encoding="utf-8").replace(
+                    "async_work_turn", "runtime_turn"
+                ),
+                encoding="utf-8",
+            )
+            state = root / "crates/fret-launch/src/runner/web/mod.rs"
+            state.write_text(
+                state.read_text(encoding="utf-8").replace(
+                    "async_work_turn", "runtime_turn"
+                ),
+                encoding="utf-8",
+            )
+            self.assertNotIn("runner-async-repoll", rules(self.check(root)))
 
     def test_dispatcher_counting_does_not_depend_on_receiver_name(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

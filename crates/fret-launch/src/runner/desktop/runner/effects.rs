@@ -19,6 +19,17 @@ impl<D: super::WinitAppDriver> WinitRunner<D> {
         crate::runner::common::fixed_point::drain_bounded(|| {
             let now = Instant::now();
             let mut did_work = self.dispatcher.drain_turn(now);
+            let repoll_proxy = self.event_loop_proxy.as_ref();
+            let async_poll = self.async_work_turn.poll_once(&mut self.app, || {
+                if let Some(proxy) = repoll_proxy {
+                    proxy.wake_up();
+                } else {
+                    tracing::error!(
+                        "runtime async work yielded before the native event-loop proxy was bound"
+                    );
+                }
+            });
+            did_work |= async_poll.is_some_and(|poll| poll.made_progress());
             did_work |= self.drain_inboxes(None);
             did_work |= self.apply_pending_system_font_rescan_result(now);
             let effects = self.app.flush_effects();

@@ -610,8 +610,14 @@ origin, mailbox-accounting failure, and callback panic remain fail-closed.
 1,024 combined Entity Task completions and Entity source events across at most eight fixed-point
 iterations, reports counts and `Idle`/`Progress`/`Yielded`/`RestartRequired`, and requires one
 coalesced follow-up boundary only for `Yielded`. It does not use a tail wake to conceal additional
-work. The implementation gives each runnable lane bounded progress within the shared budget; target
-runners still need to consume this result.
+work. The implementation gives each runnable lane bounded progress within the shared budget. The
+current production native and web `fret-launch` runners consume the result once per event-loop turn
+opened by `new_events`, schedule one coalesced proxy wake for `Yielded`, and refuse to spend another
+runtime budget inside the same bounded effect loop. Native yielded intent remains pending until a
+later turn consumes it, and forces `ControlFlow::Poll` as a fallback for Winit's documented
+best-effort Windows wake. Web also retains yielded intent, queues a redraw, and selects
+`ControlFlow::Poll` because Winit Web can consume a local proxy wake inside the current event batch
+without opening another turn.
 Entity-owned `UpdateCx::subscribe` uses the same sealed Source descriptor/activation/receiver/receipt
 protocol as Window sources. The activation capability hides raw tickets, ingress, permits, and
 dispatcher construction; unregister is submitted before receiver exposure, and an unfinished
@@ -815,8 +821,9 @@ Full alignment still requires all of these to pass:
 - sealed code-free compile tests and negative tests for closures, trait objects, typed `Any`, user
   drop glue, patch-domain generic storage, and raw pointers;
 - owner/slot generation and ABA/stale-ID tests;
-- native/web target-runner fixed-point integration for the implemented send/local Entity Task and
-  Entity/Window Source lanes;
+- final U13/U19 native/web host composition and fixed-point join tests for the implemented
+  send/local Entity Task and Entity/Window Source lanes after the current `fret-launch` path is
+  replaced;
 - Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
   phases;
 - host-specific external registration fencing and target-runner join tests;

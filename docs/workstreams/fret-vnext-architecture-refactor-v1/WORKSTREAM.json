@@ -29,7 +29,7 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths including released-dependency rejection, cross-Window typed Subscription tear-out, final-owner production RenderOnce primitives, exact compact publication-local handler-site association, non-generic Send and Local Entity Tasks, type-level shared Entity/Window Source codecs, safe bounded byte-channel Source authoring, persistent bounded Source failure diagnostics, explicit bounded async polling, exact owner-driven Window source reaping, full-set shutdown preflight/panic continuation, and the U8 Fret/GPUI author-scorecard corpus, plus U9's code-free text policy, sealed indexed boundary products, frame-local element-child collection, no-lag element-state lifecycle, typed layout-query retention, independent action-route fallback-root retention, accepted-only retained-row products including raw roots and empty replay, and exact debt ledger. U8 remains open for native/web runner consumption of the async poll boundary, complete source/event families, browser execution, and expansion of the U8 scorecard into full author journeys; final event-family, publication-product, consumer, facade, and current-doc cutover remains assigned to the later owning units. U9 remains open for exhaustive retained-owner coverage, twelve debt removals, detached-period dependency freshness, the remaining scan-free indexes, interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
+    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths including released-dependency rejection, cross-Window typed Subscription tear-out, final-owner production RenderOnce primitives, exact compact publication-local handler-site association, non-generic Send and Local Entity Tasks, type-level shared Entity/Window Source codecs, safe bounded byte-channel Source authoring, persistent bounded Source failure diagnostics, explicit bounded async polling, current native/web fret-launch consumption with one budget per event-loop turn, one coalesced yielded wake, durable native lost-wake polling, and durable Web redraw plus next-turn polling, exact owner-driven Window source reaping, full-set shutdown preflight/panic continuation, and the U8 Fret/GPUI author-scorecard corpus, plus U9's code-free text policy, sealed indexed boundary products, frame-local element-child collection, no-lag element-state lifecycle, typed layout-query retention, independent action-route fallback-root retention, accepted-only retained-row products including raw roots and empty replay, and exact debt ledger. U8 remains open for complete source/event families, browser execution, and expansion of the U8 scorecard into full author journeys; final target-host composition, event-family, publication-product, consumer, facade, and current-doc cutover remains assigned to the later owning units. U9 remains open for exhaustive retained-owner coverage, twelve debt removals, detached-period dependency freshness, the remaining scan-free indexes, interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
       "python3 tools/test_vnext_author_scorecard.py",
@@ -42,6 +42,9 @@
       "cargo nextest run -p fret-runtime --lib -E 'test(/subscription::lifecycle_tests/)' --no-fail-fast",
       "python3 tools/test_check_vnext_async_lifecycle.py",
       "python3 tools/check_vnext_async_lifecycle.py",
+      "cargo nextest run -p fret-launch",
+      "cargo check -p fret-launch --all-targets",
+      "cargo check -p fret-launch --target wasm32-unknown-unknown",
       "cargo nextest run -p fret-ui-primitives --no-fail-fast",
       "python3 tools/test_vnext_facade_authoring.py",
       "cargo nextest run -p fret-runtime --test view_publication",
@@ -140,6 +143,14 @@
     {
       "name": "u8-async-lifecycle-policy",
       "command": "python3 tools/check_vnext_async_lifecycle.py"
+    },
+    {
+      "name": "u8-launch-runner-async-boundary",
+      "command": "cargo nextest run -p fret-launch"
+    },
+    {
+      "name": "u8-launch-runner-web-build",
+      "command": "cargo check -p fret-launch --target wasm32-unknown-unknown"
     },
     {
       "name": "u8-execution-surface-checker-tests",

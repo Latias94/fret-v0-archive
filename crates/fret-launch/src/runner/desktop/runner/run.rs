@@ -80,6 +80,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             driver,
             asset_reload: None,
             dispatcher,
+            async_work_turn: crate::runner::common::async_work::AsyncWorkTurn::default(),
             event_loop_proxy: None,
             proxy_events: Arc::new(Mutex::new(Vec::new())),
             is_suspended: false,

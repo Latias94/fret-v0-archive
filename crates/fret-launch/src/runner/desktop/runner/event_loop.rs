@@ -169,7 +169,10 @@ impl<D: WinitAppDriver> WinitRunner<D> {
 
         let drag_poll = self.dock_drag_pointer_id().is_some();
         let follow_poll = self.dock_tearoff_follow.is_some();
-        let wants_poll = drag_poll || follow_poll;
+        // Keep turning until a later event-loop iteration consumes a yielded runtime budget. This
+        // is the durable fallback for Winit's best-effort Windows proxy wake.
+        let wants_async_repoll = self.async_work_turn.repoll_pending();
+        let wants_poll = drag_poll || follow_poll || wants_async_repoll;
 
         let raf_deadline = if self.raf_windows.has_pending() {
             let deadline = *self

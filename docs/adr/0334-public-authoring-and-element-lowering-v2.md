@@ -87,10 +87,17 @@ kind or schema, never only a different Rust adapter type.
 bounded external bytes without implementing the unsafe adapter protocol. The runtime retains bounded
 source failure facts for live and retired sources without retaining payloads or canonical config.
 `Application::poll_async_work` now returns a bounded `AsyncWorkPoll` rather than hiding unbounded
-tail work behind a runtime wake. There is no safe late-install or execution-port getter, and raw
-tickets, ingress, permits, or Application registration/invocation methods are not a downstream
-authoring surface. Target-runner fixed-point integration, complete source families/event ingress,
-retention, old facade and consumer removal, and final author-journey evidence remain open.
+tail work behind a runtime wake. The current production native and web `fret-launch` runners consume
+that result once per event-loop turn opened by `new_events` and request one coalesced proxy wake only
+for `Yielded`; their bounded effect loops cannot spend a second runtime budget in the same turn. The
+native runner also retains yielded intent and selects `ControlFlow::Poll` until a later turn consumes
+it, so Winit's documented best-effort Windows wake cannot strand the remaining budget. Web retains
+the same intent, queues a redraw, and selects `ControlFlow::Poll` because a local proxy wake can be
+consumed inside the current Winit Web event batch without opening another turn. There is no safe
+late-install or execution-port getter, and raw tickets, ingress, permits, or Application
+registration/invocation methods are not a downstream authoring surface. Final target-host
+composition, complete source families/event ingress, retention, old facade and consumer removal,
+and final author-journey evidence remain open.
 Implementation evidence is tracked separately in
 `IMPLEMENTATION_ALIGNMENT.md`.
 
@@ -590,6 +597,11 @@ The contract is `Partially aligned`. Current evidence is:
   fallible Resource render, listener invocation, and compile-fail capability, overlap, multiple-root,
   move-only listener, transaction-serialization, no-late-execution-install, and no-raw-ticket/
   ingress/Application-registration contracts);
+- `crates/fret-launch/src/runner/common/async_work.rs`, the native/web runner effect loops and
+  `new_events` entry points, native/web control-flow fallbacks, and
+  `tools/vnext_async_lifecycle/` (one bounded runtime poll per event-loop turn, one coalesced
+  follow-up for `Yielded`, durable target repoll intent, Web redraw scheduling, and a source-contract
+  gate that rejects missing, conditional, misbound, deferred, duplicated, or aliased runner edges);
 - `ecosystem/fret/src/lib.rs` and `tools/test_vnext_facade_authoring.py` (positive re-export of the
   twelve control-plane nouns plus namespaced `AuthoringError`, composition helpers, and safe Source
   values through the `fret` package while the old consumer surface remains a migration-only lane);
@@ -607,9 +619,8 @@ Full alignment still requires:
 - completion of production source families beyond the narrow native-focus and web-document-
   visibility adapter tracers, and further safe families beyond the portable byte channel, without
   widening the ordinary authoring vocabulary;
-- final native/web runner fixed-point integration; the sendable and local Entity-owned Task lanes
-  and Entity-owned Subscription path expose a bounded poll result for a host to consume, but no
-  production target runner drives that result yet;
+- final U13/U19 native/web host composition and join tests after the current `fret-launch` runners
+  are replaced; the current production runners already consume the bounded poll result;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;

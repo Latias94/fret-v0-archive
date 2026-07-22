@@ -209,12 +209,53 @@ def _matching(tokens: Sequence[RustToken], opening: int) -> int:
     raise ValueError(f"unterminated Rust delimiter at token {opening}")
 
 
-def _contains_sequence(tokens: Sequence[RustToken], expected: Sequence[str]) -> bool:
+def token_sequence_count(tokens: Sequence[RustToken], expected: Sequence[str]) -> int:
+    """Count an exact Rust token sequence without matching comments or literals."""
     width = len(expected)
-    return any(
-        tuple(token.text for token in tokens[index : index + width]) == tuple(expected)
+    if width == 0:
+        return 0
+    needle = tuple(expected)
+    return sum(
+        tuple(token.text for token in tokens[index : index + width]) == needle
         for index in range(len(tokens) - width + 1)
     )
+
+
+def token_sequence_count_at_brace_depth(
+    tokens: Sequence[RustToken], expected: Sequence[str], *, depth: int
+) -> int:
+    """Count an exact token sequence whose first token is at one brace depth."""
+    width = len(expected)
+    if width == 0:
+        return 0
+    needle = tuple(expected)
+    depths = _brace_depths(tokens)
+    return sum(
+        depths[index] == depth
+        and tuple(token.text for token in tokens[index : index + width]) == needle
+        for index in range(len(tokens) - width + 1)
+    )
+
+
+def direct_statement_sequence_count_at_brace_depth(
+    tokens: Sequence[RustToken], expected: Sequence[str], *, depth: int
+) -> int:
+    """Count a sequence that starts directly at a statement boundary."""
+    width = len(expected)
+    if width == 0:
+        return 0
+    needle = tuple(expected)
+    depths = _brace_depths(tokens)
+    return sum(
+        depths[index] == depth
+        and (index == 0 or tokens[index - 1].text in {";", "{", "}"})
+        and tuple(token.text for token in tokens[index : index + width]) == needle
+        for index in range(len(tokens) - width + 1)
+    )
+
+
+def _contains_sequence(tokens: Sequence[RustToken], expected: Sequence[str]) -> bool:
+    return not expected or token_sequence_count(tokens, expected) > 0
 
 
 def contains_discarded_spawn(tokens: Sequence[RustToken]) -> bool:
@@ -273,6 +314,236 @@ def method_call_counts(
         ):
             counts[tokens[index + 1].text] += 1
     return counts
+
+
+def method_reference_count(tokens: Sequence[RustToken], method: str) -> int:
+    """Count receiver and path references, including non-invoked function items."""
+    return sum(
+        token.text == method and index > 0 and tokens[index - 1].text in {".", "::"}
+        for index, token in enumerate(tokens)
+    )
+
+
+def self_field_method_call_arguments(
+    tokens: Sequence[RustToken], method: str, *, depth: int | None = None
+) -> tuple[tuple[str, tuple[RustToken, ...]], ...]:
+    """Return receiver fields and argument tokens for direct self-field calls."""
+    depths = _brace_depths(tokens)
+    calls: list[tuple[str, tuple[RustToken, ...]]] = []
+    for index in range(len(tokens) - 5):
+        if not (
+            tokens[index].text == "self"
+            and tokens[index + 1].text == "."
+            and tokens[index + 2].kind == "ident"
+            and tokens[index + 3].text == "."
+            and tokens[index + 4].text == method
+            and tokens[index + 5].text == "("
+            and (depth is None or depths[index] == depth)
+            and not _has_conditional_outer_attribute(tokens, index)
+        ):
+            continue
+        closing = _matching(tokens, index + 5)
+        calls.append(
+            (tokens[index + 2].text, tuple(tokens[index + 6 : closing]))
+        )
+    return tuple(calls)
+
+
+def top_level_arguments(
+    tokens: Sequence[RustToken],
+) -> tuple[tuple[RustToken, ...], ...]:
+    """Split one delimiter-free argument list at top-level commas."""
+    arguments: list[tuple[RustToken, ...]] = []
+    start = 0
+    stack: list[str] = []
+    for index, token in enumerate(tokens):
+        if token.text in OPEN_TO_CLOSE:
+            stack.append(OPEN_TO_CLOSE[token.text])
+        elif token.text in CLOSE:
+            if not stack or stack.pop() != token.text:
+                raise ValueError(f"mismatched Rust delimiter {token.text!r}")
+        elif token.text == "," and not stack:
+            arguments.append(tuple(tokens[start:index]))
+            start = index + 1
+    if start < len(tokens):
+        arguments.append(tuple(tokens[start:]))
+    return tuple(arguments)
+
+
+def simple_let_method_bindings(
+    tokens: Sequence[RustToken], method: str, *, depth: int | None = None
+) -> tuple[tuple[str, str], ...]:
+    """Return `(binding, receiver)` for direct `let binding = receiver.method(...)`."""
+    depths = _brace_depths(tokens)
+    return tuple(
+        (tokens[index - 4].text, tokens[index - 2].text)
+        for index in range(5, len(tokens) - 1)
+        if tokens[index - 5].text == "let"
+        and tokens[index - 4].kind == "ident"
+        and tokens[index - 3].text == "="
+        and tokens[index - 2].kind == "ident"
+        and tokens[index - 1].text == "."
+        and tokens[index].text == method
+        and tokens[index + 1].text == "("
+        and (depth is None or depths[index - 5] == depth)
+        and not _has_conditional_outer_attribute(tokens, index - 5)
+    )
+
+
+def self_field_let_method_bindings(
+    tokens: Sequence[RustToken], method: str, *, depth: int | None = None
+) -> tuple[tuple[str, str], ...]:
+    """Return `(binding, field)` for `let binding = self.field.method(...)`."""
+    depths = _brace_depths(tokens)
+    return tuple(
+        (tokens[index - 6].text, tokens[index - 2].text)
+        for index in range(7, len(tokens) - 1)
+        if tokens[index - 7].text == "let"
+        and tokens[index - 6].kind == "ident"
+        and tokens[index - 5].text == "="
+        and tokens[index - 4].text == "self"
+        and tokens[index - 3].text == "."
+        and tokens[index - 2].kind == "ident"
+        and tokens[index - 1].text == "."
+        and tokens[index].text == method
+        and tokens[index + 1].text == "("
+        and (depth is None or depths[index - 7] == depth)
+        and not _has_conditional_outer_attribute(tokens, index - 7)
+    )
+
+
+def conditional_compilation_attribute_count(tokens: Sequence[RustToken]) -> int:
+    """Count source-level `cfg` and `cfg_attr` attributes."""
+    return token_sequence_count(tokens, ("#", "[", "cfg")) + token_sequence_count(
+        tokens, ("#", "[", "cfg_attr")
+    )
+
+
+def _has_conditional_outer_attribute(
+    tokens: Sequence[RustToken], item: int
+) -> bool:
+    cursor = item
+    while cursor > 0 and tokens[cursor - 1].text in {
+        "async",
+        "const",
+        "default",
+        "unsafe",
+    }:
+        cursor -= 1
+    if cursor > 0 and tokens[cursor - 1].text == ")":
+        opening = _matching_reverse(tokens, cursor - 1)
+        if opening > 0 and tokens[opening - 1].text == "pub":
+            cursor = opening - 1
+    elif cursor > 0 and tokens[cursor - 1].text == "pub":
+        cursor -= 1
+
+    while cursor > 1 and tokens[cursor - 1].text == "]":
+        opening = _matching_reverse(tokens, cursor - 1)
+        if opening == 0 or tokens[opening - 1].text != "#":
+            break
+        attribute = tokens[opening + 1 : cursor - 1]
+        if attribute and attribute[0].text in {"cfg", "cfg_attr"}:
+            return True
+        cursor = opening - 1
+    return False
+
+
+def struct_fields_with_type(
+    tokens: Sequence[RustToken], *, owner: str, type_name: str
+) -> tuple[str, ...]:
+    """Return named fields whose declared type mentions one exact type identifier."""
+    item = _find_named_item(tokens, ("struct", owner))
+    if item is None:
+        return ()
+    _, opening, closing = item
+    fields: list[str] = []
+    for declaration in top_level_arguments(tokens[opening + 1 : closing]):
+        if conditional_compilation_attribute_count(declaration):
+            continue
+        colon = next(
+            (index for index, token in enumerate(declaration) if token.text == ":"),
+            None,
+        )
+        if colon is None or type_name not in identifiers(declaration[colon + 1 :]):
+            continue
+        name = next(
+            (
+                token.text
+                for token in reversed(declaration[:colon])
+                if token.kind == "ident" and token.text not in {"crate", "pub", "self", "super"}
+            ),
+            None,
+        )
+        if name is not None:
+            fields.append(name)
+    return tuple(fields)
+
+
+def impl_method_bodies(
+    tokens: Sequence[RustToken],
+    *,
+    owner: str,
+    method: str,
+    trait: str | None = None,
+) -> tuple[tuple[RustToken, ...], ...]:
+    """Return exact method bodies from matching top-level inherent or trait impls."""
+    depths = _brace_depths(tokens)
+    bodies: list[tuple[RustToken, ...]] = []
+    index = 0
+    while index < len(tokens):
+        if depths[index] != 0 or tokens[index].text != "impl":
+            index += 1
+            continue
+        if _has_conditional_outer_attribute(tokens, index):
+            index += 1
+            continue
+
+        opening = index + 1
+        while opening < len(tokens) and tokens[opening].text != "{":
+            opening += 1
+        if opening == len(tokens):
+            break
+        closing = _matching(tokens, opening)
+        header = tokens[index:opening]
+        owner_matches = _impl_target_owner(header) == owner
+        trait_matches = _impl_trait_root(header) == trait
+        if not owner_matches or not trait_matches:
+            index = closing + 1
+            continue
+
+        cursor = opening + 1
+        while cursor < closing:
+            if depths[cursor] != depths[opening] + 1 or tokens[cursor].text != "fn":
+                cursor += 1
+                continue
+            if cursor + 1 >= closing or tokens[cursor + 1].text != method:
+                cursor += 1
+                continue
+            if _has_conditional_outer_attribute(tokens, cursor):
+                cursor += 1
+                continue
+
+            body_opening = cursor + 2
+            stack: list[str] = []
+            while body_opening < closing:
+                text = tokens[body_opening].text
+                if text in OPEN_TO_CLOSE:
+                    if text == "{" and not stack:
+                        break
+                    stack.append(OPEN_TO_CLOSE[text])
+                elif text in CLOSE and stack:
+                    stack.pop()
+                elif text == ";" and not stack:
+                    break
+                body_opening += 1
+            if body_opening < closing and tokens[body_opening].text == "{":
+                body_closing = _matching(tokens, body_opening)
+                bodies.append(tuple(tokens[body_opening + 1 : body_closing]))
+                cursor = body_closing + 1
+            else:
+                cursor = body_opening + 1
+        index = closing + 1
+    return tuple(bodies)
 
 
 def legacy_future_call_counts(tokens: Sequence[RustToken]) -> tuple[int, int]:

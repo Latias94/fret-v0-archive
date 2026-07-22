@@ -1,3 +1,4 @@
+pub(crate) mod async_work;
 mod config;
 mod context;
 mod engine_frame_update;

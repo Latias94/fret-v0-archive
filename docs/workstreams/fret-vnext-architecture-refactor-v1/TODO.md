@@ -116,16 +116,21 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   The U8 interface freeze now makes `Task` non-generic, fixes one canonical Source decoder per
   `SourceCodec` kind/schema pair, provides the safe `fret::sources::byte_channel` Entity Source family, retains
   bounded live/recent Source failure diagnostics, and returns a budgeted `AsyncWorkPoll` for host
-  scheduling. The pinned AST scorecard now covers the U8 stateless-child, stateful-child, and
-  owned-work corpus. U8 remains open for native/web runner fixed-point integration, broader safe
-  source/event families, and expansion from that U8 corpus to full author journeys.
+  scheduling. The current native/web `fret-launch` runners now consume one runtime budget per
+  event-loop turn and schedule exactly one proxy wake for `Yielded`; native retains pending repoll
+  intent and keeps the loop polling until a later turn consumes it, while Web retains the intent,
+  queues a redraw, and schedules another event-loop turn rather than relying on a same-batch wake.
+  The async lifecycle checker freezes the direct receiver-bound runner edges, their unconditional
+  wake callbacks, both target fallbacks, and the sole runner poll reference owner. The pinned AST
+  scorecard covers the U8
+  stateless-child, stateful-child, and owned-work corpus. U8 remains open for broader safe
+  source/event families and expansion from that U8 corpus to full author journeys.
 - Released placement/Entity Resource dependencies now stay dead, and a composed cross-Window
   `ViewCx::subscribe` tear-out retires only the source binding while the target keeps its fixed
   Window Resource scope and callback. The final `fret-ui-primitives` owner now provides production
   `AspectRatio` and `VisuallyHidden` components through `RenderOnce`, with typed children and no
-  legacy kit/context/conversion dependency. U8 remains open for runner integration, complete
-  native/web and first-hour scorecard journeys, and complete input/source families, which belong to
-  U9/U13/U19;
+  legacy kit/context/conversion dependency. U8 remains open for complete native/web and first-hour
+  scorecard journeys and complete input/source families, which belong to U9/U13/U19;
   complete code-free Window products belong to U9; final facade, consumer, example, and current-doc
   deletion belongs to U15/U16/U21/U22/U23. Those downstream migrations remain final U8 acceptance
   dependencies, but they are not additional U8 mechanism implementations. Structural epoch rebuild

@@ -74,6 +74,7 @@ pub struct WinitRunner<D: WinitAppDriver> {
 
     event_loop_proxy: Option<EventLoopProxy>,
     dispatcher: WebDispatcher,
+    async_work_turn: crate::runner::common::async_work::AsyncWorkTurn,
 
     app_window: AppWindowId,
     window: Option<Arc<dyn Window>>,
@@ -201,6 +202,7 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             exiting: false,
             event_loop_proxy: None,
             dispatcher,
+            async_work_turn: crate::runner::common::async_work::AsyncWorkTurn::default(),
             app_window: AppWindowId::default(),
             window: None,
             window_id: None,

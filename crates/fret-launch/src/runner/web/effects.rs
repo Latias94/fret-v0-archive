@@ -163,7 +163,19 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         gfx: &mut GfxState,
         state: &mut D::WindowState,
     ) -> bool {
-        let did_work = self.dispatcher.drain_turn() || self.drain_inboxes(Some(self.app_window));
+        let mut did_work = self.dispatcher.drain_turn();
+        let repoll_proxy = self.event_loop_proxy.as_ref();
+        let async_poll = self.async_work_turn.poll_once(&mut self.app, || {
+            if let Some(proxy) = repoll_proxy {
+                proxy.wake_up();
+            } else {
+                tracing::error!(
+                    "runtime async work yielded before the web event-loop proxy was bound"
+                );
+            }
+        });
+        did_work |= async_poll.is_some_and(|poll| poll.made_progress());
+        did_work |= self.drain_inboxes(Some(self.app_window));
         let effects = self.app.flush_effects();
         let effects = self.web_services.handle_effects(&mut self.app, effects);
         self.pending_events.extend(self.web_services.take_events());
