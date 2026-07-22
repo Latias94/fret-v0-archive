@@ -427,7 +427,7 @@ fn owner_reaper_preserves_later_closes_when_an_earlier_entity_drop_panics() {
         OwnerState::Closing
     );
     drop(second_frame);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(second_drops.get(), 1);
     assert!(matches!(
         app.owner_state(second_origin.owner()),
@@ -461,7 +461,7 @@ fn owner_reaper_runs_to_a_fixed_point_after_entity_drop_reentry() {
 
     drop(parent);
     let drops_before_another_runtime_turn = child_drops.get();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(
         drops_before_another_runtime_turn, 1,

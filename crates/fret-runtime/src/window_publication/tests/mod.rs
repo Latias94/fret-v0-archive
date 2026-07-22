@@ -23,8 +23,8 @@ use crate::resource::{
     Resource, ResourceError, ResourceId, ResourceScopes, ScopeError, ScopeId, ScopeKey,
 };
 use crate::subscription::source::{
-    SourceActivationError, SourceDecodeError, SourceDescriptor, SourceDriverKind, SourceKindId,
-    SourceReceiver, SourceSubmitErrorKind,
+    SourceActivationError, SourceDecodeError, SourceDescriptor, SourceDriverKind,
+    SourceFailurePhase, SourceFailureTarget, SourceKindId, SourceReceiver, SourceSubmitErrorKind,
 };
 use crate::subscription::{SubscriptionError, SubscriptionStatus};
 
@@ -443,13 +443,24 @@ fn test_window_subscription(
     callback_scale: u64,
     probe: &TestSubscriptionProbe,
 ) -> PendingWindowSubscription {
+    test_window_subscription_with_schema(attempt, key, 1, descriptor_byte, callback_scale, probe)
+}
+
+fn test_window_subscription_with_schema(
+    attempt: &super::ViewRenderAttempt,
+    key: &'static str,
+    schema: u32,
+    descriptor_byte: u8,
+    callback_scale: u64,
+    probe: &TestSubscriptionProbe,
+) -> PendingWindowSubscription {
     let activations = probe.activations.clone();
     let activation_order = probe.activation_order.clone();
     let receivers = probe.receivers.clone();
     let unregisters = probe.unregisters.clone();
     let descriptor = SourceDescriptor::new(
         TEST_SUBSCRIPTION_SOURCE,
-        1,
+        schema,
         SourceDriverKind::Send,
         Arc::<[u8]>::from([descriptor_byte]),
     );

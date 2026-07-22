@@ -126,6 +126,13 @@ NEGATIVE_CASES = (
         "E0603",
         "SubscriptionTicket",
     ),
+    (
+        "source_descriptor_construction",
+        "case-source-descriptor-construction",
+        "E0624",
+        "SourceDescriptor::new",
+    ),
+    ("task_generic", "case-task-generic", "E0107", "expected 0 generic arguments"),
     ("view_app_mut", "case-view-app-mut", "E0599", "app_mut"),
     ("view_as_mut", "case-view-as-mut", "E0599", "as_mut"),
     ("view_deref", "case-view-deref", "E0614", "ViewCx"),

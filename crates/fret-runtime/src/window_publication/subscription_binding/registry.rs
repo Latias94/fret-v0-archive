@@ -10,8 +10,8 @@ use crate::execution::{DispatcherHandle, FutureSpawnRejectReason, FutureSpawner}
 use crate::owner::{CodeOrigin, RuntimeId};
 use crate::subscription::source::{
     SourceActivationError, SourceActivationReceipt, SourceDecodeError, SourceDescriptor,
-    SourceDriverKind, SourceDriverPermit, SourceReceiver, WindowSourceInbox,
-    WindowSubscriptionActivation,
+    SourceDriverKind, SourceDriverPermit, SourceFailureDiagnostic, SourceFailurePhase,
+    SourceFailureTarget, SourceReceiver, WindowSourceInbox, WindowSubscriptionActivation,
 };
 use crate::subscription::{
     ManagedSubscriptionCapability, Subscription, SubscriptionId, SubscriptionIngress,
@@ -59,6 +59,7 @@ enum WindowSubscriptionSourceState {
 
 struct WindowSubscriptionSourceRecord {
     id: WindowSubscriptionSourceId,
+    window: crate::resource::ScopeId,
     identity: WindowSubscriptionIdentity,
     descriptor: SourceDescriptor,
     origin: CodeOrigin,
@@ -102,6 +103,7 @@ impl WindowSubscriptionRegistry {
 
     fn reserve(
         &mut self,
+        window: crate::resource::ScopeId,
         identity: WindowSubscriptionIdentity,
         descriptor: SourceDescriptor,
         origin: CodeOrigin,
@@ -113,6 +115,7 @@ impl WindowSubscriptionRegistry {
             let id = WindowSubscriptionSourceId::new(self.runtime, slot);
             WindowSubscriptionSourceRecord {
                 id,
+                window,
                 identity,
                 descriptor,
                 origin,
@@ -313,8 +316,37 @@ impl WindowSubscriptionRegistry {
         })
     }
 
-    fn reap_finished(&mut self, removed: impl IntoIterator<Item = SubscriptionId>) -> bool {
-        let mut accounting_failed = false;
+    fn record_failure(
+        &self,
+        source: WindowSubscriptionSourceId,
+        phase: SourceFailurePhase,
+        message: impl AsRef<str>,
+    ) {
+        let Some(record) = self.get(source) else {
+            return;
+        };
+        match &record.state {
+            WindowSubscriptionSourceState::Active { subscription, .. }
+            | WindowSubscriptionSourceState::Cancelling { subscription } => {
+                subscription.record_source_failure(phase, message);
+            }
+            WindowSubscriptionSourceState::Prepared { .. }
+            | WindowSubscriptionSourceState::Activating => {}
+        }
+    }
+
+    pub(crate) fn source_failure_diagnostics(&self) -> Vec<SourceFailureDiagnostic> {
+        self.sources
+            .values()
+            .filter_map(WindowSubscriptionSourceRecord::source_failure_diagnostic)
+            .collect()
+    }
+
+    fn reap_finished(
+        &mut self,
+        removed: impl IntoIterator<Item = SubscriptionId>,
+    ) -> WindowSubscriptionReapOutcome {
+        let mut outcome = WindowSubscriptionReapOutcome::default();
         for subscription in removed {
             let Some(source) = self.by_subscription.remove(&subscription) else {
                 continue;
@@ -334,6 +366,9 @@ impl WindowSubscriptionRegistry {
             });
             if owned_by_removed_subscription {
                 if let Some(record) = self.sources.remove(source.slot) {
+                    if let Some(diagnostic) = record.source_failure_diagnostic() {
+                        outcome.diagnostics.push(diagnostic);
+                    }
                     record.inbox.close();
                 }
             } else {
@@ -346,7 +381,18 @@ impl WindowSubscriptionRegistry {
                 });
                 if let Some(record) = mismatched_live_source {
                     record.inbox.close();
-                    accounting_failed = true;
+                    match &record.state {
+                        WindowSubscriptionSourceState::Active { subscription, .. }
+                        | WindowSubscriptionSourceState::Cancelling { subscription } => {
+                            subscription.record_source_failure(
+                                SourceFailurePhase::Accounting,
+                                "the Window source reverse index named another live Subscription",
+                            );
+                        }
+                        WindowSubscriptionSourceState::Prepared { .. }
+                        | WindowSubscriptionSourceState::Activating => {}
+                    }
+                    outcome.accounting_failed = true;
                 }
                 debug_assert!(
                     mismatched_live_source.is_none(),
@@ -354,7 +400,7 @@ impl WindowSubscriptionRegistry {
                 );
             }
         }
-        accounting_failed
+        outcome
     }
 
     fn identity(&self, source: WindowSubscriptionSourceId) -> Option<WindowSubscriptionIdentity> {
@@ -377,6 +423,34 @@ impl WindowSubscriptionRegistry {
             .flatten()
             .filter(|record| record.id == source)
     }
+}
+
+impl WindowSubscriptionSourceRecord {
+    fn source_failure_diagnostic(&self) -> Option<SourceFailureDiagnostic> {
+        let subscription = match &self.state {
+            WindowSubscriptionSourceState::Active { subscription, .. }
+            | WindowSubscriptionSourceState::Cancelling { subscription } => subscription,
+            WindowSubscriptionSourceState::Prepared { .. }
+            | WindowSubscriptionSourceState::Activating => return None,
+        };
+        Some(SourceFailureDiagnostic::new(
+            subscription.id(),
+            self.origin,
+            SourceFailureTarget::window(
+                self.window,
+                self.identity.placement,
+                self.identity.key.as_str(),
+            ),
+            &self.descriptor,
+            subscription.source_failure()?,
+        ))
+    }
+}
+
+#[derive(Default)]
+struct WindowSubscriptionReapOutcome {
+    accounting_failed: bool,
+    diagnostics: Vec<SourceFailureDiagnostic>,
 }
 
 struct PreparedSourceActivation {
@@ -478,6 +552,7 @@ impl RuntimeInner {
             } else {
                 declaration.activation.prepare(self)?;
                 let source = self.window_subscriptions.borrow_mut().reserve(
+                    window,
                     identity.clone(),
                     declaration.descriptor.clone(),
                     declaration.origin,
@@ -570,11 +645,16 @@ impl RuntimeInner {
         &self,
         removed: impl IntoIterator<Item = SubscriptionId>,
     ) {
-        let accounting_failed = self
+        let outcome = self
             .window_subscriptions
             .borrow_mut()
             .reap_finished(removed);
-        if accounting_failed {
+        for diagnostic in outcome.diagnostics {
+            self.source_failure_diagnostics
+                .borrow_mut()
+                .push(diagnostic);
+        }
+        if outcome.accounting_failed {
             self.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
         }
     }
@@ -781,7 +861,10 @@ impl crate::application::Application {
                     }
                 }
                 Ok(_) => {
-                    subscription.fail_for_runtime();
+                    subscription.fail_source_for_runtime(
+                        SourceFailurePhase::Activation,
+                        "the source returned an activation receipt for another Subscription",
+                    );
                     runtime.poison_owner(origin.owner());
                     runtime
                         .window_subscriptions
@@ -798,7 +881,9 @@ impl crate::application::Application {
                     );
                     return WindowSubscriptionActivationOutcome::RestartRequired;
                 }
-                Err(_) => {
+                Err(error) => {
+                    subscription
+                        .record_source_failure(SourceFailurePhase::Activation, error.message());
                     runtime
                         .window_subscriptions
                         .borrow_mut()
@@ -839,6 +924,11 @@ impl crate::application::Application {
             .active_window_subscription_parts(source)
             .ok_or(WindowPublicationError::StaleWindowSubscription { source_id: source })?;
         if inbox.take_accounting_failure() {
+            self.runtime().window_subscriptions.borrow().record_failure(
+                source,
+                SourceFailurePhase::Accounting,
+                "the Window source wake path lost its exact ready notification",
+            );
             self.runtime()
                 .window_subscriptions
                 .borrow_mut()
@@ -864,7 +954,12 @@ impl crate::application::Application {
                     )
                 },
             )??;
-            if decoded.is_err() {
+            if let Err(error) = decoded {
+                self.runtime().window_subscriptions.borrow().record_failure(
+                    source,
+                    SourceFailurePhase::Decode,
+                    error.message(),
+                );
                 self.runtime()
                     .window_subscriptions
                     .borrow_mut()

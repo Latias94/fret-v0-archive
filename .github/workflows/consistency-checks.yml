@@ -36,6 +36,9 @@ jobs:
       - name: Test legacy surface policy checker
         run: python3 tools/test_legacy_surface_policy.py
 
+      - name: Test execution surface checker
+        run: python3 tools/test_check_execution_surface.py
+
       - name: Test vNext topology checker
         run: python3 tools/test_check_vnext_topology.py
 
@@ -74,6 +77,21 @@ jobs:
 
       - name: Test vNext facade authoring contract
         run: python3 tools/test_vnext_facade_authoring.py
+
+      - name: Fetch vNext author scorecard tool dependencies
+        run: cargo fetch --locked --manifest-path tools/vnext/author_scorecard/Cargo.toml
+
+      - name: Fetch vNext author scorecard fixture dependencies
+        run: cargo fetch --locked --manifest-path tools/fixtures/vnext-author-scorecard/fret/Cargo.toml
+
+      - name: Fetch pinned GPUI scorecard reference
+        run: python3 tools/fetch_repo_refs.py --zed-only
+
+      - name: Test vNext author scorecard
+        run: python3 tools/test_vnext_author_scorecard.py
+
+      - name: Check vNext author scorecard
+        run: python3 tools/check_vnext_author_scorecard.py
 
       - name: Test vNext mechanism manifest contract
         run: python3 tools/test_vnext_mechanism_manifest_contract.py

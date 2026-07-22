@@ -13,6 +13,7 @@ use std::time::Duration;
 use crate::census::CodeCarrierKind;
 use crate::execution::{DispatchPriority, Dispatcher, Runnable, SendDriver};
 use crate::restart::RuntimeRestartReason;
+use crate::subscription::source::SourceFailurePhase;
 use crate::subscription::{
     SubscriptionError, SubscriptionStatus, SubscriptionTicket, SubscriptionUnregisterError,
 };
@@ -199,7 +200,7 @@ fn owner_close_waits_for_unregister_exit_and_the_active_callback() {
         assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
         assert_eq!(subscription.status(), SubscriptionStatus::DrainingCallbacks);
 
-        app.poll_async_work();
+        let _ = app.poll_async_work();
         assert_eq!(
             app.census()
                 .count(origin, CodeCarrierKind::ExternalRegistration),
@@ -211,7 +212,7 @@ fn owner_close_waits_for_unregister_exit_and_the_active_callback() {
 
     assert_eq!(unregistered.load(Ordering::SeqCst), 1);
     assert_eq!(subscription.status(), SubscriptionStatus::Quiescent);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.census()
             .count(origin, CodeCarrierKind::ExternalRegistration),
@@ -299,7 +300,7 @@ fn unregister_exit_is_published_before_the_wake_notifier_runs() {
     entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
 
     assert_eq!(subscription.status(), SubscriptionStatus::Quiescent);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.census()
             .count(origin, CodeCarrierKind::ExternalRegistration),
@@ -331,7 +332,7 @@ fn notifier_panic_cannot_revoke_acknowledged_unregister_exit() {
     ));
 
     assert_eq!(subscription.status(), SubscriptionStatus::Quiescent);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert!(app.restart_reason().is_none());
     assert_eq!(
         app.census()
@@ -365,7 +366,7 @@ fn cancel_waker_panic_fails_the_subscription_without_unwinding() {
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
     drop(driver);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert!(matches!(
         app.restart_reason(),
         Some(RuntimeRestartReason::SubscriptionDriverFailed {
@@ -394,7 +395,7 @@ fn ready_unregister_future_drop_panic_fails_closed() {
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
     assert!(
-        app.poll_async_work(),
+        app.poll_async_work().made_progress(),
         "the first transition to RestartPending is fixed-point progress"
     );
     assert!(matches!(
@@ -427,7 +428,7 @@ fn discarded_pending_unregister_future_drop_panic_fails_closed() {
     drop(driver);
 
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.census()
             .count(origin, CodeCarrierKind::ExternalRegistration),
@@ -456,7 +457,7 @@ fn unregister_future_poll_panic_notifies_the_runtime_and_fails_closed() {
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert!(matches!(
         app.restart_reason(),
         Some(RuntimeRestartReason::SubscriptionDriverFailed {
@@ -496,7 +497,7 @@ fn subscription_notifier_wake_and_drop_panics_are_isolated_after_exit() {
     assert_eq!(subscription.status(), SubscriptionStatus::Quiescent);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     drop(driver);
     drop(subscription);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -533,7 +534,7 @@ fn callback_panic_requests_a_sticky_restart_and_cannot_forge_zero() {
     ));
 
     drop(driver);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.census()
             .count(origin, CodeCarrierKind::ExternalRegistration),
@@ -567,7 +568,7 @@ fn unregister_factory_is_lazy_until_cancellation_closes_the_gate() {
     subscription.cancel();
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
     assert_eq!(factories.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     drop(entity);
 }
 
@@ -590,7 +591,7 @@ fn subscription_callback_runs_only_after_origin_validation() {
 
     subscription.cancel();
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert!(matches!(
         app.invoke_subscription(&ingress, |_app| panic!("stale callback entered")),
         Err(SubscriptionError::Stale { .. })
@@ -623,7 +624,7 @@ fn extension_subscription_requires_a_declared_single_use_capability() {
     let mut driver = ticket.into_test_driver(|| async { Ok(()) });
     subscription.cancel();
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 }
 
 #[test]
@@ -639,11 +640,11 @@ fn dropping_an_armed_ticket_fails_closed_and_preserves_the_blocker() {
     drop(ticket);
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
     assert!(
-        app.poll_async_work(),
+        app.poll_async_work().made_progress(),
         "the first transition to RestartPending is fixed-point progress"
     );
     drop(entity);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert!(matches!(
         app.restart_reason(),
@@ -675,7 +676,12 @@ fn unregister_error_fails_closed_instead_of_issuing_quiescence() {
     subscription.cancel();
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
-    app.poll_async_work();
+    let failure = subscription
+        .source_failure()
+        .expect("an unregister error remains observable on its handle");
+    assert_eq!(failure.phase(), SourceFailurePhase::Unregister);
+    assert_eq!(failure.message(), "watcher refused to stop");
+    let _ = app.poll_async_work();
 
     assert!(matches!(
         app.restart_reason(),
@@ -693,6 +699,30 @@ fn unregister_error_fails_closed_instead_of_issuing_quiescence() {
 }
 
 #[test]
+fn unregister_error_replaces_a_prior_decode_failure() {
+    let mut app = Application::new();
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let (subscription, ticket) = app
+        .register_subscription(origin, "decode then unregister failure")
+        .unwrap();
+    let mut driver = ticket.into_test_driver(|| async {
+        Err(SubscriptionUnregisterError::new("watcher refused to stop"))
+    });
+
+    subscription.record_source_failure(SourceFailurePhase::Decode, "malformed source payload");
+    subscription.cancel();
+    assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
+
+    let failure = subscription
+        .source_failure()
+        .expect("the terminal unregister failure remains observable on the handle");
+    assert_eq!(failure.phase(), SourceFailurePhase::Unregister);
+    assert_eq!(failure.message(), "watcher refused to stop");
+    drop(entity);
+}
+
+#[test]
 fn unregister_factory_panic_is_caught_at_the_stable_driver_boundary() {
     let mut app = Application::new();
     let entity = app.new_entity(()).unwrap();
@@ -706,7 +736,15 @@ fn unregister_factory_panic_is_caught_at_the_stable_driver_boundary() {
     subscription.cancel();
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
-    app.poll_async_work();
+    let failure = subscription
+        .source_failure()
+        .expect("an unregister panic remains observable on its handle");
+    assert_eq!(failure.phase(), SourceFailurePhase::Unregister);
+    assert_eq!(
+        failure.message(),
+        "the Subscription unregister factory panicked"
+    );
+    let _ = app.poll_async_work();
     assert!(matches!(
         app.restart_reason(),
         Some(RuntimeRestartReason::SubscriptionDriverFailed {

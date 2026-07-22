@@ -18,7 +18,7 @@ use fret_runtime::{Application, Dispatcher, ExecCapabilities};
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
 use fret_ui::window_subscription::{
-    SourceActivationError, SourceDescriptor, SourceDriverKind, SourceKindId, SourceReceiver,
+    SourceActivationError, SourceCodec, SourceDriverKind, SourceKindId, SourceReceiver,
     WindowSubscriptionActivation, WindowSubscriptionSource,
 };
 use fret_ui::{AuthoringError, IntoElement, View, ViewCx};
@@ -139,16 +139,26 @@ struct TestSource {
 
 // SAFETY: the source submits its unregister driver before retaining the receiver, emits one-byte
 // payloads accepted by `decode`, and has no external side effect before driver submission.
-unsafe impl WindowSubscriptionSource for TestSource {
+impl SourceCodec for TestSource {
     type Event = u8;
+    const KIND: SourceKindId = TEST_SOURCE_KIND;
+    const SCHEMA: u32 = 1;
 
-    fn descriptor(&self) -> SourceDescriptor {
-        SourceDescriptor::new(
-            TEST_SOURCE_KIND,
-            1,
-            SourceDriverKind::Send,
-            Arc::<[u8]>::from([]),
-        )
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        payload
+            .first()
+            .copied()
+            .ok_or_else(|| SourceDecodeError::new("expected a one-byte test event"))
+    }
+}
+
+unsafe impl WindowSubscriptionSource for TestSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
     }
 
     fn activate(
@@ -160,13 +170,6 @@ unsafe impl WindowSubscriptionSource for TestSource {
             .submit_unregister(|| async { Ok::<_, SubscriptionUnregisterError>(()) })?;
         self.probe.receivers.borrow_mut().push(activated.receiver());
         Ok(activated.finish())
-    }
-
-    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        payload
-            .first()
-            .copied()
-            .ok_or_else(|| SourceDecodeError::new("expected a one-byte test event"))
     }
 }
 
@@ -311,7 +314,7 @@ fn view_subscription_activates_only_after_commit_and_drains_through_current_memb
 
     assert!(windows.shutdown(&mut app).is_err());
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     windows.shutdown(&mut app).unwrap();
 }
 
@@ -420,11 +423,11 @@ fn cross_window_tear_out_retires_only_the_source_subscription_binding() {
         25
     );
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()), Poll::Pending]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert!(windows.shutdown(&mut app).is_err());
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     windows.shutdown(&mut app).unwrap();
     drop(view);
     assert!(weak.upgrade().is_none());

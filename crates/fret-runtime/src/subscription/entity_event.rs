@@ -3,7 +3,7 @@ use std::sync::Arc;
 use crate::application::Application;
 use crate::entity::{EntityError, EntityId, UpdateCx};
 
-use super::source::{EntitySourceInbox, Source};
+use super::source::{EntitySourceInbox, Source, SourceDecodeError, SourceDescriptor};
 
 type EntityEventDispatch = Box<
     dyn FnMut(&mut Application, EntityId, Arc<[u8]>) -> Result<(), EntitySubscriptionDispatchError>
@@ -11,7 +11,7 @@ type EntityEventDispatch = Box<
 >;
 
 pub(crate) enum EntitySubscriptionDispatchError {
-    Decode,
+    Decode(SourceDecodeError),
     Entity(EntityError),
 }
 
@@ -31,8 +31,7 @@ impl EntitySubscriptionRoute {
         Self {
             target,
             dispatch: Box::new(move |app, target, payload| {
-                let event =
-                    S::decode(payload).map_err(|_| EntitySubscriptionDispatchError::Decode)?;
+                let event = S::decode(payload).map_err(EntitySubscriptionDispatchError::Decode)?;
                 let scope = app.app_scope();
                 let callback = &mut callback;
                 app.update_entity_by_id(
@@ -61,6 +60,7 @@ impl EntitySubscriptionRoute {
 
 pub(crate) struct EntitySubscriptionState {
     pub(crate) target: EntityId,
+    pub(crate) descriptor: SourceDescriptor,
     pub(crate) inbox: Arc<EntitySourceInbox>,
     pub(crate) route: Option<EntitySubscriptionRoute>,
 }

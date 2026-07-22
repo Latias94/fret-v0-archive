@@ -12,6 +12,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from vnext_async_lifecycle.checker import CANONICAL_INTERNAL_DRIVER_MACROS
+from vnext_async_lifecycle.rust_contract import canonical_macro_declared, parse_rust
+
 
 def load_checker() -> ModuleType:
     path = Path(__file__).with_name("check_vnext_async_lifecycle.py")
@@ -1111,6 +1114,18 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_subscription_driver_macro_definition_matches_its_allowlist_binding(self) -> None:
+        source = (ROOT / "crates/fret-runtime/src/subscription_driver.rs").read_text(
+            encoding="utf-8"
+        )
+        name, definition_sha256, _ = CANONICAL_INTERNAL_DRIVER_MACROS[
+            "crates/fret-runtime/src/subscription_driver.rs"
+        ]
+
+        self.assertTrue(
+            canonical_macro_declared(parse_rust(source), name, definition_sha256)
+        )
 
     def test_cfg_test_execution_capability_impl_remains_allowed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

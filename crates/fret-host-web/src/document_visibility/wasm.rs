@@ -426,7 +426,7 @@ mod tests {
         );
 
         yield_to_browser().await;
-        app.poll_async_work();
+        let _ = app.poll_async_work();
         let wake_count_after_unregister = dispatcher.wake_count();
         dispatch_visibility(&document);
         assert_eq!(dispatcher.wake_count(), wake_count_after_unregister);

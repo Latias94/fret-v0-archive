@@ -74,6 +74,7 @@ If you want the two refs most frequently used by goldens + audits:
 - `python3 tools/fetch_repo_refs.py --primitives-only`
 - `python3 tools/fetch_repo_refs.py --with-ai-elements`
 - `python3 tools/fetch_repo_refs.py --ai-elements-only`
+- `python3 tools/fetch_repo_refs.py --zed-only` (the pinned GPUI scorecard reference)
 
 ## Optional checkouts (not always present)
 

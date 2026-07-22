@@ -219,7 +219,7 @@ fn queued_task_is_cancelled_without_invoking_user_code_and_acknowledges() {
     assert!(task.is_cancel_requested());
 
     runnable.run();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(ran.load(Ordering::SeqCst), 0);
     assert_eq!(task.status(), TaskStatus::Cancelled);
@@ -253,7 +253,7 @@ fn running_cooperative_task_drops_old_values_before_owner_close_finishes() {
     worker.join().unwrap();
     assert_eq!(dropped.load(Ordering::SeqCst), 1);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Cancelled);
     assert_eq!(app.census().owner_total(origin.owner()), 0);
@@ -277,12 +277,12 @@ fn entity_value_is_retained_until_running_task_acknowledges() {
     started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
 
     drop(entity);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(dropped.load(Ordering::SeqCst), 0);
 
     release_tx.send(()).unwrap();
     worker.join().unwrap();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(dropped.load(Ordering::SeqCst), 1);
     assert_eq!(app.census().owner_total(origin.owner()), 0);
 }
@@ -299,7 +299,7 @@ fn completed_output_is_dispatched_under_runtime_control() {
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
 
     let mut applied = None;
-    app.dispatch_task(&task, |app, output| {
+    app.dispatch_task::<u32>(&task, |app, output| {
         assert_eq!(
             app.census().count(origin, CodeCarrierKind::AsyncWork),
             1,
@@ -329,7 +329,7 @@ fn completed_non_clone_output_moves_into_application_state() {
         .run();
 
     let mut output = None;
-    app.dispatch_task(&task, |_app, value| output = Some(value.0))
+    app.dispatch_task::<NonCloneOutput>(&task, |_app, value| output = Some(value.0))
         .unwrap();
 
     assert_eq!(output.as_deref(), Some("moved"));
@@ -359,7 +359,7 @@ fn completion_first_then_cancel_reports_and_reaps_abandonment_consistently() {
 
     assert_eq!(task.status(), TaskStatus::Cancelled);
     assert!(task.is_cancel_requested());
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(output_drops.load(Ordering::SeqCst), 1);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
     drop(entity);
@@ -382,7 +382,7 @@ fn non_cooperative_task_times_out_without_waiting_or_forging_quiescence() {
     started_rx.recv_timeout(Duration::from_secs(1)).unwrap();
 
     drop(entity);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     let Some(RuntimeRestartReason::Quiescence(reason)) = app.restart_reason() else {
         panic!("a non-cooperative task must require restart");
@@ -402,7 +402,7 @@ fn non_cooperative_task_times_out_without_waiting_or_forging_quiescence() {
 
     release_tx.send(()).unwrap();
     worker.join().unwrap();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert!(app.restart_reason().is_some(), "restart is sticky");
     assert_eq!(
         app.owner_state(origin.owner()).unwrap(),
@@ -428,7 +428,7 @@ fn duration_max_disables_the_quiescence_deadline() {
     let runnable = ticket.into_test_runnable(|_| ());
 
     drop(entity);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert!(app.restart_reason().is_none());
     assert_eq!(app.next_quiescence_deadline(), None);
@@ -438,7 +438,7 @@ fn duration_max_disables_the_quiescence_deadline() {
     );
 
     drop(runnable);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(app.census().owner_total(origin.owner()), 0);
 }
 
@@ -457,7 +457,7 @@ fn terminal_ack_before_deadline_remains_valid_when_reaped_after_deadline() {
     runnable.run();
     assert_eq!(task.status(), TaskStatus::Cancelled);
     thread::sleep(Duration::from_millis(150));
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert!(app.restart_reason().is_none());
     assert_eq!(app.census().owner_total(origin.owner()), 0);
@@ -478,7 +478,7 @@ fn finite_quiescence_deadline_is_visible_to_the_host_scheduler() {
 
     assert!(app.next_quiescence_deadline().is_some());
     drop(runnable);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(app.next_quiescence_deadline(), None);
 }
 
@@ -507,7 +507,7 @@ fn task_from_an_extension_requires_an_activation_capability() {
         .unwrap();
     ticket.into_test_runnable(|_| 7).run();
     let mut output = None;
-    app.dispatch_task(&task, |_app, value| output = Some(value))
+    app.dispatch_task::<u32>(&task, |_app, value| output = Some(value))
         .unwrap();
     assert_eq!(output, Some(7));
 }
@@ -520,10 +520,10 @@ fn dispatching_a_cancelled_task_reports_a_typed_error() {
     let (task, ticket) = app.register_task::<u32>(origin, "cancelled task").unwrap();
     task.cancel();
     ticket.into_test_runnable(|_| 7).run();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert!(matches!(
-        app.dispatch_task(&task, |_app, output| {
+        app.dispatch_task::<u32>(&task, |_app, output| {
             let _ = output;
         }),
         Err(TaskError::Stale { .. } | TaskError::Cancelled { .. })
@@ -540,7 +540,7 @@ fn panic_payload_drop_failure_quarantines_the_task_carrier() {
     ticket
         .into_test_runnable(|_| -> u32 { panic_any(PanicWhileDropping) })
         .run();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Quarantined);
     assert!(matches!(
@@ -571,7 +571,7 @@ fn task_future_poll_panic_acknowledges_before_runtime_reap() {
     assert_eq!(task.status(), TaskStatus::Panicked);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert!(matches!(
         app.restart_reason(),
@@ -606,7 +606,7 @@ fn task_future_drop_panic_is_acknowledged_only_after_destructor_runs() {
     assert_eq!(dropped.load(Ordering::SeqCst), 1);
     assert_eq!(task.status(), TaskStatus::Panicked);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert!(matches!(
         app.restart_reason(),
@@ -636,7 +636,7 @@ fn quarantine_from_a_panicking_waker_is_sticky_through_future_drop() {
 
     assert_eq!(task.status(), TaskStatus::Quarantined);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert!(matches!(
         app.restart_reason(),
         Some(RuntimeRestartReason::TaskPanicked { task: id, .. }) if id == task.id()
@@ -665,7 +665,7 @@ fn task_waker_clone_and_payload_drop_panics_quarantine_without_unwinding() {
     ));
     assert_eq!(task.status(), TaskStatus::Quarantined);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert!(matches!(
         app.restart_reason(),
         Some(RuntimeRestartReason::TaskPanicked { task: id, .. }) if id == task.id()
@@ -696,7 +696,7 @@ fn task_candidate_waker_drop_panic_quarantines_without_false_zero() {
     ));
     assert_eq!(task.status(), TaskStatus::Quarantined);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
 }
 
@@ -727,7 +727,7 @@ fn task_previous_waker_drop_panic_quarantines_without_false_zero() {
     ));
     assert_eq!(task.status(), TaskStatus::Quarantined);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
 }
 
@@ -753,7 +753,7 @@ fn terminal_stored_waker_drop_panic_prevents_task_acknowledgement() {
     ));
     assert_eq!(task.status(), TaskStatus::Quarantined);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
 }
 
@@ -775,7 +775,7 @@ fn task_notifier_wake_and_drop_panics_are_isolated_after_terminal_publication() 
     assert!(catch_unwind(AssertUnwindSafe(runnable)).is_ok());
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert_eq!(task.status(), TaskStatus::Completed);
-    app.dispatch_task(&task, |_app, output| assert_eq!(output, 7))
+    app.dispatch_task::<u32>(&task, |_app, output| assert_eq!(output, 7))
         .unwrap();
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
     drop(entity);
@@ -810,7 +810,7 @@ fn completed_typed_output_is_destroyed_by_the_runtime_thread() {
     ));
 
     task.cancel();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(
         dropped_rx.recv_timeout(Duration::from_secs(1)).unwrap(),

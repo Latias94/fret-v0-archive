@@ -321,7 +321,7 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
     let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
     let second_pending =
-        test_window_subscription(&second_attempt, "workspace-events", 2, 10, &probe);
+        test_window_subscription_with_schema(&second_attempt, "workspace-events", 2, 1, 10, &probe);
     let second_swap = app
         .prepare_window_publication_with_subscriptions(
             &authority,
@@ -343,7 +343,7 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
     assert_eq!(probe.activations.get(), 2);
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()), Poll::Pending]);
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         1
@@ -531,7 +531,7 @@ fn removing_one_window_subscription_retires_only_that_source() {
     assert_eq!(probe.activations.get(), 2);
     assert_eq!(spawner.poll_drivers(), vec![Poll::Pending, Poll::Ready(())]);
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         1
@@ -601,7 +601,7 @@ fn final_entity_release_reaps_active_window_source_before_publication_replacemen
     assert_eq!(app.owner_state(sibling_owner).unwrap(), OwnerState::Open);
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()), Poll::Pending]);
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 1);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         1
@@ -640,7 +640,7 @@ fn final_entity_release_reaps_active_window_source_before_publication_replacemen
     );
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 2);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         0
@@ -723,7 +723,7 @@ fn synchronously_dropped_window_driver_retains_restart_blocker_without_receiver_
         Some(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed)
     ));
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         1
@@ -897,6 +897,24 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(activations.get(), 1);
+    let diagnostics = app.source_failure_diagnostics();
+    assert_eq!(diagnostics.live().len(), 1);
+    assert!(diagnostics.recent().is_empty());
+    let diagnostic = &diagnostics.live()[0];
+    assert_eq!(diagnostic.failure().phase(), SourceFailurePhase::Activation);
+    assert_eq!(diagnostic.failure().message(), "source unavailable");
+    assert_eq!(diagnostic.descriptor().kind(), TEST_SUBSCRIPTION_SOURCE);
+    assert_eq!(diagnostic.descriptor().canonical_config_len(), 1);
+    assert!(matches!(
+        diagnostic.target(),
+        SourceFailureTarget::Window {
+            window: target_window,
+            placement: target_placement,
+            key,
+        } if *target_window == window
+            && *target_placement == placement
+            && key.as_ref() == "failing-source"
+    ));
     assert_eq!(
         app.window_publication_head(window).unwrap(),
         Some(publication)
@@ -968,7 +986,7 @@ fn dropping_activated_window_source_before_finish_cancels_and_acknowledges_it() 
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
     assert_eq!(unregisters.load(Ordering::SeqCst), 1);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         0
@@ -1039,6 +1057,16 @@ fn decode_failure_retires_only_the_exact_window_source_and_next_publication_rebu
     assert_eq!(app.drain_window_subscriptions(window).unwrap(), 2);
     assert_eq!(entity.read(&app, |value| *value).unwrap(), 2);
     assert_eq!(app.restart_reason(), None);
+    let diagnostics = app.source_failure_diagnostics();
+    assert_eq!(diagnostics.live().len(), 1);
+    assert_eq!(
+        diagnostics.live()[0].failure().phase(),
+        SourceFailurePhase::Decode
+    );
+    assert_eq!(
+        diagnostics.live()[0].failure().message(),
+        "malformed test payload"
+    );
 
     let rejected = Arc::<[u8]>::from([3_u8]);
     let error = failed_receiver.submit(rejected.clone()).unwrap_err();
@@ -1048,8 +1076,15 @@ fn decode_failure_retires_only_the_exact_window_source_and_next_publication_rebu
     assert_eq!(app.drain_window_subscriptions(window).unwrap(), 1);
     assert_eq!(entity.read(&app, |value| *value).unwrap(), 5);
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()), Poll::Pending]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 1);
+    let diagnostics = app.source_failure_diagnostics();
+    assert!(diagnostics.live().is_empty());
+    assert_eq!(diagnostics.recent().len(), 1);
+    assert_eq!(
+        diagnostics.recent()[0].failure().phase(),
+        SourceFailurePhase::Decode
+    );
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         1
@@ -1273,7 +1308,7 @@ fn owner_reap_panic_after_activation_keeps_the_source_cancellation_reachable() {
     assert_eq!(error.kind(), SourceSubmitErrorKind::Closed);
     assert!(Arc::ptr_eq(&error.into_payload(), &payload));
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         app.runtime().window_subscriptions.borrow().source_count(),
         0

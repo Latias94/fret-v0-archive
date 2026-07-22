@@ -82,11 +82,13 @@ fn completion_racing_owner_close_drops_payload_without_dispatch() {
     drop(entity);
     release_tx.send(()).unwrap();
     worker.join().unwrap();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(dropped.load(Ordering::SeqCst), 1);
     assert!(matches!(
-        app.dispatch_task(&task, |_app, _payload| panic!("stale payload dispatched")),
+        app.dispatch_task::<DropProbe>(&task, |_app, _payload| {
+            panic!("stale payload dispatched")
+        }),
         Err(TaskError::Stale { .. } | TaskError::Cancelled { .. })
     ));
     assert_eq!(app.census().owner_total(origin.owner()), 0);
@@ -104,12 +106,14 @@ fn completion_from_another_application_fails_before_payload_dispatch() {
 
     let mut second = Application::new();
     assert!(matches!(
-        second.dispatch_task(&task, |_app, _payload| panic!("foreign payload dispatched")),
+        second.dispatch_task::<u32>(&task, |_app, _payload| {
+            panic!("foreign payload dispatched")
+        }),
         Err(TaskError::WrongApplication)
     ));
     let mut output = None;
     first
-        .dispatch_task(&task, |_app, payload| output = Some(payload))
+        .dispatch_task::<u32>(&task, |_app, payload| output = Some(payload))
         .unwrap();
     assert_eq!(output, Some(9));
 }
@@ -128,7 +132,7 @@ fn uncancellable_platform_completion_rejects_stale_origin_before_reused_token_di
     };
 
     drop(old_entity);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     let replacement = app.new_entity(()).unwrap();
     let replacement_origin = app.entity_origin(replacement.id()).unwrap();

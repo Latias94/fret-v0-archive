@@ -21,6 +21,7 @@ class Rule:
     pattern: re.Pattern[str]
     scope_prefixes: tuple[str, ...]
     allowlist: tuple[str, ...]
+    ignore_test_paths: bool = False
 
 
 def _repo_root() -> Path:
@@ -46,6 +47,11 @@ def _is_allowed_path(rel: str, allowlist: tuple[str, ...]) -> bool:
     return False
 
 
+def _is_test_path(rel: str) -> bool:
+    path = Path(rel)
+    return "tests" in path.parts or path.name == "tests.rs" or path.name.endswith("_tests.rs")
+
+
 def main(argv: list[str]) -> int:
     _ = argv
 
@@ -56,16 +62,11 @@ def main(argv: list[str]) -> int:
         Rule(
             name="no-raw-thread-spawn",
             pattern=re.compile(r"\b(std::thread::spawn|thread::spawn)\b"),
-            scope_prefixes=("crates/", "ecosystem/", "apps/"),
+            # This policy protects application and ecosystem authoring. Framework crates own
+            # their concurrency primitives and need thread-based test probes to verify them.
+            scope_prefixes=("ecosystem/", "apps/"),
             allowlist=(
-                # Runner-owned concurrency wiring.
-                "crates/fret-launch/src/runner/desktop/runner/dispatcher.rs",
-                "crates/fret-launch/src/runner/desktop/runner/hotpatch.rs",
-                "crates/fret-launch/src/runner/desktop/runner/platform_prefs.rs",
                 # Tooling surfaces are allowed to own local worker threads and polling loops.
-                "crates/fret-diag/",
-                "crates/fret-diag-ws/",
-                "crates/fretboard/",
                 "apps/fretboard/",
                 "apps/fret-diag-export/",
                 "apps/fret-devtools/",
@@ -77,21 +78,18 @@ def main(argv: list[str]) -> int:
                 # Test-only inline fixture.
                 "ecosystem/fret-ui-assets/src/image_source.rs",
             ),
+            ignore_test_paths=True,
         ),
         Rule(
             name="no-raw-thread-sleep",
             pattern=re.compile(r"\b(std::thread::sleep|thread::sleep)\b"),
-            scope_prefixes=("crates/", "ecosystem/", "apps/"),
+            scope_prefixes=("ecosystem/", "apps/"),
             allowlist=(
                 # Tooling is allowed to poll/wait.
                 "apps/fretboard/",
-                "crates/fretboard/",
-                "crates/fret-diag/",
-                "crates/fret-diag-ws/",
                 "apps/fret-diag-export/",
                 "apps/fret-devtools/",
                 "apps/fret-devtools-mcp/",
-                "crates/fret-launch/src/runner/desktop/runner/hotpatch.rs",
                 # Explicit compare / control harnesses intentionally use wall-clock sampling.
                 "apps/fret-demo/src/bin/wgpu_hello_world_control.rs",
                 "apps/fret-examples/src/hello_world_compare_demo.rs",
@@ -102,6 +100,7 @@ def main(argv: list[str]) -> int:
                 "ecosystem/fret-ui-assets/src/image_source.rs",
                 "apps/fret-examples/src/todo_demo.rs",
             ),
+            ignore_test_paths=True,
         ),
         Rule(
             name="no-bespoke-channels",
@@ -111,12 +110,14 @@ def main(argv: list[str]) -> int:
                 # Devtools keeps its worker wiring local to the tooling process.
                 "apps/fret-devtools/",
             ),
+            ignore_test_paths=True,
         ),
         Rule(
             name="no-bespoke-futures-channels",
             pattern=re.compile(r"\b(futures::channel::(mpsc|oneshot)|futures_channel)\b"),
             scope_prefixes=("ecosystem/", "apps/"),
             allowlist=(),
+            ignore_test_paths=True,
         ),
         Rule(
             name="no-retained-node-parent-query",
@@ -139,6 +140,7 @@ def main(argv: list[str]) -> int:
                 "apps/fret-examples/src/async_playground_demo.rs",
                 "apps/fret-examples/src/query_async_tokio_demo.rs",
             ),
+            ignore_test_paths=True,
         ),
     ]
 
@@ -165,6 +167,8 @@ def main(argv: list[str]) -> int:
                 if not any(rel.startswith(prefix) for prefix in rule.scope_prefixes):
                     continue
                 if _is_allowed_path(rel, rule.allowlist):
+                    continue
+                if rule.ignore_test_paths and _is_test_path(rel):
                     continue
 
                 for idx, line in enumerate(text, start=1):

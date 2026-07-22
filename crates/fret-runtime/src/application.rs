@@ -18,7 +18,10 @@ use crate::entity::{
     Entity, EntityError, EntityId, EntityRenderPin, EntityStore, EntityUpdateAdmission,
     RejectedEntity, RemovedEntity,
 };
-use crate::execution::{ApplicationExecutionPorts, DispatcherHandle, FutureSpawnerHandle};
+use crate::execution::{
+    ASYNC_WORK_CALLBACK_BUDGET, ASYNC_WORK_ITERATION_LIMIT, ApplicationExecutionPorts,
+    AsyncWorkCounts, AsyncWorkPoll, AsyncWorkState, DispatcherHandle, FutureSpawnerHandle,
+};
 use crate::extension::{ExtensionLedger, ExtensionRestartReason};
 use crate::handler::{
     HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
@@ -35,6 +38,9 @@ use crate::resource::{
     ResourceError, ResourceObservationState, ResourceStore, ScopeArena, ScopeClosePlan, ScopeId,
 };
 use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
+use crate::subscription::source::{
+    SourceFailureDiagnosticsSnapshot, SourceFailureDiagnosticsStore,
+};
 use crate::subscription::{
     EntitySourceEventQueue, ManagedSubscriptionCapability, Subscription, SubscriptionError,
     SubscriptionIngress, SubscriptionReachability, SubscriptionRegistry, SubscriptionTicket,
@@ -68,6 +74,28 @@ struct RemovedOwnerEntries {
 struct PendingOwnerClose {
     owner: OwnerId,
     entities: Vec<RemovedEntity>,
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct AsyncDispatchProgress {
+    pub(super) callbacks: usize,
+    pub(super) did_work: bool,
+}
+
+impl AsyncDispatchProgress {
+    pub(super) const fn maintenance() -> Self {
+        Self {
+            callbacks: 0,
+            did_work: true,
+        }
+    }
+
+    pub(super) const fn callbacks(callbacks: usize) -> Self {
+        Self {
+            callbacks,
+            did_work: callbacks > 0,
+        }
+    }
 }
 
 pub(crate) struct PendingUiWindowShutdownTarget {
@@ -194,6 +222,7 @@ pub(crate) struct RuntimeInner {
     task_completions: TaskCompletionQueue,
     subscriptions: RefCell<SubscriptionRegistry>,
     entity_source_events: EntitySourceEventQueue,
+    pub(crate) source_failure_diagnostics: RefCell<SourceFailureDiagnosticsStore>,
     task_groups: RefCell<TaskGroups>,
     execution_ports: Option<ApplicationExecutionPorts>,
     quiescence_timeout: Cell<Duration>,
@@ -289,6 +318,7 @@ impl Application {
                 task_completions: TaskCompletionQueue::new(),
                 subscriptions: RefCell::new(SubscriptionRegistry::new(runtime)),
                 entity_source_events: EntitySourceEventQueue::new(),
+                source_failure_diagnostics: RefCell::new(SourceFailureDiagnosticsStore::new()),
                 task_groups: RefCell::new(TaskGroups::default()),
                 execution_ports,
                 quiescence_timeout: Cell::new(DEFAULT_QUIESCENCE_TIMEOUT),
@@ -305,6 +335,26 @@ impl Application {
 
     pub fn owner(&self) -> OwnerId {
         self.inner.root_owner
+    }
+
+    /// Returns live and recently retired Subscription source failures without entering user code.
+    #[doc(hidden)]
+    pub fn source_failure_diagnostics(&self) -> SourceFailureDiagnosticsSnapshot {
+        let mut live = self
+            .inner
+            .subscriptions
+            .borrow()
+            .source_failure_diagnostics();
+        live.extend(
+            self.inner
+                .window_subscriptions
+                .borrow()
+                .source_failure_diagnostics(),
+        );
+        self.inner
+            .source_failure_diagnostics
+            .borrow()
+            .snapshot(live)
     }
 
     pub fn code_epoch(&self) -> CodeEpoch {
@@ -1080,7 +1130,7 @@ impl Application {
         &mut self,
         origin: CodeOrigin,
         label: &'static str,
-    ) -> Result<(Task<T>, TaskTicket<T>), TaskError> {
+    ) -> Result<(Task, TaskTicket<T>), TaskError> {
         if let Err(error) = self.reject_extension_origin(origin) {
             return Err(match error {
                 OwnerError::ExtensionCapabilityRequired { .. } => {
@@ -1096,7 +1146,7 @@ impl Application {
         &mut self,
         origin: CodeOrigin,
         label: &'static str,
-    ) -> Result<(Task<T>, TaskTicket<T>), TaskError> {
+    ) -> Result<(Task, TaskTicket<T>), TaskError> {
         self.require_user_dispatch_open()?;
         self.validate_origin(origin)?;
         let carrier = self
@@ -1123,11 +1173,11 @@ impl Application {
     #[doc(hidden)]
     pub fn dispatch_task<T: Send + 'static>(
         &mut self,
-        task: &Task<T>,
+        task: &Task,
         dispatch: impl FnOnce(&mut Application, T),
     ) -> Result<(), TaskError> {
         self.require_user_dispatch_open()?;
-        let origin = self.inner.tasks.borrow().validate(task)?;
+        let origin = self.inner.tasks.borrow().validate::<T>(task)?;
         self.validate_origin(origin)?;
         let active = self.inner.register_static_code(
             origin,
@@ -1311,18 +1361,58 @@ impl Application {
         }
     }
 
-    /// Reap acknowledged async carriers and advance pending owner closures without blocking.
+    /// Advance bounded Entity-owned async work and teardown to a fixed point.
     ///
-    /// Returns `true` when this boundary consumed a Task completion or accounting failure, reaped
-    /// an acknowledged Task/Subscription, or advanced a pending owner close. Runners use the
-    /// signal to continue their bounded fixed point so work produced by callbacks and teardown is
-    /// observed in the same event-loop turn.
-    pub fn poll_async_work(&mut self) -> bool {
-        let mut did_work = self.dispatch_entity_task_completions();
-        did_work |= self.dispatch_entity_subscription_events();
-        did_work |= self.inner.reap_acknowledged_async_work();
-        did_work |= self.inner.reap_pending_owner_closures_after_async_reap();
-        did_work
+    /// A caller that receives [`AsyncWorkPoll::needs_repoll`] must schedule one coalesced follow-up
+    /// driver boundary. Producers wake only on empty-to-ready transitions; this method never uses a
+    /// tail wake to hide unbounded work from the host.
+    pub fn poll_async_work(&mut self) -> AsyncWorkPoll {
+        const PER_LANE_ITERATION_QUOTA: usize =
+            ASYNC_WORK_CALLBACK_BUDGET / ASYNC_WORK_ITERATION_LIMIT;
+
+        let mut counts = AsyncWorkCounts::default();
+        let mut remaining = ASYNC_WORK_CALLBACK_BUDGET;
+        let mut iterations = 0;
+        let mut did_work = false;
+
+        while iterations < ASYNC_WORK_ITERATION_LIMIT {
+            let task_limit = remaining.min(PER_LANE_ITERATION_QUOTA);
+            let tasks = self.dispatch_entity_task_completions(task_limit);
+            remaining = remaining.saturating_sub(tasks.callbacks);
+            counts.record_task_completions(tasks.callbacks);
+
+            let source_limit = remaining.min(PER_LANE_ITERATION_QUOTA);
+            let sources = self.dispatch_entity_subscription_events(source_limit);
+            remaining = remaining.saturating_sub(sources.callbacks);
+            counts.record_source_events(sources.callbacks);
+
+            let reaped = self.inner.reap_acknowledged_async_work();
+            let owners_reaped = self.inner.reap_pending_owner_closures_after_async_reap();
+            counts.record_maintenance_pass();
+            iterations += 1;
+
+            let iteration_progress = tasks.did_work || sources.did_work || reaped || owners_reaped;
+            did_work |= iteration_progress;
+            if remaining == 0 || !iteration_progress {
+                break;
+            }
+        }
+
+        let runnable = self.user_dispatch_open() && self.inner.has_runnable_async_work();
+        let restart_required = self.restart_reason().is_some();
+        let yielded = !restart_required
+            && runnable
+            && (remaining == 0 || iterations == ASYNC_WORK_ITERATION_LIMIT);
+        let state = if restart_required {
+            AsyncWorkState::RestartRequired
+        } else if yielded {
+            AsyncWorkState::Yielded
+        } else if did_work {
+            AsyncWorkState::Progress
+        } else {
+            AsyncWorkState::Idle
+        };
+        AsyncWorkPoll::new(state, counts, iterations)
     }
 
     pub fn enqueue_command(
@@ -1486,6 +1576,12 @@ impl RuntimeInner {
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| dispatcher.wake(None))) {
             let _ = dispose_panic_payload(panic);
         }
+    }
+
+    fn has_runnable_async_work(&self) -> bool {
+        self.task_completions.has_runnable_work()
+            || self.task_completions.has_incoming_work()
+            || self.entity_source_events.has_runnable_work()
     }
 
     pub(crate) fn request_restart(&self, reason: impl Into<RuntimeRestartReason>) {
@@ -1786,6 +1882,11 @@ impl RuntimeInner {
         self.extensions
             .borrow_mut()
             .release_subscription_capability(record.id);
+        if let Some(diagnostic) = record.source_failure_diagnostic() {
+            self.source_failure_diagnostics
+                .borrow_mut()
+                .push(diagnostic);
+        }
         let origin = record.origin;
         let carrier = record.carrier;
         let panic = self.drop_carrier_value(origin, carrier, record);
@@ -2956,13 +3057,13 @@ mod entity_task_completion_tests {
 
     #[derive(Default)]
     struct BusyCompletionState {
-        task: Option<Task<u32>>,
+        task: Option<Task>,
         completions: usize,
     }
 
     #[derive(Default)]
     struct BusyBatchCompletionState {
-        tasks: Vec<Task<u32>>,
+        tasks: Vec<Task>,
         completions: usize,
     }
 
@@ -2996,7 +3097,7 @@ mod entity_task_completion_tests {
             .take_entity::<BusyCompletionState>(entity.id(), "busy completion test lease")
             .unwrap();
 
-        app.poll_async_work();
+        let _ = app.poll_async_work();
 
         assert_eq!(value.completions, 0);
         assert_eq!(
@@ -3019,7 +3120,7 @@ mod entity_task_completion_tests {
             .unwrap();
         assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 2);
         drop(active);
-        app.poll_async_work();
+        let _ = app.poll_async_work();
 
         assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
         assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
@@ -3059,7 +3160,7 @@ mod entity_task_completion_tests {
             .take_entity::<BusyCompletionState>(busy.id(), "busy batch completion test lease")
             .unwrap();
 
-        app.poll_async_work();
+        let _ = app.poll_async_work();
 
         assert_eq!(busy_value.completions, 0);
         assert_eq!(
@@ -3074,7 +3175,7 @@ mod entity_task_completion_tests {
             .restore_entity(busy.id(), busy_origin, busy_value, false)
             .unwrap();
         drop(active);
-        app.poll_async_work();
+        let _ = app.poll_async_work();
 
         assert_eq!(busy.read(&app, |state| state.completions).unwrap(), 1);
         assert_eq!(app.restart_reason(), None);
@@ -3124,7 +3225,7 @@ mod entity_task_completion_tests {
             .unwrap();
         let wakes_before_poll = dispatcher.wakes.load(Ordering::SeqCst);
 
-        app.poll_async_work();
+        let _ = app.poll_async_work();
 
         assert_eq!(ready.read(&app, |state| state.completions).unwrap(), 0);
         assert!(
@@ -3132,7 +3233,7 @@ mod entity_task_completion_tests {
             "the unexamined incoming completion must request another runtime boundary"
         );
 
-        app.poll_async_work();
+        let _ = app.poll_async_work();
 
         assert_eq!(ready.read(&app, |state| state.completions).unwrap(), 1);
         runtime
@@ -3170,13 +3271,13 @@ mod entity_task_completion_tests {
             .unwrap();
         let close = app.begin_extension_close_guard(Vec::new()).unwrap();
         spawner.complete_next();
-        app.poll_async_work();
+        let _ = app.poll_async_work();
         assert_eq!(completions.load(Ordering::SeqCst), 0);
 
         let wakes_before_reopen = dispatcher.wakes.load(Ordering::SeqCst);
         close.finish();
         assert!(dispatcher.wakes.load(Ordering::SeqCst) > wakes_before_reopen);
-        app.poll_async_work();
+        let _ = app.poll_async_work();
 
         assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
         assert_eq!(app.restart_reason(), None);

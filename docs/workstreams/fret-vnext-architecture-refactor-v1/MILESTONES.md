@@ -148,6 +148,21 @@ diagnostics require one pre-freeze interface pass; and the executable R29 scorec
 child comparison are still absent. Complete event families, retained products, facade/consumer
 cutover, and old-surface deletion remain owned by their later units.
 
+U8 authoring-interface and async-boundary checkpoint (2026-07-22): this supersedes the preceding
+current-status gaps without rewriting its historical mechanism evidence. `Task` is now the
+non-generic lifecycle handle, so ordinary state can retain heterogeneous work in `Vec<Task>`.
+`SourceCodec` makes a kind/schema pair name one canonical decoder, `fret::sources::byte_channel`
+provides the first portable safe Entity Source, and live/retired Source failures retain bounded code-free diagnostics
+without raw configuration or payloads. `Application::poll_async_work` reports a shared 1,024-callback
+and eight-iteration bound to the host instead of issuing a hidden tail wake. A pinned AST scorecard
+now compiles a `fret`-only corpus and compares stateless child, stateful child, and owned work with
+adapted GPUI references; the corpus, raw evidence manifest, and zero-allowance policy are all
+frozen in the checker. Multi-Window shutdown now preflights the full stable target set before any
+scope enters Closing and continues structural cleanup after a destructor panic. U8 remains partial:
+no production native/web runner consumes `AsyncWorkPoll`, complete source/event families and browser
+execution remain later work, and the scorecard still needs native/web, first-hour, workspace,
+data-table, and editor-binding journeys.
+
 The underlying owner lifecycle remains valid internal mechanism evidence. Independently, a released
 placement plus final Entity release cannot revive direct, nested, or optional Resource dependencies,
 and a composed cross-Window `ViewCx::subscribe` tear-out routes through each Window's fixed Resource

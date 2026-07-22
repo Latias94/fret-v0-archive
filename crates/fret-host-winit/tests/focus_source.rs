@@ -17,7 +17,20 @@ use fret_ui::{IntoElement, View, ViewCx};
 use winit::event::WindowEvent;
 
 #[derive(Default)]
-struct NoopDispatcher;
+struct NoopDispatcher {
+    wakes: Mutex<Vec<Option<AppWindowId>>>,
+}
+
+impl NoopDispatcher {
+    fn take_wakes(&self) -> Vec<Option<AppWindowId>> {
+        std::mem::take(
+            &mut *self
+                .wakes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+    }
+}
 
 // SAFETY: this test dispatcher executes or drops every submitted closure synchronously and retains
 // no patch-domain code.
@@ -34,7 +47,12 @@ unsafe impl Dispatcher for NoopDispatcher {
         task();
     }
 
-    fn wake(&self, _window: Option<AppWindowId>) {}
+    fn wake(&self, window: Option<AppWindowId>) {
+        self.wakes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(window);
+    }
 
     fn exec_capabilities(&self) -> ExecCapabilities {
         ExecCapabilities::default()
@@ -178,18 +196,19 @@ fn publish(
 
 #[test]
 fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
-    let dispatcher = Arc::new(NoopDispatcher);
+    let dispatcher = Arc::new(NoopDispatcher::default());
     let hub = FocusSourceHub::new();
     let generation = FocusSourceGeneration::INITIAL;
     let spawner = RetainedSpawner::default();
     let app = fret_runtime::execution::integration::new_application_with_execution_ports(
-        dispatcher,
+        dispatcher.clone(),
         Arc::new(spawner.clone()),
     );
     let (mut app, window, _scope, view) = setup(app, hub.source(generation));
     let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
 
     publish(&mut windows, &mut app, window, view.clone()).unwrap();
+    assert!(dispatcher.take_wakes().is_empty());
 
     let dispatched = hub
         .handle_window_event(window, &WindowEvent::Focused(true))
@@ -197,14 +216,17 @@ fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
     assert_eq!(dispatched.matched(), 1);
     assert_eq!(dispatched.submitted(), 1);
     assert_eq!(dispatched.fenced(), 0);
+    assert_eq!(dispatcher.take_wakes(), [Some(window)]);
     assert_eq!(windows.drain_subscriptions(&mut app, window).unwrap(), 1);
     assert_eq!(view.read(&app, |view| view.events.clone()).unwrap(), [true]);
+    assert!(!app.poll_async_work().needs_repoll());
 
     let focus_lost = hub
         .handle_window_event(window, &WindowEvent::Focused(false))
         .expect("Focused must deliver focus loss while the source is active");
     assert_eq!(focus_lost.matched(), 1);
     assert_eq!(focus_lost.submitted(), 1);
+    assert_eq!(dispatcher.take_wakes(), [Some(window)]);
     assert_eq!(windows.drain_subscriptions(&mut app, window).unwrap(), 1);
     assert_eq!(
         view.read(&app, |view| view.events.clone()).unwrap(),
@@ -224,7 +246,7 @@ fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
     );
 
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     windows.shutdown(&mut app).unwrap();
 
     let after_unregister = hub
@@ -235,7 +257,7 @@ fn real_focus_event_registers_dispatches_unregisters_and_fences_late_ingress() {
 
 #[test]
 fn driver_drop_during_activation_cannot_publish_or_resurrect_registration() {
-    let dispatcher = Arc::new(NoopDispatcher);
+    let dispatcher = Arc::new(NoopDispatcher::default());
     let hub = FocusSourceHub::new();
     let generation = FocusSourceGeneration::new(7);
     let app = fret_runtime::execution::integration::new_application_with_execution_ports(

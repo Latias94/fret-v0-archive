@@ -1122,6 +1122,168 @@ def committed_transition_allowance_budgets(
     )
 
 
+def _resolve_trusted_checkpoint_binding_compare(
+    repo_root: Path,
+    requested_compare: str,
+    checkpoint_roots: set[str],
+    active_contract: Mapping[str, Any],
+) -> tuple[str, LedgerViolation | None]:
+    """Use the first full checkpoint binding when a PR base predates activation."""
+
+    from vnext import legacy_surface_v3
+
+    checkpoint_commit = active_contract.get("checkpoint_commit")
+    if not isinstance(checkpoint_commit, str):
+        return requested_compare, None
+    pending_contract = legacy_surface_v3.load_active_contract_at_ref(
+        sys.modules[__name__], repo_root, checkpoint_commit
+    )
+    if (
+        pending_contract is None
+        or pending_contract.get("mode")
+        != legacy_surface_v3.PENDING_TRANSITION_MODE
+    ):
+        return requested_compare, None
+    transition_compare = pending_contract.get("transition_compare_commit")
+    if (
+        not isinstance(transition_compare, str)
+        or not legacy_surface_v3._is_ancestor(
+            repo_root, requested_compare, transition_compare
+        )
+    ):
+        return requested_compare, None
+
+    history = subprocess.run(
+        ["git", "rev-list", "--reverse", f"{checkpoint_commit}..HEAD"],
+        cwd=repo_root,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+    )
+    ledger_path = repo_root / legacy_surface_v3.CHECKPOINT_LEDGER_RELATIVE_PATH
+    if history.returncode != 0:
+        return requested_compare, LedgerViolation(
+            "legacy-surface-v3-checkpoint-binding-untrusted",
+            "could not inspect checkpoint binding history",
+            ledger_path,
+        )
+
+    try:
+        _, baseline_observations = (
+            legacy_surface_v3.scan_checkpoint_observations_at_commit(
+                sys.modules[__name__],
+                repo_root,
+                checkpoint_commit,
+                checkpoint_roots,
+            )
+        )
+    except (OSError, ValueError):
+        return requested_compare, LedgerViolation(
+            "legacy-surface-v3-checkpoint-binding-untrusted",
+            "could not reconstruct checkpoint baseline observations",
+            ledger_path,
+        )
+    baseline = legacy_surface_v3._observation_map(baseline_observations)
+
+    for candidate in history.stdout.splitlines():
+        try:
+            candidate_contract = legacy_surface_v3.load_active_contract_at_ref(
+                sys.modules[__name__], repo_root, candidate
+            )
+        except (OSError, ValueError):
+            return requested_compare, LedgerViolation(
+                "legacy-surface-v3-checkpoint-binding-untrusted",
+                "could not read checkpoint binding history",
+                ledger_path,
+            )
+        if (
+            candidate_contract is None
+            or candidate_contract.get("mode") != legacy_surface_v3.CHECKPOINT_MODE
+            or candidate_contract.get("checkpoint_commit") != checkpoint_commit
+            or candidate_contract.get("checkpoint_ledger")
+            != legacy_surface_v3.CHECKPOINT_LEDGER_RELATIVE_PATH.as_posix()
+        ):
+            continue
+        if legacy_surface_v3._validate_active_contract_data(candidate_contract) is not None:
+            return requested_compare, LedgerViolation(
+                "legacy-surface-v3-checkpoint-binding-untrusted",
+                "the first checkpoint binding contract is invalid",
+                ledger_path,
+            )
+        try:
+            candidate_ledger = legacy_surface_v3.load_checkpoint_ledger_at_ref(
+                sys.modules[__name__], repo_root, candidate
+            )
+        except (OSError, ValueError):
+            return requested_compare, LedgerViolation(
+                "legacy-surface-v3-checkpoint-binding-untrusted",
+                "the first checkpoint binding ledger is unreadable",
+                ledger_path,
+            )
+        if candidate_ledger is None:
+            continue
+        records, schema_violations = legacy_surface_v3._parse_checkpoint_ledger(
+            sys.modules[__name__],
+            repo_root,
+            candidate_ledger,
+            expected_checkpoint=checkpoint_commit,
+            roots=checkpoint_roots,
+        )
+        if schema_violations:
+            return requested_compare, LedgerViolation(
+                "legacy-surface-v3-checkpoint-binding-untrusted",
+                "the first checkpoint binding ledger is invalid",
+                ledger_path,
+            )
+        try:
+            _, candidate_observations = (
+                legacy_surface_v3.scan_checkpoint_observations_at_commit(
+                    sys.modules[__name__],
+                    repo_root,
+                    candidate,
+                    checkpoint_roots,
+                )
+            )
+        except (OSError, ValueError):
+            return requested_compare, LedgerViolation(
+                "legacy-surface-v3-checkpoint-binding-untrusted",
+                "could not reconstruct the first checkpoint binding source tree",
+                ledger_path,
+            )
+        candidate_observed = legacy_surface_v3._observation_map(candidate_observations)
+        for key in sorted(set(baseline) | set(records) | set(candidate_observed)):
+            observation = baseline.get(key)
+            record = records.get(key)
+            candidate_observation = candidate_observed.get(key)
+            if (
+                observation is None
+                or record is None
+                or candidate_observation is None
+                or candidate_observation.count != observation.count
+                or Counter(candidate_observation.fingerprints)
+                != Counter(observation.fingerprints)
+                or record.baseline != observation.count
+                or record.allowance != observation.count
+                or Counter(record.baseline_fingerprints)
+                != Counter(observation.fingerprints)
+                or Counter(record.allowance_fingerprints)
+                != Counter(observation.fingerprints)
+            ):
+                return requested_compare, LedgerViolation(
+                    "legacy-surface-v3-checkpoint-binding-untrusted",
+                    "the first checkpoint binding must retain its complete baseline",
+                    ledger_path,
+                )
+        return candidate, None
+
+    return requested_compare, LedgerViolation(
+        "legacy-surface-v3-checkpoint-binding-untrusted",
+        "no committed checkpoint binding exists after the pending checkpoint",
+        ledger_path,
+    )
+
+
 def check_ledger(
     repo_root: Path,
     ledger: Mapping[str, Any],
@@ -1326,11 +1488,21 @@ def check_ledger(
                     repo_root,
                     active_contract["checkpoint_commit"],
                 )
+                checkpoint_compare, binding_violation = (
+                    _resolve_trusted_checkpoint_binding_compare(
+                        repo_root,
+                        compare_commit,
+                        checkpoint_roots,
+                        active_contract,
+                    )
+                )
+                if binding_violation is not None:
+                    violations.append(binding_violation)
                 violations.extend(
                     legacy_surface_v3.check_checkpoint(
                         sys.modules[__name__],
                         repo_root,
-                        compare_commit,
+                        checkpoint_compare,
                         checkpoint_roots,
                         active_contract,
                         current_files=active_files,

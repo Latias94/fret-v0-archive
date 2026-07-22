@@ -132,6 +132,10 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/test_legacy_surface_policy.py")],
     )
     _run_checked(
+        "Execution surface checker tests",
+        [py, str(repo_root / "tools/test_check_execution_surface.py")],
+    )
+    _run_checked(
         "vNext topology checker tests",
         [py, str(repo_root / "tools/test_check_vnext_topology.py")],
     )
@@ -170,6 +174,18 @@ def main(argv: list[str]) -> int:
     _run_checked(
         "vNext facade authoring contract tests",
         [py, str(repo_root / "tools/test_vnext_facade_authoring.py")],
+    )
+    _run_checked(
+        "Fetch pinned GPUI scorecard reference",
+        [py, str(repo_root / "tools/fetch_repo_refs.py"), "--zed-only"],
+    )
+    _run_checked(
+        "vNext author scorecard tests",
+        [py, str(repo_root / "tools/test_vnext_author_scorecard.py")],
+    )
+    _run_checked(
+        "vNext author scorecard",
+        [py, str(repo_root / "tools/check_vnext_author_scorecard.py")],
     )
     _run_checked(
         "vNext mechanism manifest contract tests",

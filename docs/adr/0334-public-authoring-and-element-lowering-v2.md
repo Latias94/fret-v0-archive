@@ -78,10 +78,19 @@ sources through the same sealed Source activation/receiver/receipt protocol used
 bounded event delivery, owner/origin validation, typed decode, callback re-entry, and unregister
 acknowledgement are runtime obligations. One process-lifetime dispatcher/spawner pair is bound during
 Application construction, with reservation before registration and bounded delivery independent of
-Window placement. There is no safe late-install or execution-port getter, and raw tickets, ingress,
-permits, or Application registration/invocation methods are not a downstream authoring surface.
-Target-runner fixed-point integration, complete source families/event ingress, retention, old facade
-and consumer removal, and final author-journey evidence remain open.
+Window placement. The taught handle is the non-generic `Task`, so one Entity can retain
+heterogeneous work in `Vec<Task>`. `SourceCodec` fixes a globally canonical decoder at each
+`(kind, schema)` pair; the framework derives its descriptor from that contract plus instance
+registration data. A changed payload representation or event interpretation must use a different
+kind or schema, never only a different Rust adapter type.
+`fret::sources::byte_channel` is the first portable safe Entity source, so ordinary code can receive
+bounded external bytes without implementing the unsafe adapter protocol. The runtime retains bounded
+source failure facts for live and retired sources without retaining payloads or canonical config.
+`Application::poll_async_work` now returns a bounded `AsyncWorkPoll` rather than hiding unbounded
+tail work behind a runtime wake. There is no safe late-install or execution-port getter, and raw
+tickets, ingress, permits, or Application registration/invocation methods are not a downstream
+authoring surface. Target-runner fixed-point integration, complete source families/event ingress,
+retention, old facade and consumer removal, and final author-journey evidence remain open.
 Implementation evidence is tracked separately in
 `IMPLEMENTATION_ALIGNMENT.md`.
 
@@ -519,15 +528,16 @@ The contract is `Partially aligned`. Current evidence is:
   `crates/fret-runtime/src/application/entity_task.rs`,
   `crates/fret-runtime/src/task/entity_completion.rs`, and
   `crates/fret-runtime/tests/entity_task_authoring.rs` (construction-bound process-lifetime
-  execution ports, reservation-first driver submission, typed main-thread completion,
-  `CompletionPending` delivery state, cancellation and owner fencing, admission-reserved bounded
-  batches without registry scans, Busy-Entity retry/fairness, panic isolation, and runtime-thread
-  output destruction);
+  execution ports, non-generic `Task` lifecycle handles, reservation-first driver submission, typed
+  main-thread completion, `CompletionPending` delivery state, cancellation and owner fencing,
+  admission-reserved bounded batches without registry scans, an explicit bounded `AsyncWorkPoll`,
+  Busy-Entity retry/fairness, panic isolation, and runtime-thread output destruction);
 - `crates/fret-runtime/src/application/entity_subscription.rs`,
-  `crates/fret-runtime/src/subscription/source.rs`, and
-  `crates/fret-runtime/src/subscription/source/event_queue.rs` (Entity-owned Source activation,
-  exact owner/origin and receipt validation, bounded per-source/global event delivery, typed decode,
-  Busy-Entity deferral/fairness, and main-thread `UpdateCx` callback re-entry);
+  `crates/fret-runtime/src/subscription/source/{byte_channel,diagnostics,event_queue}.rs`, and
+  `crates/fret-runtime/src/subscription/source.rs` (type-level Source codec identity, Entity-owned
+  Source activation, the safe bounded byte-channel family, exact owner/origin and receipt
+  validation, bounded per-source/global event delivery, typed decode, live/recent bounded failure
+  diagnostics, Busy-Entity deferral/fairness, and main-thread `UpdateCx` callback re-entry);
 - `crates/fret-runtime/tests/entity_lifecycle.rs` and
   `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, reentry, unwind,
   revision/change reporting, teardown, wrong-application, and destructor-panic outcomes);
@@ -581,22 +591,25 @@ The contract is `Partially aligned`. Current evidence is:
   move-only listener, transaction-serialization, no-late-execution-install, and no-raw-ticket/
   ingress/Application-registration contracts);
 - `ecosystem/fret/src/lib.rs` and `tools/test_vnext_facade_authoring.py` (positive re-export of the
-  twelve control-plane nouns plus the namespaced `AuthoringError`/composition helpers through the
-  `fret` package while the old consumer surface remains a migration-only lane).
+  twelve control-plane nouns plus namespaced `AuthoringError`, composition helpers, and safe Source
+  values through the `fret` package while the old consumer surface remains a migration-only lane);
+- `tools/vnext/author_scorecard/`, `tools/check_vnext_author_scorecard.py`, and
+  `tools/fixtures/vnext-author-scorecard/` (a pinned, AST-based U8 comparison of stateless child,
+  stateful child, and owned-work authoring against adapted GPUI reference call sites; the corpus,
+  raw GPUI evidence manifest, and zero-allowance policy are frozen in the checker, so a positive
+  Fret ceremony delta cannot be approved by editing only the TOML; this is not a substitute for the
+  later native/web and first-hour author journeys).
 
 Full alignment still requires:
 
 - migration of pointer, keyboard, accessibility, and other production event ingress onto the
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
 - completion of production source families beyond the narrow native-focus and web-document-
-  visibility adapter tracers, without widening the ordinary authoring vocabulary;
-- one production-safe Entity Source family, type-level Source kind/schema coherence, and retained
-  code-free source failure diagnostics so ordinary authors neither implement unsafe activation nor
-  debug an unattributed cancellation;
-- replacement of the current callback-only `Task<T>` handle with the non-generic taught `Task`;
+  visibility adapter tracers, and further safe families beyond the portable byte channel, without
+  widening the ordinary authoring vocabulary;
 - final native/web runner fixed-point integration; the sendable and local Entity-owned Task lanes
-  and Entity-owned Subscription path are implemented through the shared bounded Source/Task
-  machinery without exposing tickets, ingress, permits, dispatcher handles, or Window scope;
+  and Entity-owned Subscription path expose a bounded poll result for a host to consume, but no
+  production target runner drives that result yet;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;
@@ -605,7 +618,9 @@ Full alignment still requires:
 - migration of the remaining production components/recipes and first-hour authoring through the
   final facade; the first final-owner `fret-ui-primitives` implementations are already live;
 - first-hour, stateful-child, workspace, data-table, and editor-binding authoring probes;
-- a pinned GPUI call-site scorecard with every additional Fret ceremony tied to a named guarantee.
+- expansion of the pinned GPUI scorecard beyond its U8 stateless/stateful/owned-work corpus to
+  native/web startup, first-hour, workspace, data-table, and editor-binding probes, with every
+  additional Fret ceremony tied to a named guarantee.
 
 ## Reference Evidence
 

@@ -1,6 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
 use std::sync::{Arc, Mutex, Weak};
 
@@ -129,7 +129,7 @@ impl SourceEventPayload {
 #[derive(Clone)]
 struct SourceReadySender {
     sender: SyncSender<EntitySourceReady>,
-    accounting_failed: Arc<AtomicBool>,
+    accounting_failed: Arc<Mutex<Option<(SubscriptionId, CodeOrigin)>>>,
 }
 
 impl SourceReadySender {
@@ -149,12 +149,15 @@ impl SourceReadySender {
         if let Err(TrySendError::Full(_) | TrySendError::Disconnected(_)) =
             self.sender.try_send(ready)
         {
-            self.mark_accounting_failed();
+            self.mark_accounting_failed(subscription, origin);
         }
     }
 
-    fn mark_accounting_failed(&self) {
-        self.accounting_failed.store(true, Ordering::Release);
+    fn mark_accounting_failed(&self, subscription: SubscriptionId, origin: CodeOrigin) {
+        *self
+            .accounting_failed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((subscription, origin));
     }
 }
 
@@ -302,7 +305,8 @@ impl EntitySourceInbox {
     }
 
     pub(super) fn mark_accounting_failed(&self) {
-        self.ready.mark_accounting_failed();
+        self.ready
+            .mark_accounting_failed(self.subscription, self.origin);
     }
 }
 
@@ -334,13 +338,13 @@ pub(crate) struct EntitySourceEventQueue {
     deferred: RefCell<HashMap<EntityId, Vec<Weak<EntitySourceInbox>>>>,
     registrations: Arc<SourceRegistrationPool>,
     budget: Arc<SourceEventBudget>,
-    accounting_failed: Arc<AtomicBool>,
+    accounting_failed: Arc<Mutex<Option<(SubscriptionId, CodeOrigin)>>>,
 }
 
 impl EntitySourceEventQueue {
     pub(crate) fn new() -> Self {
         let (sender, receiver) = sync_channel(ENTITY_SOURCE_CAPACITY);
-        let accounting_failed = Arc::new(AtomicBool::new(false));
+        let accounting_failed = Arc::new(Mutex::new(None));
         Self {
             sender: SourceReadySender {
                 sender,
@@ -378,24 +382,27 @@ impl EntitySourceEventQueue {
         ))
     }
 
-    pub(crate) fn take_ready(&self) -> Vec<EntitySourceReady> {
+    pub(crate) fn take_ready(&self, limit: usize) -> Vec<EntitySourceReady> {
         let mut ready = Vec::new();
+        let limit = limit.min(ENTITY_SOURCE_EVENT_BATCH_LIMIT);
         {
             let mut pending = self.pending.borrow_mut();
-            while ready.len() < ENTITY_SOURCE_EVENT_BATCH_LIMIT {
+            while ready.len() < limit {
                 let Some(envelope) = pending.pop_front() else {
                     break;
                 };
                 ready.push(envelope);
             }
         }
-        while ready.len() < ENTITY_SOURCE_EVENT_BATCH_LIMIT {
+        while ready.len() < limit {
             match self.receiver.try_recv() {
                 Ok(envelope) => ready.push(envelope),
                 Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
             }
         }
-        if let Ok(envelope) = self.receiver.try_recv() {
+        if ready.len() == limit
+            && let Ok(envelope) = self.receiver.try_recv()
+        {
             self.pending.borrow_mut().push_back(envelope);
         }
         ready
@@ -424,8 +431,11 @@ impl EntitySourceEventQueue {
         armed
     }
 
-    pub(crate) fn take_accounting_failure(&self) -> bool {
-        self.accounting_failed.swap(false, Ordering::AcqRel)
+    pub(crate) fn take_accounting_failure(&self) -> Option<(SubscriptionId, CodeOrigin)> {
+        self.accounting_failed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
     }
 
     pub(crate) fn has_runnable_work(&self) -> bool {
@@ -501,11 +511,11 @@ mod tests {
 
         assert!(first_inbox.unwrap().upgrade().is_none());
         assert!(queue.reserve_source().is_none());
-        assert!(!queue.take_accounting_failure());
+        assert!(queue.take_accounting_failure().is_none());
 
         let mut churned = 0;
         while churned < ENTITY_SOURCE_CAPACITY * 2 {
-            let stale = queue.take_ready();
+            let stale = queue.take_ready(usize::MAX);
             assert!(!stale.is_empty());
             let released = stale.len();
             drop(stale);
@@ -517,7 +527,7 @@ mod tests {
                 drop(inbox);
                 churned += 1;
             }
-            assert!(!queue.take_accounting_failure());
+            assert!(queue.take_accounting_failure().is_none());
         }
     }
 

@@ -72,7 +72,7 @@ impl RetainedSpawner {
 
 struct TaskView {
     value: u32,
-    task: Option<Task<u32>>,
+    task: Option<Task>,
 }
 
 impl View for TaskView {
@@ -144,7 +144,7 @@ fn entity_task_is_window_independent_and_invalidates_only_current_placements() {
     .unwrap();
     app.take_invalidated_view_placements();
     spawner.complete_next();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     let invalidated = app.take_invalidated_view_placements();
     assert_eq!(invalidated.len(), 2);
@@ -186,7 +186,7 @@ fn entity_task_is_window_independent_and_invalidates_only_current_placements() {
     );
 
     spawner.complete_next();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(view.read(&app, |state| state.value).unwrap(), 2);
     let invalidated = app.take_invalidated_view_placements();

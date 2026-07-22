@@ -1,11 +1,14 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+#[cfg(test)]
+use std::cell::Cell;
+
 use fret_core::AppWindowId;
 use fret_runtime::subscription::SubscriptionUnregisterError;
 use fret_ui::window_subscription::{
-    SourceActivationError, SourceActivationReceipt, SourceDecodeError, SourceDescriptor,
-    SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitErrorKind,
+    SourceActivationError, SourceActivationReceipt, SourceCodec, SourceDecodeError,
+    SourceDescriptor, SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitErrorKind,
     WindowSubscriptionActivation, WindowSubscriptionSource,
 };
 use winit::event::WindowEvent;
@@ -13,6 +16,11 @@ use winit::event::WindowEvent;
 const FOCUS_SOURCE_KIND: SourceKindId =
     SourceKindId::from_u128(0xf4e7_5d6a_6d7c_4b48_91c4_d30a_86e4_8d31);
 const FOCUS_SOURCE_SCHEMA: u32 = 1;
+
+#[cfg(test)]
+thread_local! {
+    static FOCUS_SOURCE_CONFIG_BUILDS: Cell<usize> = const { Cell::new(0) };
+}
 
 /// Host-owned generation of the native focus source binding.
 ///
@@ -100,11 +108,10 @@ impl FocusSourceHub {
 
     /// Create a safe source value for `ViewCx::subscribe`.
     pub fn source(&self, generation: FocusSourceGeneration) -> FocusSource {
-        let descriptor = focus_source_descriptor(self.inner.identity(), generation);
         FocusSource {
             hub: self.clone(),
             generation,
-            descriptor,
+            descriptor: focus_source_descriptor(self.inner.identity(), generation),
         }
     }
 
@@ -195,27 +202,59 @@ impl std::fmt::Debug for FocusSource {
     }
 }
 
+fn focus_source_config(hub_identity: u128, generation: FocusSourceGeneration) -> Arc<[u8]> {
+    #[cfg(test)]
+    FOCUS_SOURCE_CONFIG_BUILDS.with(|builds| builds.set(builds.get().saturating_add(1)));
+
+    let mut config = [0_u8; 24];
+    config[..16].copy_from_slice(&hub_identity.to_be_bytes());
+    config[16..].copy_from_slice(&generation.value().to_be_bytes());
+    Arc::from(config)
+}
+
+#[cfg(test)]
+fn focus_source_config_builds() -> usize {
+    FOCUS_SOURCE_CONFIG_BUILDS.with(Cell::get)
+}
+
 fn focus_source_descriptor(
     hub_identity: u128,
     generation: FocusSourceGeneration,
 ) -> SourceDescriptor {
-    let mut config = [0_u8; 24];
-    config[..16].copy_from_slice(&hub_identity.to_be_bytes());
-    config[16..].copy_from_slice(&generation.value().to_be_bytes());
-    SourceDescriptor::new(
-        FOCUS_SOURCE_KIND,
-        FOCUS_SOURCE_SCHEMA,
+    SourceDescriptor::for_codec::<FocusSource>(
         SourceDriverKind::Send,
-        Arc::<[u8]>::from(config),
+        focus_source_config(hub_identity, generation),
     )
 }
 
-// SAFETY: the complete descriptor includes both the live hub allocation identity and the caller's
-// native binding generation. Activation submits a driver retaining an idempotent RAII unregister
-// guard before publishing the receiver into the hub. The guard also unregisters if the executor
-// drops the driver during activation. The hub emits exactly one byte and `decode` is total.
-unsafe impl WindowSubscriptionSource for FocusSource {
+impl SourceCodec for FocusSource {
     type Event = bool;
+    const KIND: SourceKindId = FOCUS_SOURCE_KIND;
+    const SCHEMA: u32 = FOCUS_SOURCE_SCHEMA;
+
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        match payload.as_ref() {
+            [focused] => Ok(*focused != 0),
+            _ => Err(SourceDecodeError::new(
+                "expected one canonical native focus byte",
+            )),
+        }
+    }
+}
+
+// SAFETY: `descriptor` carries this codec's fixed identity, the send lane, the live hub identity,
+// and the caller's native binding generation. Activation submits a driver retaining an idempotent
+// RAII unregister guard before publishing the receiver into the hub. The guard also unregisters
+// if the executor drops the driver during activation. The hub emits exactly one byte and `decode`
+// is total.
+unsafe impl WindowSubscriptionSource for FocusSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        focus_source_config(self.hub.inner.identity(), self.generation)
+    }
 
     fn descriptor(&self) -> SourceDescriptor {
         self.descriptor.clone()
@@ -244,15 +283,6 @@ unsafe impl WindowSubscriptionSource for FocusSource {
             .inner
             .activate_registration(control, window, receiver)?;
         Ok(activated.finish())
-    }
-
-    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        match payload.as_ref() {
-            [focused] => Ok(*focused != 0),
-            _ => Err(SourceDecodeError::new(
-                "expected one canonical native focus byte",
-            )),
-        }
     }
 }
 
@@ -376,16 +406,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn descriptor_covers_hub_identity_and_native_generation() {
+    fn cached_descriptor_covers_hub_identity_and_native_generation() {
         let first = FocusSourceHub::new();
         let second = FocusSourceHub::new();
 
-        let first_initial = first.source(FocusSourceGeneration::INITIAL).descriptor();
-        let first_next = first.source(FocusSourceGeneration::new(1)).descriptor();
-        let second_initial = second.source(FocusSourceGeneration::INITIAL).descriptor();
+        let first_initial = first.source(FocusSourceGeneration::INITIAL);
+        let first_next = first.source(FocusSourceGeneration::new(1));
+        let second_initial = second.source(FocusSourceGeneration::INITIAL);
 
-        assert_ne!(first_initial, first_next);
-        assert_ne!(first_initial, second_initial);
+        assert_eq!(FocusSource::KIND, FOCUS_SOURCE_KIND);
+        assert_eq!(FocusSource::SCHEMA, FOCUS_SOURCE_SCHEMA);
+        let builds_before_descriptors = focus_source_config_builds();
+        assert_eq!(first_initial.descriptor(), first_initial.descriptor());
+        assert_eq!(
+            focus_source_config_builds(),
+            builds_before_descriptors,
+            "descriptor clones the source-cached configuration without rebuilding it"
+        );
+        assert_ne!(first_initial.descriptor(), first_next.descriptor());
+        assert_ne!(first_initial.descriptor(), second_initial.descriptor());
         assert_eq!(first_initial.canonical_config().len(), 24);
     }
 

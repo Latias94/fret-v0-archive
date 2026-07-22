@@ -629,7 +629,7 @@ impl<T> UpdateCx<'_, T> {
         label: &'static str,
         future: Fut,
         complete: C,
-    ) -> Result<Task<O>, TaskError>
+    ) -> Result<Task, TaskError>
     where
         T: 'static,
         O: Send + 'static,
@@ -657,7 +657,7 @@ impl<T> UpdateCx<'_, T> {
         label: &'static str,
         future: Fut,
         complete: C,
-    ) -> Result<Task<O>, TaskError>
+    ) -> Result<Task, TaskError>
     where
         T: 'static,
         O: 'static,

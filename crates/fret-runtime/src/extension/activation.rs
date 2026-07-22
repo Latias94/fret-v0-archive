@@ -127,7 +127,7 @@ impl ExtensionActivationCx<'_> {
         &mut self,
         contribution: ContributionId,
         label: &'static str,
-    ) -> Result<(Task<T>, TaskTicket<T>), ExtensionActivationError> {
+    ) -> Result<(Task, TaskTicket<T>), ExtensionActivationError> {
         self.app
             .runtime()
             .extensions
@@ -165,7 +165,7 @@ impl ExtensionActivationCx<'_> {
             task.cancel();
             drop(ticket);
             drop(task);
-            self.app.poll_async_work();
+            let _ = self.app.poll_async_work();
             return Err(error.into());
         }
         self.registered
@@ -221,7 +221,7 @@ impl ExtensionActivationCx<'_> {
             subscription.cancel();
             drop(ticket);
             drop(subscription);
-            self.app.poll_async_work();
+            let _ = self.app.poll_async_work();
             return Err(error.into());
         }
         self.registered
@@ -316,7 +316,7 @@ impl Application {
                 }
             }
         }
-        self.poll_async_work();
+        let _ = self.poll_async_work();
     }
 }
 

@@ -262,13 +262,17 @@ fingerprint is diagnostic only and is never compatibility authority. Post-commit
 failure leaves the new head committed, marks
 the binding failed and unreachable, closes any partial registration, and requests sticky restart;
 an ambiguous activation is never retried.
-Every Source codec declares one type-level stable kind and payload schema. The framework constructs
-the descriptor from those declarations plus the instance's executor lane and canonical registration
-configuration. Instance configuration may alter what is registered, but it cannot silently select a
-different payload codec; that requires another Source type or schema. This keeps static typed decode
-coherent with every descriptor the type can produce. The runtime retains the complete code-free
-descriptor and the latest activation, decode, driver, or unregister failure diagnostic until the
-source record is retired, so a failed source can be attributed without retaining adapter code.
+Every Source codec declares one type-level stable kind and payload schema. Their `(kind, schema)`
+pair identifies the globally canonical byte decoder used by every reconcilable source. The framework
+constructs the descriptor from that identity plus the instance's executor lane and canonical
+registration configuration. Instance configuration may alter what is registered, but it cannot
+silently select a different payload codec; that requires a different kind or schema. This keeps
+static typed decode coherent with every descriptor that can reuse an existing external registration.
+The runtime retains the complete code-free descriptor and the latest activation, decode, driver,
+unregister, or accounting failure diagnostic until the source record is retired. A concrete terminal
+unregister failure replaces an earlier decode failure; the generic dropped-driver fallback only fills
+an otherwise empty diagnostic. Persistent diagnostic summaries omit raw canonical configuration and
+payloads; their adapter-supplied labels and messages are bounded and must not contain secrets.
 Entity-owned Task completion and Subscription event callbacks resolve Resources from the App scope.
 An Entity can have several Window placements and its owned work survives placement movement, so
 capturing or guessing one initiating Window would make scope resolution order-dependent. Window-
@@ -602,6 +606,12 @@ and permit intact for a later boundary. Completion revalidates owner, epoch, Ent
 type before entering one main-thread `UpdateCx`; handle cancellation and owner close preserve the
 public `CompletionPending` state until runtime discard acknowledges the retained record. Stale
 origin, mailbox-accounting failure, and callback panic remain fail-closed.
+`Application::poll_async_work` now makes the host boundary explicit: one call processes at most
+1,024 combined Entity Task completions and Entity source events across at most eight fixed-point
+iterations, reports counts and `Idle`/`Progress`/`Yielded`/`RestartRequired`, and requires one
+coalesced follow-up boundary only for `Yielded`. It does not use a tail wake to conceal additional
+work. The implementation gives each runnable lane bounded progress within the shared budget; target
+runners still need to consume this result.
 Entity-owned `UpdateCx::subscribe` uses the same sealed Source descriptor/activation/receiver/receipt
 protocol as Window sources. The activation capability hides raw tickets, ingress, permits, and
 dispatcher construction; unregister is submitted before receiver exposure, and an unfinished
@@ -609,6 +619,11 @@ activation cancels on drop. Exact owner/origin/receipt validation, synchronous d
 bounded event queues, and typed decode failure fencing prevent a source from manufacturing a false
 zero or retaining a receiver after its owner closes. A decode failure cancels or retires only that
 source; a later publication may rebuild a retired Window binding without changing sibling sources.
+`SourceCodec` fixes kind/schema/decoder at the type boundary, while the safe
+`fret::sources::byte_channel` family supplies a portable ordinary-author ingress path. Live source
+records retain the latest bounded failure fact, and retirement copies its code-free diagnostic
+summary into a bounded runtime ring so post-retirement failures remain attributable without raw
+payload or configuration retention.
 `crates/fret-ui/src/publication.rs` owns an inactive UI product arena and panic-isolated Window
 retirement/shutdown. Those products are not yet fully
 code-free: retained callbacks and legacy tree/frame/state carriers remain outside the complete

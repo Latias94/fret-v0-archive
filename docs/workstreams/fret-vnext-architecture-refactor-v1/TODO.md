@@ -49,7 +49,10 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   than preserving an empty bridge until U23.
 - The active legacy-surface gate replays the fixed U7 transition base before requiring an immutable
   checkpoint, permits only bounded directional rewrites, and binds the resulting callsites in a
-  separate checkpoint commit rather than growing the old-surface allowance.
+  separate checkpoint commit rather than growing the old-surface allowance. When a PR comparison
+  base predates activation, the gate uses only the first committed checkpoint binding after proving
+  its ledger and source tree retain the complete baseline; an unreadable, malformed, or pre-shrunk
+  binding remains a failure.
 - U8 has a partial checkpoint: the production View/RenderOnce/IntoElement language, allocation-free
   constrained output sinking, a supported advanced parent namespace, Resource-only ComponentCx,
   direct Entity child lowering, explicit Fragment roots, placement-local observations, one runtime
@@ -110,15 +113,19 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   unavailable to ordinary authors. Cancellation, owner close, decode failure, activation failure,
   stale identity, and Window placement retirement fence exact sources; owner-driven placement
   close also reaps an active source before a replacement publication without touching a sibling.
-  U8 remains open for native/web runner fixed-point integration, at least one production-safe
-  Entity Source family, pre-freeze Task/Source interface corrections, and R29 authoring evidence.
+  The U8 interface freeze now makes `Task` non-generic, fixes one canonical Source decoder per
+  `SourceCodec` kind/schema pair, provides the safe `fret::sources::byte_channel` Entity Source family, retains
+  bounded live/recent Source failure diagnostics, and returns a budgeted `AsyncWorkPoll` for host
+  scheduling. The pinned AST scorecard now covers the U8 stateless-child, stateful-child, and
+  owned-work corpus. U8 remains open for native/web runner fixed-point integration, broader safe
+  source/event families, and expansion from that U8 corpus to full author journeys.
 - Released placement/Entity Resource dependencies now stay dead, and a composed cross-Window
   `ViewCx::subscribe` tear-out retires only the source binding while the target keeps its fixed
   Window Resource scope and callback. The final `fret-ui-primitives` owner now provides production
   `AspectRatio` and `VisuallyHidden` components through `RenderOnce`, with typed children and no
-  legacy kit/context/conversion dependency. U8 remains open for runner integration, the executable
-  R29 author scorecard schema, the U8-ready stateful-child comparison, and the public owned-work
-  gaps named above. Complete input/source families belong to U9/U13/U19;
+  legacy kit/context/conversion dependency. U8 remains open for runner integration, complete
+  native/web and first-hour scorecard journeys, and complete input/source families, which belong to
+  U9/U13/U19;
   complete code-free Window products belong to U9; final facade, consumer, example, and current-doc
   deletion belongs to U15/U16/U21/U22/U23. Those downstream migrations remain final U8 acceptance
   dependencies, but they are not additional U8 mechanism implementations. Structural epoch rebuild

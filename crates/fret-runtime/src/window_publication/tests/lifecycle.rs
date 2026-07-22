@@ -353,7 +353,7 @@ fn retiring_placement_then_dropping_last_entity_merges_owner_closures() {
 
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
     assert_eq!(unregisters.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(subscription.status(), SubscriptionStatus::Quiescent);
     for origin in [placement_origin, entity_origin] {

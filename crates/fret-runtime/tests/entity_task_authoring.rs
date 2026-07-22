@@ -10,9 +10,9 @@ use fret_core::AppWindowId;
 use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::execution::integration::new_application_with_execution_ports as application_with_execution_ports;
 use fret_runtime::execution::{
-    DispatchPriority, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
-    FutureSpawnRejected, FutureSpawner, LocalDriver, LocalDriverPermit, Runnable, SendDriver,
-    SendDriverPermit,
+    ASYNC_WORK_ITERATION_LIMIT, AsyncWorkState, DispatchPriority, FutureDrain, FutureDrainClaimed,
+    FutureSpawnRejectReason, FutureSpawnRejected, FutureSpawner, LocalDriver, LocalDriverPermit,
+    Runnable, SendDriver, SendDriverPermit,
 };
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::task::{Task, TaskError, TaskStatus};
@@ -217,13 +217,13 @@ struct NonCloneOutput(String);
 struct TaskState {
     value: Option<String>,
     completions: usize,
-    task: Option<Task<NonCloneOutput>>,
+    task: Option<Task>,
 }
 
 #[derive(Default)]
 struct LocalTaskState {
     value: Option<Rc<String>>,
-    task: Option<Task<Rc<String>>>,
+    task: Option<Task>,
 }
 
 #[test]
@@ -258,7 +258,7 @@ fn local_task_keeps_non_send_future_and_output_on_the_main_thread() {
 
     assert_eq!(observed.get(), 1);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         entity
             .read(&app, |state| state
@@ -317,11 +317,11 @@ fn cancelled_local_task_drops_its_future_before_runtime_reaps_the_carrier() {
     assert_eq!(poll_retained_local_drivers(), [Poll::Ready(())]);
     assert!(dropped.get());
     assert!(
-        app.poll_async_work(),
+        app.poll_async_work().made_progress(),
         "reaping the acknowledged cancellation must report fixed-point progress"
     );
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
-    assert!(!app.poll_async_work());
+    assert!(!app.poll_async_work().made_progress());
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn task_result_enters_the_original_entity_once_at_the_runtime_boundary() {
     assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 0);
 
     assert!(
-        app.poll_async_work(),
+        app.poll_async_work().made_progress(),
         "the runtime boundary must report a consumed completion"
     );
 
@@ -378,7 +378,7 @@ fn task_result_enters_the_original_entity_once_at_the_runtime_boundary() {
     );
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
     assert!(
-        !app.poll_async_work(),
+        !app.poll_async_work().made_progress(),
         "an idle runtime boundary must not keep the runner fixed point alive"
     );
     assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
@@ -401,7 +401,7 @@ fn worker_result_is_destroyed_only_at_the_main_thread_completion_boundary() {
         Arc::new(TestDispatcher::default()),
         Arc::new(spawner.clone()),
     );
-    let entity = app.new_entity(None::<Task<DropThreadProbe>>).unwrap();
+    let entity = app.new_entity(None::<Task>).unwrap();
     let worker_output_drops = drops.clone();
 
     entity
@@ -422,7 +422,7 @@ fn worker_result_is_destroyed_only_at_the_main_thread_completion_boundary() {
 
     spawner.complete_next_on_worker();
     assert!(drops.lock().unwrap().is_empty());
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(&*drops.lock().unwrap(), &[main_thread]);
 }
@@ -436,7 +436,7 @@ fn application_shutdown_discards_completion_pending_output_on_the_runtime_thread
         Arc::new(TestDispatcher::default()),
         Arc::new(ImmediateSpawner::default()),
     );
-    let entity = app.new_entity(None::<Task<DropThreadProbe>>).unwrap();
+    let entity = app.new_entity(None::<Task>).unwrap();
     let output_drops = drops.clone();
     let completion_count = completions.clone();
 
@@ -503,7 +503,7 @@ fn update_panic_after_task_start_cancels_the_driver_and_reaps_the_carrier() {
     assert!(panic.is_err());
 
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(ran.load(Ordering::SeqCst), 0);
     assert_eq!(completed.load(Ordering::SeqCst), 0);
@@ -541,7 +541,7 @@ fn synchronous_executor_completion_waits_for_the_next_runtime_boundary() {
     assert_eq!(spawner.submissions.load(Ordering::SeqCst), 1);
     assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 0);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(
         entity
@@ -577,7 +577,7 @@ fn dropping_a_ready_task_handle_suppresses_its_queued_completion() {
 
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
     drop(task);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(completions.load(Ordering::SeqCst), 0);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
@@ -611,7 +611,7 @@ fn cancelling_a_pending_completion_stays_unfinished_until_runtime_discard() {
     assert!(!task.is_finished());
     assert!(task.is_cancel_requested());
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Cancelled);
     assert!(task.is_finished());
@@ -639,7 +639,7 @@ fn owner_close_acknowledges_a_pending_completion_for_an_external_handle() {
 
     assert_eq!(task.status(), TaskStatus::CompletionPending);
     drop(entity);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Cancelled);
     assert!(task.is_finished());
@@ -648,14 +648,74 @@ fn owner_close_acknowledges_a_pending_completion_for_an_external_handle() {
 
 #[derive(Default)]
 struct BurstTaskState {
-    tasks: Vec<Task<usize>>,
+    tasks: Vec<Task>,
     completions: usize,
 }
 
 #[derive(Default)]
 struct CompletionCapacityState {
-    tasks: Vec<Task<usize>>,
+    tasks: Vec<Task>,
     completions: usize,
+}
+
+const ITERATION_LIMIT_CHAIN_LENGTH: usize = ASYNC_WORK_ITERATION_LIMIT + 1;
+
+#[derive(Default)]
+struct IterationLimitChainState {
+    tasks: Vec<Task>,
+    completions: usize,
+}
+
+fn start_iteration_limit_chain_task(
+    state: &mut IterationLimitChainState,
+    cx: &mut fret_runtime::UpdateCx<'_, IterationLimitChainState>,
+) {
+    let task = cx
+        .task("iteration limit completion", async {}, |state, (), cx| {
+            state.completions += 1;
+            if state.completions < ITERATION_LIMIT_CHAIN_LENGTH {
+                start_iteration_limit_chain_task(state, cx);
+            }
+        })
+        .expect("an immediate task can start while the entity is open");
+    state.tasks.push(task);
+}
+
+#[test]
+fn fixed_point_iteration_limit_yields_below_the_callback_budget() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(ImmediateSpawner::default()),
+    );
+    let entity = app.new_entity(IterationLimitChainState::default()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            start_iteration_limit_chain_task(state, cx);
+        })
+        .unwrap();
+
+    let first = app.poll_async_work();
+    assert_eq!(first.state(), AsyncWorkState::Yielded);
+    assert_eq!(first.iterations(), ASYNC_WORK_ITERATION_LIMIT);
+    assert_eq!(
+        first.counts().task_completions(),
+        ASYNC_WORK_ITERATION_LIMIT,
+        "the chain stays below the callback budget while exhausting fixed-point iterations"
+    );
+    assert!(first.needs_repoll());
+    assert_eq!(
+        entity.read(&app, |state| state.completions).unwrap(),
+        ASYNC_WORK_ITERATION_LIMIT
+    );
+
+    let second = app.poll_async_work();
+    assert_eq!(second.state(), AsyncWorkState::Progress);
+    assert!(!second.needs_repoll());
+    assert_eq!(
+        entity.read(&app, |state| state.completions).unwrap(),
+        ITERATION_LIMIT_CHAIN_LENGTH
+    );
 }
 
 #[test]
@@ -685,18 +745,37 @@ fn completion_burst_over_the_queue_bound_delivers_without_a_false_restart() {
         })
         .unwrap();
 
-    app.poll_async_work();
+    let wakes_before_poll = dispatcher.wakes.load(Ordering::SeqCst);
+    let first = app.poll_async_work();
+    assert_eq!(first.state(), AsyncWorkState::Yielded);
+    assert_eq!(first.iterations(), ASYNC_WORK_ITERATION_LIMIT);
+    assert_eq!(first.counts().task_completions(), 1024);
+    assert_eq!(first.counts().source_events(), 0);
+    assert!(first.needs_repoll());
+    assert_eq!(
+        dispatcher.wakes.load(Ordering::SeqCst),
+        wakes_before_poll,
+        "a bounded poll never emits a tail wake"
+    );
     assert_eq!(
         entity.read(&app, |state| state.completions).unwrap(),
         TASKS - 1,
         "one fixed point must honor the completion batch limit"
     );
-    app.poll_async_work();
+    let second = app.poll_async_work();
+    assert_eq!(second.state(), AsyncWorkState::Progress);
+    assert_eq!(second.counts().task_completions(), 1);
+    assert!(!second.needs_repoll());
+    assert_eq!(
+        dispatcher.wakes.load(Ordering::SeqCst),
+        wakes_before_poll,
+        "the follow-up poll likewise leaves wake ownership with the host"
+    );
 
     assert_eq!(entity.read(&app, |state| state.completions).unwrap(), TASKS);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
     assert_eq!(app.restart_reason(), None);
-    assert!(dispatcher.wakes.load(Ordering::SeqCst) >= TASKS);
+    assert!(wakes_before_poll >= TASKS);
 }
 
 #[test]
@@ -740,7 +819,7 @@ fn authoring_completion_capacity_rejects_the_next_task_and_reuses_a_released_slo
         CAPACITY
     );
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     entity
         .update(&mut app, |state, cx| {
@@ -828,7 +907,7 @@ fn completed_result_is_fenced_when_the_entity_owner_closes_first() {
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
     drop(entity);
 
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(completions.load(Ordering::SeqCst), 0);
     assert!(weak.upgrade().is_none());
@@ -863,7 +942,7 @@ fn completion_callback_panic_preserves_entity_identity_and_requests_sticky_resta
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
 
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        app.poll_async_work();
+        let _ = app.poll_async_work();
     }));
 
     assert!(panic.is_err());
@@ -878,7 +957,7 @@ fn completion_callback_panic_preserves_entity_identity_and_requests_sticky_resta
 
 #[derive(Default)]
 struct ChainedTaskState {
-    tasks: Vec<Task<u32>>,
+    tasks: Vec<Task>,
     outputs: Vec<u32>,
 }
 
@@ -909,14 +988,14 @@ fn completion_may_start_the_next_task_without_reentering_the_current_update() {
         .unwrap();
 
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         entity.read(&app, |state| state.outputs.clone()).unwrap(),
         [1]
     );
 
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(
         entity.read(&app, |state| state.outputs.clone()).unwrap(),
         [1, 2]

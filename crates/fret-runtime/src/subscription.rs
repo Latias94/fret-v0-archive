@@ -1,4 +1,3 @@
-use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -6,28 +5,29 @@ use std::rc::Rc;
 use std::sync::{Arc, Mutex, Weak};
 use std::task::Waker;
 
-use fret_core::AppWindowId;
-use fret_core::time::Instant;
-use slotmap::SlotMap;
-
-use crate::census::CarrierId;
 use crate::driver_exit::ExitWakeOnce;
-use crate::entity::{EntityError, EntityId};
+use crate::entity::EntityError;
 use crate::execution::{DispatcherHandle, LocalDriver, SendDriver};
-use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
+use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
 use crate::restart::RuntimeEntryError;
 use crate::subscription_driver::{LocalSubscriptionDriver, SubscriptionDriver};
 use crate::task::dispose_panic_payload;
 use crate::task_group::QuiescenceDeadline;
+use fret_core::AppWindowId;
+use fret_core::time::Instant;
 
 mod entity_event;
+pub(crate) mod registry;
 pub mod source;
 
-pub(crate) use entity_event::{
-    EntitySubscriptionDispatchError, EntitySubscriptionRoute, EntitySubscriptionState,
+pub(crate) use entity_event::{EntitySubscriptionDispatchError, EntitySubscriptionRoute};
+pub(crate) use registry::{
+    ManagedEntitySourceRegistration, ManagedSubscriptionCapability, SubscriptionReachability,
+    SubscriptionRecord, SubscriptionRegistry,
 };
 pub(crate) use source::{
     ENTITY_SOURCE_CAPACITY, EntitySourceEventQueue, EntitySourceInbox, SourceDriverPermit,
+    SourceFailure, SourceFailurePhase,
 };
 
 #[cfg(test)]
@@ -79,6 +79,7 @@ struct SubscriptionState {
     close_deadline: Option<QuiescenceDeadline>,
     quiescent_at: Option<Instant>,
     entity_inbox: Option<Weak<EntitySourceInbox>>,
+    source_failure: Option<SourceFailure>,
 }
 
 pub(crate) struct SubscriptionControl {
@@ -97,6 +98,7 @@ impl SubscriptionControl {
                 close_deadline: None,
                 quiescent_at: None,
                 entity_inbox: None,
+                source_failure: None,
             }),
             exit_wake: ExitWakeOnce::new(),
         }
@@ -138,6 +140,10 @@ impl SubscriptionControl {
         };
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| waker.wake())) {
             discard_panic_payload(panic);
+            self.record_source_failure(
+                SourceFailurePhase::Driver,
+                "the Subscription unregister waker panicked",
+            );
             self.fail();
         }
     }
@@ -189,6 +195,10 @@ impl SubscriptionControl {
             Ok(cloned) => cloned,
             Err(panic) => {
                 discard_panic_payload(panic);
+                self.record_source_failure(
+                    SourceFailurePhase::Driver,
+                    "the Subscription driver waker could not be cloned",
+                );
                 self.fail();
                 return false;
             }
@@ -227,6 +237,10 @@ impl SubscriptionControl {
         };
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(cloned.or(previous)))) {
             discard_panic_payload(panic);
+            self.record_source_failure(
+                SourceFailurePhase::Driver,
+                "a replaced Subscription driver waker panicked while being dropped",
+            );
             self.fail();
             return false;
         }
@@ -261,6 +275,10 @@ impl SubscriptionControl {
         let terminal = {
             let mut state = self.lock_state();
             if state.unregister != UnregisterPhase::Exiting {
+                state.source_failure = Some(SourceFailure::new(
+                    SourceFailurePhase::Driver,
+                    "the Subscription driver acknowledged exit from an invalid state",
+                ));
                 state.unregister = UnregisterPhase::Failed;
                 state.gate_open = false;
                 state.quiescent_at = None;
@@ -297,6 +315,34 @@ impl SubscriptionControl {
         self.exit_wake.notify_after_commit();
     }
 
+    pub(crate) fn fail_with_source(&self, phase: SourceFailurePhase, message: impl AsRef<str>) {
+        self.record_source_failure(phase, message);
+        self.fail();
+    }
+
+    pub(crate) fn record_source_failure(
+        &self,
+        phase: SourceFailurePhase,
+        message: impl AsRef<str>,
+    ) {
+        self.lock_state().source_failure = Some(SourceFailure::new(phase, message));
+    }
+
+    pub(crate) fn record_source_failure_if_absent(
+        &self,
+        phase: SourceFailurePhase,
+        message: impl AsRef<str>,
+    ) {
+        let mut state = self.lock_state();
+        if state.source_failure.is_none() {
+            state.source_failure = Some(SourceFailure::new(phase, message));
+        }
+    }
+
+    fn source_failure(&self) -> Option<SourceFailure> {
+        self.lock_state().source_failure.clone()
+    }
+
     pub(crate) fn bind_exit_wake(
         &self,
         dispatcher: DispatcherHandle,
@@ -311,6 +357,10 @@ impl SubscriptionControl {
             return None;
         }
         let Some(active_callbacks) = state.active_callbacks.checked_add(1) else {
+            state.source_failure = Some(SourceFailure::new(
+                SourceFailurePhase::Accounting,
+                "the Subscription callback lease count overflowed",
+            ));
             state.gate_open = false;
             state.unregister = UnregisterPhase::Failed;
             state.quiescent_at = None;
@@ -329,6 +379,10 @@ impl SubscriptionControl {
         let terminal = {
             let mut state = self.lock_state();
             let Some(active_callbacks) = state.active_callbacks.checked_sub(1) else {
+                state.source_failure = Some(SourceFailure::new(
+                    SourceFailurePhase::Accounting,
+                    "the Subscription callback lease count underflowed",
+                ));
                 state.gate_open = false;
                 state.unregister = UnregisterPhase::Failed;
                 state.quiescent_at = None;
@@ -410,6 +464,10 @@ impl Subscription {
         self.control.request_cancel();
     }
 
+    pub fn source_failure(&self) -> Option<SourceFailure> {
+        self.control.source_failure()
+    }
+
     pub(crate) fn ingress(&self) -> SubscriptionIngress {
         SubscriptionIngress {
             id: self.id,
@@ -418,8 +476,20 @@ impl Subscription {
         }
     }
 
-    pub(crate) fn fail_for_runtime(&self) {
-        self.control.fail();
+    pub(crate) fn fail_source_for_runtime(
+        &self,
+        phase: SourceFailurePhase,
+        message: impl AsRef<str>,
+    ) {
+        self.control.fail_with_source(phase, message);
+    }
+
+    pub(crate) fn record_source_failure(
+        &self,
+        phase: SourceFailurePhase,
+        message: impl AsRef<str>,
+    ) {
+        self.control.record_source_failure(phase, message);
     }
 }
 
@@ -550,7 +620,10 @@ impl SubscriptionTicket {
 impl Drop for SubscriptionTicket {
     fn drop(&mut self) {
         if self.armed {
-            self.control.fail();
+            self.control.fail_with_source(
+                SourceFailurePhase::Activation,
+                "the source activation dropped its armed setup ticket",
+            );
             self.armed = false;
         }
     }
@@ -583,382 +656,6 @@ impl SubscriptionUnregisterError {
         &self.message
     }
 }
-
-pub(crate) struct SubscriptionRecord {
-    pub(crate) id: SubscriptionId,
-    pub(crate) origin: CodeOrigin,
-    pub(crate) carrier: CarrierId,
-    pub(crate) label: &'static str,
-    pub(crate) reachability: SubscriptionReachability,
-    pub(crate) entity: Option<EntitySubscriptionState>,
-    control: Arc<SubscriptionControl>,
-}
-
-pub(crate) struct EntitySubscriptionEventHead {
-    pub(crate) origin: CodeOrigin,
-    pub(crate) target: EntityId,
-    pub(crate) inbox: Arc<EntitySourceInbox>,
-}
-
-pub(crate) struct TakenEntitySubscriptionRoute {
-    pub(crate) origin: CodeOrigin,
-    pub(crate) ingress: SubscriptionIngress,
-    pub(crate) capability: ManagedSubscriptionCapability,
-    pub(crate) route: EntitySubscriptionRoute,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum SubscriptionReachability {
-    #[cfg(test)]
-    Direct,
-    Managed {
-        capability: ManagedSubscriptionCapability,
-    },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ManagedSubscriptionCapability {
-    subscription: SubscriptionId,
-}
-
-pub(crate) struct ValidatedSubscriptionIngress {
-    pub(crate) origin: CodeOrigin,
-    pub(crate) reachability: SubscriptionReachability,
-}
-
-impl SubscriptionRecord {
-    pub(crate) fn cancel(&self) {
-        self.control.request_cancel();
-    }
-
-    pub(crate) fn fail(&self) {
-        self.control.fail();
-    }
-
-    pub(crate) fn is_quiescent(&self) -> bool {
-        self.control.is_quiescent()
-    }
-
-    pub(crate) fn is_reapable(&self) -> bool {
-        self.is_quiescent()
-            && self
-                .entity
-                .as_ref()
-                .is_none_or(|entity| entity.route.is_some())
-    }
-
-    pub(crate) fn is_failed(&self) -> bool {
-        self.control.is_failed()
-    }
-
-    pub(crate) fn quiescent_after_close_deadline(&self) -> bool {
-        self.control.quiescent_after_close_deadline()
-    }
-}
-
-pub(crate) struct SubscriptionRegistry {
-    runtime: RuntimeId,
-    subscriptions: SlotMap<SubscriptionSlot, SubscriptionRecord>,
-    by_owner: HashMap<OwnerId, HashSet<SubscriptionSlot>>,
-}
-
-impl SubscriptionRegistry {
-    pub(crate) fn new(runtime: RuntimeId) -> Self {
-        Self {
-            runtime,
-            subscriptions: SlotMap::with_key(),
-            by_owner: HashMap::new(),
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) fn register(
-        &mut self,
-        origin: CodeOrigin,
-        carrier: CarrierId,
-        label: &'static str,
-    ) -> (Subscription, SubscriptionTicket) {
-        self.register_with_reachability(origin, carrier, label, |_| {
-            SubscriptionReachability::Direct
-        })
-    }
-
-    pub(crate) fn register_managed(
-        &mut self,
-        origin: CodeOrigin,
-        carrier: CarrierId,
-        label: &'static str,
-    ) -> (
-        Subscription,
-        SubscriptionTicket,
-        ManagedSubscriptionCapability,
-    ) {
-        let (subscription, ticket) =
-            self.register_with_reachability(origin, carrier, label, |subscription| {
-                SubscriptionReachability::Managed {
-                    capability: ManagedSubscriptionCapability { subscription },
-                }
-            });
-        let capability = ManagedSubscriptionCapability {
-            subscription: subscription.id(),
-        };
-        (subscription, ticket, capability)
-    }
-
-    pub(crate) fn register_managed_entity_source(
-        &mut self,
-        origin: CodeOrigin,
-        carrier: CarrierId,
-        label: &'static str,
-        target: EntityId,
-        create_inbox: impl FnOnce(SubscriptionId) -> Arc<EntitySourceInbox>,
-        route: EntitySubscriptionRoute,
-    ) -> (Subscription, SubscriptionTicket, Arc<EntitySourceInbox>) {
-        debug_assert_eq!(route.target(), target);
-        let (subscription, ticket) =
-            self.register_with_state(origin, carrier, label, move |subscription| {
-                let capability = ManagedSubscriptionCapability { subscription };
-                let inbox = create_inbox(subscription);
-                (
-                    SubscriptionReachability::Managed { capability },
-                    Some(EntitySubscriptionState {
-                        target,
-                        inbox,
-                        route: Some(route),
-                    }),
-                )
-            });
-        let inbox = self
-            .entity_event_head(subscription.id())
-            .expect("an Entity source is present in its newly published record")
-            .inbox;
-        (subscription, ticket, inbox)
-    }
-
-    fn register_with_state(
-        &mut self,
-        origin: CodeOrigin,
-        carrier: CarrierId,
-        label: &'static str,
-        state: impl FnOnce(
-            SubscriptionId,
-        ) -> (SubscriptionReachability, Option<EntitySubscriptionState>),
-    ) -> (Subscription, SubscriptionTicket) {
-        let control = Arc::new(SubscriptionControl::new());
-        let slot = self.subscriptions.insert_with_key(|slot| {
-            let id = SubscriptionId::new(self.runtime, slot);
-            let (reachability, entity) = state(id);
-            if let Some(entity) = entity.as_ref() {
-                assert!(
-                    control.bind_entity_inbox(&entity.inbox),
-                    "a new Subscription control accepts its Entity inbox exactly once"
-                );
-            }
-            SubscriptionRecord {
-                id,
-                origin,
-                carrier,
-                label,
-                reachability,
-                entity,
-                control: control.clone(),
-            }
-        });
-        self.by_owner
-            .entry(origin.owner())
-            .or_default()
-            .insert(slot);
-        let id = SubscriptionId::new(self.runtime, slot);
-        (
-            Subscription {
-                id,
-                origin,
-                control: control.clone(),
-            },
-            SubscriptionTicket {
-                id,
-                origin,
-                control,
-                armed: true,
-                _not_send: PhantomData,
-            },
-        )
-    }
-
-    fn register_with_reachability(
-        &mut self,
-        origin: CodeOrigin,
-        carrier: CarrierId,
-        label: &'static str,
-        reachability: impl FnOnce(SubscriptionId) -> SubscriptionReachability,
-    ) -> (Subscription, SubscriptionTicket) {
-        self.register_with_state(origin, carrier, label, |subscription| {
-            (reachability(subscription), None)
-        })
-    }
-
-    pub(crate) fn validate_ingress(
-        &self,
-        ingress: &SubscriptionIngress,
-    ) -> Result<ValidatedSubscriptionIngress, SubscriptionError> {
-        if ingress.id.runtime != self.runtime {
-            return Err(SubscriptionError::WrongApplication);
-        }
-        let record = self
-            .subscriptions
-            .get(ingress.id.slot)
-            .ok_or(SubscriptionError::Stale {
-                subscription: ingress.id,
-            })?;
-        if record.id != ingress.id || record.origin != ingress.origin {
-            return Err(SubscriptionError::Stale {
-                subscription: ingress.id,
-            });
-        }
-        Ok(ValidatedSubscriptionIngress {
-            origin: record.origin,
-            reachability: record.reachability,
-        })
-    }
-
-    pub(crate) fn entity_event_head(
-        &self,
-        subscription: SubscriptionId,
-    ) -> Option<EntitySubscriptionEventHead> {
-        let record = self.get(subscription)?;
-        let entity = record.entity.as_ref()?;
-        Some(EntitySubscriptionEventHead {
-            origin: record.origin,
-            target: entity.target(),
-            inbox: entity.inbox.clone(),
-        })
-    }
-
-    pub(crate) fn take_entity_route(
-        &mut self,
-        subscription: SubscriptionId,
-    ) -> Option<TakenEntitySubscriptionRoute> {
-        let record = self
-            .subscriptions
-            .get_mut(subscription.slot)
-            .filter(|record| record.id == subscription)?;
-        let capability = match record.reachability {
-            SubscriptionReachability::Managed { capability } => capability,
-            #[cfg(test)]
-            SubscriptionReachability::Direct => return None,
-        };
-        let ingress = SubscriptionIngress {
-            id: record.id,
-            origin: record.origin,
-            control: record.control.clone(),
-        };
-        let entity = record.entity.as_mut()?;
-        Some(TakenEntitySubscriptionRoute {
-            origin: record.origin,
-            ingress,
-            capability,
-            route: entity.route.take()?,
-        })
-    }
-
-    pub(crate) fn restore_entity_route(
-        &mut self,
-        subscription: SubscriptionId,
-        route: EntitySubscriptionRoute,
-    ) -> Result<(), EntitySubscriptionRoute> {
-        let Some(record) = self
-            .subscriptions
-            .get_mut(subscription.slot)
-            .filter(|record| record.id == subscription)
-        else {
-            return Err(route);
-        };
-        let Some(entity) = record.entity.as_mut() else {
-            return Err(route);
-        };
-        if entity.route.is_some() {
-            return Err(route);
-        }
-        entity.route = Some(route);
-        Ok(())
-    }
-
-    pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
-        for owner in owners {
-            let Some(slots) = self.by_owner.get(owner) else {
-                continue;
-            };
-            for slot in slots {
-                if let Some(subscription) = self.subscriptions.get(*slot) {
-                    subscription.control.begin_close(deadline);
-                }
-            }
-        }
-    }
-
-    pub(crate) fn ids_for_owners(&self, owners: &[OwnerId]) -> Vec<SubscriptionId> {
-        owners
-            .iter()
-            .filter_map(|owner| self.by_owner.get(owner))
-            .flat_map(|slots| slots.iter())
-            .filter_map(|slot| {
-                self.subscriptions
-                    .get(*slot)
-                    .map(|subscription| subscription.id)
-            })
-            .collect()
-    }
-
-    pub(crate) fn quiescent_ids(&self) -> Vec<SubscriptionId> {
-        self.subscriptions
-            .values()
-            .filter(|subscription| subscription.is_reapable())
-            .map(|subscription| subscription.id)
-            .collect()
-    }
-
-    pub(crate) fn failed_ids(&self) -> Vec<SubscriptionId> {
-        self.subscriptions
-            .values()
-            .filter(|subscription| subscription.is_failed())
-            .map(|subscription| subscription.id)
-            .collect()
-    }
-
-    pub(crate) fn get(&self, id: SubscriptionId) -> Option<&SubscriptionRecord> {
-        (id.runtime == self.runtime)
-            .then(|| self.subscriptions.get(id.slot))
-            .flatten()
-            .filter(|record| record.id == id)
-    }
-
-    pub(crate) fn remove(&mut self, id: SubscriptionId) -> Option<SubscriptionRecord> {
-        if id.runtime != self.runtime {
-            return None;
-        }
-        let record = self.subscriptions.remove(id.slot)?;
-        let remove_owner = self
-            .by_owner
-            .get_mut(&record.origin.owner())
-            .is_some_and(|slots| {
-                slots.remove(&id.slot);
-                slots.is_empty()
-            });
-        if remove_owner {
-            self.by_owner.remove(&record.origin.owner());
-        }
-        Some(record)
-    }
-
-    pub(crate) fn remove_all(&mut self) -> Vec<SubscriptionRecord> {
-        self.by_owner.clear();
-        self.subscriptions
-            .drain()
-            .map(|(_, record)| record)
-            .collect()
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum SubscriptionError {

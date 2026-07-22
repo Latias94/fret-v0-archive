@@ -258,9 +258,10 @@ impl TaskCompletionQueue {
 
     /// Take one bounded snapshot so callbacks that start immediately-ready Tasks cannot starve a
     /// runtime fixed point.
-    pub(crate) fn take_ready(&self) -> TaskCompletionBatch {
+    pub(crate) fn take_ready(&self, limit: usize) -> TaskCompletionBatch {
         let mut ready = Vec::new();
-        let deferred_quota = TASK_COMPLETION_BATCH_LIMIT / 2;
+        let limit = limit.min(TASK_COMPLETION_BATCH_LIMIT);
+        let deferred_quota = limit.div_ceil(2);
         {
             let mut pending = self.pending.borrow_mut();
             while ready.len() < deferred_quota {
@@ -271,7 +272,7 @@ impl TaskCompletionQueue {
             }
         }
         if let Some(channel) = self.channel.borrow().as_ref() {
-            while ready.len() < TASK_COMPLETION_BATCH_LIMIT {
+            while ready.len() < limit {
                 match channel.receiver.try_recv() {
                     Ok(completion) => ready.push(completion),
                     Err(TryRecvError::Empty | TryRecvError::Disconnected) => break,
@@ -280,14 +281,15 @@ impl TaskCompletionQueue {
         }
         {
             let mut pending = self.pending.borrow_mut();
-            while ready.len() < TASK_COMPLETION_BATCH_LIMIT {
+            while ready.len() < limit {
                 let Some(completion) = pending.pop_ready() else {
                     break;
                 };
                 ready.push(completion);
             }
         }
-        if let Some(channel) = self.channel.borrow().as_ref()
+        if ready.len() == limit
+            && let Some(channel) = self.channel.borrow().as_ref()
             && let Ok(completion) = channel.receiver.try_recv()
         {
             self.pending.borrow_mut().push_unexamined(completion);
@@ -529,7 +531,7 @@ mod tests {
 
         let mut drained = 0;
         loop {
-            let batch = queue.take_ready();
+            let batch = queue.take_ready(usize::MAX);
             assert!(batch.ready.len() <= TASK_COMPLETION_BATCH_LIMIT);
             drained += batch.ready.len();
             drop(batch.ready);
@@ -558,7 +560,7 @@ mod tests {
                 .unwrap_or_else(|_| panic!("a reserved completion must fit"));
         }
 
-        let batch = queue.take_ready();
+        let batch = queue.take_ready(usize::MAX);
 
         assert_eq!(batch.ready.len(), TASK_COMPLETION_BATCH_LIMIT);
         assert!(queue.has_runnable_work());
@@ -593,7 +595,7 @@ mod tests {
             ))
             .unwrap_or_else(|_| panic!("a reserved completion must fit"));
 
-        let batch = queue.take_ready();
+        let batch = queue.take_ready(usize::MAX);
 
         assert_eq!(batch.ready.len(), TASK_COMPLETION_BATCH_LIMIT);
         assert!(
@@ -625,7 +627,7 @@ mod tests {
         assert!(!queue.arm_deferred_retry(unrelated));
         assert!(queue.arm_deferred_retry(target));
         assert!(!queue.arm_deferred_retry(target));
-        assert_eq!(queue.take_ready().ready.len(), 1);
+        assert_eq!(queue.take_ready(usize::MAX).ready.len(), 1);
         assert!(!queue.has_runnable_work());
     }
 

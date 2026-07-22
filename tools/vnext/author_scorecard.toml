@@ -1,0 +1,82 @@
+schema_version = 1
+phase = "u8"
+gpui_revision = "97110fd5a119eb5fad49524dc04d7c042193e8ab"
+tool_manifest = "tools/vnext/author_scorecard/Cargo.toml"
+fret_fixture_manifest = "tools/fixtures/vnext-author-scorecard/fret/Cargo.toml"
+fret_source_root = "tools/fixtures/vnext-author-scorecard/fret/src"
+gpui_fixture_root = "tools/fixtures/vnext-author-scorecard/gpui"
+gpui_upstream_manifest = "tools/fixtures/vnext-author-scorecard/gpui/upstream.toml"
+
+compared_metrics = [
+  "framework_wrappers",
+  "explicit_trait_impls",
+  "derive_requests",
+  "declared_generic_parameters",
+  "explicit_generic_arguments",
+  "explicit_context_parameters",
+  "context_argument_passes",
+  "explicit_conversion_calls",
+  "advanced_imports",
+  "glob_imports",
+  "module_aliases",
+  "unsafe_impls",
+  "unsafe_blocks",
+]
+
+fret_framework_roots = ["fret", "fret_core", "fret_runtime", "fret_ui"]
+fret_normal_imports = [
+  "fret::ComponentCx",
+  "fret::Entity",
+  "fret::IntoElement",
+  "fret::RenderOnce",
+  "fret::Subscription",
+  "fret::Task",
+  "fret::UpdateCx",
+  "fret::View",
+  "fret::ViewCx",
+  "fret::authoring::Fragment",
+  "fret::authoring::ParentElement",
+  "fret::sources::ByteChannelSender",
+  "fret::sources::byte_channel",
+]
+gpui_framework_roots = ["gpui", "gpui_platform"]
+gpui_normal_imports = [
+  "gpui::App",
+  "gpui::Context",
+  "gpui::Entity",
+  "gpui::IntoElement",
+  "gpui::ParentElement",
+  "gpui::Render",
+  "gpui::RenderOnce",
+  "gpui::Subscription",
+  "gpui::Task",
+  "gpui::Window",
+  "gpui::div",
+]
+
+[[cases]]
+id = "stateless_child"
+fret_source = "tools/fixtures/vnext-author-scorecard/fret/src/cases/stateless_child.rs"
+gpui_source = "tools/fixtures/vnext-author-scorecard/gpui/cases/stateless_child.rs"
+fret_roles = { Badge = "component" }
+gpui_roles = { Badge = "component" }
+fret_expected = { declared_type_count = 1, explicit_trait_impls = 1, declared_generic_parameters = 0, explicit_context_parameters = 1, task_generic_arguments = 0 }
+fret_limits = { framework_wrappers = 0, derive_requests = 0, explicit_conversion_calls = 0, advanced_imports = 0, glob_imports = 0, module_aliases = 0, unsafe_impls = 0, unsafe_blocks = 0 }
+
+[[cases]]
+id = "stateful_child"
+fret_source = "tools/fixtures/vnext-author-scorecard/fret/src/cases/stateful_child.rs"
+gpui_source = "tools/fixtures/vnext-author-scorecard/gpui/cases/stateful_child.rs"
+fret_roles = { ChildView = "view", ParentView = "view" }
+gpui_roles = { ChildView = "view", ParentView = "view" }
+fret_expected = { declared_type_count = 2, explicit_trait_impls = 2, declared_generic_parameters = 0, explicit_context_parameters = 2, task_generic_arguments = 0 }
+fret_limits = { framework_wrappers = 0, derive_requests = 0, explicit_conversion_calls = 0, advanced_imports = 0, glob_imports = 0, module_aliases = 0, unsafe_impls = 0, unsafe_blocks = 0 }
+
+[[cases]]
+id = "owned_work"
+fret_source = "tools/fixtures/vnext-author-scorecard/fret/src/cases/owned_work.rs"
+gpui_source = "tools/fixtures/vnext-author-scorecard/gpui/cases/owned_work.rs"
+fret_roles = { OwnedWorkState = "domain" }
+gpui_roles = { OwnedWorkState = "domain" }
+fret_expected = { declared_type_count = 1, explicit_trait_impls = 0, declared_generic_parameters = 0, explicit_context_parameters = 1, task_generic_arguments = 0 }
+fret_limits = { framework_wrappers = 0, derive_requests = 0, explicit_conversion_calls = 0, advanced_imports = 0, glob_imports = 0, module_aliases = 0, unsafe_impls = 0, unsafe_blocks = 0 }

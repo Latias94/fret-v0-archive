@@ -468,18 +468,17 @@ impl std::fmt::Debug for TaskCancellation {
     }
 }
 
-/// Owner-bound handle for one asynchronous result.
+/// Owner-bound lifecycle handle for one asynchronous operation.
 ///
 /// Dropping the handle requests cancellation. There is deliberately no detach operation.
 #[must_use = "dropping a Task requests cancellation; retain it under an owner until completion"]
-pub struct Task<T> {
+pub struct Task {
     id: TaskId,
     origin: CodeOrigin,
     control: Arc<TaskControl>,
-    _output: PhantomData<fn() -> T>,
 }
 
-impl<T> Task<T> {
+impl Task {
     pub fn id(&self) -> TaskId {
         self.id
     }
@@ -509,13 +508,13 @@ impl<T> Task<T> {
     }
 }
 
-impl<T> Drop for Task<T> {
+impl Drop for Task {
     fn drop(&mut self) {
         self.cancel();
     }
 }
 
-impl<T> std::fmt::Debug for Task<T> {
+impl std::fmt::Debug for Task {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("Task")
@@ -894,7 +893,7 @@ impl TaskRegistry {
         origin: CodeOrigin,
         carrier: CarrierId,
         label: &'static str,
-    ) -> (Task<T>, TaskTicket<T>) {
+    ) -> (Task, TaskTicket<T>) {
         self.register_inner(origin, carrier, label, TaskCompletionRegistration::Manual)
     }
 
@@ -906,7 +905,7 @@ impl TaskRegistry {
         completion: EntityTaskCompletionRoute,
         completion_sender: TaskCompletionSender,
         completion_permit: TaskCompletionPermit,
-    ) -> (Task<T>, TaskTicket<T>) {
+    ) -> (Task, TaskTicket<T>) {
         self.register_inner(
             origin,
             carrier,
@@ -925,7 +924,7 @@ impl TaskRegistry {
         carrier: CarrierId,
         label: &'static str,
         completion: TaskCompletionRegistration,
-    ) -> (Task<T>, TaskTicket<T>) {
+    ) -> (Task, TaskTicket<T>) {
         let (completion, completion_signal) = match completion {
             TaskCompletionRegistration::Manual => (None, None),
             TaskCompletionRegistration::Entity {
@@ -962,7 +961,6 @@ impl TaskRegistry {
                 id,
                 origin,
                 control: control.clone(),
-                _output: PhantomData,
             },
             TaskTicket {
                 id,
@@ -974,7 +972,7 @@ impl TaskRegistry {
         )
     }
 
-    pub(crate) fn validate<T: 'static>(&self, task: &Task<T>) -> Result<CodeOrigin, TaskError> {
+    pub(crate) fn validate<T: 'static>(&self, task: &Task) -> Result<CodeOrigin, TaskError> {
         if task.id.runtime != self.runtime {
             return Err(TaskError::WrongApplication);
         }
@@ -993,9 +991,9 @@ impl TaskRegistry {
 
     pub(crate) fn take_completed<T: Send + 'static>(
         &mut self,
-        task: &Task<T>,
+        task: &Task,
     ) -> Result<(T, TaskRecord), TaskError> {
-        self.validate(task)?;
+        self.validate::<T>(task)?;
         let record = self
             .tasks
             .get(task.id.slot)

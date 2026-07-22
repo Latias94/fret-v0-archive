@@ -1,0 +1,40 @@
+schema_version = 1
+repository = "repo-ref/zed"
+revision = "97110fd5a119eb5fad49524dc04d7c042193e8ab"
+
+[[sources]]
+path = "crates/gpui/src/element.rs"
+sha256 = "d201c2fde796f829e467a1430fbb992e5b2178d60700478d9c37e44ceb7fc3af"
+
+[[sources]]
+path = "crates/gpui/examples/view_example/example_tests.rs"
+sha256 = "799582680b19888a0258a865d2649bc9076ee18cad3b40568e2301be98c90492"
+
+[[sources]]
+path = "crates/gpui/examples/move_entity_between_windows.rs"
+sha256 = "f0f2688ba2a20cecda08cbba423be2d892d6797989525204ae477a1772a1d895"
+
+[[sources]]
+path = "crates/gpui/examples/ownership_post.rs"
+sha256 = "d7e8aa112cf83700bd253a0e229d6ddbdba743480f5e7fec44b87b600db32768"
+
+[[adapted_cases]]
+path = "cases/stateless_child.rs"
+sha256 = "cc4fd0dbe3d0bd9e2806cb43546386d177e0af270ae89a61e1acae87cc8f687a"
+upstream_sources = ["crates/gpui/src/element.rs"]
+
+[[adapted_cases]]
+path = "cases/stateful_child.rs"
+sha256 = "a1050179051ec1ef5224faa9bbda6621be3f60307c4b24c0f0d0e8f28a1cb360"
+upstream_sources = [
+  "crates/gpui/src/element.rs",
+  "crates/gpui/examples/view_example/example_tests.rs",
+]
+
+[[adapted_cases]]
+path = "cases/owned_work.rs"
+sha256 = "92e5011a79cfa362060fc04afb10bf4a7394f61ee1980975b1ac27c0649967df"
+upstream_sources = [
+  "crates/gpui/examples/move_entity_between_windows.rs",
+  "crates/gpui/examples/ownership_post.rs",
+]

@@ -12,9 +12,18 @@ use crate::task::dispose_panic_payload;
 
 use super::{SubscriptionId, SubscriptionIngress, SubscriptionTicket, SubscriptionUnregisterError};
 
+mod byte_channel;
+mod diagnostics;
 mod event_queue;
 mod window_inbox;
 
+pub use byte_channel::{ByteChannelSender, ByteChannelSource, byte_channel};
+pub use diagnostics::{
+    SourceDescriptorSummary, SourceFailure, SourceFailureDiagnostic,
+    SourceFailureDiagnosticsSnapshot, SourceFailurePhase, SourceFailureTarget,
+};
+
+pub(crate) use diagnostics::SourceFailureDiagnosticsStore;
 pub(crate) use event_queue::{EntitySourceEventQueue, EntitySourceInbox};
 pub(crate) use window_inbox::WindowSourceInbox;
 
@@ -59,7 +68,7 @@ pub struct SourceDescriptor {
 }
 
 impl SourceDescriptor {
-    pub fn new(
+    pub(crate) fn new(
         kind: SourceKindId,
         schema: u32,
         driver_kind: SourceDriverKind,
@@ -83,16 +92,20 @@ impl SourceDescriptor {
         }
     }
 
+    #[doc(hidden)]
+    pub fn for_codec<C: SourceCodec>(
+        driver_kind: SourceDriverKind,
+        canonical_config: Arc<[u8]>,
+    ) -> Self {
+        Self::new(C::KIND, C::SCHEMA, driver_kind, canonical_config)
+    }
+
     pub const fn kind(&self) -> SourceKindId {
         self.kind
     }
 
     pub const fn schema(&self) -> u32 {
         self.schema
-    }
-
-    pub fn canonical_config(&self) -> &[u8] {
-        &self.canonical_config
     }
 
     pub(crate) const fn driver_kind(&self) -> SourceDriverKind {
@@ -153,6 +166,21 @@ impl SourceDecodeError {
     }
 }
 
+/// Type-level payload contract shared by Entity-owned and Window-owned sources.
+///
+/// `KIND` and `SCHEMA` together identify one globally canonical byte decoder, independently of a
+/// source instance's executor lane and registration config. Two source values with the same pair
+/// must accept and interpret payload bytes identically; reconciliation may retain an existing
+/// external registration and replace only its callback. Changing the accepted payload
+/// representation or event semantics requires a new kind or schema.
+pub trait SourceCodec: 'static {
+    type Event: 'static;
+    const KIND: SourceKindId;
+    const SCHEMA: u32;
+
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError>;
+}
+
 /// Advanced adapter protocol for an Entity-owned external source.
 ///
 /// Ordinary application code consumes safe source values supplied by an adapter crate. Source
@@ -161,27 +189,30 @@ impl SourceDecodeError {
 ///
 /// # Safety
 ///
-/// [`Self::descriptor`] must include every value that changes external registration semantics and
-/// select the actual executor lane used by [`Self::activate`]. Activation must submit the supplied
-/// unregister driver before making its receiver externally reachable. Returning `Err` before
-/// submission must leave no external side effect. Once the driver is submitted, activation must
-/// either return the exact receipt produced by [`ActivatedSource::finish`] or synchronously undo
-/// installation and return `Err`. A failed [`SendSourceActivation::submit_unregister`] or
-/// [`LocalSourceActivation::submit_unregister`] means the executor synchronously discarded the
-/// driver; its receiver must not be installed. Every accepted payload must be handled by
-/// [`Self::decode`] without undefined behavior; decode errors are ordinary source cancellation,
+/// [`Self::canonical_config`] must include every instance value that changes external registration
+/// semantics, and [`Self::driver_kind`] must select the actual executor lane used by
+/// [`Self::activate`]. Activation must submit the supplied unregister driver before making its
+/// receiver externally reachable. Returning `Err` before submission must leave no external side
+/// effect. Once the driver is submitted, activation must either return the exact receipt produced
+/// by [`ActivatedSource::finish`] or synchronously undo installation and return `Err`. A failed
+/// [`SendSourceActivation::submit_unregister`] or [`LocalSourceActivation::submit_unregister`]
+/// means the executor synchronously discarded the driver; its receiver must not be installed.
+/// Every accepted payload must satisfy [`SourceCodec::decode`], and its `KIND`/`SCHEMA` pair must
+/// identify that exact canonical decoder; decode errors are ordinary exact source cancellation,
 /// not permission to retain an old callback or registration.
-pub unsafe trait Source: Sized + 'static {
-    type Event: 'static;
+pub unsafe trait Source: SourceCodec + Sized {
+    fn driver_kind(&self) -> SourceDriverKind;
 
-    fn descriptor(&self) -> SourceDescriptor;
+    fn canonical_config(&self) -> Arc<[u8]>;
 
     fn activate(
         self,
         activation: SourceActivation,
     ) -> Result<SourceActivationReceipt, SourceActivationError>;
+}
 
-    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError>;
+pub(crate) fn descriptor_for<S: Source>(source: &S) -> SourceDescriptor {
+    SourceDescriptor::for_codec::<S>(source.driver_kind(), source.canonical_config())
 }
 
 pub(crate) enum SourceDriverPermit {
@@ -584,6 +615,7 @@ impl std::fmt::Debug for SourceReceiver {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum SourceSubmitErrorKind {
+    Inactive,
     Closed,
     Full { capacity: usize },
     PayloadTooLarge { size: usize, max_size: usize },
@@ -593,6 +625,7 @@ pub enum SourceSubmitErrorKind {
 impl std::fmt::Display for SourceSubmitErrorKind {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Inactive => formatter.write_str("the Subscription source is not active"),
             Self::Closed => formatter.write_str("the Subscription source is closed"),
             Self::Full { capacity } => write!(
                 formatter,

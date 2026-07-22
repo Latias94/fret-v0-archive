@@ -14,7 +14,7 @@ use fret_runtime::window_publication::{
 
 pub use fret_runtime::subscription::source::{
     ActivatedSource, LocalSourceActivation, SendSourceActivation, SourceActivationError,
-    SourceActivationReceipt, SourceDecodeError, SourceDescriptor, SourceDriverKind,
+    SourceActivationReceipt, SourceCodec, SourceDecodeError, SourceDescriptor, SourceDriverKind,
     SourceFingerprint, SourceKindId, SourceReceiver, SourceSubmitError, SourceSubmitErrorKind,
     WindowSubscriptionActivation,
 };
@@ -24,27 +24,38 @@ pub use fret_runtime::subscription::source::{
 /// # Safety
 ///
 /// Implementations must provide a complete canonical descriptor, including the executor lane, for
-/// every configuration value that changes registration semantics. [`Self::activate`] must use the
-/// runtime-issued [`WindowSubscriptionActivation`] to submit its unregister driver before making
-/// the receiver externally reachable.
+/// every configuration value that changes registration semantics. The default
+/// [`Self::descriptor`] derives that descriptor from [`Self::driver_kind`] and
+/// [`Self::canonical_config`]; an override must retain the same [`SourceCodec`] kind and schema,
+/// executor lane, and complete configuration. [`Self::activate`] must use the runtime-issued
+/// [`WindowSubscriptionActivation`] to submit its unregister driver before making the receiver
+/// externally reachable.
 /// Submission may synchronously drop the accepted driver, and a later drop may race activation;
 /// adapters must use an activation fence shared by installation and cleanup so a cancelled
 /// activation cannot install external ingress, and a losing race must either prevent installation
 /// or unregister it before returning. The adapter must leave no external side effect behind if it
 /// returns an error or panics before driver submission, and its cleanup must remain idempotent after
 /// the receiver is fenced. Decode failures are ordinary exact-source cancellation; panicking or
-/// accepting a payload with undefined behavior violates the adapter contract.
-pub unsafe trait WindowSubscriptionSource: Sized + 'static {
-    type Event: 'static;
+/// accepting a payload with undefined behavior violates the adapter contract. The
+/// [`SourceCodec::KIND`] and [`SourceCodec::SCHEMA`] pair must identify the exact canonical decoder
+/// for every source that can reconcile to the same descriptor.
+pub unsafe trait WindowSubscriptionSource: SourceCodec + Sized {
+    fn driver_kind(&self) -> SourceDriverKind;
 
-    fn descriptor(&self) -> SourceDescriptor;
+    fn canonical_config(&self) -> Arc<[u8]>;
+
+    /// Returns this source's complete, code-free reconciliation descriptor.
+    ///
+    /// Stable host source values may override this method to clone a descriptor cached at source
+    /// construction, avoiding configuration allocation and fingerprinting during every View render.
+    fn descriptor(&self) -> SourceDescriptor {
+        SourceDescriptor::for_codec::<Self>(self.driver_kind(), self.canonical_config())
+    }
 
     fn activate(
         self,
         activation: WindowSubscriptionActivation,
     ) -> Result<SourceActivationReceipt, SourceActivationError>;
-
-    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError>;
 }
 
 pub(crate) fn declare<V, S>(

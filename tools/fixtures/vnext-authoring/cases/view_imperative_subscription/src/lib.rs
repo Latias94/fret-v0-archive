@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_runtime::subscription::source::{
-    Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceDecodeError,
-    SourceDescriptor, SourceDriverKind, SourceKindId,
+    Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceCodec,
+    SourceDecodeError, SourceDriverKind, SourceKindId,
 };
 use fret_ui::ViewCx;
 
@@ -11,11 +11,23 @@ const IMPERATIVE_SOURCE: SourceKindId =
 
 pub struct ImperativeSource;
 
-unsafe impl Source for ImperativeSource {
+impl SourceCodec for ImperativeSource {
     type Event = ();
+    const KIND: SourceKindId = IMPERATIVE_SOURCE;
+    const SCHEMA: u32 = 1;
 
-    fn descriptor(&self) -> SourceDescriptor {
-        SourceDescriptor::new(IMPERATIVE_SOURCE, 1, SourceDriverKind::Send, Arc::from([]))
+    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        Ok(())
+    }
+}
+
+unsafe impl Source for ImperativeSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
     }
 
     fn activate(
@@ -23,10 +35,6 @@ unsafe impl Source for ImperativeSource {
         _activation: SourceActivation,
     ) -> Result<SourceActivationReceipt, SourceActivationError> {
         Err(SourceActivationError::new("compile-only source"))
-    }
-
-    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        Ok(())
     }
 }
 

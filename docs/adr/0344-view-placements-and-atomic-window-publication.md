@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-21
+Last amended: 2026-07-22
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, and retirement
@@ -599,7 +599,11 @@ The contract is now partially aligned:
   all-tail cleanup after partial activation; unbound-Window prepared-source abort; exact source
   reaping; shutdown fencing; one shared construction-bound process-lifetime Application
   execution-port pair with no late install or getter rather than a Window-owned spawner; and
-  fail-closed Window/UI authority;
+  fail-closed Window/UI authority. UI-managed multi-Window shutdown first performs a stable,
+  whole-set preflight, then moves every approved scope and owner into Closing before any structural
+  finish. A resource or UI-product destructor panic requests the sticky
+  `UiWindowShutdownPanicked` restart reason but does not short-circuit cleanup for another approved
+  Window or overwrite the first restart reason;
 - `crates/fret-runtime/src/subscription/source.rs` and `source/window_inbox.rs` own the shared
   Entity/Window descriptor, sealed activation/receiver/receipt protocol, message-count,
   per-payload, and aggregate-byte-bounded Window inbox, exact target wake, synchronous driver-drop
@@ -632,7 +636,8 @@ The contract is now partially aligned:
   source-registry/census reaping,
   Application-shutdown receiver fencing, Window Resource scope derivation, composed cross-Window
   Entity tear-out, stale and generic-bypass rejection, retirement, authority serialization,
-  single- and multi-Window close/shutdown, opaque restart diagnostics, mixed-lane reservation,
+  single- and multi-Window close/shutdown including whole-set preflight and panic continuation,
+  opaque restart diagnostics, mixed-lane reservation,
   typed source activation/reuse with callback-generation replacement, and panic isolation;
 - `crates/fret-host-winit/src/window_sources/focus.rs` and
   `crates/fret-host-web/src/document_visibility/` provide narrow target-backed source tracers

@@ -50831,7 +50831,8 @@ baseline_fingerprints = [
   "699aeb24059a100623c4a95202b3bee2405882723beda4a86df3b72475b972ae",
   "77b8553476a4dc19380d872e2e1ac999814e490656758620cce66c53d96ee19b",
 ]
-allowance_fingerprints = []
+allowance_fingerprints = [
+]
 
 [[allowances]]
 root = "docs"
@@ -145086,7 +145087,7 @@ root = "tools"
 path = "tools/check_execution_surface.py"
 rule = "compat.fret-launch"
 baseline = 4
-allowance = 4
+allowance = 0
 baseline_fingerprints = [
   "6fc9bbd3976dedd9e9b667ea8c09a3591140f7e846295736dbdb0b76374888c9",
   "961267145a3bfc2a79a6c408fca3adc8e1f1de2699f07b790929c9493653358c",
@@ -145094,10 +145095,6 @@ baseline_fingerprints = [
   "fbfa184c9cb30f7dff5c3b3df13265e23953caac975b1588b35f441fbde83eb9",
 ]
 allowance_fingerprints = [
-  "6fc9bbd3976dedd9e9b667ea8c09a3591140f7e846295736dbdb0b76374888c9",
-  "961267145a3bfc2a79a6c408fca3adc8e1f1de2699f07b790929c9493653358c",
-  "d48924f5d9ad616b714082ce7072a31f6157bdfdc3de82c26a850cf43df1cabc",
-  "fbfa184c9cb30f7dff5c3b3df13265e23953caac975b1588b35f441fbde83eb9",
 ]
 
 [[allowances]]

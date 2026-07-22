@@ -104,7 +104,7 @@ CANONICAL_INTERNAL_DRIVER_MACROS = {
     ),
     "crates/fret-runtime/src/subscription_driver.rs": (
         "define_subscription_driver",
-        "c8213e93662f2aed9dbd3135060f413773bf537ab7cfb796db031c444666b318",
+        "20c3e5539892737eaadec53352ce7e1c1abbfffe5707ca9f985e2f3e83a3f8dc",
         (
             "define_subscription_driver!(SubscriptionDriver,SendUnregisterFactory,"
             "SendUnregisterFuture,SendDriver,SendDriver::new)",

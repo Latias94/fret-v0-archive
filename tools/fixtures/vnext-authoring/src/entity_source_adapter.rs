@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use fret_runtime::subscription::source::{
-    Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceDecodeError,
-    SourceDescriptor, SourceDriverKind, SourceKindId,
+    Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceCodec,
+    SourceDecodeError, SourceDriverKind, SourceKindId,
 };
 use fret_runtime::subscription::SubscriptionUnregisterError;
 
@@ -11,13 +11,29 @@ const EXAMPLE_SOURCE: SourceKindId =
 
 pub(crate) struct ExampleSource;
 
+impl SourceCodec for ExampleSource {
+    type Event = u32;
+    const KIND: SourceKindId = EXAMPLE_SOURCE;
+    const SCHEMA: u32 = 1;
+
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        let bytes: [u8; 4] = payload
+            .as_ref()
+            .try_into()
+            .map_err(|_| SourceDecodeError::new("expected one canonical u32 payload"))?;
+        Ok(u32::from_be_bytes(bytes))
+    }
+}
+
 // SAFETY: this compile fixture submits the unregister driver before obtaining a receiver and
 // accepts only its canonical four-byte payload.
 unsafe impl Source for ExampleSource {
-    type Event = u32;
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
 
-    fn descriptor(&self) -> SourceDescriptor {
-        SourceDescriptor::new(EXAMPLE_SOURCE, 1, SourceDriverKind::Send, Arc::from([]))
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
     }
 
     fn activate(
@@ -29,13 +45,5 @@ unsafe impl Source for ExampleSource {
             .submit_unregister(|| async { Ok::<_, SubscriptionUnregisterError>(()) })?;
         let _receiver = activated.receiver();
         Ok(activated.finish())
-    }
-
-    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        let bytes: [u8; 4] = payload
-            .as_ref()
-            .try_into()
-            .map_err(|_| SourceDecodeError::new("expected one canonical u32 payload"))?;
-        Ok(u32::from_be_bytes(bytes))
     }
 }

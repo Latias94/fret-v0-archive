@@ -146,8 +146,9 @@ pub use effect::DiagIncomingOpenItem;
 pub use effect::{CreateWindowKind, CreateWindowRequest, Effect, WindowRequest};
 pub use entity::{Entity, RejectedEntity, UpdateCx};
 pub use execution::{
-    DispatchPriority, Dispatcher, DispatcherHandle, InboxDrain, InboxDrainHost, InboxDrainRegistry,
-    Runnable,
+    ASYNC_WORK_CALLBACK_BUDGET, ASYNC_WORK_ITERATION_LIMIT, AsyncWorkCounts, AsyncWorkPoll,
+    AsyncWorkState, DispatchPriority, Dispatcher, DispatcherHandle, InboxDrain, InboxDrainHost,
+    InboxDrainRegistry, Runnable,
 };
 pub use extension::{
     Cascade, ContributionId, ContributionMode, EXTENSION_RUNTIME_CONTRACT_VERSION, Extension,

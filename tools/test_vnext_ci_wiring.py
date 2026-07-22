@@ -125,6 +125,7 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertIn("python3 tools/check_adr_supersession.py", workflow)
         self.assertIn("python3 tools/test_check_surface_policy.py", workflow)
         self.assertIn("python3 tools/test_legacy_surface_policy.py", workflow)
+        self.assertIn("python3 tools/test_check_execution_surface.py", workflow)
         self.assertIn("python3 tools/test_check_layering.py", workflow)
         self.assertIn("python3 tools/test_check_vnext_topology.py", workflow)
         self.assertIn("python3 tools/test_vnext_topology_ledger.py", workflow)
@@ -156,6 +157,24 @@ class VnextCiWiringTests(unittest.TestCase):
             workflow,
         )
         self.assertIn("python3 tools/test_vnext_facade_authoring.py", workflow)
+        self.assertIn(
+            "cargo fetch --locked --manifest-path "
+            "tools/vnext/author_scorecard/Cargo.toml",
+            workflow,
+        )
+        self.assertIn(
+            "cargo fetch --locked --manifest-path "
+            "tools/fixtures/vnext-author-scorecard/fret/Cargo.toml",
+            workflow,
+        )
+        fetch_reference = "python3 tools/fetch_repo_refs.py --zed-only"
+        self.assertIn(fetch_reference, workflow)
+        self.assertLess(
+            workflow.index(fetch_reference),
+            workflow.index("python3 tools/test_vnext_author_scorecard.py"),
+        )
+        self.assertIn("python3 tools/test_vnext_author_scorecard.py", workflow)
+        self.assertIn("python3 tools/check_vnext_author_scorecard.py", workflow)
         self.assertIn(
             "python3 tools/test_vnext_mechanism_manifest_contract.py", workflow
         )
@@ -393,6 +412,10 @@ class VnextCiWiringTests(unittest.TestCase):
             by_name["Legacy surface policy checker tests"],
         )
         self.assertEqual(
+            [py, str(ROOT / "tools/test_check_execution_surface.py")],
+            by_name["Execution surface checker tests"],
+        )
+        self.assertEqual(
             [py, str(ROOT / "tools/test_check_vnext_topology.py")],
             by_name["vNext topology checker tests"],
         )
@@ -431,6 +454,21 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertEqual(
             [py, str(ROOT / "tools/test_vnext_facade_authoring.py")],
             by_name["vNext facade authoring contract tests"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/fetch_repo_refs.py"), "--zed-only"],
+            by_name["Fetch pinned GPUI scorecard reference"],
+        )
+        self.assertEqual(
+            [py, str(ROOT / "tools/test_vnext_author_scorecard.py")],
+            by_name["vNext author scorecard tests"],
+        )
+        self.assertEqual(
+            [
+                py,
+                str(ROOT / "tools/check_vnext_author_scorecard.py"),
+            ],
+            by_name["vNext author scorecard"],
         )
         self.assertEqual(
             [py, str(ROOT / "tools/check_vnext_async_lifecycle.py")],

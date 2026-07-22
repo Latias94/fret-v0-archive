@@ -1,8 +1,12 @@
 use std::sync::Arc;
 
+#[cfg(test)]
+use std::cell::Cell;
+
 use fret_ui::window_subscription::{
-    SourceActivationError, SourceActivationReceipt, SourceDecodeError, SourceDescriptor,
-    SourceDriverKind, SourceKindId, WindowSubscriptionActivation, WindowSubscriptionSource,
+    SourceActivationError, SourceActivationReceipt, SourceCodec, SourceDecodeError,
+    SourceDescriptor, SourceDriverKind, SourceKindId, WindowSubscriptionActivation,
+    WindowSubscriptionSource,
 };
 
 mod wasm;
@@ -12,6 +16,11 @@ const DOCUMENT_VISIBILITY_SOURCE_KIND: SourceKindId =
 const DOCUMENT_VISIBILITY_SCHEMA: u32 = 1;
 const VISIBLE_PAYLOAD: u8 = 0;
 const HIDDEN_PAYLOAD: u8 = 1;
+
+#[cfg(test)]
+thread_local! {
+    static DOCUMENT_VISIBILITY_CONFIG_BUILDS: Cell<usize> = const { Cell::new(0) };
+}
 
 /// Monotonic identity of the browser `Document` or host event hub used by a source.
 ///
@@ -136,23 +145,50 @@ impl std::fmt::Debug for DocumentVisibilitySource {
     }
 }
 
-fn source_descriptor(hub_identity: u128, generation: DocumentGeneration) -> SourceDescriptor {
+fn source_config(hub_identity: u128, generation: DocumentGeneration) -> Arc<[u8]> {
+    #[cfg(test)]
+    DOCUMENT_VISIBILITY_CONFIG_BUILDS.with(|builds| builds.set(builds.get().saturating_add(1)));
+
     let mut config = [0_u8; 24];
     config[..16].copy_from_slice(&hub_identity.to_be_bytes());
     config[16..].copy_from_slice(&generation.get().to_be_bytes());
-    SourceDescriptor::new(
-        DOCUMENT_VISIBILITY_SOURCE_KIND,
-        DOCUMENT_VISIBILITY_SCHEMA,
+    Arc::from(config)
+}
+
+#[cfg(test)]
+fn document_visibility_config_builds() -> usize {
+    DOCUMENT_VISIBILITY_CONFIG_BUILDS.with(Cell::get)
+}
+
+fn source_descriptor(hub_identity: u128, generation: DocumentGeneration) -> SourceDescriptor {
+    SourceDescriptor::for_codec::<DocumentVisibilitySource>(
         SourceDriverKind::Local,
-        Arc::from(config),
+        source_config(hub_identity, generation),
     )
 }
 
-// SAFETY: the descriptor includes the complete hub identity, event-target generation, and local
-// driver lane. The wasm adapter submits an unregister driver before installing its DOM listener,
-// removes the exact callback on cancellation, and emits only payloads accepted by `decode`.
-unsafe impl WindowSubscriptionSource for DocumentVisibilitySource {
+impl SourceCodec for DocumentVisibilitySource {
     type Event = DocumentVisibility;
+    const KIND: SourceKindId = DOCUMENT_VISIBILITY_SOURCE_KIND;
+    const SCHEMA: u32 = DOCUMENT_VISIBILITY_SCHEMA;
+
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        DocumentVisibility::decode(&payload)
+    }
+}
+
+// SAFETY: `descriptor` carries this codec's fixed identity, local lane, complete hub identity,
+// and event-target generation. The wasm adapter submits an unregister driver before installing its
+// DOM listener, removes the exact callback on cancellation, and emits only payloads accepted by
+// `decode`.
+unsafe impl WindowSubscriptionSource for DocumentVisibilitySource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Local
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        source_config(self.hub.inner.identity(), self.generation)
+    }
 
     fn descriptor(&self) -> SourceDescriptor {
         self.descriptor.clone()
@@ -164,10 +200,6 @@ unsafe impl WindowSubscriptionSource for DocumentVisibilitySource {
     ) -> Result<SourceActivationReceipt, SourceActivationError> {
         wasm::activate(self.hub.inner.clone(), activation)
     }
-
-    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        DocumentVisibility::decode(&payload)
-    }
 }
 
 #[cfg(test)]
@@ -176,16 +208,31 @@ mod tests {
 
     #[test]
     fn hub_identity_and_document_generation_participate_in_exact_source_reuse() {
-        let first = source_descriptor(11, DocumentGeneration::new(7));
-        let same = source_descriptor(11, DocumentGeneration::new(7));
-        let replacement_generation = source_descriptor(11, DocumentGeneration::new(8));
-        let replacement_hub = source_descriptor(12, DocumentGeneration::new(7));
+        let first = source_config(11, DocumentGeneration::new(7));
+        let same = source_config(11, DocumentGeneration::new(7));
+        let replacement_generation = source_config(11, DocumentGeneration::new(8));
+        let replacement_hub = source_config(12, DocumentGeneration::new(7));
 
+        assert_eq!(
+            DocumentVisibilitySource::KIND,
+            DOCUMENT_VISIBILITY_SOURCE_KIND
+        );
+        assert_eq!(DocumentVisibilitySource::SCHEMA, DOCUMENT_VISIBILITY_SCHEMA);
         assert_eq!(first, same);
         assert_ne!(first, replacement_generation);
         assert_ne!(first, replacement_hub);
-        assert_eq!(&first.canonical_config()[..16], 11_u128.to_be_bytes());
-        assert_eq!(&first.canonical_config()[16..], 7_u64.to_be_bytes());
+        assert_eq!(&first[..16], 11_u128.to_be_bytes());
+        assert_eq!(&first[16..], 7_u64.to_be_bytes());
+
+        let hub = DocumentVisibilityHub::new();
+        let source = hub.source(DocumentGeneration::new(7));
+        let builds_before_descriptors = document_visibility_config_builds();
+        assert_eq!(source.descriptor(), source.descriptor());
+        assert_eq!(
+            document_visibility_config_builds(),
+            builds_before_descriptors,
+            "descriptor clones the source-cached configuration without rebuilding it"
+        );
     }
 
     #[test]

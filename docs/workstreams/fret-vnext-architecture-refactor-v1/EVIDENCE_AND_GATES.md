@@ -1514,13 +1514,55 @@ The post-fix review reports no remaining P0, P1, or P2 finding. Direct Entity-so
 and admission-exhaustion integration probes remain useful additions to the unfinished U8 authoring
 corpus; the existing queue, capacity, and owner-lifecycle suites cover their underlying mechanisms.
 
-U8 remains open. The native and web runners do not yet drive the bounded async fixed point; no
-production-safe Entity Source family lets an ordinary application use `UpdateCx::subscribe`
-without an adapter crate implementing the unsafe protocol; the taught Task handle, Source
-schema/decoder split, and persistent source failure diagnostics require correction before interface
-freeze; and the executable R29 author scorecard plus stateful-child comparison are still missing.
-Complete event families, code-free retained products, facade/consumer migration, and old-surface
-deletion remain under U9/U13/U15/U16/U19/U21/U22/U23 rather than being hidden in this checkpoint.
+U8 remains open. Native and web runners do not yet drive the bounded async fixed point, and the
+complete source/event families, browser execution, code-free retained products, facade/consumer
+migration, and old-surface deletion remain under U9/U13/U15/U16/U19/U21/U22/U23 rather than being
+hidden in this checkpoint. The former pre-freeze gaps are now closed by the checkpoint below; its
+scorecard is intentionally only the U8 corpus, not a claim of full first-hour or target-host parity.
+
+### U8 interface freeze and author-scorecard evidence (partial checkpoint 2026-07-22)
+
+- `Task` is a non-generic lifecycle handle. Completion output remains in the runtime callback path,
+  so an Entity can retain heterogeneous work in one `Vec<Task>` without an ordinary join API.
+- `SourceCodec` owns type-level kind, schema, and decode. Its `(kind, schema)` pair names one
+  globally canonical decoder for every reconcilable source, while the framework constructs the
+  authoritative descriptor from that identity plus instance lane/configuration.
+  `fret::sources::byte_channel` supplies a portable, bounded, thread-safe ordinary-author Entity
+  Source; authors do not implement `unsafe Source` to receive external bytes.
+- Source failure state records activation, decode, driver, unregister, or accounting failure with
+  bounded adapter-supplied text. A concrete terminal unregister failure replaces an earlier decode
+  failure, while a generic dropped-driver fallback only fills an empty record. Diagnostics retain
+  target and descriptor summaries without raw canonical configuration or payload bytes, remain
+  queryable while live, and enter a bounded recent runtime ring when a source retires.
+- `Application::poll_async_work` exposes `AsyncWorkPoll`: at most 1,024 combined Task/source
+  callbacks and eight fixed-point iterations per boundary, bounded progress for both lanes, and one
+  host-owned coalesced follow-up only when it returns `Yielded`. It does not emit a hidden tail wake.
+- UI-managed shutdown stably preflights every selected Window before any enters Closing. Once commit
+  begins, all selected scopes are fenced before structural cleanup; Resource or UI-product drop
+  panics request the sticky `UiWindowShutdownPanicked` reason while remaining approved cleanup
+  continues and the original restart reason stays authoritative.
+- `tools/check_vnext_author_scorecard.py` parses paired Rust sources with a standalone `syn` tool,
+  verifies the Fret corpus has exactly one direct `fret` dependency with default features disabled,
+  and validates the GPUI checkout at `97110fd5a119eb5fad49524dc04d7c042193e8ab` plus source hashes.
+  Its U8 case set, metric set, role classifications, expected values, limits, normal-import policy,
+  and no-allowance rule are frozen in the checker, so editing only the TOML cannot delete or soften
+  the corpus. The CI and pre-release path first materialize that pinned checkout through
+  `tools/fetch_repo_refs.py --zed-only`. The raw GPUI evidence manifest is itself hash-pinned, and
+  the frozen U8 scorer has no ceremony-allowance branch: every positive compared metric delta
+  fails directly. The cases reject wrappers, derives, conversions, advanced imports, aliases,
+  unsafe impls, and unsafe blocks on the Fret side.
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime --test entity_task_authoring --test entity_subscription_authoring --test view_publication --test stale_completion --test task_lifecycle --no-fail-fast` | Pass: 101/101 | Non-generic Task, safe byte source, canonical Source codec identity, latest failure diagnostics, bounded/fair async boundary, source lifecycle, and composed tear-out |
+| `cargo nextest run -p fret-ui --test render_once_into_element --test view_subscription_publication --test view_task_publication --test view_tearout --no-fail-fast --status-level fail` | Pass: 8/8 | Publication lowering, Window source/task behavior, and tear-out stay compatible with the frozen authoring path |
+| `cargo nextest run -p fret-host-winit --test focus_source --no-fail-fast --status-level fail` | Pass: 2/2 | Native focus wake reaches the exact Window tracer without requiring another async boundary |
+| `python3 tools/test_vnext_author_scorecard.py` | Pass: 10/10 | Scorecard baseline, frozen corpus/policy, explicit zero-allowance rejection, raw-manifest integrity, direct delta rejection, unsafe-block, parser-mutation, and pinned-reference-drift gates |
+| `python3 tools/check_vnext_author_scorecard.py --json` | Pass | Fret-only corpus compiles and reports no unexplained per-metric delta against pinned GPUI evidence |
+| `python3 tools/test_vnext_ci_wiring.py` | Pass: 15/15 | Scorecard test and enforcement are wired into consistency CI and pre-release checks |
+| `python3 tools/test_check_vnext_async_lifecycle.py` and `python3 tools/check_vnext_async_lifecycle.py` | Pass: 114/114 and pass | The protected managed-driver macro remains checksum-bound to its lifecycle policy after Source diagnostics changed it |
+| `python3 tools/test_check_execution_surface.py` and `python3 tools/check_execution_surface.py` | Pass: 3/3 and pass | Production ecosystem/app code cannot bypass owned execution with raw thread, sleep, or channel mechanisms; framework test harnesses are not misclassified as authoring code |
+| `python3 tools/test_legacy_surface_policy.py` and `python3 tools/check_surface_policy.py --compare-ref 2d35b5e84ca5b4a000ac45d8379b7f615797f42a` | Pass: 82/82 and pass | A PR base preceding v3 activation replays only the first committed binding after proving both its ledger and source tree retain the complete checkpoint baseline; unreadable, malformed, or pre-shrunk bindings remain rejected |
 
 One runner-bound risk remains explicit: if a process-lifetime `Dispatcher::wake` implementation
 unwinds while the runner is idle, Source submission records an accounting failure but cannot

@@ -43,6 +43,9 @@ mod component_task;
 #[cfg(feature = "case-component-imperative-subscription")]
 #[path = "../cases/component_imperative_subscription/src/lib.rs"]
 mod component_imperative_subscription;
+#[cfg(feature = "case-source-descriptor-construction")]
+#[path = "../cases/source_descriptor_construction/src/lib.rs"]
+mod source_descriptor_construction;
 #[cfg(feature = "case-multiple-roots")]
 #[path = "../cases/multiple_roots/src/lib.rs"]
 mod multiple_roots;
@@ -127,6 +130,9 @@ mod view_subscribe;
 #[cfg(feature = "case-update-task")]
 #[path = "../cases/update_task/src/lib.rs"]
 mod update_task;
+#[cfg(feature = "case-task-generic")]
+#[path = "../cases/task_generic/src/lib.rs"]
+mod task_generic;
 #[cfg(feature = "case-update-subscribe")]
 mod entity_source_adapter;
 #[cfg(feature = "case-update-subscribe")]

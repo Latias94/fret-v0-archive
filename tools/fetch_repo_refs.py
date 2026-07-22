@@ -15,6 +15,7 @@ Usage:
   python3 tools/fetch_repo_refs.py --primitives-only
   python3 tools/fetch_repo_refs.py --with-ai-elements
   python3 tools/fetch_repo_refs.py --ai-elements-only
+  python3 tools/fetch_repo_refs.py --zed-only       # fetch the pinned GPUI scorecard reference
   python3 tools/fetch_repo_refs.py --force          # re-point origin + checkout pinned commit
 
 Proxy (optional):
@@ -102,6 +103,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--primitives-only", action="store_true")
     parser.add_argument("--with-ai-elements", action="store_true")
     parser.add_argument("--ai-elements-only", action="store_true")
+    parser.add_argument("--zed-only", action="store_true")
     parser.add_argument("--force", action="store_true")
 
     parser.add_argument("--repo-root", default="", help="Repo root (auto-detected if empty).")
@@ -109,11 +111,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--ui-url", default="https://github.com/shadcn-ui/ui.git")
     parser.add_argument("--primitives-url", default="https://github.com/radix-ui/primitives.git")
     parser.add_argument("--ai-elements-url", default="https://github.com/vercel/ai-elements.git")
+    parser.add_argument("--zed-url", default="https://github.com/zed-industries/zed.git")
 
     # Pinned commits recorded in `docs/repo-ref.md`.
     parser.add_argument("--ui-commit", default="d07a7af8")
     parser.add_argument("--primitives-commit", default="90751370")
     parser.add_argument("--ai-elements-commit", default="10a5e652")
+    parser.add_argument("--zed-commit", default="97110fd5a119eb5fad49524dc04d7c042193e8ab")
 
     args = parser.parse_args(argv)
 
@@ -122,6 +126,7 @@ def main(argv: list[str]) -> int:
     want_ui = True
     want_primitives = True
     want_ai_elements = False
+    want_zed = False
     if args.ui_only:
         want_primitives = False
         want_ai_elements = False
@@ -132,6 +137,11 @@ def main(argv: list[str]) -> int:
         want_ui = False
         want_primitives = False
         want_ai_elements = True
+    if args.zed_only:
+        want_ui = False
+        want_primitives = False
+        want_ai_elements = False
+        want_zed = True
     if args.with_ai_elements:
         want_ai_elements = True
 
@@ -157,6 +167,14 @@ def main(argv: list[str]) -> int:
             name="ai-elements",
             url=args.ai_elements_url,
             commit=args.ai_elements_commit,
+            force=args.force,
+        )
+    if want_zed:
+        _ensure_repo_checkout(
+            repo_root=repo_root,
+            name="zed",
+            url=args.zed_url,
+            commit=args.zed_commit,
             force=args.force,
         )
 

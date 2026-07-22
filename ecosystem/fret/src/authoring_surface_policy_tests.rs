@@ -1928,6 +1928,35 @@ fn vnext_composition_helpers_live_on_a_focused_authoring_module() {
 }
 
 #[test]
+fn vnext_safe_sources_live_on_a_focused_module() {
+    let sources = module_block_source(ROOT_RS, "pub mod sources {");
+    let exports = |symbol| {
+        sources
+            .split(';')
+            .any(|statement| statement_exports_symbol(statement, symbol))
+    };
+    for required in [
+        "ByteChannelSender",
+        "ByteChannelSource",
+        "SourceSubmitError",
+        "SourceSubmitErrorKind",
+        "byte_channel",
+    ] {
+        assert!(exports(required), "{required}");
+    }
+    for forbidden in [
+        "SourceActivation",
+        "SourceCodec",
+        "SourceDescriptor",
+        "SourceReceiver",
+        "SubscriptionIngress",
+        "SubscriptionTicket",
+    ] {
+        assert!(!exports(forbidden), "{forbidden}");
+    }
+}
+
+#[test]
 fn root_surface_omits_low_level_action_registry_aliases() {
     let root_header = root_surface_header_source();
     let app_prelude = app_prelude_source();
@@ -2011,6 +2040,7 @@ fn root_surface_module_budget_is_curated_and_closed() {
         "scroll",
         "selector",
         "semantics",
+        "sources",
         "style",
         "time",
         "virtual_list",

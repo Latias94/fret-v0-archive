@@ -8,6 +8,7 @@ use std::task::{Context, Poll};
 use fret_core::AppWindowId;
 
 use crate::execution::{DispatcherHandle, LocalDriver, SendDriver};
+use crate::subscription::source::SourceFailurePhase;
 use crate::subscription::{SubscriptionControl, SubscriptionUnregisterError};
 use crate::task::dispose_panic_payload;
 
@@ -33,7 +34,10 @@ impl SubscriptionDriverExit {
 
     fn bind_wake(&mut self, dispatcher: DispatcherHandle, window: Option<AppWindowId>) {
         if !self.control.bind_exit_wake(dispatcher, window) {
-            self.control.fail();
+            self.fail_with(
+                SourceFailurePhase::Driver,
+                "the Subscription driver exit wake was already bound",
+            );
         }
     }
 
@@ -55,7 +59,10 @@ impl SubscriptionDriverExit {
 
     fn finish_success(&mut self) {
         if !self.control.begin_driver_exit() {
-            self.fail();
+            self.fail_with(
+                SourceFailurePhase::Driver,
+                "the Subscription driver could not begin its terminal exit",
+            );
             return;
         }
         self.control.acknowledge_driver_exit();
@@ -63,7 +70,16 @@ impl SubscriptionDriverExit {
     }
 
     fn fail(&mut self) {
+        self.control.record_source_failure_if_absent(
+            SourceFailurePhase::Driver,
+            "the Subscription driver exited without acknowledgement",
+        );
         self.control.fail();
+        self.armed = false;
+    }
+
+    fn fail_with(&mut self, phase: SourceFailurePhase, message: impl AsRef<str>) {
+        self.control.fail_with_source(phase, message);
         self.armed = false;
     }
 }
@@ -85,14 +101,10 @@ fn discard_panic_payload(panic: Box<dyn Any + Send + 'static>) -> bool {
     }
 }
 
-fn discard_panics(
-    exit: &mut SubscriptionDriverExit,
-    panics: impl IntoIterator<Item = Box<dyn Any + Send + 'static>>,
-) {
+fn discard_panics(panics: impl IntoIterator<Item = Box<dyn Any + Send + 'static>>) {
     for panic in panics {
         let _ = discard_panic_payload(panic);
     }
-    exit.fail();
 }
 
 macro_rules! define_subscription_driver {
@@ -134,30 +146,36 @@ macro_rules! define_subscription_driver {
                 let future = self.future.take();
                 let factory_drop = catch_unwind(AssertUnwindSafe(|| drop(factory)));
                 let future_drop = catch_unwind(AssertUnwindSafe(|| drop(future)));
-                let panics = factory_drop
-                    .err()
-                    .into_iter()
-                    .chain(future_drop.err())
-                    .collect::<Vec<_>>();
-                if panics.is_empty() {
+                let factory_panic = factory_drop.err();
+                let future_panic = future_drop.err();
+                if factory_panic.is_none() && future_panic.is_none() {
                     self.exit.finish_success();
                 } else {
-                    discard_panics(&mut self.exit, panics);
+                    discard_panics(factory_panic.into_iter().chain(future_panic));
+                    self.exit.fail_with(
+                        SourceFailurePhase::Unregister,
+                        "the Subscription unregister state panicked while being released",
+                    );
                 }
             }
 
-            fn drop_carriers_failed(&mut self, panic: Option<Box<dyn Any + Send + 'static>>) {
+            fn drop_carriers_failed(
+                &mut self,
+                phase: SourceFailurePhase,
+                message: impl AsRef<str>,
+                panic: Option<Box<dyn Any + Send + 'static>>,
+            ) {
                 let factory = self.factory.take();
                 let future = self.future.take();
                 let factory_drop = catch_unwind(AssertUnwindSafe(|| drop(factory)));
                 let future_drop = catch_unwind(AssertUnwindSafe(|| drop(future)));
                 discard_panics(
-                    &mut self.exit,
                     panic
                         .into_iter()
                         .chain(factory_drop.err())
                         .chain(future_drop.err()),
                 );
+                self.exit.fail_with(phase, message);
             }
 
             fn initialize(&mut self) -> bool {
@@ -165,7 +183,11 @@ macro_rules! define_subscription_driver {
                     return true;
                 }
                 if !self.exit.begin_unregister() {
-                    self.drop_carriers_failed(None);
+                    self.drop_carriers_failed(
+                        SourceFailurePhase::Driver,
+                        "the Subscription driver could not enter unregister",
+                        None,
+                    );
                     return false;
                 }
                 self.started = true;
@@ -179,7 +201,11 @@ macro_rules! define_subscription_driver {
                         true
                     }
                     Err(panic) => {
-                        self.drop_carriers_failed(Some(panic));
+                        self.drop_carriers_failed(
+                            SourceFailurePhase::Unregister,
+                            "the Subscription unregister factory panicked",
+                            Some(panic),
+                        );
                         false
                     }
                 }
@@ -192,12 +218,20 @@ macro_rules! define_subscription_driver {
             fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
                 let this = self.get_mut();
                 if this.exit.is_failed() {
-                    this.drop_carriers_failed(None);
+                    this.drop_carriers_failed(
+                        SourceFailurePhase::Driver,
+                        "the Subscription control failed before unregister",
+                        None,
+                    );
                     return Poll::Ready(());
                 }
                 if !this.exit.is_cancel_requested() {
                     if !this.exit.register_driver_waker(cx.waker()) && this.exit.is_failed() {
-                        this.drop_carriers_failed(None);
+                        this.drop_carriers_failed(
+                            SourceFailurePhase::Driver,
+                            "the Subscription driver could not retain its wake path",
+                            None,
+                        );
                         return Poll::Ready(());
                     }
                     if !this.exit.is_cancel_requested() {
@@ -221,17 +255,30 @@ macro_rules! define_subscription_driver {
                         Poll::Ready(())
                     }
                     Ok(Poll::Ready(Err(error))) => {
+                        let message = error.message().to_owned();
                         let error_drop = catch_unwind(AssertUnwindSafe(|| drop(error))).err();
-                        this.drop_carriers_failed(error_drop);
+                        this.drop_carriers_failed(
+                            SourceFailurePhase::Unregister,
+                            message,
+                            error_drop,
+                        );
                         Poll::Ready(())
                     }
                     Ok(Poll::Pending) if this.exit.is_failed() => {
-                        this.drop_carriers_failed(None);
+                        this.drop_carriers_failed(
+                            SourceFailurePhase::Driver,
+                            "the Subscription control failed while unregister was pending",
+                            None,
+                        );
                         Poll::Ready(())
                     }
                     Ok(Poll::Pending) => Poll::Pending,
                     Err(panic) => {
-                        this.drop_carriers_failed(Some(panic));
+                        this.drop_carriers_failed(
+                            SourceFailurePhase::Unregister,
+                            "the Subscription unregister future panicked",
+                            Some(panic),
+                        );
                         Poll::Ready(())
                     }
                 }
@@ -243,7 +290,11 @@ macro_rules! define_subscription_driver {
         impl Drop for $name {
             fn drop(&mut self) {
                 if self.factory.is_some() || self.future.is_some() {
-                    self.drop_carriers_failed(None);
+                    self.drop_carriers_failed(
+                        SourceFailurePhase::Driver,
+                        "the Subscription driver was dropped before terminal acknowledgement",
+                        None,
+                    );
                 }
             }
         }

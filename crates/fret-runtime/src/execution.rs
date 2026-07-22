@@ -17,6 +17,105 @@ pub enum DispatchPriority {
     High,
 }
 
+/// Maximum number of Entity Task completions and Entity source events processed by one runtime
+/// async boundary.
+pub const ASYNC_WORK_CALLBACK_BUDGET: usize = 1024;
+
+/// Maximum fixed-point iterations performed by one runtime async boundary.
+pub const ASYNC_WORK_ITERATION_LIMIT: usize = 8;
+
+/// Observable outcome of one bounded runtime async boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum AsyncWorkState {
+    Idle,
+    Progress,
+    Yielded,
+    RestartRequired,
+}
+
+/// Counts of bounded Entity-owned async work processed by one driver boundary.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct AsyncWorkCounts {
+    task_completions: usize,
+    source_events: usize,
+    maintenance_passes: usize,
+}
+
+impl AsyncWorkCounts {
+    pub const fn task_completions(&self) -> usize {
+        self.task_completions
+    }
+
+    pub const fn source_events(&self) -> usize {
+        self.source_events
+    }
+
+    pub const fn maintenance_passes(&self) -> usize {
+        self.maintenance_passes
+    }
+
+    pub const fn callbacks(&self) -> usize {
+        self.task_completions + self.source_events
+    }
+
+    pub(crate) fn record_task_completions(&mut self, count: usize) {
+        self.task_completions = self.task_completions.saturating_add(count);
+    }
+
+    pub(crate) fn record_source_events(&mut self, count: usize) {
+        self.source_events = self.source_events.saturating_add(count);
+    }
+
+    pub(crate) fn record_maintenance_pass(&mut self) {
+        self.maintenance_passes = self.maintenance_passes.saturating_add(1);
+    }
+}
+
+/// Result returned by [`crate::Application::poll_async_work`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use = "a Yielded async boundary requires the host to schedule one coalesced follow-up poll"]
+pub struct AsyncWorkPoll {
+    state: AsyncWorkState,
+    counts: AsyncWorkCounts,
+    iterations: usize,
+}
+
+impl AsyncWorkPoll {
+    pub const fn state(&self) -> AsyncWorkState {
+        self.state
+    }
+
+    pub const fn counts(&self) -> AsyncWorkCounts {
+        self.counts
+    }
+
+    pub const fn iterations(&self) -> usize {
+        self.iterations
+    }
+
+    /// True when the host must schedule one coalesced follow-up boundary to drain bounded work.
+    pub const fn needs_repoll(&self) -> bool {
+        matches!(self.state, AsyncWorkState::Yielded)
+    }
+
+    pub const fn made_progress(&self) -> bool {
+        !matches!(self.state, AsyncWorkState::Idle)
+    }
+
+    pub(crate) const fn new(
+        state: AsyncWorkState,
+        counts: AsyncWorkCounts,
+        iterations: usize,
+    ) -> Self {
+        Self {
+            state,
+            counts,
+            iterations,
+        }
+    }
+}
+
 pub type Runnable = Box<dyn FnOnce() + Send + 'static>;
 
 /// Opaque sendable driver signed by an owner-bound runtime lifecycle.
@@ -410,6 +509,9 @@ pub unsafe trait Dispatcher: Send + Sync + 'static {
     /// Runners should coalesce repeated calls and may use `window` as a hint for multi-window
     /// implementations. Owner-bound drivers publish their terminal state before calling this
     /// method, so a synchronous or reentrant wake cannot consume the only notification too early.
+    /// This method must not unwind. If a platform can no longer schedule a boundary, its
+    /// process-lifetime host must publish the target's fatal/reload signal independently before it
+    /// returns; a runtime catch boundary is only containment, never a delivery guarantee.
     fn wake(&self, window: Option<AppWindowId>);
 
     /// Execution capabilities exposed by this dispatcher implementation.

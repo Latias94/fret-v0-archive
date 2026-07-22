@@ -161,6 +161,14 @@ pub mod authoring {
     pub use fret_ui::{AuthoringError, Fragment, ParentElement};
 }
 
+/// Safe external event sources for Entity-owned subscriptions.
+pub mod sources {
+    pub use fret_runtime::subscription::source::{
+        ByteChannelSender, ByteChannelSource, SourceSubmitError, SourceSubmitErrorKind,
+        byte_channel,
+    };
+}
+
 /// Re-export the curated default shadcn/ui surface as `shadcn`.
 #[cfg(feature = "shadcn")]
 pub use fret_ui_shadcn::facade as shadcn;

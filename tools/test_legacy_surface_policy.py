@@ -2417,6 +2417,176 @@ class LegacySurfaceAllowanceTests(unittest.TestCase):
             self.assertNotEqual(pre_transition, transition_compare)
             self.assertNotEqual(transition_compare, checkpoint)
 
+    def test_active_v3_checkpoint_replays_pre_transition_base_from_trusted_binding(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            transition_compare, checkpoint, observations = (
+                prepare_active_checkpoint_repository(root)
+            )
+            pre_transition = git_output(root, "rev-parse", f"{transition_compare}^")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(["git", "commit", "-qm", "bind checkpoint"], cwd=root, check=True)
+            key = (
+                observations[0].root,
+                observations[0].path.as_posix(),
+                observations[0].rule,
+            )
+            write(root / "crates/demo/src/lib.rs", "fn render() { replacement(); }")
+            write(
+                root / active_legacy_surface.CHECKPOINT_LEDGER_RELATIVE_PATH,
+                ACTIVE_CHECKPOINT_GENERATOR.render_checkpoint_ledger(
+                    checkpoint, observations, allowances={key: ()}
+                ),
+            )
+
+            violations = POLICY.legacy_surface.check_ledger(
+                root,
+                POLICY.legacy_surface.load_ledger(
+                    root / POLICY.legacy_surface.LEDGER_RELATIVE_PATH
+                ),
+                required_roots=POLICY.legacy_surface.required_roots_from_disposition(
+                    root
+                ),
+                compare_commit=pre_transition,
+            )
+
+            self.assertEqual([], violations)
+
+    def test_active_v3_checkpoint_refuses_a_pre_shrunk_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            transition_compare, checkpoint, observations = (
+                prepare_active_checkpoint_repository(root)
+            )
+            pre_transition = git_output(root, "rev-parse", f"{transition_compare}^")
+            key = (
+                observations[0].root,
+                observations[0].path.as_posix(),
+                observations[0].rule,
+            )
+            write(root / "crates/demo/src/lib.rs", "fn render() { replacement(); }")
+            write(
+                root / active_legacy_surface.CHECKPOINT_LEDGER_RELATIVE_PATH,
+                ACTIVE_CHECKPOINT_GENERATOR.render_checkpoint_ledger(
+                    checkpoint, observations, allowances={key: ()}
+                ),
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "commit", "-qm", "bind checkpoint with shrink"],
+                cwd=root,
+                check=True,
+            )
+
+            violations = POLICY.legacy_surface.check_ledger(
+                root,
+                POLICY.legacy_surface.load_ledger(
+                    root / POLICY.legacy_surface.LEDGER_RELATIVE_PATH
+                ),
+                required_roots=POLICY.legacy_surface.required_roots_from_disposition(
+                    root
+                ),
+                compare_commit=pre_transition,
+            )
+
+            rules = {violation.rule for violation in violations}
+            self.assertIn("legacy-surface-v3-checkpoint-binding-untrusted", rules)
+            self.assertIn("legacy-surface-v3-checkpoint-initial-shrink", rules)
+
+    def test_active_v3_checkpoint_refuses_an_unreadable_first_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            transition_compare, checkpoint, observations = (
+                prepare_active_checkpoint_repository(root)
+            )
+            pre_transition = git_output(root, "rev-parse", f"{transition_compare}^")
+            ledger_path = root / active_legacy_surface.CHECKPOINT_LEDGER_RELATIVE_PATH
+            write(ledger_path, "allowances = [")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "commit", "-qm", "bind unreadable checkpoint ledger"],
+                cwd=root,
+                check=True,
+            )
+            write(
+                ledger_path,
+                ACTIVE_CHECKPOINT_GENERATOR.render_checkpoint_ledger(
+                    checkpoint, observations
+                ),
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "commit", "-qm", "repair checkpoint ledger"],
+                cwd=root,
+                check=True,
+            )
+
+            violations = POLICY.legacy_surface.check_ledger(
+                root,
+                POLICY.legacy_surface.load_ledger(
+                    root / POLICY.legacy_surface.LEDGER_RELATIVE_PATH
+                ),
+                required_roots=POLICY.legacy_surface.required_roots_from_disposition(
+                    root
+                ),
+                compare_commit=pre_transition,
+            )
+
+            self.assertIn(
+                "legacy-surface-v3-checkpoint-binding-untrusted",
+                {violation.rule for violation in violations},
+            )
+
+    def test_active_v3_checkpoint_refuses_source_shrink_before_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            transition_compare, checkpoint, observations = (
+                prepare_active_checkpoint_repository(root)
+            )
+            pre_transition = git_output(root, "rev-parse", f"{transition_compare}^")
+            key = (
+                observations[0].root,
+                observations[0].path.as_posix(),
+                observations[0].rule,
+            )
+            write(root / "crates/demo/src/lib.rs", "fn render() { replacement(); }")
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "commit", "-qm", "remove source before checkpoint binding"],
+                cwd=root,
+                check=True,
+            )
+            write(
+                root / active_legacy_surface.CHECKPOINT_LEDGER_RELATIVE_PATH,
+                ACTIVE_CHECKPOINT_GENERATOR.render_checkpoint_ledger(
+                    checkpoint, observations, allowances={key: ()}
+                ),
+            )
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            subprocess.run(
+                ["git", "commit", "-qm", "shrink checkpoint ledger"],
+                cwd=root,
+                check=True,
+            )
+
+            violations = POLICY.legacy_surface.check_ledger(
+                root,
+                POLICY.legacy_surface.load_ledger(
+                    root / POLICY.legacy_surface.LEDGER_RELATIVE_PATH
+                ),
+                required_roots=POLICY.legacy_surface.required_roots_from_disposition(
+                    root
+                ),
+                compare_commit=pre_transition,
+            )
+
+            self.assertIn(
+                "legacy-surface-v3-checkpoint-binding-untrusted",
+                {violation.rule for violation in violations},
+            )
+
     def test_active_v3_initial_checkpoint_binding_cannot_pre_shrink(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

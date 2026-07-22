@@ -1,4 +1,5 @@
 use fret::authoring::{AuthoringError, Fragment, ParentElement};
+use fret::sources::{ByteChannelSender, byte_channel};
 use fret::{
     ComponentCx, Entity, Extension, ExtensionPoint, IntoElement, RenderOnce, Resource,
     Subscription, Task, UpdateCx, View, ViewCx,
@@ -38,7 +39,7 @@ type RuntimeVocabulary<'a> = (
     ExtensionPoint<&'static str>,
     Resource<String>,
     Subscription,
-    Task<()>,
+    Task,
     UpdateCx<'a, ExampleView>,
 );
 
@@ -62,4 +63,26 @@ fn authoring_error_is_nameable(result: Result<(), AuthoringError>) -> bool {
         Err(AuthoringError::ComponentOutsideView) => true,
         Err(_) => false,
     }
+}
+
+pub struct OwnedWorkState {
+    pub tasks: Vec<Task>,
+    pub subscription: Option<Subscription>,
+    pub sender: Option<ByteChannelSender>,
+    pub events: Vec<std::sync::Arc<[u8]>>,
+}
+
+pub fn start_owned_work(
+    state: &mut OwnedWorkState,
+    cx: &mut UpdateCx<'_, OwnedWorkState>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let task = cx.task("facade task", async { 42_u32 }, |_state, _value, _cx| {})?;
+    let (sender, source) = byte_channel();
+    let subscription = cx.subscribe("facade source", source, |state, event, _cx| {
+        state.events.push(event)
+    })?;
+    state.tasks.push(task);
+    state.subscription = Some(subscription);
+    state.sender = Some(sender);
+    Ok(())
 }

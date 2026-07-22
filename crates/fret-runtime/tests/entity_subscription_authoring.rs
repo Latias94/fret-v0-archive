@@ -10,18 +10,19 @@ use fret_core::AppWindowId;
 use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::execution::integration::new_application_with_execution_ports as application_with_execution_ports;
 use fret_runtime::execution::{
-    DispatchPriority, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+    AsyncWorkState, DispatchPriority, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
     FutureSpawnRejected, FutureSpawner, LocalDriver, LocalDriverPermit, Runnable, SendDriver,
     SendDriverPermit,
 };
 use fret_runtime::owner::OwnerState;
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::subscription::source::{
-    Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceDecodeError,
-    SourceDescriptor, SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitError,
-    SourceSubmitErrorKind,
+    Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceCodec,
+    SourceDecodeError, SourceDriverKind, SourceFailurePhase, SourceFailureTarget, SourceKindId,
+    SourceReceiver, SourceSubmitError, SourceSubmitErrorKind, byte_channel,
 };
 use fret_runtime::subscription::{Subscription, SubscriptionUnregisterError};
+use fret_runtime::task::Task;
 use fret_runtime::{Dispatcher, ExecCapabilities};
 
 const TEST_SOURCE_KIND: SourceKindId =
@@ -106,6 +107,10 @@ impl TestSourceHub {
         }
     }
 
+    fn source_with_unregister_error(&self) -> DecodeThenUnregisterFailureSource {
+        DecodeThenUnregisterFailureSource { hub: self.clone() }
+    }
+
     fn submit(&self, value: u32) -> Result<(), SourceSubmitError> {
         self.submit_payload(Arc::from(value.to_be_bytes()))
     }
@@ -142,11 +147,27 @@ struct TestSource {
     initial: Option<u32>,
 }
 
-unsafe impl Source for TestSource {
+impl SourceCodec for TestSource {
     type Event = u32;
+    const KIND: SourceKindId = TEST_SOURCE_KIND;
+    const SCHEMA: u32 = 1;
 
-    fn descriptor(&self) -> SourceDescriptor {
-        SourceDescriptor::new(TEST_SOURCE_KIND, 1, SourceDriverKind::Send, Arc::from([]))
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        let bytes: [u8; 4] = payload
+            .as_ref()
+            .try_into()
+            .map_err(|_| SourceDecodeError::new("expected one canonical u32 payload"))?;
+        Ok(u32::from_be_bytes(bytes))
+    }
+}
+
+unsafe impl Source for TestSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
     }
 
     fn activate(
@@ -172,13 +193,54 @@ unsafe impl Source for TestSource {
         }
         Ok(activated.finish())
     }
+}
+
+struct DecodeThenUnregisterFailureSource {
+    hub: TestSourceHub,
+}
+
+impl SourceCodec for DecodeThenUnregisterFailureSource {
+    type Event = u32;
+    const KIND: SourceKindId = TEST_SOURCE_KIND;
+    const SCHEMA: u32 = 1;
 
     fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        let bytes: [u8; 4] = payload
-            .as_ref()
-            .try_into()
-            .map_err(|_| SourceDecodeError::new("expected one canonical u32 payload"))?;
-        Ok(u32::from_be_bytes(bytes))
+        TestSource::decode(payload)
+    }
+}
+
+// SAFETY: this test adapter shares TestSource's canonical decoder and configuration, submits its
+// unregister driver before publishing ingress, and removes the exact receiver during unregister.
+unsafe impl Source for DecodeThenUnregisterFailureSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
+    }
+
+    fn activate(
+        self,
+        activation: SourceActivation,
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
+        let hub = self.hub;
+        let unregister_hub = hub.clone();
+        let activated = activation
+            .into_send()?
+            .submit_unregister(move || async move {
+                unregister_hub.receiver.lock().unwrap().take();
+                unregister_hub.unregisters.fetch_add(1, Ordering::SeqCst);
+                Err(SubscriptionUnregisterError::new("watcher refused to stop"))
+            })?;
+        assert!(
+            hub.receiver
+                .lock()
+                .unwrap()
+                .replace(activated.receiver())
+                .is_none()
+        );
+        Ok(activated.finish())
     }
 }
 
@@ -221,7 +283,7 @@ fn source_activation_is_fenced_and_events_enter_the_entity_at_bounded_boundaries
         1
     );
     assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         entity.read(&app, |state| state.values.clone()).unwrap(),
         [1]
@@ -229,17 +291,12 @@ fn source_activation_is_fenced_and_events_enter_the_entity_at_bounded_boundaries
 
     hub.submit(2).unwrap();
     hub.submit(3).unwrap();
-    assert!(app.poll_async_work());
-    assert_eq!(
-        entity.read(&app, |state| state.values.clone()).unwrap(),
-        [1, 2]
-    );
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         entity.read(&app, |state| state.values.clone()).unwrap(),
         [1, 2, 3]
     );
-    assert!(!app.poll_async_work());
+    assert!(!app.poll_async_work().made_progress());
 
     entity
         .update(&mut app, |state, _cx| {
@@ -250,7 +307,7 @@ fn source_activation_is_fenced_and_events_enter_the_entity_at_bounded_boundaries
     assert_eq!(rejected.kind(), SourceSubmitErrorKind::Closed);
     assert_eq!(rejected.into_payload().as_ref(), 4_u32.to_be_bytes());
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(hub.unregisters.load(Ordering::SeqCst), 1);
     assert_eq!(
         app.census()
@@ -287,13 +344,13 @@ fn cancelling_from_the_callback_discards_already_queued_events_without_reentry()
     hub.submit(10).unwrap();
     hub.submit(11).unwrap();
 
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         entity.read(&app, |state| state.values.clone()).unwrap(),
         [10]
     );
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         entity.read(&app, |state| state.values.clone()).unwrap(),
         [10]
@@ -335,7 +392,7 @@ fn route_checkout_blocks_reaping_when_the_callback_releases_its_final_entity() {
     drop(entity);
     hub.submit(42).unwrap();
 
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
 
     assert_eq!(hub.unregisters.load(Ordering::SeqCst), 1);
     assert!(app.owner_state(origin.owner()).is_err());
@@ -357,11 +414,23 @@ impl Drop for DropSignal {
     }
 }
 
-unsafe impl Source for FailingSource {
+impl SourceCodec for FailingSource {
     type Event = ();
+    const KIND: SourceKindId = TEST_SOURCE_KIND;
+    const SCHEMA: u32 = 2;
 
-    fn descriptor(&self) -> SourceDescriptor {
-        SourceDescriptor::new(TEST_SOURCE_KIND, 2, SourceDriverKind::Send, Arc::from([]))
+    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        Ok(())
+    }
+}
+
+unsafe impl Source for FailingSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
     }
 
     fn activate(
@@ -369,10 +438,6 @@ unsafe impl Source for FailingSource {
         _activation: SourceActivation,
     ) -> Result<SourceActivationReceipt, SourceActivationError> {
         Err(SourceActivationError::new("not installed"))
-    }
-
-    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        Ok(())
     }
 }
 
@@ -400,6 +465,21 @@ fn clean_pre_install_failure_publishes_no_handle_or_carrier() {
         0
     );
     assert!(app.restart_reason().is_none());
+    let diagnostics = app.source_failure_diagnostics();
+    assert!(diagnostics.live().is_empty());
+    assert_eq!(diagnostics.recent().len(), 1);
+    let diagnostic = &diagnostics.recent()[0];
+    assert_eq!(diagnostic.origin(), origin);
+    assert_eq!(diagnostic.descriptor().kind(), TEST_SOURCE_KIND);
+    assert_eq!(diagnostic.descriptor().schema(), 2);
+    assert_eq!(diagnostic.descriptor().canonical_config_len(), 0);
+    assert_eq!(diagnostic.failure().phase(), SourceFailurePhase::Activation);
+    assert_eq!(diagnostic.failure().message(), "not installed");
+    assert!(matches!(
+        diagnostic.target(),
+        SourceFailureTarget::Entity { entity: target, label }
+            if *target == entity.id() && label.as_ref() == "failing source"
+    ));
 }
 
 #[test]
@@ -445,7 +525,7 @@ fn clean_pre_install_failure_does_not_reap_an_unrelated_quiescent_subscription()
         .unwrap();
 
     assert_eq!(dropped.get(), 0);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(dropped.get(), 1);
 }
 
@@ -486,11 +566,23 @@ fn synchronously_dropped_unregister_driver_rejects_activation_and_retains_a_rest
 
 struct PanickingSource;
 
-unsafe impl Source for PanickingSource {
+impl SourceCodec for PanickingSource {
     type Event = ();
+    const KIND: SourceKindId = TEST_SOURCE_KIND;
+    const SCHEMA: u32 = 3;
 
-    fn descriptor(&self) -> SourceDescriptor {
-        SourceDescriptor::new(TEST_SOURCE_KIND, 3, SourceDriverKind::Send, Arc::from([]))
+    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        Ok(())
+    }
+}
+
+unsafe impl Source for PanickingSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Send
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
     }
 
     fn activate(
@@ -498,10 +590,6 @@ unsafe impl Source for PanickingSource {
         _activation: SourceActivation,
     ) -> Result<SourceActivationReceipt, SourceActivationError> {
         panic!("source activation panic")
-    }
-
-    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        Ok(())
     }
 }
 
@@ -566,15 +654,62 @@ fn decode_failure_closes_only_its_source_and_reaps_after_unregister_ack() {
         .unwrap();
     hub.submit_payload(Arc::from([1_u8, 2, 3])).unwrap();
 
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         app.census()
             .count(origin, CodeCarrierKind::ExternalRegistration),
         0
     );
     assert!(app.restart_reason().is_none());
+    let diagnostics = app.source_failure_diagnostics();
+    assert!(diagnostics.live().is_empty());
+    assert_eq!(diagnostics.recent().len(), 1);
+    assert_eq!(
+        diagnostics.recent()[0].failure().phase(),
+        SourceFailurePhase::Decode
+    );
+    assert_eq!(
+        diagnostics.recent()[0].failure().message(),
+        "expected one canonical u32 payload"
+    );
+}
+
+#[test]
+fn unregister_failure_replaces_decode_failure_in_the_live_source_diagnostic() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let hub = TestSourceHub::default();
+    let entity = app.new_entity(SubscriptionState::default()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.subscription = Some(
+                cx.subscribe(
+                    "decode then unregister failure",
+                    hub.source_with_unregister_error(),
+                    |state, value, _cx| state.values.push(value),
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    hub.submit_payload(Arc::from([1_u8, 2, 3])).unwrap();
+
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+
+    let diagnostics = app.source_failure_diagnostics();
+    assert_eq!(diagnostics.live().len(), 1);
+    assert!(diagnostics.recent().is_empty());
+    let failure = diagnostics.live()[0].failure();
+    assert_eq!(failure.phase(), SourceFailurePhase::Unregister);
+    assert_eq!(failure.message(), "watcher refused to stop");
 }
 
 #[test]
@@ -680,11 +815,25 @@ impl LocalSourceHub {
 
 struct LocalSource(LocalSourceHub);
 
-unsafe impl Source for LocalSource {
+impl SourceCodec for LocalSource {
     type Event = Rc<str>;
+    const KIND: SourceKindId = TEST_SOURCE_KIND;
+    const SCHEMA: u32 = 4;
 
-    fn descriptor(&self) -> SourceDescriptor {
-        SourceDescriptor::new(TEST_SOURCE_KIND, 4, SourceDriverKind::Local, Arc::from([]))
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        String::from_utf8(payload.to_vec())
+            .map(Rc::<str>::from)
+            .map_err(|_| SourceDecodeError::new("expected UTF-8"))
+    }
+}
+
+unsafe impl Source for LocalSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        SourceDriverKind::Local
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        Arc::from([])
     }
 
     fn activate(
@@ -709,12 +858,6 @@ unsafe impl Source for LocalSource {
                 .is_none()
         );
         Ok(activated.finish())
-    }
-
-    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
-        String::from_utf8(payload.to_vec())
-            .map(Rc::<str>::from)
-            .map_err(|_| SourceDecodeError::new("expected UTF-8"))
     }
 }
 
@@ -753,7 +896,7 @@ fn local_source_and_non_send_event_remain_on_the_application_thread() {
     assert_eq!(poll_local_drivers(), [Poll::Pending]);
     hub.submit("local event");
 
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(
         entity
             .read(&app, |state| state.values[0].to_string())
@@ -767,13 +910,141 @@ fn local_source_and_non_send_event_remain_on_the_application_thread() {
         })
         .unwrap();
     assert_eq!(poll_local_drivers(), [Poll::Ready(())]);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
     assert_eq!(hub.unregisters.get(), 1);
     assert_eq!(
         app.census()
             .count(origin, CodeCarrierKind::ExternalRegistration),
         0
     );
+}
+
+#[derive(Default)]
+struct ByteChannelState {
+    values: Vec<Arc<[u8]>>,
+    subscription: Option<Subscription>,
+}
+
+#[test]
+fn safe_byte_channel_rejects_unaccounted_and_late_events() {
+    fn assert_send_sync<T: Send + Sync>() {}
+
+    let dispatcher = TestDispatcher::default();
+    let spawner = RetainedSpawner::default();
+    let mut app =
+        application_with_execution_ports(Arc::new(dispatcher.clone()), Arc::new(spawner.clone()));
+    let (sender, source) = byte_channel();
+    assert_send_sync::<fret_runtime::subscription::source::ByteChannelSender>();
+
+    let rejected = sender.try_send([0_u8]).unwrap_err();
+    assert_eq!(rejected.kind(), SourceSubmitErrorKind::Inactive);
+    assert_eq!(rejected.into_payload().as_ref(), [0]);
+
+    let entity = app.new_entity(ByteChannelState::default()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    entity
+        .update(&mut app, |state, cx| {
+            state.subscription = Some(
+                cx.subscribe("safe byte channel", source, |state, value, _cx| {
+                    state.values.push(value)
+                })
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+    let producer = sender.clone();
+    std::thread::spawn(move || producer.try_send([1_u8, 2, 3]))
+        .join()
+        .unwrap()
+        .unwrap();
+    assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(
+        entity
+            .read(&app, |state| state.values.clone())
+            .unwrap()
+            .as_slice(),
+        [Arc::<[u8]>::from([1_u8, 2, 3])]
+    );
+
+    entity
+        .update(&mut app, |state, _cx| {
+            state.subscription.take();
+        })
+        .unwrap();
+    let rejected = sender.try_send([4_u8]).unwrap_err();
+    assert_eq!(rejected.kind(), SourceSubmitErrorKind::Closed);
+    assert_eq!(rejected.into_payload().as_ref(), [4]);
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(
+        app.census()
+            .count(origin, CodeCarrierKind::ExternalRegistration),
+        0
+    );
+}
+
+#[test]
+fn safe_byte_channel_uses_the_runtime_per_source_capacity() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let (sender, source) = byte_channel();
+    let entity = app.new_entity(ByteChannelState::default()).unwrap();
+    entity
+        .update(&mut app, |state, cx| {
+            state.subscription = Some(
+                cx.subscribe("bounded byte channel", source, |_state, _value, _cx| {})
+                    .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+    for _ in 0..1024 {
+        sender.try_send([]).unwrap();
+    }
+    let rejected = sender.try_send([9_u8]).unwrap_err();
+    assert_eq!(
+        rejected.kind(),
+        SourceSubmitErrorKind::Full { capacity: 1024 }
+    );
+    assert_eq!(rejected.into_payload().as_ref(), [9]);
+
+    entity
+        .update(&mut app, |state, _cx| {
+            state.subscription.take();
+        })
+        .unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+}
+
+#[test]
+fn safe_byte_channel_closes_when_the_executor_drops_its_reserved_driver() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(DroppingReservedDriverSpawner),
+    );
+    let (sender, source) = byte_channel();
+    let entity = app.new_entity(ByteChannelState::default()).unwrap();
+
+    entity
+        .update(&mut app, |_state, cx| {
+            assert!(matches!(
+                cx.subscribe("dropped byte channel", source, |_state, _value, _cx| {}),
+                Err(fret_runtime::subscription::SubscriptionError::Activation(_))
+            ));
+        })
+        .unwrap();
+
+    let rejected = sender.try_send([7_u8]).unwrap_err();
+    assert_eq!(rejected.kind(), SourceSubmitErrorKind::Closed);
+    assert_eq!(rejected.into_payload().as_ref(), [7]);
 }
 
 #[test]
@@ -810,11 +1081,98 @@ fn a_hot_source_cannot_starve_a_cold_source_within_one_fixed_point() {
     }
     cold_hub.submit(999).unwrap();
 
-    assert!(app.poll_async_work());
-    assert_eq!(hot.read(&app, |state| state.values.clone()).unwrap(), [0]);
+    let poll = app.poll_async_work();
+    assert_eq!(poll.state(), AsyncWorkState::Progress);
+    assert_eq!(poll.counts().source_events(), 33);
+    assert_eq!(poll.counts().task_completions(), 0);
+    assert!(!poll.needs_repoll());
+    assert_eq!(
+        hot.read(&app, |state| state.values.clone()).unwrap(),
+        (0..32).collect::<Vec<_>>()
+    );
     assert_eq!(
         cold.read(&app, |state| state.values.clone()).unwrap(),
         [999]
+    );
+}
+
+#[derive(Default)]
+struct MixedAsyncBoundaryState {
+    tasks: Vec<Task>,
+    subscription: Option<Subscription>,
+    task_completions: usize,
+    source_events: usize,
+}
+
+#[test]
+fn shared_async_boundary_budget_is_fair_between_tasks_and_sources() {
+    const ITEMS_PER_LANE: usize = 600;
+
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let (sender, source) = byte_channel();
+    let entity = app.new_entity(MixedAsyncBoundaryState::default()).unwrap();
+
+    entity
+        .update(&mut app, |state, cx| {
+            for _ in 0..ITEMS_PER_LANE {
+                state.tasks.push(
+                    cx.task("mixed boundary task", async {}, |state, (), _cx| {
+                        state.task_completions += 1
+                    })
+                    .unwrap(),
+                );
+            }
+            state.subscription = Some(
+                cx.subscribe("mixed boundary source", source, |state, _payload, _cx| {
+                    state.source_events += 1;
+                })
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    let outcomes = spawner.poll_drivers();
+    assert_eq!(
+        outcomes.iter().filter(|outcome| outcome.is_ready()).count(),
+        ITEMS_PER_LANE
+    );
+    assert_eq!(
+        outcomes
+            .iter()
+            .filter(|outcome| outcome.is_pending())
+            .count(),
+        1
+    );
+    for _ in 0..ITEMS_PER_LANE {
+        sender.try_send([]).unwrap();
+    }
+
+    let first = app.poll_async_work();
+    assert_eq!(first.state(), AsyncWorkState::Yielded);
+    assert_eq!(first.counts().task_completions(), 512);
+    assert_eq!(first.counts().source_events(), 512);
+    assert_eq!(first.counts().callbacks(), 1024);
+    assert!(first.needs_repoll());
+    assert_eq!(
+        entity
+            .read(&app, |state| (state.task_completions, state.source_events))
+            .unwrap(),
+        (512, 512)
+    );
+
+    let second = app.poll_async_work();
+    assert_eq!(second.state(), AsyncWorkState::Progress);
+    assert_eq!(second.counts().task_completions(), 88);
+    assert_eq!(second.counts().source_events(), 88);
+    assert!(!second.needs_repoll());
+    assert_eq!(
+        entity
+            .read(&app, |state| (state.task_completions, state.source_events))
+            .unwrap(),
+        (ITEMS_PER_LANE, ITEMS_PER_LANE)
     );
 }
 
@@ -850,7 +1208,7 @@ fn final_entity_release_waits_for_source_unregister_ack_before_owner_reap() {
         OwnerState::Closing
     );
     assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
-    assert!(app.poll_async_work());
+    assert!(app.poll_async_work().made_progress());
 
     assert_eq!(hub.unregisters.load(Ordering::SeqCst), 1);
     assert!(app.owner_state(origin.owner()).is_err());

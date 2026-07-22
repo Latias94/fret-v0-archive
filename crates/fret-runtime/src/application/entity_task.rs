@@ -7,7 +7,7 @@ use crate::owner::CodeOrigin;
 use crate::restart::RuntimeRestartReason;
 use crate::task::{EntityTaskCompletionRoute, TASK_COMPLETION_CAPACITY, Task, TaskError};
 
-use super::{Application, resume_first_panic};
+use super::{Application, AsyncDispatchProgress, resume_first_panic};
 
 impl Application {
     pub(crate) fn start_entity_task<V, O, Fut, C>(
@@ -17,7 +17,7 @@ impl Application {
         label: &'static str,
         future: Fut,
         complete: C,
-    ) -> Result<Task<O>, TaskError>
+    ) -> Result<Task, TaskError>
     where
         V: 'static,
         O: Send + 'static,
@@ -71,7 +71,7 @@ impl Application {
         label: &'static str,
         future: Fut,
         complete: C,
-    ) -> Result<Task<O>, TaskError>
+    ) -> Result<Task, TaskError>
     where
         V: 'static,
         O: 'static,
@@ -118,19 +118,22 @@ impl Application {
         Ok(task)
     }
 
-    pub(super) fn dispatch_entity_task_completions(&mut self) -> bool {
+    pub(super) fn dispatch_entity_task_completions(
+        &mut self,
+        limit: usize,
+    ) -> AsyncDispatchProgress {
         if self.require_user_dispatch_open().is_err() {
-            return false;
+            return AsyncDispatchProgress::default();
         }
         if self.inner.task_completions.take_accounting_failure() {
             self.inner
                 .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
                     owner: self.owner(),
                 });
-            return true;
+            return AsyncDispatchProgress::maintenance();
         }
-        let batch = self.inner.task_completions.take_ready();
-        let did_work = !batch.ready.is_empty();
+        let batch = self.inner.task_completions.take_ready(limit);
+        let progress = AsyncDispatchProgress::callbacks(batch.ready.len());
         for completion in batch.ready {
             let origin = completion.origin();
             if self.validate_origin(origin).is_err() {
@@ -261,12 +264,6 @@ impl Application {
                 }
             }
         }
-        if self.user_dispatch_open()
-            && (self.inner.task_completions.has_runnable_work()
-                || self.inner.task_completions.has_incoming_work())
-        {
-            self.inner.wake_async_work();
-        }
-        did_work
+        progress
     }
 }
