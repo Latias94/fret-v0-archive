@@ -11,6 +11,7 @@ use crate::menu::{Menu, MenuRole};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId};
 use crate::resource::{OwnedResourceDescriptor, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
+#[cfg(test)]
 use crate::subscription::SubscriptionId;
 use crate::task::TaskId;
 
@@ -364,6 +365,7 @@ enum CapabilityBinding {
     Reserved(super::ExtensionContributionKind),
     Handler(HandlerId),
     Task(TaskId),
+    #[cfg(test)]
     Subscription(SubscriptionId),
 }
 
@@ -373,6 +375,7 @@ impl CapabilityBinding {
             Self::Reserved(kind) => kind,
             Self::Handler(_) => super::ExtensionContributionKind::Handler,
             Self::Task(_) => super::ExtensionContributionKind::Task,
+            #[cfg(test)]
             Self::Subscription(_) => super::ExtensionContributionKind::Subscription,
         }
     }
@@ -506,6 +509,7 @@ impl ExtensionLedger {
         )
     }
 
+    #[cfg(test)]
     pub(crate) fn bind_subscription_capability(
         &mut self,
         extension: ExtensionId,
@@ -575,6 +579,7 @@ impl ExtensionLedger {
         self.release_capability(|binding| binding == CapabilityBinding::Task(task));
     }
 
+    #[cfg(test)]
     pub(crate) fn release_subscription_capability(&mut self, subscription: SubscriptionId) {
         self.release_capability(|binding| binding == CapabilityBinding::Subscription(subscription));
     }

@@ -4,14 +4,14 @@ use std::sync::{Arc, Mutex};
 use fret_core::AppWindowId;
 use fret_runtime::subscription::SubscriptionUnregisterError;
 use fret_ui::window_subscription::{
-    SendWindowSubscriptionActivation, WindowSubscriptionActivation, WindowSubscriptionDriverKind,
-    WindowSubscriptionReceiver, WindowSubscriptionSource, WindowSubscriptionSourceDescriptor,
-    WindowSubscriptionSourceError, WindowSubscriptionSourceKindId, WindowSubscriptionSubmitError,
+    SourceActivationError, SourceActivationReceipt, SourceDecodeError, SourceDescriptor,
+    SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitErrorKind,
+    WindowSubscriptionActivation, WindowSubscriptionSource,
 };
 use winit::event::WindowEvent;
 
-const FOCUS_SOURCE_KIND: WindowSubscriptionSourceKindId =
-    WindowSubscriptionSourceKindId::from_u128(0xf4e7_5d6a_6d7c_4b48_91c4_d30a_86e4_8d31);
+const FOCUS_SOURCE_KIND: SourceKindId =
+    SourceKindId::from_u128(0xf4e7_5d6a_6d7c_4b48_91c4_d30a_86e4_8d31);
 const FOCUS_SOURCE_SCHEMA: u32 = 1;
 
 /// Host-owned generation of the native focus source binding.
@@ -144,15 +144,17 @@ impl FocusSourceHub {
         for receiver in receivers {
             match receiver.submit(payload.clone()) {
                 Ok(()) => report.submitted = report.submitted.saturating_add(1),
-                Err(WindowSubscriptionSubmitError::Closed) => {
-                    report.fenced = report.fenced.saturating_add(1);
-                }
-                Err(
-                    WindowSubscriptionSubmitError::Full { .. }
-                    | WindowSubscriptionSubmitError::PayloadTooLarge { .. }
-                    | WindowSubscriptionSubmitError::ByteCapacityExceeded { .. },
-                ) => report.rejected = report.rejected.saturating_add(1),
-                Err(_) => report.rejected = report.rejected.saturating_add(1),
+                Err(error) => match error.kind() {
+                    SourceSubmitErrorKind::Closed => {
+                        report.fenced = report.fenced.saturating_add(1);
+                    }
+                    SourceSubmitErrorKind::Full { .. }
+                    | SourceSubmitErrorKind::PayloadTooLarge { .. }
+                    | SourceSubmitErrorKind::ByteCapacityExceeded { .. } => {
+                        report.rejected = report.rejected.saturating_add(1);
+                    }
+                    _ => report.rejected = report.rejected.saturating_add(1),
+                },
             }
         }
         report
@@ -174,7 +176,7 @@ impl std::fmt::Debug for FocusSourceHub {
 pub struct FocusSource {
     hub: FocusSourceHub,
     generation: FocusSourceGeneration,
-    descriptor: WindowSubscriptionSourceDescriptor,
+    descriptor: SourceDescriptor,
 }
 
 impl FocusSource {
@@ -196,14 +198,14 @@ impl std::fmt::Debug for FocusSource {
 fn focus_source_descriptor(
     hub_identity: u128,
     generation: FocusSourceGeneration,
-) -> WindowSubscriptionSourceDescriptor {
+) -> SourceDescriptor {
     let mut config = [0_u8; 24];
     config[..16].copy_from_slice(&hub_identity.to_be_bytes());
     config[16..].copy_from_slice(&generation.value().to_be_bytes());
-    WindowSubscriptionSourceDescriptor::new(
+    SourceDescriptor::new(
         FOCUS_SOURCE_KIND,
         FOCUS_SOURCE_SCHEMA,
-        WindowSubscriptionDriverKind::Send,
+        SourceDriverKind::Send,
         Arc::<[u8]>::from(config),
     )
 }
@@ -215,44 +217,42 @@ fn focus_source_descriptor(
 unsafe impl WindowSubscriptionSource for FocusSource {
     type Event = bool;
 
-    fn descriptor(&self) -> WindowSubscriptionSourceDescriptor {
+    fn descriptor(&self) -> SourceDescriptor {
         self.descriptor.clone()
     }
 
     fn activate(
         self,
         activation: WindowSubscriptionActivation,
-    ) -> Result<(), WindowSubscriptionSourceError> {
-        let SendWindowSubscriptionActivation {
-            window,
-            receiver,
-            ticket,
-            permit,
-            dispatcher,
-        } = activation.into_send()?;
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
+        let window = activation.window();
         let control = Arc::new(RegistrationControl::new());
         let cleanup = RegistrationCleanup {
             hub: self.hub.inner.clone(),
             control: control.clone(),
         };
-        let driver = ticket.into_send_driver(
-            move || async move {
+        let activated = activation
+            .into_send()?
+            .submit_unregister(move || async move {
                 cleanup.unregister();
                 Ok::<_, SubscriptionUnregisterError>(())
-            },
-            dispatcher,
-            Some(window),
-        );
+            })?;
+        let receiver = activated.receiver();
 
         // The driver owns the complete unregister path before the receiver enters the shared hub.
-        permit.submit(driver);
         self.hub
             .inner
-            .activate_registration(control, window, receiver)
+            .activate_registration(control, window, receiver)?;
+        Ok(activated.finish())
     }
 
-    fn decode(payload: Arc<[u8]>) -> Self::Event {
-        payload.first().is_some_and(|value| *value != 0)
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        match payload.as_ref() {
+            [focused] => Ok(*focused != 0),
+            _ => Err(SourceDecodeError::new(
+                "expected one canonical native focus byte",
+            )),
+        }
     }
 }
 
@@ -275,11 +275,11 @@ impl FocusSourceHubInner {
         &self,
         control: Arc<RegistrationControl>,
         window: AppWindowId,
-        receiver: WindowSubscriptionReceiver,
-    ) -> Result<(), WindowSubscriptionSourceError> {
+        receiver: SourceReceiver,
+    ) -> Result<(), SourceActivationError> {
         let mut phase = control.lock_phase();
         if !matches!(*phase, RegistrationPhase::Installing) {
-            return Err(WindowSubscriptionSourceError::new(
+            return Err(SourceActivationError::new(
                 "the focus source was unregistered before activation committed",
             ));
         }
@@ -287,14 +287,12 @@ impl FocusSourceHubInner {
         let mut state = self.lock_state();
         let registration = RegistrationId(state.next_registration);
         let Some(next_registration) = state.next_registration.checked_add(1) else {
-            return Err(WindowSubscriptionSourceError::new(
+            return Err(SourceActivationError::new(
                 "the focus source registration identity space was exhausted",
             ));
         };
         state.registrations.try_reserve(1).map_err(|_| {
-            WindowSubscriptionSourceError::new(
-                "unable to reserve native focus source registration state",
-            )
+            SourceActivationError::new("unable to reserve native focus source registration state")
         })?;
         state.next_registration = next_registration;
         let replaced = state
@@ -317,7 +315,7 @@ struct FocusSourceHubState {
 
 struct FocusRegistration {
     window: AppWindowId,
-    receiver: WindowSubscriptionReceiver,
+    receiver: SourceReceiver,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

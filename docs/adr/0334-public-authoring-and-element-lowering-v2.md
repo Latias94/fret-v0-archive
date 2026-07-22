@@ -42,7 +42,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-21
+Last amended: 2026-07-22
 
 Decision owner: public authoring, Entity/View identity, and the sole element-lowering call-site
 contract.
@@ -72,13 +72,16 @@ first owner-bound `ViewCx::listener` path with a fixed Window-scoped `UpdateCx`,
 placement-local source declaration through `ViewCx::subscribe`. Source declarations lower into the
 same Window transaction and activate only after commit. Fallible View and Component renders may
 propagate `AuthoringError` with `?` through a transparent `Result` output instead of unwrapping a
-framework failure or panicking. `UpdateCx::task` now also owns the portable sendable Task journey:
-one process-lifetime dispatcher/spawner pair bound during Application construction, reservation
-before registration, a typed completion route back into the same Entity, and bounded app-wide
-completion delivery independent of Window placement. There is no safe late-install or
-execution-port getter. The foreground `!Send` Task lane, target-runner fixed-point integration,
-imperative Subscription authoring, old facade and consumer removal, complete event ingress,
-retention, and final author-journey evidence remain open.
+framework failure or panicking. `UpdateCx::task` and `UpdateCx::task_local` now cover the sendable
+and foreground `!Send` Entity-owned Task lanes. `UpdateCx::subscribe` covers Entity-owned typed
+sources through the same sealed Source activation/receiver/receipt protocol used by Window sources;
+bounded event delivery, owner/origin validation, typed decode, callback re-entry, and unregister
+acknowledgement are runtime obligations. One process-lifetime dispatcher/spawner pair is bound during
+Application construction, with reservation before registration and bounded delivery independent of
+Window placement. There is no safe late-install or execution-port getter, and raw tickets, ingress,
+permits, or Application registration/invocation methods are not a downstream authoring surface.
+Target-runner fixed-point integration, complete source families/event ingress, retention, old facade
+and consumer removal, and final author-journey evidence remain open.
 Implementation evidence is tracked separately in
 `IMPLEMENTATION_ALIGNMENT.md`.
 
@@ -107,9 +110,12 @@ capability-scoped handler contexts, backend/renderer contracts, low-level `Eleme
 diagnostics types remain available through focused modules or advanced imports. ADR 0341 forbids
 an action/application host trait or adapter as one of those advanced surfaces.
 
-The unsafe `fret_ui::window_subscription` source-adapter protocol is one such namespaced advanced
-surface, not a thirteenth ordinary noun. Ordinary View authors consume safe target-host source
-values through `ViewCx::subscribe`; they cannot obtain its raw receiver, driver permit, source ID,
+The unsafe `fret_runtime::subscription::source` activation protocol is one such namespaced advanced
+surface, not a thirteenth ordinary noun. It supplies the shared sealed descriptor, activation,
+receiver, and receipt vocabulary for Entity-owned and placement-owned sources; the
+`fret_ui::window_subscription` module only exposes the Window-specific adapter wrapper. Ordinary
+View and Entity authors consume safe source values through `ViewCx::subscribe` or
+`UpdateCx::subscribe`; they cannot obtain a raw receiver, ticket, ingress, driver permit, source ID,
 placement, scope, origin, or publication coordinate.
 
 Pre-vNext state, extension, facade, host-generic authoring, and app-driver assembly families are not
@@ -307,6 +313,18 @@ or cancellation; there is no detach operation. This is distinct from a `ViewCx` 
 declaration. The latter is framework-owned, keyed within one placement, activated only after its
 Window head commits, and closed when that placement/key leaves current publication membership.
 Neither API accepts an author-supplied owner, scope, placement, or publication ID.
+Callback-delivered work returns the non-generic lifecycle handle `Task`; the future output type is
+consumed by the completion callback and must not make heterogeneous handles impossible to retain in
+one collection. A separately named advanced join contract may be generic if one is introduced.
+An Entity may have zero, one, or multiple Window placements, so Entity-owned asynchronous
+completion and event callbacks resolve Resources from the App scope. They never retain or guess the
+Window scope that happened to initiate the work. Code that requires Window-scoped Resource
+resolution must use a placement-owned `ViewCx` listener or source declaration, whose callback scope
+is derived from current publication membership.
+Source adapters receive only the sealed activation capability needed to bind one exact runtime
+registration. Raw `SubscriptionTicket`/`SubscriptionIngress` values and raw Application
+registration or invocation methods remain crate-private or test-only; they are mechanism fixtures,
+not an alternate safe authoring path.
 
 `ComponentCx` is intentionally smaller. It may:
 
@@ -495,7 +513,8 @@ The contract is `Partially aligned`. Current evidence is:
 - `crates/fret-runtime/src/application.rs` (`Application::new_entity`, owner-bound typed-state
   registration, and changed-Entity collection);
 - `crates/fret-runtime/src/entity.rs` (`Entity`, `WeakEntity`, fixed-scope `UpdateCx` Entity/Resource
-  operations, sendable Entity-owned Task authoring, and the generational store);
+  operations, sendable and local Entity-owned Task authoring, Entity-owned `UpdateCx::subscribe`,
+  and the generational store);
 - `crates/fret-runtime/src/{application,execution,task}.rs` and
   `crates/fret-runtime/src/application/entity_task.rs`,
   `crates/fret-runtime/src/task/entity_completion.rs`, and
@@ -504,6 +523,11 @@ The contract is `Partially aligned`. Current evidence is:
   `CompletionPending` delivery state, cancellation and owner fencing, admission-reserved bounded
   batches without registry scans, Busy-Entity retry/fairness, panic isolation, and runtime-thread
   output destruction);
+- `crates/fret-runtime/src/application/entity_subscription.rs`,
+  `crates/fret-runtime/src/subscription/source.rs`, and
+  `crates/fret-runtime/src/subscription/source/event_queue.rs` (Entity-owned Source activation,
+  exact owner/origin and receipt validation, bounded per-source/global event delivery, typed decode,
+  Busy-Entity deferral/fairness, and main-thread `UpdateCx` callback re-entry);
 - `crates/fret-runtime/tests/entity_lifecycle.rs` and
   `crates/fret-runtime/tests/application_lifecycle.rs` (identity, weak/release, reentry, unwind,
   revision/change reporting, teardown, wrong-application, and destructor-panic outcomes);
@@ -522,7 +546,8 @@ The contract is `Partially aligned`. Current evidence is:
   `crates/fret-runtime/src/resource/{application,dependency}.rs` (mounted placement/render-attempt
   identity, inactive owner/epoch listener installation, immutable handler membership,
   current-head invocation, publication-scoped Entity/Resource observations, stable-key Window
-  Subscription reconciliation, mixed send/local executor reservation, activation, and retirement);
+  Subscription reconciliation, shared Entity/Window Source activation and receipt validation,
+  exact target wake, mixed send/local executor reservation, activation, and retirement);
 - `crates/fret-ui/src/{publication,authoring/handler,authoring/pressable}.rs` (detached candidate
   lowering, typed listener and source collection, code-free activation advertisements, combined
   prepare/publish/complete, explicit committed-publication reporting when source activation
@@ -544,14 +569,17 @@ The contract is `Partially aligned`. Current evidence is:
   first-error batch stop, partial-candidate placement reclamation, explicit retry after initial
   Resource absence, stable source order, batch-tail cleanup, unbound-Window cleanup, stale
   rejection, and publication failure/retirement behavior);
-- `crates/fret-host-winit/src/window_sources/focus.rs`,
+- `crates/fret-runtime/src/subscription/source/window_inbox.rs` and
+  `crates/fret-host-winit/src/window_sources/focus.rs`,
   `crates/fret-host-web/src/document_visibility/`, and `ecosystem/fret-executor/src/lib.rs` (narrow
   safe target source values, Send/Local registration fences, exact descriptor identity, and the
   production wasm executor lane; browser tests are linked but not executed on the current host);
-- `tools/test_vnext_authoring.py` and `tools/fixtures/vnext-authoring/` (real downstream mount plus
-  fallible Resource render, listener invocation, and compile-fail capability, overlap,
-  multiple-root, move-only listener, transaction-serialization, and no-late-execution-install
-  contracts);
+- `crates/fret-runtime/tests/{entity_task_authoring,entity_subscription_authoring}.rs`,
+  `tools/test_vnext_authoring.py`, and `tools/fixtures/vnext-authoring/` (sendable/local Task and
+  Entity Subscription authoring, bounded delivery and failure fencing, positive downstream mount,
+  fallible Resource render, listener invocation, and compile-fail capability, overlap, multiple-root,
+  move-only listener, transaction-serialization, no-late-execution-install, and no-raw-ticket/
+  ingress/Application-registration contracts);
 - `ecosystem/fret/src/lib.rs` and `tools/test_vnext_facade_authoring.py` (positive re-export of the
   twelve control-plane nouns plus the namespaced `AuthoringError`/composition helpers through the
   `fret` package while the old consumer surface remains a migration-only lane).
@@ -562,9 +590,13 @@ Full alignment still requires:
   publication-gated listener path, including the specialized context/result contracts in ADR 0341;
 - completion of production source families beyond the narrow native-focus and web-document-
   visibility adapter tracers, without widening the ordinary authoring vocabulary;
-- the foreground/local `!Send` Entity Task lane, final runner fixed-point integration, and a
-  separately fenced imperative Subscription event path; the sendable Entity-owned Task path is
-  implemented without exposing tickets, permits, dispatcher handles, or Window scope;
+- one production-safe Entity Source family, type-level Source kind/schema coherence, and retained
+  code-free source failure diagnostics so ordinary authors neither implement unsafe activation nor
+  debug an unattributed cancellation;
+- replacement of the current callback-only `Task<T>` handle with the non-generic taught `Task`;
+- final native/web runner fixed-point integration; the sendable and local Entity-owned Task lanes
+  and Entity-owned Subscription path are implemented through the shared bounded Source/Task
+  machinery without exposing tickets, ingress, permits, dispatcher handles, or Window scope;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products
   and U9's code-free retention proof;

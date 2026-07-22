@@ -354,5 +354,5 @@ fn terminal_acknowledgement_is_published_before_the_wake_notifier_runs() {
 
     release_tx.send(()).unwrap();
     worker.join().unwrap();
-    assert_eq!(task.status(), TaskStatus::Completed);
+    assert_eq!(task.status(), TaskStatus::Cancelled);
 }

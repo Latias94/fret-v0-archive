@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-21
+Last amended: 2026-07-22
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -242,8 +242,12 @@ No retained cache may keep the carrier alive under a code-free wrapper.
 
 ### 7. Make Task and Subscription owner-bound
 
-`Task<T>` represents bounded asynchronous work with one owner and epoch. `Subscription` represents a
-longer-lived source whose registration and callback lifecycle are also owner/epoch bound.
+`Task` is a non-generic lifecycle handle for bounded callback-delivered asynchronous work with one
+owner and epoch. Its output type belongs to the future and completion callback, not to the retained
+handle, so one owner can store heterogeneous work in `Vec<Task>`. A future API that returns a typed
+result to its caller must use a separately named, namespaced `JoinTask<T>` contract rather than
+changing the taught `Task` semantics. `Subscription` represents a longer-lived source whose
+registration and callback lifecycle are also owner/epoch bound.
 
 An imperative Subscription started by `UpdateCx<T>` uses the current Entity owner. A declarative
 Window Subscription uses the current placement child owner and stable key. Its external source is
@@ -258,6 +262,17 @@ fingerprint is diagnostic only and is never compatibility authority. Post-commit
 failure leaves the new head committed, marks
 the binding failed and unreachable, closes any partial registration, and requests sticky restart;
 an ambiguous activation is never retried.
+Every Source codec declares one type-level stable kind and payload schema. The framework constructs
+the descriptor from those declarations plus the instance's executor lane and canonical registration
+configuration. Instance configuration may alter what is registered, but it cannot silently select a
+different payload codec; that requires another Source type or schema. This keeps static typed decode
+coherent with every descriptor the type can produce. The runtime retains the complete code-free
+descriptor and the latest activation, decode, driver, or unregister failure diagnostic until the
+source record is retired, so a failed source can be attributed without retaining adapter code.
+Entity-owned Task completion and Subscription event callbacks resolve Resources from the App scope.
+An Entity can have several Window placements and its owned work survives placement movement, so
+capturing or guessing one initiating Window would make scope resolution order-dependent. Window-
+scoped callbacks are placement-owned and derive their scope from current publication membership.
 
 Both must provide:
 
@@ -277,7 +292,7 @@ epoch, terminal state, and wake target.
 The process-lifetime dispatcher/spawner pair is supplied only while constructing an `Application`
 through a namespaced composition-root API. Safe downstream code cannot install or replace it later
 and cannot retrieve the full spawner or its unique drain authority. Runtime-internal orchestration
-uses crate-private clones of the bound ports. Entity Tasks and Window source activation
+uses crate-private clones of the bound ports. Entity Tasks and Entity/Window source activation
 use that same binding. The source activation capability carries the exact Application dispatcher;
 an adapter must use it for managed-driver construction and any ingress wakeup it schedules rather
 than retaining an independently configured dispatcher. A publication containing source
@@ -541,8 +556,9 @@ Those belong to ADRs 0335, 0337, and 0338.
 The contract is `Partially aligned`. U3 implements the shared ownership kernel, U4 extends that
 kernel through scoped typed Resources, U5 integrates transactional Extension ownership, U6
 implements owner-bound asynchronous lifecycles, and U8 adds the first Window publication,
-per-placement child owners, placement-owned external source reconciliation, managed executor
-reservation, the sendable Entity-owned Task authoring path, and the deferred-retirement spine.
+per-placement child owners, shared Entity/Window Source activation, managed executor reservation,
+the sendable and local Entity-owned Task lanes, Entity-owned Subscription delivery, and the
+deferred-retirement spine.
 These units still do not claim a patch coordinator or a complete retained-product proof:
 
 `crates/fret-runtime/src/window_publication.rs` and
@@ -573,18 +589,26 @@ removal, failure, Window close, and Application shutdown fence the exact source 
 work until terminal acknowledgement. Retirement compares only with the affected Window's retained
 publication rather than scanning every Window head.
 `Application` now owns one construction-bound process-lifetime dispatcher/spawner pair shared by
-Tasks and Window sources. Source activation receives that exact dispatcher, and the native focus
-and browser visibility adapters no longer store independent dispatcher fields. There is no public
-late-install or full-spawner getter. `UpdateCx::task`
-reserves one of 4,096 completion permits and send-driver admission before it registers the Task
-carrier, submits through the infallible permit, and stores its typed output in the owner-counted Task
-record. The worker publishes only a code-free `(TaskId, CodeOrigin)` control envelope. Dispatch is
+Tasks and Entity/Window sources. Source activation receives that exact dispatcher, and the native
+focus and browser visibility adapters no longer store independent dispatcher fields. There is no
+public late-install or full-spawner getter. `UpdateCx::task` and `UpdateCx::task_local` each reserve
+one of 4,096 completion permits plus admission to the exact Send or Local executor lane before
+registering the Task carrier, submit through the infallible permit, and store typed output in the
+owner-counted Task record. The driver publishes only a code-free `(TaskId, CodeOrigin)` control
+envelope. Dispatch is
 limited to 1,024 completions per fixed point, gives both deferred and new notifications progress,
 and performs no overflow recovery or Task-registry scan. A Busy Entity leaves output, route, carrier,
 and permit intact for a later boundary. Completion revalidates owner, epoch, Entity identity, and
 type before entering one main-thread `UpdateCx`; handle cancellation and owner close preserve the
 public `CompletionPending` state until runtime discard acknowledges the retained record. Stale
 origin, mailbox-accounting failure, and callback panic remain fail-closed.
+Entity-owned `UpdateCx::subscribe` uses the same sealed Source descriptor/activation/receiver/receipt
+protocol as Window sources. The activation capability hides raw tickets, ingress, permits, and
+dispatcher construction; unregister is submitted before receiver exposure, and an unfinished
+activation cancels on drop. Exact owner/origin/receipt validation, synchronous driver-drop fencing,
+bounded event queues, and typed decode failure fencing prevent a source from manufacturing a false
+zero or retaining a receiver after its owner closes. A decode failure cancels or retires only that
+source; a later publication may rebuild a retired Window binding without changing sibling sources.
 `crates/fret-ui/src/publication.rs` owns an inactive UI product arena and panic-isolated Window
 retirement/shutdown. Those products are not yet fully
 code-free: retained callbacks and legacy tree/frame/state carriers remain outside the complete
@@ -701,7 +725,9 @@ until Entity/View, Resource, or sealed kernel state owns every value.
   quiescence deadlines, and runtime-private `QuiescenceProof` issuance in
   `crates/fret-runtime/src/{task.rs,task_future.rs,subscription.rs,subscription_driver.rs,
   task_group.rs,origin.rs,platform_completion.rs}` and
-  `crates/fret-runtime/src/{task/entity_completion.rs,application/entity_task.rs}`;
+  `crates/fret-runtime/src/{task/entity_completion.rs,application/entity_task.rs,
+  application/entity_subscription.rs}` and `crates/fret-runtime/src/subscription/source.rs` plus its
+  bounded Entity event queue and Window inbox modules;
 - opaque `SendDriver`/`LocalDriver` construction plus the managed-driver-only `FutureSpawner` and
   infallible-after-reservation `SendDriverPermit` port in
   `crates/fret-runtime/src/execution.rs`, with Tokio/wasm implementations in
@@ -718,17 +744,23 @@ until Entity/View, Resource, or sealed kernel state owns every value.
 - unwind-safe Entity/handler/Resource execution and panic-aware reverse teardown that finishes
   independent cleanup before resuming the first panic; a failed destructor retains its census
   blocker, and a secondary panic payload cannot interrupt later teardown;
-- focused proof in crate-internal `crates/fret-runtime/src/window_publication/tests/` plus
+- focused proof in crate-internal `crates/fret-runtime/src/window_publication/tests/` and
+  `crates/fret-runtime/src/subscription/{lifecycle_tests,lifecycle_test_support}.rs` plus
   `crates/fret-runtime/tests/{application_lifecycle,code_epoch_ownership,
-  entity_lifecycle,entity_task_authoring,handler_registry,resource_scopes,resource_observation,
-  resource_epoch_migration,task_lifecycle,subscription_lifecycle,stale_completion}.rs`, including
+  entity_lifecycle,entity_task_authoring,entity_subscription_authoring,handler_registry,
+  resource_scopes,resource_observation,resource_epoch_migration,task_lifecycle,
+  stale_completion}.rs`, including
   stale-generation, false-zero, parent-subtree, cancellation/close races, unregister/callback
   drain, Window source reuse/replacement/failure/shutdown, executor reservation/close races,
   notifier and drop panic isolation, non-cooperative timeout, stale platform completion, rejected
-  ownership, queue rejection, and 10,000-sibling unlink outcomes;
+  ownership, queue rejection, and 10,000-sibling unlink outcomes. The raw Subscription lifecycle
+  harness is crate-internal because tickets, ingress, and direct Application registration/invocation
+  are mechanism capabilities rather than public authoring APIs;
 - repository-wide async lifecycle policy in `tools/check_vnext_async_lifecycle.py` and
   `tools/vnext/async_lifecycle_policy.toml`, including unsafe-trait and opaque-constructor checks,
   protected Task/Subscription/driver detach-surface checks, exact source-file, canonical-owner,
+  `subscription-raw-surface` rejection of public raw tickets, ingress, and direct Application
+  registration/invocation methods,
   and full-signature allowlisting of the composition constructor and driver builders, rejection of
   every production runtime-owner `Dispatcher`/`FutureSpawner` implementation visible in source
   tokens (including aliases in every block scope, projections, const blocks, and literal local
@@ -768,10 +800,8 @@ Full alignment still requires all of these to pass:
 - sealed code-free compile tests and negative tests for closures, trait objects, typed `Any`, user
   drop glue, patch-domain generic storage, and raw pointers;
 - owner/slot generation and ABA/stale-ID tests;
-- a foreground/local `!Send` Entity Task lane and native/web target-runner fixed-point integration,
-  plus a separately fenced and bounded imperative Subscription event path that re-enters the owning
-  Entity through `UpdateCx`; the sendable Entity Task lane already reserves, registers, submits, and
-  delivers atomically;
+- native/web target-runner fixed-point integration for the implemented send/local Entity Task and
+  Entity/Window Source lanes;
 - Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
   phases;
 - host-specific external registration fencing and target-runner join tests;

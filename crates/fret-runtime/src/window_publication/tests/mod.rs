@@ -22,14 +22,15 @@ use crate::owner::{OwnerError, OwnerKind, OwnerState};
 use crate::resource::{
     Resource, ResourceError, ResourceId, ResourceScopes, ScopeError, ScopeId, ScopeKey,
 };
-use crate::subscription::{SubscriptionError, SubscriptionIngress, SubscriptionStatus};
+use crate::subscription::source::{
+    SourceActivationError, SourceDecodeError, SourceDescriptor, SourceDriverKind, SourceKindId,
+    SourceReceiver, SourceSubmitErrorKind,
+};
+use crate::subscription::{SubscriptionError, SubscriptionStatus};
 
 use super::{
     PendingWindowSubscription, WindowPublicationError, WindowPublicationId,
-    WindowSubscriptionActivationOutcome, WindowSubscriptionDriverKind,
-    WindowSubscriptionDriverPermit, WindowSubscriptionKey, WindowSubscriptionReceiver,
-    WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
-    WindowSubscriptionSourceKindId, WindowSubscriptionSubmitError,
+    WindowSubscriptionActivationOutcome, WindowSubscriptionKey,
 };
 
 const WINDOW_DROP_PROBE: Resource<WindowDropProbe> = Resource::transient(
@@ -78,6 +79,39 @@ unsafe impl Dispatcher for NoopDispatcher {
     fn dispatch_after(&self, _delay: Duration, _task: Runnable) {}
 
     fn wake(&self, _window: Option<fret_core::AppWindowId>) {}
+
+    fn exec_capabilities(&self) -> ExecCapabilities {
+        ExecCapabilities::default()
+    }
+}
+
+#[derive(Default)]
+struct RecordingDispatcher {
+    wakes: Mutex<Vec<Option<AppWindowId>>>,
+}
+
+impl RecordingDispatcher {
+    fn wakes(&self) -> Vec<Option<AppWindowId>> {
+        self.wakes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+}
+
+unsafe impl Dispatcher for RecordingDispatcher {
+    fn dispatch_on_main_thread(&self, _task: Runnable) {}
+
+    fn dispatch_background(&self, _task: Runnable, _priority: DispatchPriority) {}
+
+    fn dispatch_after(&self, _delay: Duration, _task: Runnable) {}
+
+    fn wake(&self, window: Option<AppWindowId>) {
+        self.wakes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(window);
+    }
 
     fn exec_capabilities(&self) -> ExecCapabilities {
         ExecCapabilities::default()
@@ -283,6 +317,25 @@ unsafe impl FutureSpawner for RejectingReservationSpawner {
     }
 }
 
+struct DroppingReservationSpawner;
+
+unsafe impl FutureSpawner for DroppingReservationSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        drop(driver);
+        Ok(())
+    }
+
+    fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+        // SAFETY: this adversarial executor consumes the reservation exactly once and
+        // synchronously drops the submitted driver to exercise activation fail-closed behavior.
+        Ok(unsafe { SendDriverPermit::new(drop, || {}) })
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
 #[derive(Default)]
 struct PartiallyRejectingReservationSpawner {
     reserve_calls: AtomicUsize,
@@ -359,13 +412,12 @@ unsafe impl FutureSpawner for PartiallyRejectingReservationSpawner {
     }
 }
 
-const TEST_SUBSCRIPTION_SOURCE: WindowSubscriptionSourceKindId =
-    WindowSubscriptionSourceKindId::from_u128(0x3444_1001);
+const TEST_SUBSCRIPTION_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_1001);
 
 struct TestSubscriptionProbe {
     activations: Rc<Cell<usize>>,
     activation_order: Rc<RefCell<Vec<&'static str>>>,
-    receivers: Rc<RefCell<Vec<WindowSubscriptionReceiver>>>,
+    receivers: Rc<RefCell<Vec<SourceReceiver>>>,
     unregisters: Arc<AtomicUsize>,
 }
 
@@ -379,7 +431,7 @@ impl TestSubscriptionProbe {
         }
     }
 
-    fn receiver(&self, index: usize) -> WindowSubscriptionReceiver {
+    fn receiver(&self, index: usize) -> SourceReceiver {
         self.receivers.borrow()[index].clone()
     }
 }
@@ -395,44 +447,33 @@ fn test_window_subscription(
     let activation_order = probe.activation_order.clone();
     let receivers = probe.receivers.clone();
     let unregisters = probe.unregisters.clone();
-    let descriptor = WindowSubscriptionSourceDescriptor::new(
+    let descriptor = SourceDescriptor::new(
         TEST_SUBSCRIPTION_SOURCE,
         1,
-        WindowSubscriptionDriverKind::Send,
+        SourceDriverKind::Send,
         Arc::<[u8]>::from([descriptor_byte]),
     );
-    // SAFETY: the test source submits its unregister driver before reporting activation and
-    // does not make the receiver externally reachable before that cleanup path is retained.
-    unsafe {
-        attempt.window_subscription(
-            WindowSubscriptionKey::new(key),
-            descriptor,
-            move |_window, receiver, ticket, permit, dispatcher| {
-                let WindowSubscriptionDriverPermit::Send(permit) = permit else {
-                    panic!("the test source requires send-driver admission");
-                };
-                let driver = ticket.into_send_driver(
-                    move || {
-                        let unregisters = unregisters.clone();
-                        async move {
-                            unregisters.fetch_add(1, Ordering::SeqCst);
-                            Ok(())
-                        }
-                    },
-                    dispatcher,
-                    None,
-                );
-                permit.submit(driver);
-                receivers.borrow_mut().push(receiver);
-                activation_order.borrow_mut().push(key);
-                activations.set(activations.get() + 1);
-                Ok::<_, WindowSubscriptionSourceError>(())
-            },
-            move |value: &mut u64, payload, _cx| {
-                *value += u64::from(payload[0]) * callback_scale;
-            },
-        )
-    }
+    attempt.window_subscription(
+        WindowSubscriptionKey::new(key),
+        descriptor,
+        move |activation| {
+            let activated = activation.into_send()?.submit_unregister(move || {
+                let unregisters = unregisters.clone();
+                async move {
+                    unregisters.fetch_add(1, Ordering::SeqCst);
+                    Ok(())
+                }
+            })?;
+            receivers.borrow_mut().push(activated.receiver());
+            activation_order.borrow_mut().push(key);
+            activations.set(activations.get() + 1);
+            Ok(activated.finish())
+        },
+        move |value: &mut u64, payload, _cx| {
+            *value += u64::from(payload[0]) * callback_scale;
+            Ok(())
+        },
+    )
 }
 
 struct CandidatePresenceProbe {
@@ -454,11 +495,15 @@ impl Drop for CandidatePresenceProbe {
     }
 }
 
+fn test_platform_window() -> AppWindowId {
+    AppWindowId::from(KeyData::from_ffi(0x3444_0003))
+}
+
 fn window(app: &mut Application) -> ScopeId {
     let scope = app
         .create_window_scope(ScopeKey::from_u128(0x3444_0001), "window", None)
         .unwrap();
-    app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_0003)), scope)
+    app.bind_platform_window(test_platform_window(), scope)
         .unwrap();
     scope
 }

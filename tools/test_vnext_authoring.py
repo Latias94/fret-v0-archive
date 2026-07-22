@@ -16,6 +16,12 @@ POSITIVE_MANIFEST = FIXTURE_ROOT / "Cargo.toml"
 REAL_FRET_UI_MANIFEST = (REPO_ROOT / "crates" / "fret-ui" / "Cargo.toml").resolve()
 NEGATIVE_CASES = (
     (
+        "application_raw_subscription_registration",
+        "case-application-raw-subscription-registration",
+        "E0599",
+        "register_subscription",
+    ),
+    (
         "application_execution_late_install",
         "case-application-execution-late-install",
         "E0599",
@@ -58,6 +64,7 @@ NEGATIVE_CASES = (
     ),
     ("component_platform", "case-component-platform", "E0599", "platform"),
     ("component_renderer", "case-component-renderer", "E0599", "renderer"),
+    ("component_subscribe", "case-component-subscribe", "E0599", "subscribe"),
     ("component_task", "case-component-task", "E0599", "task"),
     (
         "component_imperative_subscription",
@@ -106,6 +113,18 @@ NEGATIVE_CASES = (
         "case-published-swap-overlap",
         "E0499",
         "cannot borrow",
+    ),
+    (
+        "raw_subscription_capabilities",
+        "case-raw-subscription-capabilities",
+        "E0603",
+        "SubscriptionIngress",
+    ),
+    (
+        "raw_subscription_ticket",
+        "case-raw-subscription-ticket",
+        "E0603",
+        "SubscriptionTicket",
     ),
     ("view_app_mut", "case-view-app-mut", "E0599", "app_mut"),
     ("view_as_mut", "case-view-as-mut", "E0599", "as_mut"),
@@ -159,8 +178,8 @@ NEGATIVE_CASES = (
     (
         "view_imperative_subscription",
         "case-view-imperative-subscription",
-        "E0599",
-        "subscription",
+        "E0277",
+        "WindowSubscriptionSource",
     ),
     ("window_ui_prepare", "case-window-ui-prepare", "E0599", "prepare_window"),
     ("window_ui_tree_mut", "case-window-ui-tree-mut", "E0599", "tree_mut"),
@@ -173,6 +192,7 @@ NEGATIVE_CASES = (
 )
 
 POSITIVE_CASES = (
+    ("update_subscribe", "case-update-subscribe"),
     ("update_task", "case-update-task"),
     ("view_subscribe", "case-view-subscribe"),
 )

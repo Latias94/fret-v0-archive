@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-21
+Last updated: 2026-07-22
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -126,6 +126,27 @@ Owner close, cancellation, stale identity, exact capacity/reuse, full-batch arri
 Extension-close reopening, callback panic, output-drop thread, rejection, and no-late-port-install
 compile cases are covered. The portable runtime slice is still partial:
 native/web runner polling, local `!Send` Tasks, and imperative Subscriptions remain open.
+
+U8 owned Task and Subscription checkpoint (2026-07-22): `UpdateCx::task_local` completes the
+foreground `!Send` counterpart to the Send Task lane with the same reservation-before-publication,
+bounded completion, owner acknowledgement, and fixed-point delivery contract. `UpdateCx::subscribe`
+now starts Entity-owned typed sources through one shared sealed descriptor/activation/receiver/
+receipt protocol used by both Entity and Window sources. Driver admission and a bounded per-source
+inbox are reserved before code-bearing ownership becomes reachable; delivery revalidates exact
+owner, epoch, Entity, Subscription, and route type, while Busy work is deferred without a registry
+scan. Raw tickets, ingress, permits, dispatcher handles, and Application registration/invocation
+remain internal, and lifecycle tests moved beside that internal mechanism instead of preserving a
+public-looking integration-test surface. Native focus and web document visibility consume the same
+shared protocol. Owner-driven placement close now reaps an otherwise-active Window source as soon
+as its managed Subscription acknowledges, closes its inbox, and preserves an exact sibling source
+even before the old Window publication is replaced.
+
+This remains a partial U8 checkpoint. Native/web runners still need bounded fixed-point integration;
+ordinary users still need a production-safe Entity Source family rather than implementing the
+unsafe adapter protocol; the taught Task handle, Source schema/decoder contract, and source failure
+diagnostics require one pre-freeze interface pass; and the executable R29 scorecard plus stateful-
+child comparison are still absent. Complete event families, retained products, facade/consumer
+cutover, and old-surface deletion remain owned by their later units.
 
 The underlying owner lifecycle remains valid internal mechanism evidence. Independently, a released
 placement plus final Entity release cannot revive direct, nested, or optional Resource dependencies,

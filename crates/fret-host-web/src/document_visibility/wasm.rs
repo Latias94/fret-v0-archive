@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use fret_runtime::subscription::SubscriptionUnregisterError;
 use fret_ui::window_subscription::{
-    LocalWindowSubscriptionActivation, WindowSubscriptionActivation, WindowSubscriptionSourceError,
+    SourceActivationError, SourceActivationReceipt, WindowSubscriptionActivation,
 };
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::closure::Closure;
@@ -30,18 +30,16 @@ impl DomListenerRegistration {
         }
     }
 
-    fn attach(&mut self) -> Result<(), WindowSubscriptionSourceError> {
+    fn attach(&mut self) -> Result<(), SourceActivationError> {
         let callback = self.callback.as_ref().ok_or_else(|| {
-            WindowSubscriptionSourceError::new(
+            SourceActivationError::new(
                 "the document visibility callback was quarantined after removal failure",
             )
         })?;
         self.document
             .add_event_listener_with_callback(EVENT_NAME, callback.as_ref().unchecked_ref())
             .map_err(|_| {
-                WindowSubscriptionSourceError::new(
-                    "the browser rejected the document visibility listener",
-                )
+                SourceActivationError::new("the browser rejected the document visibility listener")
             })?;
         self.attached = true;
         Ok(())
@@ -123,12 +121,12 @@ impl Drop for DomListenerCleanup {
 
 fn attach_registration(
     registration: &Rc<RefCell<Option<DomListenerRegistration>>>,
-) -> Result<(), WindowSubscriptionSourceError> {
+) -> Result<(), SourceActivationError> {
     registration
         .borrow_mut()
         .as_mut()
         .ok_or_else(|| {
-            WindowSubscriptionSourceError::new(
+            SourceActivationError::new(
                 "document visibility registration was cancelled during activation",
             )
         })?
@@ -138,40 +136,31 @@ fn attach_registration(
 pub(super) fn activate(
     hub: Arc<DocumentVisibilityHubInner>,
     activation: WindowSubscriptionActivation,
-) -> Result<(), WindowSubscriptionSourceError> {
+) -> Result<SourceActivationReceipt, SourceActivationError> {
     let document = web_sys::window()
         .and_then(|window| window.document())
-        .ok_or_else(|| WindowSubscriptionSourceError::new("the browser Document is unavailable"))?;
-    let LocalWindowSubscriptionActivation {
-        window,
-        receiver,
-        ticket,
-        permit,
-        dispatcher,
-    } = activation.into_local()?;
-
+        .ok_or_else(|| SourceActivationError::new("the browser Document is unavailable"))?;
+    let registration = Rc::new(RefCell::new(None));
+    let cleanup = DomListenerCleanup::new(Rc::clone(&registration), hub);
+    let activated = activation
+        .into_local()?
+        .submit_unregister(move || future::ready(cleanup.unregister()))?;
+    let receiver = activated.receiver();
     let callback_document = document.clone();
-    let callback_dispatcher = dispatcher.clone();
     let callback = Closure::wrap(Box::new(move |_event: Event| {
         let visibility = DocumentVisibility::from_hidden(callback_document.hidden());
-        if receiver.submit(visibility.canonical_payload()).is_ok() {
-            callback_dispatcher.wake(Some(window));
-        }
+        let _ = receiver.submit(visibility.canonical_payload());
     }) as Box<dyn FnMut(Event)>);
-    let registration = Rc::new(RefCell::new(Some(DomListenerRegistration::detached(
-        document, callback,
-    ))));
-
-    let cleanup = DomListenerCleanup::new(Rc::clone(&registration), hub);
-    let driver = ticket.into_local_driver(
-        move || future::ready(cleanup.unregister()),
-        dispatcher,
-        Some(window),
+    assert!(
+        registration
+            .borrow_mut()
+            .replace(DomListenerRegistration::detached(document, callback))
+            .is_none()
     );
 
     // The unregister driver owns the complete DOM cleanup path before the listener can run.
-    permit.submit(driver);
-    attach_registration(&registration)
+    attach_registration(&registration)?;
+    Ok(activated.finish())
 }
 
 #[cfg(test)]

@@ -21,7 +21,6 @@ pub use fret_runtime::execution::{
     FutureSpawnRejected, FutureSpawner, FutureSpawnerHandle, LocalDriver, LocalDriverPermit,
     SendDriver, SendDriverPermit,
 };
-use fret_runtime::subscription::{SubscriptionTicket, SubscriptionUnregisterError};
 use fret_runtime::task::{TaskCancellation, TaskTicket};
 use fret_runtime::{DispatchPriority, DispatcherHandle, InboxDrain, InboxDrainHost};
 
@@ -905,47 +904,11 @@ impl Executors {
         task: F,
     ) -> Result<(), SpawnRejected>
     where
-        T: Send + 'static,
+        T: 'static,
         F: FnOnce(TaskCancellation) -> Fut + 'static,
         Fut: Future<Output = T> + 'static,
     {
         let driver = ticket.into_local_driver(task, self.dispatcher.clone(), window);
-        spawner
-            .spawn_local(driver)
-            .map_err(SpawnRejected::from_driver)
-    }
-
-    /// Bind and submit one sendable owner-bound Subscription unregister driver.
-    pub fn spawn_subscription<F, Fut>(
-        &self,
-        spawner: &dyn FutureSpawner,
-        window: Option<AppWindowId>,
-        ticket: SubscriptionTicket,
-        unregister: F,
-    ) -> Result<(), SpawnRejected>
-    where
-        F: FnOnce() -> Fut + Send + 'static,
-        Fut: Future<Output = Result<(), SubscriptionUnregisterError>> + Send + 'static,
-    {
-        let driver = ticket.into_send_driver(unregister, self.dispatcher.clone(), window);
-        spawner
-            .spawn_send(driver)
-            .map_err(SpawnRejected::from_driver)
-    }
-
-    /// Bind and submit one thread-local owner-bound Subscription unregister driver.
-    pub fn spawn_local_subscription<F, Fut>(
-        &self,
-        spawner: &dyn FutureSpawner,
-        window: Option<AppWindowId>,
-        ticket: SubscriptionTicket,
-        unregister: F,
-    ) -> Result<(), SpawnRejected>
-    where
-        F: FnOnce() -> Fut + 'static,
-        Fut: Future<Output = Result<(), SubscriptionUnregisterError>> + 'static,
-    {
-        let driver = ticket.into_local_driver(unregister, self.dispatcher.clone(), window);
         spawner
             .spawn_local(driver)
             .map_err(SpawnRejected::from_driver)

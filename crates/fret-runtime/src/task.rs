@@ -553,15 +553,15 @@ impl<T> TaskPayload<T> {
 
 trait ErasedTaskPayload: Any {
     fn as_any(&self) -> &dyn Any;
-    fn take_boxed(&self) -> Option<(CodeOrigin, Box<dyn Any + Send + 'static>)>;
+    fn take_boxed(&self) -> Option<(CodeOrigin, Box<dyn Any + 'static>)>;
 }
 
-impl<T: Send + 'static> ErasedTaskPayload for TaskPayload<T> {
+impl<T: 'static> ErasedTaskPayload for TaskPayload<T> {
     fn as_any(&self) -> &dyn Any {
         self
     }
 
-    fn take_boxed(&self) -> Option<(CodeOrigin, Box<dyn Any + Send + 'static>)> {
+    fn take_boxed(&self) -> Option<(CodeOrigin, Box<dyn Any + 'static>)> {
         let output = self.take()?;
         let origin = output.origin();
         Some((origin, Box::new(output.into_payload())))
@@ -612,7 +612,7 @@ impl<T> TaskTicket<T> {
         window: Option<AppWindowId>,
     ) -> LocalDriver
     where
-        T: Send + 'static,
+        T: 'static,
         F: FnOnce(TaskCancellation) -> Fut + 'static,
         Fut: Future<Output = T> + 'static,
     {
@@ -898,7 +898,7 @@ impl TaskRegistry {
         self.register_inner(origin, carrier, label, TaskCompletionRegistration::Manual)
     }
 
-    pub(crate) fn register_entity<T: Send + 'static>(
+    pub(crate) fn register_entity<T: 'static>(
         &mut self,
         origin: CodeOrigin,
         carrier: CarrierId,
@@ -919,7 +919,7 @@ impl TaskRegistry {
         )
     }
 
-    fn register_inner<T: Send + 'static>(
+    fn register_inner<T: 'static>(
         &mut self,
         origin: CodeOrigin,
         carrier: CarrierId,
@@ -1038,7 +1038,7 @@ impl TaskRegistry {
         completion: TaskCompletionEnvelope,
     ) -> Result<
         (
-            Box<dyn Any + Send + 'static>,
+            Box<dyn Any + 'static>,
             EntityTaskCompletionRoute,
             TaskRecord,
         ),

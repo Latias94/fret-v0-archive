@@ -594,13 +594,17 @@ The contract is now partially aligned:
   poisoned-owner asynchronous fencing; exact pending platform-Window continuation after restart
   admission closes; opaque Window-level retirement errors and placement-level restart diagnostics;
   candidate/retired-head reaper panic isolation; stable-key/full-descriptor source reuse and
-  replacement; message-count, per-payload, and aggregate-byte-bounded code-free ingress;
-  all-source mixed send/local executor reservation before activation; sticky-restart post-commit
+  replacement; all-source mixed send/local executor reservation before activation; sticky-restart post-commit
   failure with an explicit committed-publication result; stable placement/key activation order;
   all-tail cleanup after partial activation; unbound-Window prepared-source abort; exact source
   reaping; shutdown fencing; one shared construction-bound process-lifetime Application
   execution-port pair with no late install or getter rather than a Window-owned spawner; and
   fail-closed Window/UI authority;
+- `crates/fret-runtime/src/subscription/source.rs` and `source/window_inbox.rs` own the shared
+  Entity/Window descriptor, sealed activation/receiver/receipt protocol, message-count,
+  per-payload, and aggregate-byte-bounded Window inbox, exact target wake, synchronous driver-drop
+  fencing, and decode-error retirement. Window publication owns reconciliation, current membership,
+  callback binding, and physical retirement rather than duplicating those source mechanisms;
 - `crates/fret-runtime/src/resource/{application,dependency}.rs` records Resource observations as
   placement/publication consumers and filters invalidation through current-head reachability;
 - `crates/fret-ui/src/{authoring,view,component,publication,window_subscription}.rs` lowers
@@ -609,7 +613,8 @@ The contract is now partially aligned:
   while inactive, joins direct and Subscription callbacks to advertisements through exact
   publication-local handler-site identity rather than vector position, strips that preparation-only
   identity from retained bindings before publication, completes source activation after the runtime
-  head swap, and keeps the unsafe raw adapter protocol under one explicit advanced module;
+  head swap, and exposes only the Window-specific wrapper over the runtime's namespaced unsafe
+  adapter protocol;
 - crate-internal tests in `crates/fret-runtime/src/window_publication/tests/`,
   `crates/fret-runtime/tests/{view_publication,window_handler_publication}.rs`, and
   `crates/fret-ui/tests/{window_ui_publication,view_listener_publication,

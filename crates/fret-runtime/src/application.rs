@@ -36,8 +36,8 @@ use crate::resource::{
 };
 use crate::restart::{RuntimeEntryError, RuntimeGate, RuntimeRestartReason, UserDispatchError};
 use crate::subscription::{
-    ManagedSubscriptionCapability, Subscription, SubscriptionError, SubscriptionIngress,
-    SubscriptionReachability, SubscriptionRegistry, SubscriptionTicket,
+    EntitySourceEventQueue, ManagedSubscriptionCapability, Subscription, SubscriptionError,
+    SubscriptionIngress, SubscriptionReachability, SubscriptionRegistry, SubscriptionTicket,
 };
 use crate::task::{
     Task, TaskCompletionQueue, TaskError, TaskRegistry, TaskStatus, TaskTicket,
@@ -47,6 +47,7 @@ use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
 use crate::window_publication::{WindowPublicationStore, WindowSubscriptionRegistry};
 use crate::{CommandId, CommandRegistry};
 
+mod entity_subscription;
 mod entity_task;
 mod ui_services;
 
@@ -192,6 +193,7 @@ pub(crate) struct RuntimeInner {
     tasks: RefCell<TaskRegistry>,
     task_completions: TaskCompletionQueue,
     subscriptions: RefCell<SubscriptionRegistry>,
+    entity_source_events: EntitySourceEventQueue,
     task_groups: RefCell<TaskGroups>,
     execution_ports: Option<ApplicationExecutionPorts>,
     quiescence_timeout: Cell<Duration>,
@@ -286,6 +288,7 @@ impl Application {
                 tasks: RefCell::new(TaskRegistry::new(runtime)),
                 task_completions: TaskCompletionQueue::new(),
                 subscriptions: RefCell::new(SubscriptionRegistry::new(runtime)),
+                entity_source_events: EntitySourceEventQueue::new(),
                 task_groups: RefCell::new(TaskGroups::default()),
                 execution_ports,
                 quiescence_timeout: Cell::new(DEFAULT_QUIESCENCE_TIMEOUT),
@@ -1155,7 +1158,8 @@ impl Application {
         }
     }
 
-    pub fn register_subscription(
+    #[cfg(test)]
+    pub(crate) fn register_subscription(
         &mut self,
         origin: CodeOrigin,
         label: &'static str,
@@ -1171,6 +1175,7 @@ impl Application {
         self.register_subscription_from(origin, label)
     }
 
+    #[cfg(test)]
     pub(crate) fn register_subscription_from(
         &mut self,
         origin: CodeOrigin,
@@ -1215,6 +1220,7 @@ impl Application {
         ))
     }
 
+    #[cfg(test)]
     pub(crate) fn cancel_subscription_from(
         &self,
         subscription: crate::subscription::SubscriptionId,
@@ -1224,7 +1230,8 @@ impl Application {
         }
     }
 
-    pub fn invoke_subscription(
+    #[cfg(test)]
+    pub(crate) fn invoke_subscription(
         &mut self,
         ingress: &SubscriptionIngress,
         invoke: impl FnOnce(&mut Application),
@@ -1251,6 +1258,7 @@ impl Application {
         &mut self,
         capability: ManagedSubscriptionCapability,
         ingress: &SubscriptionIngress,
+        label: &'static str,
         invoke: impl FnOnce(&mut Application) -> R,
     ) -> Result<R, SubscriptionError> {
         self.require_user_dispatch_open()?;
@@ -1266,12 +1274,7 @@ impl Application {
             return Err(SubscriptionError::ManagedCapabilityRequired);
         }
         self.validate_origin(validated.origin)?;
-        self.invoke_validated_subscription(
-            validated.origin,
-            ingress,
-            "Window Subscription callback",
-            invoke,
-        )
+        self.invoke_validated_subscription(validated.origin, ingress, label, invoke)
     }
 
     fn invoke_validated_subscription<R>(
@@ -1309,10 +1312,17 @@ impl Application {
     }
 
     /// Reap acknowledged async carriers and advance pending owner closures without blocking.
-    pub fn poll_async_work(&mut self) {
-        self.dispatch_entity_task_completions();
-        self.inner.reap_acknowledged_async_work();
-        self.inner.reap_pending_owner_closures_after_async_reap();
+    ///
+    /// Returns `true` when this boundary consumed a Task completion or accounting failure, reaped
+    /// an acknowledged Task/Subscription, or advanced a pending owner close. Runners use the
+    /// signal to continue their bounded fixed point so work produced by callbacks and teardown is
+    /// observed in the same event-loop turn.
+    pub fn poll_async_work(&mut self) -> bool {
+        let mut did_work = self.dispatch_entity_task_completions();
+        did_work |= self.dispatch_entity_subscription_events();
+        did_work |= self.inner.reap_acknowledged_async_work();
+        did_work |= self.inner.reap_pending_owner_closures_after_async_reap();
+        did_work
     }
 
     pub fn enqueue_command(
@@ -1461,7 +1471,8 @@ impl RuntimeInner {
         drop(gate);
         if reopened
             && (self.task_completions.has_incoming_work()
-                || self.task_completions.has_runnable_work())
+                || self.task_completions.has_runnable_work()
+                || self.entity_source_events.has_runnable_work())
         {
             self.wake_async_work();
         }
@@ -1478,6 +1489,10 @@ impl RuntimeInner {
     }
 
     pub(crate) fn request_restart(&self, reason: impl Into<RuntimeRestartReason>) {
+        self.request_restart_if_new(reason);
+    }
+
+    fn request_restart_if_new(&self, reason: impl Into<RuntimeRestartReason>) -> bool {
         let mut reason = reason.into();
         if reason
             .owner()
@@ -1486,9 +1501,11 @@ impl RuntimeInner {
             reason = RuntimeRestartReason::UiPlacementWorkFailed;
         }
         let mut gate = self.runtime_gate.borrow_mut();
-        if !matches!(*gate, RuntimeGate::RestartPending(_)) {
+        let transitioned = !matches!(*gate, RuntimeGate::RestartPending(_));
+        if transitioned {
             *gate = RuntimeGate::RestartPending(reason);
         }
+        transitioned
     }
 
     pub(crate) fn register_static_carrier(
@@ -1657,12 +1674,13 @@ impl RuntimeInner {
         self.owners.borrow_mut().finish_close_order(&owners)
     }
 
-    fn reap_acknowledged_async_work(&self) {
+    fn reap_acknowledged_async_work(&self) -> bool {
         let mut first_panic = None;
+        let mut did_work = false;
         self.tasks.borrow().acknowledge_abandoned_submissions();
         for task in self.tasks.borrow().quarantined_ids() {
             if let Some(record) = self.tasks.borrow().get(task) {
-                self.request_restart(RuntimeRestartReason::TaskPanicked {
+                did_work |= self.request_restart_if_new(RuntimeRestartReason::TaskPanicked {
                     owner: record.origin.owner(),
                     task,
                 });
@@ -1670,10 +1688,11 @@ impl RuntimeInner {
         }
         for subscription in self.subscriptions.borrow().failed_ids() {
             if let Some(record) = self.subscriptions.borrow().get(subscription) {
-                self.request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
-                    owner: record.origin.owner(),
-                    subscription,
-                });
+                did_work |=
+                    self.request_restart_if_new(RuntimeRestartReason::SubscriptionDriverFailed {
+                        owner: record.origin.owner(),
+                        subscription,
+                    });
             }
         }
         let closing = self.task_groups.borrow().closing_owners();
@@ -1695,6 +1714,7 @@ impl RuntimeInner {
             }
             let record = { self.tasks.borrow_mut().remove(task) };
             if let Some(record) = record {
+                did_work = true;
                 remember_first_panic(&mut first_panic, self.drop_task_record(record));
             }
         }
@@ -1720,12 +1740,14 @@ impl RuntimeInner {
             }
             let record = { self.subscriptions.borrow_mut().remove(subscription) };
             if let Some(record) = record {
+                did_work = true;
                 removed_subscriptions.push(record.id);
                 remember_first_panic(&mut first_panic, self.drop_subscription_record(record));
             }
         }
         self.reap_window_subscription_sources(removed_subscriptions);
         resume_first_panic(first_panic);
+        did_work
     }
 
     fn drop_task_record(&self, record: crate::task::TaskRecord) -> Option<PanicPayload> {
@@ -1760,6 +1782,7 @@ impl RuntimeInner {
         &self,
         record: crate::subscription::SubscriptionRecord,
     ) -> Option<PanicPayload> {
+        #[cfg(test)]
         self.extensions
             .borrow_mut()
             .release_subscription_capability(record.id);
@@ -1772,6 +1795,41 @@ impl RuntimeInner {
             });
         }
         panic
+    }
+
+    pub(crate) fn reap_acknowledged_subscription(
+        &self,
+        subscription: crate::subscription::SubscriptionId,
+    ) {
+        let state = self
+            .subscriptions
+            .borrow()
+            .get(subscription)
+            .map(|record| (record.is_failed(), record.is_reapable(), record.origin));
+        let Some((failed, reapable, origin)) = state else {
+            return;
+        };
+        if failed {
+            self.request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
+                owner: origin.owner(),
+                subscription,
+            });
+            return;
+        }
+        if !reapable {
+            return;
+        }
+        let record = {
+            let mut subscriptions = self.subscriptions.borrow_mut();
+            subscriptions.remove(subscription)
+        };
+        let Some(record) = record else {
+            return;
+        };
+        let removed = record.id;
+        let panic = self.drop_subscription_record(record);
+        self.reap_window_subscription_sources([removed]);
+        resume_first_panic(panic);
     }
 
     pub(crate) fn closing_owner_subtrees_postorder(
@@ -1824,7 +1882,8 @@ impl RuntimeInner {
         if let Some(removed) = removed {
             self.queue_entity_close(removed);
         }
-        if self.task_completions.arm_deferred_retry(entity)
+        if (self.task_completions.arm_deferred_retry(entity)
+            | self.entity_source_events.arm_deferred_retry(entity))
             && self.require_user_dispatch_open().is_ok()
         {
             self.wake_async_work();
@@ -1976,8 +2035,8 @@ impl RuntimeInner {
         self.reap_pending_owner_closures();
     }
 
-    pub(crate) fn reap_pending_owner_closures(&self) {
-        self.reap_pending_owner_closures_inner(false);
+    pub(crate) fn reap_pending_owner_closures(&self) -> bool {
+        self.reap_pending_owner_closures_inner(false)
     }
 
     pub(crate) fn owner_async_work_is_empty(&self, owner: OwnerId) -> Result<bool, OwnerError> {
@@ -1990,23 +2049,24 @@ impl RuntimeInner {
                 .is_empty())
     }
 
-    fn reap_pending_owner_closures_after_async_reap(&self) {
-        self.reap_pending_owner_closures_inner(true);
+    fn reap_pending_owner_closures_after_async_reap(&self) -> bool {
+        self.reap_pending_owner_closures_inner(true)
     }
 
-    fn reap_pending_owner_closures_inner(&self, mut async_reaped: bool) {
+    fn reap_pending_owner_closures_inner(&self, mut async_reaped: bool) -> bool {
         match self.owner_reap_state.get() {
-            OwnerReapState::Idle if self.pending_owner_reaps.borrow().is_empty() => return,
+            OwnerReapState::Idle if self.pending_owner_reaps.borrow().is_empty() => return false,
             OwnerReapState::Idle => self.owner_reap_state.set(OwnerReapState::Reaping),
             OwnerReapState::Reaping | OwnerReapState::RerunRequested => {
                 self.owner_reap_state.set(OwnerReapState::RerunRequested);
-                return;
+                return false;
             }
         }
         let _guard = OwnerReapGuard {
             state: &self.owner_reap_state,
         };
         let mut first_panic = None;
+        let mut did_work = false;
 
         loop {
             if async_reaped {
@@ -2014,8 +2074,9 @@ impl RuntimeInner {
             } else {
                 let async_reap =
                     catch_unwind(AssertUnwindSafe(|| self.reap_acknowledged_async_work()));
-                if let Err(panic) = async_reap {
-                    remember_first_panic(&mut first_panic, Some(panic));
+                match async_reap {
+                    Ok(reaped) => did_work |= reaped,
+                    Err(panic) => remember_first_panic(&mut first_panic, Some(panic)),
                 }
             }
 
@@ -2025,20 +2086,25 @@ impl RuntimeInner {
                 let owner = close.owner;
                 let order = match self.owners.borrow().closing_subtree_postorder(owner) {
                     Ok(order) => order,
-                    Err(OwnerError::Stale { .. }) if close.entities.is_empty() => continue,
+                    Err(OwnerError::Stale { .. }) if close.entities.is_empty() => {
+                        did_work = true;
+                        continue;
+                    }
                     Err(OwnerError::Poisoned { .. }) if close.entities.is_empty() => {
                         match self.owner_async_work_is_empty(owner) {
-                            Ok(true) => continue,
+                            Ok(true) => did_work = true,
                             Ok(false) => blocked.push(close),
                             Err(_) => std::mem::forget(close),
                         }
                         continue;
                     }
                     Err(OwnerError::Stale { .. } | OwnerError::Poisoned { .. }) => {
+                        did_work = true;
                         std::mem::forget(close);
                         continue;
                     }
                     Err(_) => {
+                        did_work = true;
                         self.owners.borrow_mut().poison(owner);
                         std::mem::forget(close);
                         continue;
@@ -2066,17 +2132,19 @@ impl RuntimeInner {
                     self.finish_owner_close(owner, proof, &mut close.entities)
                 }));
                 match finished {
-                    Ok(Ok(())) => {}
+                    Ok(Ok(())) => did_work = true,
                     Ok(Err(
                         OwnerError::ActiveCarriers { .. }
                         | OwnerError::BusyCode { .. }
                         | OwnerError::QuiescencePending { .. },
                     )) => blocked.push(close),
                     Ok(Err(_)) => {
+                        did_work = true;
                         self.owners.borrow_mut().poison(owner);
                         std::mem::forget(close);
                     }
                     Err(panic) => {
+                        did_work = true;
                         self.owners.borrow_mut().poison(owner);
                         self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
                         if !close.entities.is_empty() {
@@ -2108,6 +2176,7 @@ impl RuntimeInner {
         }
 
         resume_first_panic(first_panic);
+        did_work
     }
 
     fn validate_handler_origin(&self, handler: HandlerId) -> Result<(), HandlerError> {

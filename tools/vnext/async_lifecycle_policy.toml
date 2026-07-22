@@ -79,7 +79,7 @@ path = "crates/fret-host-web/src/document_visibility/wasm.rs"
 dispatch_on_main_thread = 0
 dispatch_background = 0
 dispatch_after = 0
-wake = 1
+wake = 0
 
 [[direct_dispatcher_caller]]
 path = "crates/fret-runtime/src/driver_exit.rs"
@@ -90,6 +90,13 @@ wake = 1
 
 [[direct_dispatcher_caller]]
 path = "crates/fret-runtime/src/application.rs"
+dispatch_on_main_thread = 0
+dispatch_background = 0
+dispatch_after = 0
+wake = 1
+
+[[direct_dispatcher_caller]]
+path = "crates/fret-runtime/src/subscription/source.rs"
 dispatch_on_main_thread = 0
 dispatch_background = 0
 dispatch_after = 0

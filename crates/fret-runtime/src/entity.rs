@@ -11,6 +11,8 @@ use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
 use crate::resource::{Resource, ResourceError, ScopeId};
 use crate::restart::RuntimeEntryError;
+use crate::subscription::source::Source;
+use crate::subscription::{Subscription, SubscriptionError};
 use crate::task::{Task, TaskError};
 
 slotmap::new_key_type! {
@@ -620,7 +622,8 @@ impl<T> UpdateCx<'_, T> {
     ///
     /// Dropping the returned handle requests cancellation. The completion callback is invoked at
     /// most once while the same Entity owner and code epoch remain open; Window placement changes
-    /// do not cancel the Task.
+    /// do not cancel the Task. Because one Entity may have multiple placements, the completion
+    /// callback resolves Resources from the App scope rather than retaining an initiating Window.
     pub fn task<O, Fut, C>(
         &mut self,
         label: &'static str,
@@ -639,6 +642,59 @@ impl<T> UpdateCx<'_, T> {
             label,
             future,
             complete,
+        )
+    }
+
+    /// Start one main-thread Task owned by this Entity and deliver its result at a runtime
+    /// boundary.
+    ///
+    /// The future, its captures, and its output may be `!Send`. The bound executor must keep the
+    /// driver on the application thread. Dropping the returned handle requests cancellation;
+    /// Window placement changes do not cancel the Task. The completion callback resolves Resources
+    /// from the App scope rather than retaining an initiating Window.
+    pub fn task_local<O, Fut, C>(
+        &mut self,
+        label: &'static str,
+        future: Fut,
+        complete: C,
+    ) -> Result<Task<O>, TaskError>
+    where
+        T: 'static,
+        O: 'static,
+        Fut: Future<Output = O> + 'static,
+        C: for<'cx> FnOnce(&mut T, O, &mut UpdateCx<'cx, T>) + 'static,
+    {
+        self.app.start_local_entity_task::<T, O, Fut, C>(
+            self.entity,
+            self.origin,
+            label,
+            future,
+            complete,
+        )
+    }
+
+    /// Start one Entity-owned external source and deliver its typed events at runtime boundaries.
+    ///
+    /// The returned handle must be retained by the Entity. Dropping it fences new ingress and
+    /// begins exact unregister; moving the Entity between Windows does not cancel the source. Event
+    /// callbacks resolve Resources from the App scope because the Entity has no unique placement.
+    pub fn subscribe<S, C>(
+        &mut self,
+        label: &'static str,
+        source: S,
+        callback: C,
+    ) -> Result<Subscription, SubscriptionError>
+    where
+        T: 'static,
+        S: Source,
+        C: for<'cx> FnMut(&mut T, S::Event, &mut UpdateCx<'cx, T>) + 'static,
+    {
+        self.app.start_entity_subscription::<T, S, C>(
+            self.entity,
+            self.origin,
+            label,
+            source,
+            callback,
         )
     }
 

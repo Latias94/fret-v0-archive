@@ -323,7 +323,7 @@ impl TaskCompletionQueue {
 }
 
 type CompletionDispatch = Box<
-    dyn FnOnce(&mut Application, EntityId, Box<dyn Any + Send + 'static>) -> Result<(), EntityError>
+    dyn FnOnce(&mut Application, EntityId, Box<dyn Any + 'static>) -> Result<(), EntityError>
         + 'static,
 >;
 
@@ -337,7 +337,7 @@ impl EntityTaskCompletionRoute {
     pub(crate) fn new<V, O, C>(target: EntityId, complete: C) -> Self
     where
         V: 'static,
-        O: Send + 'static,
+        O: 'static,
         C: for<'a> FnOnce(&mut V, O, &mut UpdateCx<'a, V>) + 'static,
     {
         Self {
@@ -367,7 +367,7 @@ impl EntityTaskCompletionRoute {
     pub(crate) fn dispatch(
         self,
         app: &mut Application,
-        output: Box<dyn Any + Send + 'static>,
+        output: Box<dyn Any + 'static>,
     ) -> Result<(), EntityError> {
         (self.dispatch)(app, self.target, output)
     }

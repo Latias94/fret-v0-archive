@@ -37,6 +37,8 @@ from .rust_contract import (
     protected_macro_invocation_errors,
     rejection_ownership_errors,
     runtime_driver_surface_errors,
+    subscription_raw_surface_errors,
+    subscription_raw_type_names,
 )
 
 
@@ -48,10 +50,6 @@ TASK_TICKET_DECLARATION = (
     "pubstructTaskTicket<T>{id:TaskId,origin:CodeOrigin,control:Arc<TaskControl>,"
     "payload:Option<Arc<TaskPayload<T>>>,_not_send:PhantomData<Rc<()>>,}"
 )
-SUBSCRIPTION_TICKET_DECLARATION = (
-    "pubstructSubscriptionTicket{id:SubscriptionId,origin:CodeOrigin,"
-    "control:Arc<SubscriptionControl>,armed:bool,_not_send:PhantomData<Rc<()>>,}"
-)
 TASK_RUNNABLE_SIGNATURE = (
     "pubfninto_runnable<F>(mutself,task:F,dispatcher:DispatcherHandle,"
     "window:Option<AppWindowId>)->RunnablewhereT:Send+'static,"
@@ -59,7 +57,7 @@ TASK_RUNNABLE_SIGNATURE = (
 )
 TASK_LOCAL_DRIVER_SIGNATURE = (
     "pubfninto_local_driver<F,Fut>(mutself,task:F,dispatcher:DispatcherHandle,"
-    "window:Option<AppWindowId>)->LocalDriverwhereT:Send+'static,"
+    "window:Option<AppWindowId>)->LocalDriverwhereT:'static,"
     "F:FnOnce(TaskCancellation)->Fut+'static,Fut:Future<Output=T>+'static,"
 )
 TASK_SEND_DRIVER_SIGNATURE = (
@@ -67,24 +65,6 @@ TASK_SEND_DRIVER_SIGNATURE = (
     "window:Option<AppWindowId>)->SendDriverwhereT:Send+'static,"
     "F:FnOnce(TaskCancellation)->Fut+Send+'static,"
     "Fut:Future<Output=T>+Send+'static,"
-)
-SUBSCRIPTION_LOCAL_DRIVER_SIGNATURE = (
-    "pubfninto_local_driver<F,Fut>(mutself,unregister:F,dispatcher:DispatcherHandle,"
-    "window:Option<AppWindowId>)->LocalDriverwhereF:FnOnce()->Fut+'static,"
-    "Fut:Future<Output=Result<(),SubscriptionUnregisterError>>+'static,"
-)
-SUBSCRIPTION_SEND_DRIVER_SIGNATURE = (
-    "pubfninto_send_driver<F,Fut>(mutself,unregister:F,dispatcher:DispatcherHandle,"
-    "window:Option<AppWindowId>)->SendDriverwhereF:FnOnce()->Fut+Send+'static,"
-    "Fut:Future<Output=Result<(),SubscriptionUnregisterError>>+Send+'static,"
-)
-VIEW_SUBSCRIPTION_SIGNATURE = (
-    "pubunsafefnwindow_subscription<V:'static>(&self,key:WindowSubscriptionKey,"
-    "descriptor:WindowSubscriptionSourceDescriptor,activate:implFnOnce("
-    "fret_core::AppWindowId,WindowSubscriptionReceiver,SubscriptionTicket,"
-    "WindowSubscriptionDriverPermit,DispatcherHandle)->Result<(),"
-    "WindowSubscriptionSourceError>+'static,callback:implfor<'a>FnMut(&mutV,Arc<[u8]>,"
-    "&mutcrate::entity::UpdateCx<'a,V>)+'static)->PendingWindowSubscription"
 )
 CANONICAL_DRIVER_BUILDERS = {
     "crates/fret-runtime/src/task.rs": (
@@ -94,16 +74,6 @@ CANONICAL_DRIVER_BUILDERS = {
             {
                 ("into_local_driver", TASK_LOCAL_DRIVER_SIGNATURE),
                 ("into_send_driver", TASK_SEND_DRIVER_SIGNATURE),
-            }
-        ),
-    ),
-    "crates/fret-runtime/src/subscription.rs": (
-        "SubscriptionTicket",
-        SUBSCRIPTION_TICKET_DECLARATION,
-        frozenset(
-            {
-                ("into_local_driver", SUBSCRIPTION_LOCAL_DRIVER_SIGNATURE),
-                ("into_send_driver", SUBSCRIPTION_SEND_DRIVER_SIGNATURE),
             }
         ),
     ),
@@ -117,16 +87,6 @@ CANONICAL_DISPATCHER_INPUTS = {
                 ("into_runnable", TASK_RUNNABLE_SIGNATURE),
                 ("into_local_driver", TASK_LOCAL_DRIVER_SIGNATURE),
                 ("into_send_driver", TASK_SEND_DRIVER_SIGNATURE),
-            }
-        ),
-    ),
-    "crates/fret-runtime/src/subscription.rs": (
-        "SubscriptionTicket",
-        SUBSCRIPTION_TICKET_DECLARATION,
-        frozenset(
-            {
-                ("into_local_driver", SUBSCRIPTION_LOCAL_DRIVER_SIGNATURE),
-                ("into_send_driver", SUBSCRIPTION_SEND_DRIVER_SIGNATURE),
             }
         ),
     ),
@@ -153,12 +113,6 @@ CANONICAL_INTERNAL_DRIVER_MACROS = {
         ),
     ),
 }
-VIEW_ATTEMPT_DECLARATION = "crates/fret-runtime/src/window_publication/attempt.rs"
-VIEW_SUBSCRIPTION_DECLARATION = (
-    "crates/fret-runtime/src/window_publication/subscription_binding/declaration.rs"
-)
-
-
 @dataclass(frozen=True, order=True)
 class Violation:
     rule: str
@@ -453,20 +407,8 @@ def _check_sources(root: Path, policy: PolicyContract, collector: Collector) -> 
     managed_driver_types = managed_driver_type_names(
         [tokens for _path, tokens in runtime_contract_sources]
     )
-    runtime_by_relative = {
-        _relative(root, path): tokens for path, tokens in runtime_contract_sources
-    }
-    view_attempt_tokens = runtime_by_relative.get(VIEW_ATTEMPT_DECLARATION)
-    canonical_view_attempt = view_attempt_tokens is not None and canonical_owner_declared(
-        view_attempt_tokens,
-        "ViewRenderAttempt",
-        "pubstructViewRenderAttempt{pub(super)runtime:Weak<RuntimeInner>,"
-        "pub(super)publication:WindowPublicationId,pub(super)window:ScopeId,"
-        "pub(super)id:RenderAttemptId,pub(super)owner:EntityId,"
-        "pub(super)owner_revision:u64,pub(super)scope_stamp:u64,"
-        "pub(super)resource_dependencies:Vec<ResourceDependency>,"
-        "pub(super)entity_dependencies:Vec<(EntityId,u64)>,"
-        "pub(super)pins:RenderPinBatch,pub(super)handler_site_sequence:Rc<Cell<u32>>,}",
+    raw_subscription_types = subscription_raw_type_names(
+        [tokens for _path, tokens in runtime_contract_sources]
     )
     for path, tokens in runtime_contract_sources:
         relative = _relative(root, path)
@@ -516,16 +458,6 @@ def _check_sources(root: Path, policy: PolicyContract, collector: Collector) -> 
                 dispatcher_inputs = frozenset(
                     (owner, method, signature) for method, signature in methods
                 )
-        elif relative == VIEW_SUBSCRIPTION_DECLARATION and canonical_view_attempt:
-            dispatcher_inputs = frozenset(
-                {
-                    (
-                        "ViewRenderAttempt",
-                        "window_subscription",
-                        VIEW_SUBSCRIPTION_SIGNATURE,
-                    )
-                }
-            )
         for error in execution_port_surface_errors(
             tokens,
             execution_port_types=execution_port_types,
@@ -549,6 +481,11 @@ def _check_sources(root: Path, policy: PolicyContract, collector: Collector) -> 
             collector.add("execution-port-surface", error, relative)
         for error in execution_capability_impl_errors(tokens):
             collector.add("execution-port-surface", error, relative)
+        for error in subscription_raw_surface_errors(
+            tokens,
+            raw_subscription_types=raw_subscription_types,
+        ):
+            collector.add("subscription-raw-surface", error, relative)
 
     execution = root / "crates/fret-runtime/src/execution.rs"
     if not execution.is_file():

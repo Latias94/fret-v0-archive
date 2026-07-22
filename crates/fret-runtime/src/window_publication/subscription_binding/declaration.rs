@@ -4,10 +4,12 @@ use std::sync::Arc;
 
 use crate::application::RuntimeInner;
 use crate::census::{CarrierId, CodeCarrierKind};
-use crate::execution::{DispatcherHandle, LocalDriverPermit, SendDriverPermit};
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
-use crate::subscription::SubscriptionTicket;
+use crate::subscription::source::{
+    SourceActivationError, SourceActivationReceipt, SourceDecodeError, SourceDescriptor,
+    WindowSubscriptionActivation,
+};
 use crate::task::dispose_panic_payload;
 
 use super::super::attempt::ViewRenderAttempt;
@@ -18,31 +20,17 @@ use super::super::{
 };
 use super::contract::{
     WINDOW_SUBSCRIPTION_HANDLER_KIND, WINDOW_SUBSCRIPTION_PROTOCOL, WindowSubscriptionKey,
-    WindowSubscriptionReceiver, WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
 };
 
-/// Reserved executor capability selected by a source descriptor.
-#[doc(hidden)]
-pub enum WindowSubscriptionDriverPermit {
-    Send(SendDriverPermit),
-    Local(LocalDriverPermit),
-}
-
-type WindowSubscriptionActivator = dyn FnOnce(
-        fret_core::AppWindowId,
-        WindowSubscriptionReceiver,
-        SubscriptionTicket,
-        WindowSubscriptionDriverPermit,
-        DispatcherHandle,
-    ) -> Result<(), WindowSubscriptionSourceError>
+type WindowSubscriptionActivator = dyn FnOnce(WindowSubscriptionActivation) -> Result<SourceActivationReceipt, SourceActivationError>
     + 'static;
 
 struct PendingWindowSubscriptionSource {
     attempt: RenderAttemptId,
-    activation: WindowSubscriptionActivation,
+    activation: PendingWindowSourceActivator,
 }
 
-pub(in crate::window_publication) struct WindowSubscriptionActivation {
+pub(in crate::window_publication) struct PendingWindowSourceActivator {
     runtime: Weak<RuntimeInner>,
     window: crate::resource::ScopeId,
     publication: WindowPublicationId,
@@ -51,7 +39,7 @@ pub(in crate::window_publication) struct WindowSubscriptionActivation {
     carrier: Option<CarrierId>,
 }
 
-impl WindowSubscriptionActivation {
+impl PendingWindowSourceActivator {
     pub(super) fn prepare(&self, runtime: &RuntimeInner) -> Result<(), WindowPublicationError> {
         let carrier = self
             .carrier
@@ -71,15 +59,12 @@ impl WindowSubscriptionActivation {
 
     pub(super) fn run(
         mut self,
-        window: fret_core::AppWindowId,
-        receiver: WindowSubscriptionReceiver,
-        ticket: SubscriptionTicket,
-        permit: WindowSubscriptionDriverPermit,
-        dispatcher: DispatcherHandle,
-    ) -> Result<(), WindowSubscriptionSourceError> {
-        let runtime = self.runtime.upgrade().ok_or_else(|| {
-            WindowSubscriptionSourceError::new("the Application runtime was released")
-        })?;
+        activation_capability: WindowSubscriptionActivation,
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
+        let runtime = self
+            .runtime
+            .upgrade()
+            .ok_or_else(|| SourceActivationError::new("the Application runtime was released"))?;
         let carrier = self
             .carrier
             .expect("a prepared source activation retains its carrier");
@@ -91,38 +76,34 @@ impl WindowSubscriptionActivation {
                 CodeCarrierKind::ActiveExecution,
                 "Window Subscription source activation",
             )
-            .map_err(|_| WindowSubscriptionSourceError::new("activation accounting was stale"))?;
+            .map_err(|_| SourceActivationError::new("activation accounting was stale"))?;
         self.carrier.take();
         let activation = self
             .activation
             .take()
             .expect("a source activation can run exactly once");
-        let result = catch_unwind(AssertUnwindSafe(|| {
-            activation(window, receiver, ticket, permit, dispatcher)
-        }));
+        let result = catch_unwind(AssertUnwindSafe(|| activation(activation_capability)));
         let accounting_failed = runtime.unregister_static_carrier(carrier).is_err();
         if accounting_failed {
             runtime.poison_owner(self.origin.owner());
             runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
         }
         match result {
-            Ok(Ok(())) if !accounting_failed => Ok(()),
-            Ok(Ok(())) => Err(WindowSubscriptionSourceError::new(
+            Ok(Ok(receipt)) if !accounting_failed => Ok(receipt),
+            Ok(Ok(_)) => Err(SourceActivationError::new(
                 "activation accounting could not be released",
             )),
             Ok(Err(error)) => Err(error),
             Err(panic) => {
                 let _ = dispose_panic_payload(panic);
                 runtime.poison_owner(self.origin.owner());
-                Err(WindowSubscriptionSourceError::new(
-                    "the source activator panicked",
-                ))
+                Err(SourceActivationError::new("the source activator panicked"))
             }
         }
     }
 }
 
-impl Drop for WindowSubscriptionActivation {
+impl Drop for PendingWindowSourceActivator {
     fn drop(&mut self) {
         let Some(activation) = self.activation.take() else {
             return;
@@ -162,7 +143,7 @@ impl Drop for WindowSubscriptionActivation {
 #[doc(hidden)]
 pub struct PendingWindowSubscription {
     key: WindowSubscriptionKey,
-    descriptor: WindowSubscriptionSourceDescriptor,
+    descriptor: SourceDescriptor,
     handler: PendingWindowHandler,
     source: PendingWindowSubscriptionSource,
 }
@@ -237,9 +218,9 @@ impl PendingWindowSubscription {
 pub(in crate::window_publication) struct PendingWindowSubscriptionParts {
     pub(in crate::window_publication) placement: ViewPlacementId,
     pub(in crate::window_publication) key: WindowSubscriptionKey,
-    pub(in crate::window_publication) descriptor: WindowSubscriptionSourceDescriptor,
+    pub(in crate::window_publication) descriptor: SourceDescriptor,
     pub(in crate::window_publication) origin: CodeOrigin,
-    pub(in crate::window_publication) activation: WindowSubscriptionActivation,
+    pub(in crate::window_publication) activation: PendingWindowSourceActivator,
     pub(in crate::window_publication) callback_site: super::super::WindowHandlerSiteId,
 }
 
@@ -263,25 +244,21 @@ impl PendingWindowSubscriptionBinding {
 impl ViewRenderAttempt {
     /// Declare a placement-local external source without installing it during rendering.
     ///
-    /// # Safety
-    ///
-    /// The activator must retain a complete unregister path in the submitted driver before it
-    /// makes the receiver reachable by an external source. If it returns or panics before driver
-    /// submission, it must not have installed any external side effect.
     #[doc(hidden)]
-    pub unsafe fn window_subscription<V: 'static>(
+    pub fn window_subscription<V: 'static>(
         &self,
         key: WindowSubscriptionKey,
-        descriptor: WindowSubscriptionSourceDescriptor,
+        descriptor: SourceDescriptor,
         activate: impl FnOnce(
-            fret_core::AppWindowId,
-            WindowSubscriptionReceiver,
-            SubscriptionTicket,
-            WindowSubscriptionDriverPermit,
-            DispatcherHandle,
-        ) -> Result<(), WindowSubscriptionSourceError>
+            WindowSubscriptionActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError>
         + 'static,
-        callback: impl for<'a> FnMut(&mut V, Arc<[u8]>, &mut crate::entity::UpdateCx<'a, V>) + 'static,
+        callback: impl for<'a> FnMut(
+            &mut V,
+            Arc<[u8]>,
+            &mut crate::entity::UpdateCx<'a, V>,
+        ) -> Result<(), SourceDecodeError>
+        + 'static,
     ) -> PendingWindowSubscription {
         let runtime = self
             .runtime
@@ -311,7 +288,7 @@ impl ViewRenderAttempt {
             handler,
             source: PendingWindowSubscriptionSource {
                 attempt: self.id,
-                activation: WindowSubscriptionActivation {
+                activation: PendingWindowSourceActivator {
                     runtime: Rc::downgrade(&runtime),
                     window: self.window,
                     publication: self.publication,

@@ -1,15 +1,14 @@
 use std::sync::Arc;
 
 use fret_ui::window_subscription::{
-    WindowSubscriptionActivation, WindowSubscriptionDriverKind, WindowSubscriptionSource,
-    WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
-    WindowSubscriptionSourceKindId,
+    SourceActivationError, SourceActivationReceipt, SourceDecodeError, SourceDescriptor,
+    SourceDriverKind, SourceKindId, WindowSubscriptionActivation, WindowSubscriptionSource,
 };
 
 mod wasm;
 
-const DOCUMENT_VISIBILITY_SOURCE_KIND: WindowSubscriptionSourceKindId =
-    WindowSubscriptionSourceKindId::from_u128(0x7d36_8c21_4b84_4f87_a4ef_9d32_82be_4d91);
+const DOCUMENT_VISIBILITY_SOURCE_KIND: SourceKindId =
+    SourceKindId::from_u128(0x7d36_8c21_4b84_4f87_a4ef_9d32_82be_4d91);
 const DOCUMENT_VISIBILITY_SCHEMA: u32 = 1;
 const VISIBLE_PAYLOAD: u8 = 0;
 const HIDDEN_PAYLOAD: u8 = 1;
@@ -53,10 +52,13 @@ impl DocumentVisibility {
         Arc::from([byte])
     }
 
-    fn decode(payload: &[u8]) -> Self {
+    fn decode(payload: &[u8]) -> Result<Self, SourceDecodeError> {
         match payload {
-            [HIDDEN_PAYLOAD] => Self::Hidden,
-            _ => Self::Visible,
+            [VISIBLE_PAYLOAD] => Ok(Self::Visible),
+            [HIDDEN_PAYLOAD] => Ok(Self::Hidden),
+            _ => Err(SourceDecodeError::new(
+                "expected one canonical document visibility byte",
+            )),
         }
     }
 }
@@ -115,7 +117,7 @@ impl DocumentVisibilityHubInner {
 pub struct DocumentVisibilitySource {
     hub: DocumentVisibilityHub,
     generation: DocumentGeneration,
-    descriptor: WindowSubscriptionSourceDescriptor,
+    descriptor: SourceDescriptor,
 }
 
 impl DocumentVisibilitySource {
@@ -134,17 +136,14 @@ impl std::fmt::Debug for DocumentVisibilitySource {
     }
 }
 
-fn source_descriptor(
-    hub_identity: u128,
-    generation: DocumentGeneration,
-) -> WindowSubscriptionSourceDescriptor {
+fn source_descriptor(hub_identity: u128, generation: DocumentGeneration) -> SourceDescriptor {
     let mut config = [0_u8; 24];
     config[..16].copy_from_slice(&hub_identity.to_be_bytes());
     config[16..].copy_from_slice(&generation.get().to_be_bytes());
-    WindowSubscriptionSourceDescriptor::new(
+    SourceDescriptor::new(
         DOCUMENT_VISIBILITY_SOURCE_KIND,
         DOCUMENT_VISIBILITY_SCHEMA,
-        WindowSubscriptionDriverKind::Local,
+        SourceDriverKind::Local,
         Arc::from(config),
     )
 }
@@ -155,18 +154,18 @@ fn source_descriptor(
 unsafe impl WindowSubscriptionSource for DocumentVisibilitySource {
     type Event = DocumentVisibility;
 
-    fn descriptor(&self) -> WindowSubscriptionSourceDescriptor {
+    fn descriptor(&self) -> SourceDescriptor {
         self.descriptor.clone()
     }
 
     fn activate(
         self,
         activation: WindowSubscriptionActivation,
-    ) -> Result<(), WindowSubscriptionSourceError> {
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
         wasm::activate(self.hub.inner.clone(), activation)
     }
 
-    fn decode(payload: Arc<[u8]>) -> Self::Event {
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
         DocumentVisibility::decode(&payload)
     }
 }
@@ -201,12 +200,17 @@ mod tests {
         );
         assert_eq!(
             DocumentVisibility::decode(&[VISIBLE_PAYLOAD]),
-            DocumentVisibility::Visible
+            Ok(DocumentVisibility::Visible)
         );
         assert_eq!(
             DocumentVisibility::decode(&[HIDDEN_PAYLOAD]),
-            DocumentVisibility::Hidden
+            Ok(DocumentVisibility::Hidden)
         );
-        assert_eq!(DocumentVisibility::decode(&[]), DocumentVisibility::Visible);
+        assert_eq!(
+            DocumentVisibility::decode(&[]),
+            Err(SourceDecodeError::new(
+                "expected one canonical document visibility byte"
+            ))
+        );
     }
 }

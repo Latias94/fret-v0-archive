@@ -3,6 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::handler::{HandlerCx, HandlerError, HandlerId, HandlerRoute};
 use crate::owner::{CodeOrigin, OwnerError};
+#[cfg(test)]
 use crate::subscription::{Subscription, SubscriptionError, SubscriptionId, SubscriptionTicket};
 use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
@@ -67,6 +68,7 @@ pub struct ExtensionActivationCx<'a> {
 enum ActivatedRuntimeCapability {
     Handler(HandlerId),
     Task(TaskId),
+    #[cfg(test)]
     Subscription(SubscriptionId),
 }
 
@@ -171,7 +173,8 @@ impl ExtensionActivationCx<'_> {
         Ok((task, ticket))
     }
 
-    pub fn register_subscription(
+    #[cfg(test)]
+    pub(crate) fn register_subscription(
         &mut self,
         contribution: ContributionId,
         label: &'static str,
@@ -307,6 +310,7 @@ impl Application {
                     }
                 }
                 ActivatedRuntimeCapability::Task(task) => self.cancel_task_from(task),
+                #[cfg(test)]
                 ActivatedRuntimeCapability::Subscription(subscription) => {
                     self.cancel_subscription_from(subscription);
                 }
@@ -329,6 +333,7 @@ pub enum ExtensionActivationError {
     Handler(#[from] HandlerError),
     #[error(transparent)]
     Task(#[from] TaskError),
+    #[cfg(test)]
     #[error(transparent)]
     Subscription(#[from] SubscriptionError),
 }

@@ -182,9 +182,10 @@ def valid_policy() -> dict[str, Any]:
                 ("crates/fret-launch/src/runner/desktop/runner/mod.rs", 0, 1, 0, 1),
                 ("crates/fret-launch/src/runner/desktop/runner/text_effects.rs", 0, 1, 0, 1),
                 ("crates/fret-launch/src/runner/web/dispatcher.rs", 0, 0, 0, 1),
-                ("crates/fret-host-web/src/document_visibility/wasm.rs", 0, 0, 0, 1),
+                ("crates/fret-host-web/src/document_visibility/wasm.rs", 0, 0, 0, 0),
                 ("crates/fret-runtime/src/driver_exit.rs", 0, 0, 0, 1),
                 ("crates/fret-runtime/src/application.rs", 0, 0, 0, 1),
+                ("crates/fret-runtime/src/subscription/source.rs", 0, 0, 0, 1),
                 ("ecosystem/fret-code-editor/src/editor/paint/rich.rs", 0, 1, 0, 1),
                 ("ecosystem/fret-code-editor/src/editor/syntax.rs", 0, 1, 0, 1),
                 ("ecosystem/fret-executor/src/lib.rs", 0, 3, 1, 2),
@@ -495,6 +496,31 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
             )
             self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
 
+    def test_entity_source_dispatcher_budget_cannot_grow(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-runtime/src/subscription/source.rs"
+            source.write_text(
+                "fn wake_twice(dispatcher: DispatcherHandle) {\n"
+                "    dispatcher.wake(None);\n"
+                "    dispatcher.wake(None);\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
+
+    def test_web_visibility_adapter_cannot_regain_direct_dispatcher_wake(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-host-web/src/document_visibility/wasm.rs"
+            source.write_text(
+                "fn bypass(dispatcher: DispatcherHandle) { dispatcher.wake(None); }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("direct-dispatcher-growth", rules(self.check(root)))
+
     def test_zero_argument_waker_wake_is_not_counted_as_dispatcher_use(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -565,6 +591,47 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
                 encoding="utf-8",
             )
             self.assertIn("runtime-driver-surface", rules(self.check(root)))
+
+    def test_raw_subscription_capability_types_cannot_become_public(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            for source in (
+                "pub struct SubscriptionTicket;\n",
+                "pub struct SubscriptionIngress;\n",
+                "pub use crate::subscription::SubscriptionTicket;\n",
+                "pub use crate::subscription::{SubscriptionIngress, SubscriptionTicket};\n",
+            ):
+                runtime.write_text(source, encoding="utf-8")
+                with self.subTest(source=source.strip()):
+                    self.assertIn("subscription-raw-surface", rules(self.check(root)))
+
+    def test_private_alias_cannot_hide_raw_subscription_capability_in_public_wrapper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "type Hidden = SubscriptionTicket;\n"
+                "pub struct Leak { inner: Hidden }\n",
+                encoding="utf-8",
+            )
+            self.assertIn("subscription-raw-surface", rules(self.check(root)))
+
+    def test_raw_subscription_registration_methods_cannot_become_public(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            runtime = root / "crates/fret-runtime/src/lib.rs"
+            runtime.write_text(
+                "pub struct Application;\n"
+                "impl Application {\n"
+                "    pub fn register_subscription(&mut self) {}\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("subscription-raw-surface", rules(self.check(root)))
 
     def test_task_subscription_and_managed_drivers_cannot_expose_detach(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -1489,6 +1556,104 @@ class AsyncLifecycleCheckerTests(unittest.TestCase):
                 "pub struct Application;\n"
                 "impl Application {\n"
                 "    pub fn begin_executor_close(&self) -> FutureDrain { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_source_execution_wrappers_require_their_exact_shape(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-runtime/src/subscription/source.rs"
+            canonical = (
+                "struct ActivationCore {\n"
+                "    receiver: Option<SourceReceiver>,\n"
+                "    ticket: Option<SubscriptionTicket>,\n"
+                "    permit: Option<SourceDriverPermit>,\n"
+                "}\n"
+                "pub struct SourceActivation {\n"
+                "    core: ActivationCore,\n"
+                "}\n"
+                "pub struct WindowSubscriptionActivation {\n"
+                "    core: ActivationCore,\n"
+                "}\n"
+                "pub struct SendSourceActivation {\n"
+                "    receiver: Option<SourceReceiver>,\n"
+                "    ticket: Option<SubscriptionTicket>,\n"
+                "    permit: Option<SendDriverPermit>,\n"
+                "}\n"
+                "pub struct LocalSourceActivation {\n"
+                "    receiver: Option<SourceReceiver>,\n"
+                "    ticket: Option<SubscriptionTicket>,\n"
+                "    permit: Option<LocalDriverPermit>,\n"
+                "}\n"
+                "pub struct ActivatedSource {\n"
+                "    receiver: SourceReceiver,\n"
+                "    receipt: Option<SourceActivationReceipt>,\n"
+                "}\n"
+                "pub struct SourceReceiver {\n"
+                "    ingress: SubscriptionIngress,\n"
+                "    inbox: SourceInbox,\n"
+                "    dispatcher: DispatcherHandle,\n"
+                "    target: SourceTarget,\n"
+                "}\n"
+            )
+            source.write_text(canonical, encoding="utf-8")
+            self.assertNotIn("execution-port-surface", rules(self.check(root)))
+
+            source.write_text(
+                canonical.replace(
+                    "    dispatcher: DispatcherHandle,\n"
+                    "    target: SourceTarget,\n}\n",
+                    "    dispatcher: DispatcherHandle,\n"
+                    "    leaked: DispatcherHandle,\n"
+                    "    target: SourceTarget,\n"
+                    "}\n",
+                    1,
+                ),
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_entity_source_wrapper_cannot_return_its_raw_dispatcher(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-runtime/src/subscription/source.rs"
+            source.write_text(
+                "pub struct SourceReceiver {\n"
+                "    ingress: SubscriptionIngress,\n"
+                "    inbox: SourceInbox,\n"
+                "    dispatcher: DispatcherHandle,\n"
+                "    target: SourceTarget,\n"
+                "}\n"
+                "impl SourceReceiver {\n"
+                "    pub fn dispatcher(&self) -> DispatcherHandle { todo!() }\n"
+                "}\n",
+                encoding="utf-8",
+            )
+            self.assertIn("execution-port-surface", rules(self.check(root)))
+
+    def test_window_source_activation_cannot_return_its_raw_permit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_valid_root(root)
+            source = root / "crates/fret-runtime/src/subscription/source.rs"
+            source.write_text(
+                "struct ActivationCore {\n"
+                "    receiver: Option<SourceReceiver>,\n"
+                "    ticket: Option<SubscriptionTicket>,\n"
+                "    permit: Option<SourceDriverPermit>,\n"
+                "    dispatcher: DispatcherHandle,\n"
+                "    target: SourceTarget,\n"
+                "}\n"
+                "pub struct WindowSubscriptionActivation {\n"
+                "    window: AppWindowId,\n"
+                "    core: ActivationCore,\n"
+                "}\n"
+                "impl WindowSubscriptionActivation {\n"
+                "    pub fn permit(self) -> SendDriverPermit { todo!() }\n"
                 "}\n",
                 encoding="utf-8",
             )

@@ -3,7 +3,7 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::task::Waker;
 
 use fret_core::AppWindowId;
@@ -12,12 +12,27 @@ use slotmap::SlotMap;
 
 use crate::census::CarrierId;
 use crate::driver_exit::ExitWakeOnce;
+use crate::entity::{EntityError, EntityId};
 use crate::execution::{DispatcherHandle, LocalDriver, SendDriver};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, RuntimeId};
 use crate::restart::RuntimeEntryError;
 use crate::subscription_driver::{LocalSubscriptionDriver, SubscriptionDriver};
 use crate::task::dispose_panic_payload;
 use crate::task_group::QuiescenceDeadline;
+
+mod entity_event;
+pub mod source;
+
+pub(crate) use entity_event::{
+    EntitySubscriptionDispatchError, EntitySubscriptionRoute, EntitySubscriptionState,
+};
+pub(crate) use source::{
+    ENTITY_SOURCE_CAPACITY, EntitySourceEventQueue, EntitySourceInbox, SourceDriverPermit,
+};
+
+#[cfg(test)]
+#[path = "subscription/lifecycle_tests.rs"]
+mod lifecycle_tests;
 
 slotmap::new_key_type! {
     struct SubscriptionSlot;
@@ -63,6 +78,7 @@ struct SubscriptionState {
     driver_waker: Option<Waker>,
     close_deadline: Option<QuiescenceDeadline>,
     quiescent_at: Option<Instant>,
+    entity_inbox: Option<Weak<EntitySourceInbox>>,
 }
 
 pub(crate) struct SubscriptionControl {
@@ -80,6 +96,7 @@ impl SubscriptionControl {
                 driver_waker: None,
                 close_deadline: None,
                 quiescent_at: None,
+                entity_inbox: None,
             }),
             exit_wake: ExitWakeOnce::new(),
         }
@@ -108,11 +125,14 @@ impl SubscriptionControl {
     }
 
     pub(crate) fn request_cancel(&self) {
-        let waker = {
+        let (waker, entity_inbox) = {
             let mut state = self.lock_state();
             state.gate_open = false;
-            state.driver_waker.take()
+            (state.driver_waker.take(), state.entity_inbox.clone())
         };
+        if let Some(inbox) = entity_inbox.and_then(|inbox| inbox.upgrade()) {
+            inbox.close();
+        }
         let Some(waker) = waker else {
             return;
         };
@@ -128,6 +148,40 @@ impl SubscriptionControl {
 
     pub(crate) fn is_failed(&self) -> bool {
         self.lock_state().unregister == UnregisterPhase::Failed
+    }
+
+    fn bind_entity_inbox(&self, inbox: &Arc<EntitySourceInbox>) -> bool {
+        let mut state = self.lock_state();
+        if !state.gate_open || state.entity_inbox.is_some() {
+            return false;
+        }
+        state.entity_inbox = Some(Arc::downgrade(inbox));
+        true
+    }
+
+    fn abort_uninstalled(&self) {
+        let (terminal, entity_inbox) = {
+            let mut state = self.lock_state();
+            let terminal =
+                if state.unregister != UnregisterPhase::Armed || state.active_callbacks != 0 {
+                    state.gate_open = false;
+                    state.unregister = UnregisterPhase::Failed;
+                    state.quiescent_at = None;
+                    false
+                } else {
+                    state.gate_open = false;
+                    state.unregister = UnregisterPhase::Exited;
+                    state.quiescent_at.get_or_insert_with(Instant::now);
+                    true
+                };
+            (terminal, state.entity_inbox.clone())
+        };
+        if let Some(inbox) = entity_inbox.and_then(|inbox| inbox.upgrade()) {
+            inbox.close();
+        }
+        if terminal {
+            self.exit_wake.notify_after_commit();
+        }
     }
 
     pub(crate) fn register_driver_waker(&self, waker: &Waker) -> bool {
@@ -227,13 +281,16 @@ impl SubscriptionControl {
     }
 
     pub(crate) fn fail(&self) {
-        let waker = {
+        let (waker, entity_inbox) = {
             let mut state = self.lock_state();
             state.gate_open = false;
             state.unregister = UnregisterPhase::Failed;
             state.quiescent_at = None;
-            state.driver_waker.take()
+            (state.driver_waker.take(), state.entity_inbox.clone())
         };
+        if let Some(inbox) = entity_inbox.and_then(|inbox| inbox.upgrade()) {
+            inbox.close();
+        }
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(waker))) {
             discard_panic_payload(panic);
         }
@@ -352,6 +409,18 @@ impl Subscription {
     pub fn cancel(&self) {
         self.control.request_cancel();
     }
+
+    pub(crate) fn ingress(&self) -> SubscriptionIngress {
+        SubscriptionIngress {
+            id: self.id,
+            origin: self.origin,
+            control: self.control.clone(),
+        }
+    }
+
+    pub(crate) fn fail_for_runtime(&self) {
+        self.control.fail();
+    }
 }
 
 impl Drop for Subscription {
@@ -372,23 +441,27 @@ impl std::fmt::Debug for Subscription {
 
 /// Stable ingress identity passed to an external source.
 ///
-/// It cannot acquire or release callback leases directly. Callback execution enters through
-/// either `Application::invoke_subscription` or a runtime-owned managed ingress; both validate
-/// origin and bracket the complete callback.
+/// It cannot acquire or release callback leases directly. Production callback execution enters
+/// only through a runtime-owned managed ingress, which validates origin and brackets the complete
+/// callback.
 #[derive(Clone)]
-pub struct SubscriptionIngress {
+pub(crate) struct SubscriptionIngress {
     id: SubscriptionId,
     origin: CodeOrigin,
     control: Arc<SubscriptionControl>,
 }
 
 impl SubscriptionIngress {
-    pub fn id(&self) -> SubscriptionId {
+    pub(crate) fn id(&self) -> SubscriptionId {
         self.id
     }
 
-    pub fn origin(&self) -> CodeOrigin {
-        self.origin
+    pub(crate) fn is_cancel_requested(&self) -> bool {
+        self.control.is_cancel_requested()
+    }
+
+    pub(crate) fn request_cancel(&self) {
+        self.control.request_cancel();
     }
 
     pub(crate) fn enter(&self) -> Option<SubscriptionCallbackLease> {
@@ -415,7 +488,7 @@ impl std::fmt::Debug for SubscriptionIngress {
 /// type-erased driver. Dropping an armed ticket fails closed because the runtime cannot prove that
 /// no external source was installed.
 #[must_use = "install the external source and convert this ticket into a Subscription driver"]
-pub struct SubscriptionTicket {
+pub(crate) struct SubscriptionTicket {
     id: SubscriptionId,
     origin: CodeOrigin,
     control: Arc<SubscriptionControl>,
@@ -424,15 +497,7 @@ pub struct SubscriptionTicket {
 }
 
 impl SubscriptionTicket {
-    pub fn id(&self) -> SubscriptionId {
-        self.id
-    }
-
-    pub fn origin(&self) -> CodeOrigin {
-        self.origin
-    }
-
-    pub fn ingress(&self) -> SubscriptionIngress {
+    pub(crate) fn ingress(&self) -> SubscriptionIngress {
         SubscriptionIngress {
             id: self.id,
             origin: self.origin,
@@ -440,7 +505,12 @@ impl SubscriptionTicket {
         }
     }
 
-    pub fn into_local_driver<F, Fut>(
+    pub(crate) fn abort_uninstalled(mut self) {
+        self.armed = false;
+        self.control.abort_uninstalled();
+    }
+
+    pub(crate) fn into_local_driver<F, Fut>(
         mut self,
         unregister: F,
         dispatcher: DispatcherHandle,
@@ -458,7 +528,7 @@ impl SubscriptionTicket {
         .into_runtime_driver(dispatcher, window)
     }
 
-    pub fn into_send_driver<F, Fut>(
+    pub(crate) fn into_send_driver<F, Fut>(
         mut self,
         unregister: F,
         dispatcher: DispatcherHandle,
@@ -520,11 +590,26 @@ pub(crate) struct SubscriptionRecord {
     pub(crate) carrier: CarrierId,
     pub(crate) label: &'static str,
     pub(crate) reachability: SubscriptionReachability,
+    pub(crate) entity: Option<EntitySubscriptionState>,
     control: Arc<SubscriptionControl>,
+}
+
+pub(crate) struct EntitySubscriptionEventHead {
+    pub(crate) origin: CodeOrigin,
+    pub(crate) target: EntityId,
+    pub(crate) inbox: Arc<EntitySourceInbox>,
+}
+
+pub(crate) struct TakenEntitySubscriptionRoute {
+    pub(crate) origin: CodeOrigin,
+    pub(crate) ingress: SubscriptionIngress,
+    pub(crate) capability: ManagedSubscriptionCapability,
+    pub(crate) route: EntitySubscriptionRoute,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum SubscriptionReachability {
+    #[cfg(test)]
     Direct,
     Managed {
         capability: ManagedSubscriptionCapability,
@@ -546,8 +631,20 @@ impl SubscriptionRecord {
         self.control.request_cancel();
     }
 
+    pub(crate) fn fail(&self) {
+        self.control.fail();
+    }
+
     pub(crate) fn is_quiescent(&self) -> bool {
         self.control.is_quiescent()
+    }
+
+    pub(crate) fn is_reapable(&self) -> bool {
+        self.is_quiescent()
+            && self
+                .entity
+                .as_ref()
+                .is_none_or(|entity| entity.route.is_some())
     }
 
     pub(crate) fn is_failed(&self) -> bool {
@@ -574,6 +671,7 @@ impl SubscriptionRegistry {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn register(
         &mut self,
         origin: CodeOrigin,
@@ -607,22 +705,62 @@ impl SubscriptionRegistry {
         (subscription, ticket, capability)
     }
 
-    fn register_with_reachability(
+    pub(crate) fn register_managed_entity_source(
         &mut self,
         origin: CodeOrigin,
         carrier: CarrierId,
         label: &'static str,
-        reachability: impl FnOnce(SubscriptionId) -> SubscriptionReachability,
+        target: EntityId,
+        create_inbox: impl FnOnce(SubscriptionId) -> Arc<EntitySourceInbox>,
+        route: EntitySubscriptionRoute,
+    ) -> (Subscription, SubscriptionTicket, Arc<EntitySourceInbox>) {
+        debug_assert_eq!(route.target(), target);
+        let (subscription, ticket) =
+            self.register_with_state(origin, carrier, label, move |subscription| {
+                let capability = ManagedSubscriptionCapability { subscription };
+                let inbox = create_inbox(subscription);
+                (
+                    SubscriptionReachability::Managed { capability },
+                    Some(EntitySubscriptionState {
+                        target,
+                        inbox,
+                        route: Some(route),
+                    }),
+                )
+            });
+        let inbox = self
+            .entity_event_head(subscription.id())
+            .expect("an Entity source is present in its newly published record")
+            .inbox;
+        (subscription, ticket, inbox)
+    }
+
+    fn register_with_state(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+        state: impl FnOnce(
+            SubscriptionId,
+        ) -> (SubscriptionReachability, Option<EntitySubscriptionState>),
     ) -> (Subscription, SubscriptionTicket) {
         let control = Arc::new(SubscriptionControl::new());
         let slot = self.subscriptions.insert_with_key(|slot| {
             let id = SubscriptionId::new(self.runtime, slot);
+            let (reachability, entity) = state(id);
+            if let Some(entity) = entity.as_ref() {
+                assert!(
+                    control.bind_entity_inbox(&entity.inbox),
+                    "a new Subscription control accepts its Entity inbox exactly once"
+                );
+            }
             SubscriptionRecord {
                 id,
                 origin,
                 carrier,
                 label,
-                reachability: reachability(id),
+                reachability,
+                entity,
                 control: control.clone(),
             }
         });
@@ -647,6 +785,18 @@ impl SubscriptionRegistry {
         )
     }
 
+    fn register_with_reachability(
+        &mut self,
+        origin: CodeOrigin,
+        carrier: CarrierId,
+        label: &'static str,
+        reachability: impl FnOnce(SubscriptionId) -> SubscriptionReachability,
+    ) -> (Subscription, SubscriptionTicket) {
+        self.register_with_state(origin, carrier, label, |subscription| {
+            (reachability(subscription), None)
+        })
+    }
+
     pub(crate) fn validate_ingress(
         &self,
         ingress: &SubscriptionIngress,
@@ -669,6 +819,68 @@ impl SubscriptionRegistry {
             origin: record.origin,
             reachability: record.reachability,
         })
+    }
+
+    pub(crate) fn entity_event_head(
+        &self,
+        subscription: SubscriptionId,
+    ) -> Option<EntitySubscriptionEventHead> {
+        let record = self.get(subscription)?;
+        let entity = record.entity.as_ref()?;
+        Some(EntitySubscriptionEventHead {
+            origin: record.origin,
+            target: entity.target(),
+            inbox: entity.inbox.clone(),
+        })
+    }
+
+    pub(crate) fn take_entity_route(
+        &mut self,
+        subscription: SubscriptionId,
+    ) -> Option<TakenEntitySubscriptionRoute> {
+        let record = self
+            .subscriptions
+            .get_mut(subscription.slot)
+            .filter(|record| record.id == subscription)?;
+        let capability = match record.reachability {
+            SubscriptionReachability::Managed { capability } => capability,
+            #[cfg(test)]
+            SubscriptionReachability::Direct => return None,
+        };
+        let ingress = SubscriptionIngress {
+            id: record.id,
+            origin: record.origin,
+            control: record.control.clone(),
+        };
+        let entity = record.entity.as_mut()?;
+        Some(TakenEntitySubscriptionRoute {
+            origin: record.origin,
+            ingress,
+            capability,
+            route: entity.route.take()?,
+        })
+    }
+
+    pub(crate) fn restore_entity_route(
+        &mut self,
+        subscription: SubscriptionId,
+        route: EntitySubscriptionRoute,
+    ) -> Result<(), EntitySubscriptionRoute> {
+        let Some(record) = self
+            .subscriptions
+            .get_mut(subscription.slot)
+            .filter(|record| record.id == subscription)
+        else {
+            return Err(route);
+        };
+        let Some(entity) = record.entity.as_mut() else {
+            return Err(route);
+        };
+        if entity.route.is_some() {
+            return Err(route);
+        }
+        entity.route = Some(route);
+        Ok(())
     }
 
     pub(crate) fn begin_close_owners(&self, owners: &[OwnerId], deadline: QuiescenceDeadline) {
@@ -700,7 +912,7 @@ impl SubscriptionRegistry {
     pub(crate) fn quiescent_ids(&self) -> Vec<SubscriptionId> {
         self.subscriptions
             .values()
-            .filter(|subscription| subscription.is_quiescent())
+            .filter(|subscription| subscription.is_reapable())
             .map(|subscription| subscription.id)
             .collect()
     }
@@ -754,6 +966,18 @@ pub enum SubscriptionError {
     Runtime(#[from] RuntimeEntryError),
     #[error(transparent)]
     Owner(#[from] OwnerError),
+    #[error(transparent)]
+    Entity(#[from] EntityError),
+    #[error("the Application has no bound executor for Subscription sources")]
+    ExecutionUnavailable,
+    #[error("the executor rejected Subscription source admission: {reason}")]
+    ExecutionRejected {
+        reason: crate::execution::FutureSpawnRejectReason,
+    },
+    #[error("the Entity Subscription source limit of {limit} was reached")]
+    SourceCapacity { limit: usize },
+    #[error(transparent)]
+    Activation(#[from] source::SourceActivationError),
     #[error("subscription belongs to another application")]
     WrongApplication,
     #[error("subscription {subscription:?} is stale or closed")]

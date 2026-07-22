@@ -1,6 +1,9 @@
 #[cfg(feature = "case-application-execution-late-install")]
 #[path = "../cases/application_execution_late_install/src/lib.rs"]
 mod application_execution_late_install;
+#[cfg(feature = "case-application-raw-subscription-registration")]
+#[path = "../cases/application_raw_subscription_registration/src/lib.rs"]
+mod application_raw_subscription_registration;
 #[cfg(feature = "case-component-app-mut")]
 #[path = "../cases/component_app_mut/src/lib.rs"]
 mod component_app_mut;
@@ -31,6 +34,9 @@ mod component_platform;
 #[cfg(feature = "case-component-renderer")]
 #[path = "../cases/component_renderer/src/lib.rs"]
 mod component_renderer;
+#[cfg(feature = "case-component-subscribe")]
+#[path = "../cases/component_subscribe/src/lib.rs"]
+mod component_subscribe;
 #[cfg(feature = "case-component-task")]
 #[path = "../cases/component_task/src/lib.rs"]
 mod component_task;
@@ -64,6 +70,12 @@ mod prepared_scope_rebind;
 #[cfg(feature = "case-published-swap-overlap")]
 #[path = "../cases/published_swap_overlap/src/lib.rs"]
 mod published_swap_overlap;
+#[cfg(feature = "case-raw-subscription-capabilities")]
+#[path = "../cases/raw_subscription_capabilities/src/lib.rs"]
+mod raw_subscription_capabilities;
+#[cfg(feature = "case-raw-subscription-ticket")]
+#[path = "../cases/raw_subscription_ticket/src/lib.rs"]
+mod raw_subscription_ticket;
 #[cfg(feature = "case-view-app-mut")]
 #[path = "../cases/view_app_mut/src/lib.rs"]
 mod view_app_mut;
@@ -115,6 +127,11 @@ mod view_subscribe;
 #[cfg(feature = "case-update-task")]
 #[path = "../cases/update_task/src/lib.rs"]
 mod update_task;
+#[cfg(feature = "case-update-subscribe")]
+mod entity_source_adapter;
+#[cfg(feature = "case-update-subscribe")]
+#[path = "../cases/update_subscribe/src/lib.rs"]
+mod update_subscribe;
 #[cfg(feature = "case-window-ui-prepare")]
 #[path = "../cases/window_ui_prepare/src/lib.rs"]
 mod window_ui_prepare;

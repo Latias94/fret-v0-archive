@@ -26,10 +26,7 @@ impl Application {
     {
         self.require_user_dispatch_open()?;
         let (dispatcher, spawner) = self
-            .inner
-            .execution_ports
-            .as_ref()
-            .map(|ports| (ports.dispatcher(), ports.spawner()))
+            .execution_ports()
             .ok_or(TaskError::ExecutionUnavailable)?;
         let completion_permit =
             self.inner
@@ -67,18 +64,73 @@ impl Application {
         Ok(task)
     }
 
-    pub(super) fn dispatch_entity_task_completions(&mut self) {
+    pub(crate) fn start_local_entity_task<V, O, Fut, C>(
+        &mut self,
+        entity: EntityId,
+        origin: CodeOrigin,
+        label: &'static str,
+        future: Fut,
+        complete: C,
+    ) -> Result<Task<O>, TaskError>
+    where
+        V: 'static,
+        O: 'static,
+        Fut: Future<Output = O> + 'static,
+        C: for<'a> FnOnce(&mut V, O, &mut crate::entity::UpdateCx<'a, V>) + 'static,
+    {
+        self.require_user_dispatch_open()?;
+        let (dispatcher, spawner) = self
+            .execution_ports()
+            .ok_or(TaskError::ExecutionUnavailable)?;
+        let completion_permit =
+            self.inner
+                .task_completions
+                .reserve()
+                .ok_or(TaskError::CompletionCapacity {
+                    limit: TASK_COMPLETION_CAPACITY,
+                })?;
+        let execution_permit = spawner
+            .reserve_local()
+            .map_err(|reason| TaskError::ExecutionRejected { reason })?;
+
+        // Reservation precedes every owner/code-bearing registration. Revalidate after the
+        // external admission boundary before anything becomes runtime-reachable.
+        self.require_user_dispatch_open()?;
+        self.validate_origin(origin)?;
+        if self.entity_origin(entity)? != origin {
+            return Err(EntityError::Stale { entity }.into());
+        }
+
+        let carrier = self
+            .inner
+            .register_static_carrier(origin, CodeCarrierKind::AsyncWork, label);
+        let completion = EntityTaskCompletionRoute::new::<V, O, C>(entity, complete);
+        let (task, ticket) = self.inner.tasks.borrow_mut().register_entity(
+            origin,
+            carrier,
+            label,
+            completion,
+            self.inner.task_completions.sender(),
+            completion_permit,
+        );
+        let driver = ticket.into_local_driver(move |_cancellation| future, dispatcher, None);
+        execution_permit.submit(driver);
+        Ok(task)
+    }
+
+    pub(super) fn dispatch_entity_task_completions(&mut self) -> bool {
         if self.require_user_dispatch_open().is_err() {
-            return;
+            return false;
         }
         if self.inner.task_completions.take_accounting_failure() {
             self.inner
                 .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
                     owner: self.owner(),
                 });
-            return;
+            return true;
         }
         let batch = self.inner.task_completions.take_ready();
+        let did_work = !batch.ready.is_empty();
         for completion in batch.ready {
             let origin = completion.origin();
             if self.validate_origin(origin).is_err() {
@@ -215,5 +267,6 @@ impl Application {
         {
             self.inner.wake_async_work();
         }
+        did_work
     }
 }

@@ -224,6 +224,10 @@ pub enum WindowPublicationError {
     StaleWindowSubscription {
         source_id: super::WindowSubscriptionSourceId,
     },
+    #[error("Window Subscription source {source_id:?} ingress accounting failed")]
+    SubscriptionIngressAccounting {
+        source_id: super::WindowSubscriptionSourceId,
+    },
     #[error("unable to address another handler in publication {publication:?}")]
     HandlerBindingCapacity { publication: WindowPublicationId },
     #[error("pending Window handler site {site:?} appears more than once")]

@@ -1,3 +1,4 @@
+#[path = "lifecycle_test_support.rs"]
 mod support;
 
 use std::future::Future;
@@ -9,13 +10,13 @@ use std::task::{Context, Poll, Waker};
 use std::thread;
 use std::time::Duration;
 
-use fret_runtime::census::CodeCarrierKind;
-use fret_runtime::execution::{DispatchPriority, Dispatcher, Runnable, SendDriver};
-use fret_runtime::restart::RuntimeRestartReason;
-use fret_runtime::subscription::{
+use crate::census::CodeCarrierKind;
+use crate::execution::{DispatchPriority, Dispatcher, Runnable, SendDriver};
+use crate::restart::RuntimeRestartReason;
+use crate::subscription::{
     SubscriptionError, SubscriptionStatus, SubscriptionTicket, SubscriptionUnregisterError,
 };
-use fret_runtime::{Application, ExecCapabilities};
+use crate::{Application, ExecCapabilities};
 
 use support::{PanicWakerConfig, panic_waker};
 
@@ -392,7 +393,10 @@ fn ready_unregister_future_drop_panic_fails_closed() {
     subscription.cancel();
     assert!(matches!(poll_driver(&mut driver), Poll::Ready(())));
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
-    app.poll_async_work();
+    assert!(
+        app.poll_async_work(),
+        "the first transition to RestartPending is fixed-point progress"
+    );
     assert!(matches!(
         app.restart_reason(),
         Some(RuntimeRestartReason::SubscriptionDriverFailed {
@@ -597,20 +601,16 @@ fn subscription_callback_runs_only_after_origin_validation() {
 #[test]
 fn extension_subscription_requires_a_declared_single_use_capability() {
     let mut app = Application::new();
-    let extension = fret_runtime::ExtensionId::from_u128(0xB1);
-    let contribution = fret_runtime::ContributionId::from_u128(0xB2);
-    let mut registrar =
-        fret_runtime::ExtensionRegistrar::new(fret_runtime::ExtensionManifest::new(
-            extension,
-            "subscription-extension",
-            fret_runtime::ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+    let extension = crate::ExtensionId::from_u128(0xB1);
+    let contribution = crate::ContributionId::from_u128(0xB2);
+    let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
+        extension,
+        "subscription-extension",
+        crate::ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
     registrar
-        .declare_owned_capability(
-            contribution,
-            fret_runtime::ExtensionContributionKind::Subscription,
-        )
+        .declare_owned_capability(contribution, crate::ExtensionContributionKind::Subscription)
         .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(extension).unwrap();
@@ -638,6 +638,10 @@ fn dropping_an_armed_ticket_fails_closed_and_preserves_the_blocker() {
 
     drop(ticket);
     assert_eq!(subscription.status(), SubscriptionStatus::Failed);
+    assert!(
+        app.poll_async_work(),
+        "the first transition to RestartPending is fixed-point progress"
+    );
     drop(entity);
     app.poll_async_work();
 
@@ -717,20 +721,16 @@ fn unregister_factory_panic_is_caught_at_the_stable_driver_boundary() {
 fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
     let mut app = Application::new();
     app.set_quiescence_timeout(Duration::ZERO);
-    let extension = fret_runtime::ExtensionId::from_u128(0xC1);
-    let contribution = fret_runtime::ContributionId::from_u128(0xC2);
-    let mut registrar =
-        fret_runtime::ExtensionRegistrar::new(fret_runtime::ExtensionManifest::new(
-            extension,
-            "blocking-subscription-extension",
-            fret_runtime::ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+    let extension = crate::ExtensionId::from_u128(0xC1);
+    let contribution = crate::ContributionId::from_u128(0xC2);
+    let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
+        extension,
+        "blocking-subscription-extension",
+        crate::ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
     registrar
-        .declare_owned_capability(
-            contribution,
-            fret_runtime::ExtensionContributionKind::Subscription,
-        )
+        .declare_owned_capability(contribution, crate::ExtensionContributionKind::Subscription)
         .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(extension).unwrap();
@@ -753,7 +753,7 @@ fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
 
     assert!(matches!(
         error,
-        fret_runtime::ExtensionError::RestartRequired { .. }
+        crate::ExtensionError::RestartRequired { .. }
     ));
     assert_eq!(app.extension_graph_fingerprint(), before);
     assert_eq!(app.extension_graph_revision(), revision);
@@ -770,20 +770,16 @@ fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
 fn extension_uninstall_waits_across_driver_turns_for_unregister_exit() {
     let mut app = Application::new();
     app.set_quiescence_timeout(Duration::from_secs(1));
-    let extension = fret_runtime::ExtensionId::from_u128(0xD1);
-    let contribution = fret_runtime::ContributionId::from_u128(0xD2);
-    let mut registrar =
-        fret_runtime::ExtensionRegistrar::new(fret_runtime::ExtensionManifest::new(
-            extension,
-            "cooperative-subscription-extension",
-            fret_runtime::ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+    let extension = crate::ExtensionId::from_u128(0xD1);
+    let contribution = crate::ContributionId::from_u128(0xD2);
+    let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
+        extension,
+        "cooperative-subscription-extension",
+        crate::ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
     registrar
-        .declare_owned_capability(
-            contribution,
-            fret_runtime::ExtensionContributionKind::Subscription,
-        )
+        .declare_owned_capability(contribution, crate::ExtensionContributionKind::Subscription)
         .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(extension).unwrap();

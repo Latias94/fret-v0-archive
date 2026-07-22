@@ -20,11 +20,8 @@ pub use contract::{
 pub use handler_binding::{PendingEntityHandler, PendingWindowHandler};
 #[doc(hidden)]
 pub use subscription_binding::{
-    PendingWindowSubscription, WindowSubscriptionActivationOutcome, WindowSubscriptionDriverKind,
-    WindowSubscriptionDriverPermit, WindowSubscriptionKey, WindowSubscriptionReceiver,
-    WindowSubscriptionSourceDescriptor, WindowSubscriptionSourceError,
-    WindowSubscriptionSourceFingerprint, WindowSubscriptionSourceId,
-    WindowSubscriptionSourceKindId, WindowSubscriptionSubmitError,
+    PendingWindowSubscription, WindowSubscriptionActivationOutcome, WindowSubscriptionKey,
+    WindowSubscriptionSourceId,
 };
 #[doc(hidden)]
 pub use transaction::{PreparedWindowPublication, WindowPublicationDraft, WindowPublicationSwap};

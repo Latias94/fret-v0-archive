@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-21
+Last updated: 2026-07-22
 
 ## Baseline
 
@@ -1445,3 +1445,85 @@ The remaining independently closable U8 work is local Task authoring, native/web
 imperative Subscription authoring, plus the executable R29 scorecard schema and its U8-ready
 stateful-child Fret/GPUI comparison. Broader primitive/recipe
 migration remains owned by U14/U16 rather than being hidden inside this checkpoint.
+
+## U8 owned Task and Entity Subscription evidence (partial checkpoint 2026-07-22)
+
+This dated checkpoint supersedes the earlier current-status statements about Local Task and
+imperative Subscription being absent; it does not rewrite those historical checkpoints or mark U8
+complete.
+
+### Outcome and ownership
+
+- `UpdateCx::task_local` uses the same owner record, completion admission, typed result carrier,
+  fixed-point queue, Busy deferral, cancellation, and terminal acknowledgement as the Send lane,
+  while its future, output, and callback remain on the Application thread.
+- `UpdateCx::subscribe` installs one Entity-owned typed source through a shared sealed Source
+  descriptor, activation, receiver, and receipt protocol. Entity and Window sources share exact
+  Send/Local driver reservation, submit-before-exposure fencing, and unregister acknowledgement;
+  ordinary authors cannot obtain raw tickets, ingress, permits, dispatcher handles, source IDs, or
+  Application registration/invocation authority.
+- Entity delivery reserves one of 4,096 source slots before publishing ownership. Each source is
+  bounded to 1,024 messages; the aggregate queue is bounded to 4,096 messages and 8 MiB, individual
+  payloads are limited to 1 MiB, and each runtime boundary handles at most 1,024 ready entries.
+  Exact Entity/owner/origin/Subscription/route validation precedes typed decoding and callback
+  entry. Busy sources defer without scanning the registry, and fair ready rotation prevents one hot
+  source from starving a cold sibling.
+- Generic Subscription lifecycle tests now live beside the crate-private ticket/ingress mechanism.
+  The former public-looking integration test file was deleted; the lifecycle contract and all
+  panic/quiescence assertions remain covered by the internal module.
+- The async-lifecycle policy now rejects raw Subscription capability types and raw Application
+  registration/invocation outside their exact internal owners, including direct declarations,
+  ordinary and renamed public imports, private aliases, and transitive wrapper attempts. Production
+  authoring fixtures prove both positive owned-work lanes and independently reject downstream
+  access to `SubscriptionIngress` and `SubscriptionTicket`. The retired web visibility adapter's
+  direct-dispatcher wake budget is zero, so that bypass cannot silently return.
+- Window publication reaping accepts an exact removed managed Subscription in either `Active` or
+  `Cancelling` source state. This closes the owner-driven placement teardown gap: final Entity
+  release closes and removes its source before a new Window head exists, while an exact sibling
+  source remains open, delivers its callback, and retains its census entry. An impossible stale
+  reverse-index mismatch now closes ingress and requests restart instead of restoring an orphan
+  mapping. A clean Entity source activation failure reaps only its exact Subscription; it cannot
+  synchronously drop unrelated quiescent Task or Subscription carriers.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime --test entity_task_authoring --test entity_subscription_authoring --no-fail-fast` | Pass: 28/28 | Send/Local Task, Send/Local Source, bounded/fair delivery, owner close, cancellation, activation/decode/callback failure, exact activation-failure reap, stale fencing, and main-thread destruction |
+| `cargo nextest run -p fret-runtime --lib -E 'test(/subscription::lifecycle_tests/)' --no-fail-fast` | Pass: 18/18 | Internal ticket/ingress lifecycle, unregister acknowledgement, Extension close, deadlines, and panic isolation remain covered after the obsolete integration-test surface was removed |
+| `cargo nextest run -p fret-runtime 'window_publication::tests' --no-fail-fast` | Pass: 35/35 | Publication membership, source reservation/activation/retirement, exact owner-driven active-source reap, sibling preservation, Window close, and panic cleanup |
+| `cargo nextest run -p fret-runtime --no-fail-fast` | Pass: 514/514 | Complete runtime mechanism and integration suite |
+| `cargo nextest run -p fret-ui -p fret-host-winit --no-fail-fast --status-level fail` | Pass: 1,313/1,313 | UI publication, retained mechanism, source adapter, and native-host regression surface |
+| `python3 tools/test_vnext_authoring.py` | Pass: 8/8 | Positive View/Task/Subscription authoring plus independent raw ingress/ticket, capability, and execution-port compile failures |
+| `python3 tools/test_check_vnext_async_lifecycle.py` | Pass: 113/113 | Parser and mutation coverage includes direct, imported, aliased, and transitive raw Subscription rejection plus zero-growth web wake policy |
+| `python3 tools/check_vnext_async_lifecycle.py` | Pass | Production Task/Subscription ownership, execution-port, driver, permit, detach, and raw-capability boundaries |
+| `cargo nextest run -p fret-executor --features tokio --no-fail-fast` | Pass: 29/29 | Managed Send/Local reservation, quiescence, rejection, and driver cleanup |
+| `cargo check -p fret-host-web -p fret-executor --target wasm32-unknown-unknown --all-targets --features fret-executor/wasm` | Pass | Browser Local source and wasm executor compile together, including target-gated tests |
+| `cargo clippy -p fret-runtime -p fret-ui -p fret-host-winit -p fret-executor --features fret-executor/tokio --all-targets -- -D warnings` | Pass | Affected native production and test targets are warning-free |
+| `cargo clippy -p fret-host-web -p fret-executor --target wasm32-unknown-unknown --all-targets --features fret-executor/wasm -- -D warnings` | Pass | Browser source and wasm execution path are warning-free |
+| `python3 tools/check_layering.py` and `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: 104 package roles; surface policy pass | Shared Source ownership stays within the accepted package roles and does not widen the taught public surface |
+| `cargo fmt --all -- --check`, `git diff --check`, `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`, `python3 tools/check_workstream_catalog.py`, and `python3 tools/check_adr_supersession.py` | Pass | Formatting, patch hygiene, machine-readable workstream state, catalog indexes, and ADR replacement edges are coherent |
+
+### Review closeout
+
+The independent simplification and full correctness/testing/adversarial review found and closed a
+Window-source orphan reverse index, duplicate activation capability retention, a transitive raw
+Subscription surface-checker bypass, a stale web direct-wake allowance, unrelated global async
+reaping during clean activation failure, and ambiguous Entity-versus-Window callback diagnostics.
+The post-fix review reports no remaining P0, P1, or P2 finding. Direct Entity-source Busy recovery
+and admission-exhaustion integration probes remain useful additions to the unfinished U8 authoring
+corpus; the existing queue, capacity, and owner-lifecycle suites cover their underlying mechanisms.
+
+U8 remains open. The native and web runners do not yet drive the bounded async fixed point; no
+production-safe Entity Source family lets an ordinary application use `UpdateCx::subscribe`
+without an adapter crate implementing the unsafe protocol; the taught Task handle, Source
+schema/decoder split, and persistent source failure diagnostics require correction before interface
+freeze; and the executable R29 author scorecard plus stateful-child comparison are still missing.
+Complete event families, code-free retained products, facade/consumer migration, and old-surface
+deletion remain under U9/U13/U15/U16/U19/U21/U22/U23 rather than being hidden in this checkpoint.
+
+One runner-bound risk remains explicit: if a process-lifetime `Dispatcher::wake` implementation
+unwinds while the runner is idle, Source submission records an accounting failure but cannot
+guarantee another boundary that observes it. Full runner integration must either make wake
+no-unwind by contract and implementation or publish a supervisor-visible failure signal that does
+not depend on the failed wake.

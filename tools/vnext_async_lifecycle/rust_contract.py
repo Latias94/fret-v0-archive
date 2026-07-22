@@ -59,10 +59,29 @@ CANONICAL_EXECUTION_PORT_ALIASES = {
     "pubtypeDispatcherHandle=Arc<dynDispatcher>;",
     "pubtypeFutureSpawnerHandle=Arc<dynFutureSpawner>;",
 }
+DIRECT_SOURCE_EXECUTION_CAPABILITY_WRAPPER_PREFIXES = {
+    "LocalSourceActivation": (
+        "pubstructLocalSourceActivation{receiver:Option<SourceReceiver>,"
+        "ticket:Option<SubscriptionTicket>,permit:Option<LocalDriverPermit>,}"
+    ),
+    "SendSourceActivation": (
+        "pubstructSendSourceActivation{receiver:Option<SourceReceiver>,"
+        "ticket:Option<SubscriptionTicket>,permit:Option<SendDriverPermit>,}"
+    ),
+    "SourceReceiver": (
+        "pubstructSourceReceiver{ingress:SubscriptionIngress,"
+        "inbox:SourceInbox,dispatcher:DispatcherHandle,target:SourceTarget,}"
+    ),
+}
 CANONICAL_EXECUTION_CAPABILITY_WRAPPER_PREFIXES = {
-    "WindowSubscriptionDriverPermit": "pubenumWindowSubscriptionDriverPermit{",
+    **DIRECT_SOURCE_EXECUTION_CAPABILITY_WRAPPER_PREFIXES,
 }
 EXECUTION_PORT_RETENTION_PREFIXES = {
+    **DIRECT_SOURCE_EXECUTION_CAPABILITY_WRAPPER_PREFIXES,
+    "ActivationCore": (
+        "structActivationCore{receiver:Option<SourceReceiver>,"
+        "ticket:Option<SubscriptionTicket>,permit:Option<SourceDriverPermit>,}"
+    ),
     "ApplicationExecutionPorts": "pub(crate)structApplicationExecutionPorts{",
     "ExitWakeTarget": "structExitWakeTarget{",
     "RuntimeInner": "pub(crate)structRuntimeInner{",
@@ -72,6 +91,36 @@ MANAGED_DRIVER_SURFACE_IDENTIFIERS = frozenset({"LocalDriver", "SendDriver"})
 MANAGED_DRIVER_RETENTION_PREFIXES = {
     "LocalDriverPermit": "pubstructLocalDriverPermit{",
     "SendDriverPermit": "pubstructSendDriverPermit{",
+}
+RAW_SUBSCRIPTION_IDENTIFIERS = frozenset(
+    {
+        "SubscriptionIngress",
+        "SubscriptionTicket",
+    }
+)
+RAW_SUBSCRIPTION_METHODS = frozenset(
+    {
+        "register_subscription",
+        "register_subscription_from",
+        "invoke_subscription",
+        "cancel_subscription_from",
+    }
+)
+RAW_SUBSCRIPTION_RETENTION_PREFIXES = {
+    **DIRECT_SOURCE_EXECUTION_CAPABILITY_WRAPPER_PREFIXES,
+    "ActivationCore": (
+        "structActivationCore{receiver:Option<SourceReceiver>,"
+        "ticket:Option<SubscriptionTicket>,permit:Option<SourceDriverPermit>,}"
+    ),
+    "SourceActivationReceipt": (
+        "pubstructSourceActivationReceipt{ingress:SubscriptionIngress,}"
+    ),
+    "TakenEntitySubscriptionRoute": (
+        "pub(crate)structTakenEntitySubscriptionRoute{pub(crate)origin:CodeOrigin,"
+        "pub(crate)ingress:SubscriptionIngress,"
+        "pub(crate)capability:ManagedSubscriptionCapability,"
+        "pub(crate)route:EntitySubscriptionRoute,}"
+    ),
 }
 
 
@@ -608,6 +657,18 @@ def managed_driver_type_names(
         token_groups,
         MANAGED_DRIVER_SURFACE_IDENTIFIERS,
         MANAGED_DRIVER_RETENTION_PREFIXES,
+    )
+
+
+def subscription_raw_type_names(
+    token_groups: Sequence[Sequence[RustToken]],
+) -> frozenset[str]:
+    """Resolve wrappers that transitively retain raw Subscription capabilities."""
+
+    return _transitive_type_names(
+        token_groups,
+        RAW_SUBSCRIPTION_IDENTIFIERS,
+        RAW_SUBSCRIPTION_RETENTION_PREFIXES,
     )
 
 
@@ -1357,6 +1418,41 @@ def _public_surface_exposures(tokens: Sequence[RustToken]) -> list[PublicSurface
     return exposures
 
 
+def _public_use_dependencies(
+    tokens: Sequence[RustToken],
+) -> list[frozenset[str]]:
+    """Return conservative dependencies for every unrestricted public use tree."""
+
+    depths = _brace_depths(tokens)
+    dependencies: list[frozenset[str]] = []
+    index = 0
+    while index < len(tokens):
+        if depths[index] != 0:
+            index += 1
+            continue
+        if tokens[index].text == "pub" and index + 1 < len(tokens):
+            if tokens[index + 1].text == "use":
+                end = index + 2
+                while end < len(tokens) and tokens[end].text != ";":
+                    end += 1
+                dependencies.append(identifiers(tokens[index + 2 : end]))
+                index = end + 1
+                continue
+            if tokens[index + 1].text == "mod":
+                opening = index + 2
+                while opening < len(tokens) and tokens[opening].text not in {"{", ";"}:
+                    opening += 1
+                if opening < len(tokens) and tokens[opening].text == "{":
+                    closing = _matching(tokens, opening)
+                    dependencies.extend(
+                        _public_use_dependencies(tokens[opening + 1 : closing])
+                    )
+                    index = closing + 1
+                    continue
+        index += 1
+    return dependencies
+
+
 def _unrestricted_public_functions(
     tokens: Sequence[RustToken], start: int = 0, end: int | None = None
 ) -> list[tuple[str, list[RustToken], int]]:
@@ -1774,11 +1870,6 @@ def execution_port_surface_errors(
             returned_ports = identifiers(returned_tokens) & execution_port_types
             allowed_exposure = {"DispatcherHandle"}
             if (
-                exposure.owner == "ViewRenderAttempt"
-                and exposure.name == "window_subscription"
-            ):
-                allowed_exposure.add("WindowSubscriptionDriverPermit")
-            if (
                 (
                     exposure.owner,
                     exposure.name,
@@ -1787,7 +1878,6 @@ def execution_port_surface_errors(
                 in allowed_dispatcher_inputs
                 and set(exposed) == allowed_exposure
                 and not returned_ports
-                and (exposure.owner != "ViewRenderAttempt" or "unsafe" in texts)
             ):
                 continue
             if (
@@ -1813,6 +1903,46 @@ def execution_port_surface_errors(
                 f"capability through an associated type: {exposed}"
             )
             continue
+    return errors
+
+
+def subscription_raw_surface_errors(
+    tokens: Sequence[RustToken],
+    *,
+    raw_subscription_types: frozenset[str] = RAW_SUBSCRIPTION_IDENTIFIERS,
+) -> list[str]:
+    """Keep raw subscription accounting capabilities inside the runtime owner."""
+
+    errors: list[str] = []
+    for exposure in _public_surface_exposures(tokens):
+        exposed_names = set(exposure.dependencies & raw_subscription_types)
+        if exposure.kind in {"import", "type"} and exposure.name in raw_subscription_types:
+            exposed_names.add(exposure.name)
+        exposed = sorted(exposed_names)
+        if exposed:
+            retention_prefix = RAW_SUBSCRIPTION_RETENTION_PREFIXES.get(exposure.name)
+            if (
+                exposure.kind == "type"
+                and retention_prefix is not None
+                and exposure.canonical.startswith(retention_prefix)
+            ):
+                continue
+            errors.append(
+                f"public {exposure.kind} {exposure.name} exposes raw subscription "
+                f"capabilities: {exposed}"
+            )
+        if exposure.kind == "function" and exposure.name in RAW_SUBSCRIPTION_METHODS:
+            errors.append(
+                f"public function {exposure.name} reintroduces the raw subscription "
+                "registration/invocation surface"
+            )
+    for dependencies in _public_use_dependencies(tokens):
+        exposed = sorted(dependencies & raw_subscription_types)
+        if exposed:
+            errors.append(
+                "public import exposes raw subscription capabilities: "
+                f"{exposed}"
+            )
     return errors
 
 

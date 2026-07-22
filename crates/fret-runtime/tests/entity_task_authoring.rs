@@ -1,4 +1,7 @@
+use std::cell::Cell;
+use std::cell::RefCell;
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Waker};
@@ -8,7 +11,8 @@ use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::execution::integration::new_application_with_execution_ports as application_with_execution_ports;
 use fret_runtime::execution::{
     DispatchPriority, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
-    FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+    FutureSpawnRejected, FutureSpawner, LocalDriver, LocalDriverPermit, Runnable, SendDriver,
+    SendDriverPermit,
 };
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::task::{Task, TaskError, TaskStatus};
@@ -138,6 +142,75 @@ unsafe impl FutureSpawner for RejectingSpawner {
     }
 }
 
+struct ImmediateLocalSpawner;
+
+unsafe impl FutureSpawner for ImmediateLocalSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        Err(FutureSpawnRejected::new(
+            FutureSpawnRejectReason::Unsupported,
+            driver,
+        ))
+    }
+
+    fn reserve_local(&self) -> Result<LocalDriverPermit, FutureSpawnRejectReason> {
+        Ok(unsafe {
+            LocalDriverPermit::new(
+                move |mut driver: LocalDriver| {
+                    let mut cx = Context::from_waker(Waker::noop());
+                    assert_eq!(Pin::new(&mut driver).poll(&mut cx), Poll::Ready(()));
+                },
+                || {},
+            )
+        })
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
+thread_local! {
+    static RETAINED_LOCAL_DRIVERS: RefCell<Vec<LocalDriver>> = const { RefCell::new(Vec::new()) };
+}
+
+struct RetainedLocalSpawner;
+
+unsafe impl FutureSpawner for RetainedLocalSpawner {
+    fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+        Err(FutureSpawnRejected::new(
+            FutureSpawnRejectReason::Unsupported,
+            driver,
+        ))
+    }
+
+    fn reserve_local(&self) -> Result<LocalDriverPermit, FutureSpawnRejectReason> {
+        Ok(unsafe {
+            LocalDriverPermit::new(
+                |driver| RETAINED_LOCAL_DRIVERS.with(|drivers| drivers.borrow_mut().push(driver)),
+                || {},
+            )
+        })
+    }
+
+    fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+        Ok(Box::pin(std::future::ready(Ok(()))))
+    }
+}
+
+fn poll_retained_local_drivers() -> Vec<Poll<()>> {
+    RETAINED_LOCAL_DRIVERS.with(|drivers| {
+        let mut drivers = drivers.borrow_mut();
+        let mut outcomes = Vec::with_capacity(drivers.len());
+        drivers.retain_mut(|driver| {
+            let mut cx = Context::from_waker(Waker::noop());
+            let outcome = Pin::new(driver).poll(&mut cx);
+            outcomes.push(outcome);
+            outcome.is_pending()
+        });
+        outcomes
+    })
+}
+
 struct NonCloneOutput(String);
 
 #[derive(Default)]
@@ -145,6 +218,110 @@ struct TaskState {
     value: Option<String>,
     completions: usize,
     task: Option<Task<NonCloneOutput>>,
+}
+
+#[derive(Default)]
+struct LocalTaskState {
+    value: Option<Rc<String>>,
+    task: Option<Task<Rc<String>>>,
+}
+
+#[test]
+fn local_task_keeps_non_send_future_and_output_on_the_main_thread() {
+    let dispatcher = TestDispatcher::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(dispatcher.clone()),
+        Arc::new(ImmediateLocalSpawner),
+    );
+    let entity = app.new_entity(LocalTaskState::default()).unwrap();
+    let observed = Rc::new(Cell::new(0));
+    let future_observed = observed.clone();
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.task = Some(
+                cx.task_local(
+                    "local non-Send output",
+                    async move {
+                        future_observed.set(1);
+                        Rc::new("ready".to_owned())
+                    },
+                    |state, output, _cx| {
+                        state.value = Some(output);
+                        state.task.take();
+                    },
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+
+    assert_eq!(observed.get(), 1);
+    assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
+    assert!(app.poll_async_work());
+    assert_eq!(
+        entity
+            .read(&app, |state| state
+                .value
+                .as_ref()
+                .map(|value| value.as_str().to_owned()))
+            .unwrap(),
+        Some("ready".to_owned())
+    );
+}
+
+struct LocalDropProbe(Rc<Cell<bool>>);
+
+impl Drop for LocalDropProbe {
+    fn drop(&mut self) {
+        self.0.set(true);
+    }
+}
+
+#[test]
+fn cancelled_local_task_drops_its_future_before_runtime_reaps_the_carrier() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(RetainedLocalSpawner),
+    );
+    let entity = app.new_entity(LocalTaskState::default()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let dropped = Rc::new(Cell::new(false));
+    let future_probe = LocalDropProbe(dropped.clone());
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.task = Some(
+                cx.task_local(
+                    "pending local Task",
+                    async move {
+                        let _probe = future_probe;
+                        std::future::pending::<Rc<String>>().await
+                    },
+                    |state, output, _cx| state.value = Some(output),
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+
+    assert_eq!(poll_retained_local_drivers(), [Poll::Pending]);
+    assert!(!dropped.get());
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
+
+    entity
+        .update(&mut app, |state, _cx| {
+            state.task.take();
+        })
+        .unwrap();
+    assert_eq!(poll_retained_local_drivers(), [Poll::Ready(())]);
+    assert!(dropped.get());
+    assert!(
+        app.poll_async_work(),
+        "reaping the acknowledged cancellation must report fixed-point progress"
+    );
+    assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+    assert!(!app.poll_async_work());
 }
 
 #[test]
@@ -188,7 +365,10 @@ fn task_result_enters_the_original_entity_once_at_the_runtime_boundary() {
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
     assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 0);
 
-    app.poll_async_work();
+    assert!(
+        app.poll_async_work(),
+        "the runtime boundary must report a consumed completion"
+    );
 
     assert_eq!(
         entity
@@ -197,7 +377,10 @@ fn task_result_enters_the_original_entity_once_at_the_runtime_boundary() {
         (Some("ready".to_owned()), 1)
     );
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
-    app.poll_async_work();
+    assert!(
+        !app.poll_async_work(),
+        "an idle runtime boundary must not keep the runner fixed point alive"
+    );
     assert_eq!(entity.read(&app, |state| state.completions).unwrap(), 1);
 }
 

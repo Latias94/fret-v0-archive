@@ -12,14 +12,14 @@ use fret_runtime::execution::{
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
 use fret_runtime::restart::RuntimeRestartReason;
 use fret_runtime::subscription::SubscriptionUnregisterError;
+use fret_runtime::subscription::source::{SourceActivationReceipt, SourceDecodeError};
 use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{Application, Dispatcher, ExecCapabilities};
 use fret_ui::element::TextProps;
 use fret_ui::publication::WindowUiRuntime;
 use fret_ui::window_subscription::{
-    SendWindowSubscriptionActivation, WindowSubscriptionActivation, WindowSubscriptionDriverKind,
-    WindowSubscriptionReceiver, WindowSubscriptionSource, WindowSubscriptionSourceDescriptor,
-    WindowSubscriptionSourceError, WindowSubscriptionSourceKindId,
+    SourceActivationError, SourceDescriptor, SourceDriverKind, SourceKindId, SourceReceiver,
+    WindowSubscriptionActivation, WindowSubscriptionSource,
 };
 use fret_ui::{AuthoringError, IntoElement, View, ViewCx};
 
@@ -28,8 +28,7 @@ const COUNT: Resource<u64> = Resource::transient(
     "tests.view-subscription-count",
     ResourceScopes::WINDOW,
 );
-const TEST_SOURCE_KIND: WindowSubscriptionSourceKindId =
-    WindowSubscriptionSourceKindId::from_u128(0x8a02);
+const TEST_SOURCE_KIND: SourceKindId = SourceKindId::from_u128(0x8a02);
 
 #[derive(Clone, Default)]
 struct RetainedSpawner {
@@ -130,7 +129,7 @@ where
 
 #[derive(Clone, Default)]
 struct SourceProbe {
-    receivers: Rc<std::cell::RefCell<Vec<WindowSubscriptionReceiver>>>,
+    receivers: Rc<std::cell::RefCell<Vec<SourceReceiver>>>,
 }
 
 #[derive(Clone)]
@@ -143,11 +142,11 @@ struct TestSource {
 unsafe impl WindowSubscriptionSource for TestSource {
     type Event = u8;
 
-    fn descriptor(&self) -> WindowSubscriptionSourceDescriptor {
-        WindowSubscriptionSourceDescriptor::new(
+    fn descriptor(&self) -> SourceDescriptor {
+        SourceDescriptor::new(
             TEST_SOURCE_KIND,
             1,
-            WindowSubscriptionDriverKind::Send,
+            SourceDriverKind::Send,
             Arc::<[u8]>::from([]),
         )
     }
@@ -155,26 +154,19 @@ unsafe impl WindowSubscriptionSource for TestSource {
     fn activate(
         self,
         activation: WindowSubscriptionActivation,
-    ) -> Result<(), WindowSubscriptionSourceError> {
-        let SendWindowSubscriptionActivation {
-            receiver,
-            ticket,
-            permit,
-            dispatcher,
-            ..
-        } = activation.into_send()?;
-        let driver = ticket.into_send_driver(
-            || async { Ok::<_, SubscriptionUnregisterError>(()) },
-            dispatcher,
-            None,
-        );
-        permit.submit(driver);
-        self.probe.receivers.borrow_mut().push(receiver);
-        Ok(())
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
+        let activated = activation
+            .into_send()?
+            .submit_unregister(|| async { Ok::<_, SubscriptionUnregisterError>(()) })?;
+        self.probe.receivers.borrow_mut().push(activated.receiver());
+        Ok(activated.finish())
     }
 
-    fn decode(payload: Arc<[u8]>) -> Self::Event {
-        payload[0]
+    fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        payload
+            .first()
+            .copied()
+            .ok_or_else(|| SourceDecodeError::new("expected a one-byte test event"))
     }
 }
 
