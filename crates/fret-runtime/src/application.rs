@@ -2953,8 +2953,9 @@ mod entity_task_completion_tests {
     use crate::ExecCapabilities;
     use crate::census::CodeCarrierKind;
     use crate::execution::{
-        DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
-        FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+        AsyncWorkState, DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed,
+        FutureSpawnRejectReason, FutureSpawnRejected, FutureSpawner, Runnable, SendDriver,
+        SendDriverPermit,
     };
     use crate::task::{TASK_COMPLETION_BATCH_LIMIT, Task, TaskStatus};
 
@@ -3225,21 +3226,29 @@ mod entity_task_completion_tests {
             .unwrap();
         let wakes_before_poll = dispatcher.wakes.load(Ordering::SeqCst);
 
-        let _ = app.poll_async_work();
-
-        assert_eq!(ready.read(&app, |state| state.completions).unwrap(), 0);
-        assert!(
-            dispatcher.wakes.load(Ordering::SeqCst) > wakes_before_poll,
-            "the unexamined incoming completion must request another runtime boundary"
-        );
-
-        let _ = app.poll_async_work();
-
-        assert_eq!(ready.read(&app, |state| state.completions).unwrap(), 1);
+        let first_poll = app.poll_async_work();
+        let completions_after_first = ready.read(&app, |state| state.completions).unwrap();
+        let wakes_after_first = dispatcher.wakes.load(Ordering::SeqCst);
+        let second_poll = app.poll_async_work();
+        let completions_after_second = ready.read(&app, |state| state.completions).unwrap();
         runtime
             .restore_entity(busy.id(), busy_origin, busy_value, false)
             .unwrap();
         drop(active);
+
+        assert_eq!(first_poll.state(), AsyncWorkState::Yielded);
+        assert!(
+            first_poll.needs_repoll(),
+            "the unexamined incoming completion must request another runtime boundary"
+        );
+        assert_eq!(completions_after_first, 0);
+        assert_eq!(
+            wakes_after_first, wakes_before_poll,
+            "the bounded runtime poll must not hide yielded work behind a tail wake"
+        );
+        assert_eq!(second_poll.state(), AsyncWorkState::Progress);
+        assert!(!second_poll.needs_repoll());
+        assert_eq!(completions_after_second, 1);
         assert_eq!(app.restart_reason(), None);
     }
 
