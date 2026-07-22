@@ -557,10 +557,11 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates fifteen exact retained fields, fourteen retained
-owners, seven exact temporary debts, seven incomplete-owner coverage debts, and twenty-six removed
-production identifiers across 6,865 Rust files. Zero-debt mode correctly rejects the fourteen
-remaining debts. The additional `Node::widget` field and `Node` coverage findings expose
+`tools/check_code_retention_zones.py` now validates twenty-eight exact retained fields, fourteen
+retained owners, seven exact temporary debts, five incomplete-owner coverage debts, and twenty-six
+removed production identifiers across 6,865 Rust files. Zero-debt mode correctly rejects the twelve
+remaining debts. The `SceneChunk` graph is fully recursively classified; the additional `Node::widget`
+field and `Node` coverage findings expose
 pre-existing retained behavior debt that the Window gesture ledger made auditable; they do not
 represent newly retained code.
 This justifies partial alignment only: retained `Widget`, `ElementHostWidget`, `CanvasPaintHooks`,

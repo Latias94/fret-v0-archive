@@ -115,7 +115,7 @@ rust_paths = ["fret_core::Axis"]
 [[sealed_type]]
 path = "crates/fret-core/src/geometry.rs"
 item = "Px"
-rust_paths = ["fret_core::Px"]
+rust_paths = ["crate::Px", "crate::scene::Px", "fret_core::Px"]
 
 [[sealed_type]]
 path = "crates/fret-ui/src/element.rs"
@@ -126,6 +126,299 @@ rust_paths = ["crate::element::VirtualListMeasureMode"]
 path = "crates/fret-ui/src/virtual_list/mod.rs"
 item = "VirtualRange"
 rust_paths = ["crate::virtual_list::VirtualRange"]
+
+# Complete SceneChunk's retained cross-frame graph. Every type below is a stable renderer DTO,
+# scalar geometry value, or resource ID; the retention gate recursively rejects code/drop carriers.
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "ImageId"
+rust_paths = ["crate::ImageId", "crate::scene::ImageId", "fret_core::ImageId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "SvgId"
+rust_paths = ["crate::SvgId", "crate::scene::SvgId", "fret_core::SvgId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "TextBlobId"
+rust_paths = ["crate::TextBlobId", "crate::scene::TextBlobId", "fret_core::TextBlobId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "PathId"
+rust_paths = ["crate::PathId", "crate::scene::PathId", "fret_core::PathId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "RenderTargetId"
+rust_paths = [
+    "crate::RenderTargetId",
+    "crate::scene::RenderTargetId",
+    "fret_core::RenderTargetId",
+]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "MaterialId"
+rust_paths = ["crate::MaterialId", "crate::scene::MaterialId", "fret_core::MaterialId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "EffectId"
+rust_paths = ["crate::EffectId", "crate::scene::EffectId", "fret_core::EffectId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/geometry.rs"
+item = "Point"
+rust_paths = ["crate::scene::Point", "fret_core::Point"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/geometry.rs"
+item = "Size"
+rust_paths = ["fret_core::Size"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/geometry.rs"
+item = "Rect"
+rust_paths = ["crate::scene::Rect", "fret_core::Rect"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/geometry.rs"
+item = "Corners"
+rust_paths = ["crate::scene::Corners", "fret_core::Corners"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/geometry.rs"
+item = "Edges"
+rust_paths = ["crate::scene::Edges", "fret_core::Edges"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/geometry.rs"
+item = "Transform2D"
+rust_paths = ["crate::scene::Transform2D", "fret_core::Transform2D"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/viewport.rs"
+item = "ViewportFit"
+rust_paths = ["crate::ViewportFit", "fret_core::ViewportFit"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/svg.rs"
+item = "SvgFit"
+rust_paths = ["crate::SvgFit", "fret_core::SvgFit"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "ImageSamplingHint"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "DrawOrder"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "Color"
+rust_paths = ["fret_core::Color"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "TextShadowV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "TextOutlineV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "EffectMode"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "EffectQuality"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "DitherMode"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "EffectParamsV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "NoiseV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "BackdropWarpV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "WarpMapEncodingV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "BackdropWarpFieldV2"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "BackdropWarpV2"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "BackdropWarpKindV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "DropShadowV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "CustomEffectImageInputV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "CustomEffectSourcesV3"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "CustomEffectPyramidRequestV1"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "EffectStep"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "EffectChain"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "SceneOp"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "UvRect"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "UvPoint"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mod.rs"
+item = "SceneMeshVertex"
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "PaintEvalSpaceV1"
+rust_paths = ["crate::scene::PaintEvalSpaceV1", "fret_core::scene::PaintEvalSpaceV1"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "PaintBindingV1"
+rust_paths = ["crate::scene::PaintBindingV1", "fret_core::scene::PaintBindingV1"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "TileMode"
+rust_paths = ["crate::scene::TileMode", "fret_core::scene::TileMode"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "ColorSpace"
+rust_paths = ["crate::scene::ColorSpace", "fret_core::scene::ColorSpace"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "GradientStop"
+rust_paths = ["crate::scene::GradientStop", "fret_core::scene::GradientStop"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "LinearGradient"
+rust_paths = ["crate::scene::LinearGradient", "fret_core::scene::LinearGradient"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "RadialGradient"
+rust_paths = ["crate::scene::RadialGradient", "fret_core::scene::RadialGradient"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "SweepGradient"
+rust_paths = ["crate::scene::SweepGradient", "fret_core::scene::SweepGradient"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "MaterialParams"
+rust_paths = ["crate::scene::MaterialParams", "fret_core::scene::MaterialParams"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/paint.rs"
+item = "Paint"
+rust_paths = ["crate::scene::Paint", "fret_core::scene::Paint"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/mask.rs"
+item = "Mask"
+rust_paths = ["crate::scene::Mask", "fret_core::scene::Mask"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/composite.rs"
+item = "BlendMode"
+rust_paths = ["crate::scene::BlendMode", "fret_core::scene::BlendMode"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/composite.rs"
+item = "CompositeGroupDesc"
+rust_paths = ["crate::scene::CompositeGroupDesc", "fret_core::scene::CompositeGroupDesc"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/stroke.rs"
+item = "DashPatternV1"
+rust_paths = ["crate::scene::DashPatternV1", "fret_core::scene::DashPatternV1"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/stroke.rs"
+item = "StrokeStyleV1"
+rust_paths = ["crate::scene::StrokeStyleV1", "fret_core::scene::StrokeStyleV1"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunkOpRange"
+rust_paths = ["fret_core::scene::SceneChunkOpRange"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunkScopeKind"
+rust_paths = ["fret_core::scene::SceneChunkScopeKind"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunkScopeClosure"
+rust_paths = ["fret_core::scene::SceneChunkScopeClosure"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunkClosureUnsupportedReason"
+rust_paths = ["fret_core::scene::SceneChunkClosureUnsupportedReason"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunkDrawStreamSummary"
+rust_paths = ["fret_core::scene::SceneChunkDrawStreamSummary"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunkResourceClosure"
+rust_paths = ["fret_core::scene::SceneChunkResourceClosure"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/scene/chunk.rs"
+item = "SceneChunkClosureMetadata"
+rust_paths = ["fret_core::scene::SceneChunkClosureMetadata"]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/node_storage.rs"
@@ -241,8 +534,7 @@ path = "crates/fret-core/src/scene/chunk.rs"
 item = "SceneChunk"
 rust_paths = ["fret_core::scene::SceneChunk"]
 field_inventory_sha256 = "67d9e8214b35a82dc36c61f3425df17ca3beebb5243a2cdf68c86d5f59ca06c7"
-fully_analyzed_fields = ["fingerprint"]
-temporary_coverage_debt = "U9 must recursively classify the retained SceneOp array, text-blob index, and precomputed resource/scope closure graph"
+fully_analyzed_fields = ["ops", "text_blob_ids", "closure", "fingerprint"]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/view_boundary.rs"

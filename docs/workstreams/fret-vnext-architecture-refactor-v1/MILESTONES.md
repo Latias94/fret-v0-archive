@@ -275,10 +275,10 @@ removed file.
 
 The retention gate binds fourteen retained owners, analyzes twenty-eight exact retained fields,
 scans 6,865 Rust files, and rejects resurrection of twenty-six removed identifiers. Seven exact
-field debts plus six owner-coverage debts remain, so zero-debt mode intentionally rejects thirteen
-findings. `VirtualListPrepaintWindowOutput` is fully classified as a concrete code-free product;
-the newly visible `Node::widget` and Node-coverage findings are pre-existing debt exposed by
-registering the real owner. The mechanism baseline protects 1,012 tests above its unchanged
+field debts plus five owner-coverage debts remain, so zero-debt mode intentionally rejects twelve
+findings. `VirtualListPrepaintWindowOutput` and `SceneChunk` are fully classified as concrete
+code-free products; the newly visible `Node::widget` and Node-coverage findings are pre-existing
+debt exposed by registering the real owner. The mechanism baseline protects 1,012 tests above its unchanged
 995-test minimum and now has contract digest
 `c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c`.
 A follow-up proves that a Window rebind, active-input topology transition, handler panic, and

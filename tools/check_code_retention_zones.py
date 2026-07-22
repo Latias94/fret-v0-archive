@@ -893,26 +893,25 @@ def _use_imports(
 
 
 def _top_level_declared_type_names(tokens: Sequence[Token]) -> frozenset[str]:
-    names: set[str] = set()
-    brace_depth = 0
+    names = set(
+        _top_level_declared_item_names(
+            tokens,
+            frozenset({"enum", "mod", "struct", "trait", "type", "union"}),
+        )
+    )
+    delimiter_stack: list[str] = []
     for index, token in enumerate(tokens):
-        if token.text == "{":
-            brace_depth += 1
+        if token.text in _OPEN_TO_CLOSE:
+            delimiter_stack.append(_OPEN_TO_CLOSE[token.text])
             continue
-        if token.text == "}":
-            if brace_depth:
-                brace_depth -= 1
+        if token.text in _CLOSING:
+            if delimiter_stack and delimiter_stack[-1] == token.text:
+                delimiter_stack.pop()
+            continue
+        if delimiter_stack:
             continue
         if (
-            brace_depth == 0
-            and token.text in {"enum", "mod", "struct", "trait", "type", "union"}
-            and index + 1 < len(tokens)
-            and _IDENTIFIER_RE.fullmatch(tokens[index + 1].text) is not None
-        ):
-            names.add(tokens[index + 1].text.removeprefix("r#"))
-        if (
-            brace_depth == 0
-            and token.text == "extern"
+            token.text == "extern"
             and index + 2 < len(tokens)
             and tokens[index + 1].text == "crate"
             and _IDENTIFIER_RE.fullmatch(tokens[index + 2].text) is not None
@@ -927,6 +926,34 @@ def _top_level_declared_type_names(tokens: Sequence[Token]) -> frozenset[str]:
             if alias != "_":
                 names.add(alias)
     return frozenset(names)
+
+
+def _top_level_declared_item_names(
+    tokens: Sequence[Token],
+    item_kinds: frozenset[str],
+) -> frozenset[str]:
+    names: set[str] = set()
+    delimiter_stack: list[str] = []
+    for index, token in enumerate(tokens):
+        if token.text in _OPEN_TO_CLOSE:
+            delimiter_stack.append(_OPEN_TO_CLOSE[token.text])
+            continue
+        if token.text in _CLOSING:
+            if delimiter_stack and delimiter_stack[-1] == token.text:
+                delimiter_stack.pop()
+            continue
+        if (
+            not delimiter_stack
+            and token.text in item_kinds
+            and index + 1 < len(tokens)
+            and _IDENTIFIER_RE.fullmatch(tokens[index + 1].text) is not None
+        ):
+            names.add(tokens[index + 1].text.removeprefix("r#"))
+    return frozenset(names)
+
+
+def _top_level_declared_module_names(tokens: Sequence[Token]) -> frozenset[str]:
+    return _top_level_declared_item_names(tokens, frozenset({"mod"}))
 
 
 def _resolve_use_path(
@@ -1246,6 +1273,40 @@ def _substitute(
     return tuple(result)
 
 
+def _array_length_token_indexes(tokens: Sequence[Token]) -> frozenset[int]:
+    """Return tokens that occur only inside an array-length const expression.
+
+    Array lengths are values, not nominal types. Treating the identifier in
+    ``[T; CAPACITY]`` as a type makes a fully sealed data product fail closed
+    for the wrong reason; the element type ``T`` must still be analyzed.
+    """
+
+    delimiter_stack: list[tuple[str, bool]] = []
+    ignored: set[int] = set()
+    for index, token in enumerate(tokens):
+        inside_array_length = any(in_length for _, in_length in delimiter_stack)
+        if token.text in _OPEN_TO_CLOSE:
+            if inside_array_length:
+                ignored.add(index)
+            delimiter_stack.append((_OPEN_TO_CLOSE[token.text], False))
+            continue
+        if token.text in _CLOSING:
+            if inside_array_length:
+                ignored.add(index)
+            if delimiter_stack and delimiter_stack[-1][0] == token.text:
+                delimiter_stack.pop()
+            continue
+        if token.text == ";" and delimiter_stack and delimiter_stack[-1][0] == "]":
+            delimiter_stack[-1] = (
+                delimiter_stack[-1][0],
+                True,
+            )
+            continue
+        if inside_array_length:
+            ignored.add(index)
+    return frozenset(ignored)
+
+
 @dataclass(frozen=True)
 class TypeDefinition:
     key: RetainedOwnerKey
@@ -1257,6 +1318,7 @@ class TypeDefinition:
 class ModuleImportSurface:
     path: str
     declared_type_names: frozenset[str]
+    declared_module_names: frozenset[str]
     bindings: dict[str, tuple[tuple[str, ...], ...]]
     globs: tuple[tuple[str, ...], ...]
 
@@ -1372,6 +1434,7 @@ class TypeGraph:
                 ModuleImportSurface(
                     relative,
                     _top_level_declared_type_names(tokens),
+                    _top_level_declared_module_names(tokens),
                     bindings,
                     globs,
                 )
@@ -1379,6 +1442,22 @@ class TypeGraph:
         result = tuple(surfaces)
         self._module_surface_cache[key] = result
         return result
+
+    def _declared_relative_module_path(
+        self,
+        source_path: str,
+        parent_module: tuple[str, ...],
+        relative_path: tuple[str, ...],
+    ) -> tuple[str, ...] | None:
+        module_path = parent_module
+        for segment in relative_path:
+            surfaces = self._module_surfaces(source_path, module_path)
+            if len(surfaces) != 1 or segment not in surfaces[0].declared_module_names:
+                return None
+            module_path = (*module_path, segment)
+            if not self._module_source_paths(source_path, module_path):
+                return None
+        return module_path
 
     def _local_module_paths(
         self,
@@ -1391,21 +1470,27 @@ class TypeGraph:
 
         external_path = _external_crate_type_path(source_path, "__item__")
         if external_path is not None and import_path[0] == external_path[0]:
-            candidate = ("crate", *import_path[1:])
-            return (candidate,) if self._module_source_paths(source_path, candidate) else ()
+            candidate = self._declared_relative_module_path(
+                source_path,
+                ("crate",),
+                import_path[1:],
+            )
+            return (candidate,) if candidate is not None else ()
 
         current_module = _crate_type_path(source_path, "__item__")[:-1]
         candidates = {
-            (*current_module, *import_path),
-            ("crate", *import_path),
-        }
-        return tuple(
-            sorted(
-                candidate
-                for candidate in candidates
-                if self._module_source_paths(source_path, candidate)
+            candidate
+            for parent_module in (current_module, ("crate",))
+            if (
+                candidate := self._declared_relative_module_path(
+                    source_path,
+                    parent_module,
+                    import_path,
+                )
             )
-        )
+            is not None
+        }
+        return tuple(sorted(candidates))
 
     def _normalize_imported_item_path(
         self,
@@ -1531,6 +1616,38 @@ class TypeGraph:
                 unresolved |= path_unresolved
         return frozenset(resolved), unresolved
 
+    def local_relative_type_path(
+        self,
+        source_path: str,
+        type_path: tuple[str, ...],
+    ) -> tuple[str, ...] | None:
+        """Resolve a relative ``use child::Type`` path only when it names a local module."""
+
+        if len(type_path) < 2 or type_path[0] in {"crate", "self", "super"}:
+            return None
+        current_module = _crate_type_path(source_path, "__item__")[:-1]
+        candidate_module = self._declared_relative_module_path(
+            source_path,
+            current_module,
+            type_path[:-1],
+        )
+        if candidate_module is None:
+            return None
+        return (*candidate_module, type_path[-1])
+
+    def matches_rust_path(
+        self,
+        definition: TypeDefinition,
+        source_path: str,
+        rust_path: tuple[str, ...],
+    ) -> bool:
+        if (
+            rust_path[0] == "crate"
+            and _crate_source_root(definition.key.path) != _crate_source_root(source_path)
+        ):
+            return False
+        return rust_path in self.rust_paths[definition.key]
+
     def exact(self, key: RetainedOwnerKey) -> tuple[TypeDefinition, ...]:
         return tuple(
             definition
@@ -1626,7 +1743,10 @@ class TypeAnalyzer:
         full: bool,
     ) -> set[str]:
         hazards: set[str] = set()
+        array_length_tokens = _array_length_token_indexes(tokens)
         for index, token in enumerate(tokens):
+            if index in array_length_tokens:
+                continue
             text = token.text.removeprefix("r#")
             if text == "dyn":
                 hazards.add("trait-object")
@@ -1646,6 +1766,8 @@ class TypeAnalyzer:
 
         unknown_type = False
         for index, token in enumerate(tokens):
+            if index in array_length_tokens:
+                continue
             if _IDENTIFIER_RE.fullmatch(token.text) is None:
                 continue
             source_name = token.text.removeprefix("r#")
@@ -1668,7 +1790,6 @@ class TypeAnalyzer:
             if (
                 len(source_path) == 1
                 and source_path[0] not in unit.use_bindings
-                and source_name in _STABLE_CONTAINERS | _AUTO_TRAITS
                 and unit.use_globs
             ):
                 glob_paths, unresolved_glob = self.graph.resolve_glob_name(
@@ -1689,11 +1810,27 @@ class TypeAnalyzer:
             )
             if len(qualified_path) > 1:
                 canonical_path = _canonical_local_type_path(unit.path, qualified_path)
-                match_path = canonical_path or qualified_path
+                match_paths = {qualified_path}
+                if canonical_path is not None:
+                    match_paths.add(canonical_path)
+                else:
+                    local_relative_path = self.graph.local_relative_type_path(
+                        unit.path,
+                        qualified_path,
+                    )
+                    if local_relative_path is not None:
+                        match_paths.add(local_relative_path)
                 path_candidates = tuple(
                     definition
                     for definition in candidates
-                    if match_path in self.graph.rust_paths[definition.key]
+                    if any(
+                        self.graph.matches_rust_path(
+                            definition,
+                            unit.path,
+                            match_path,
+                        )
+                        for match_path in match_paths
+                    )
                 )
                 if sealed_candidates and len(path_candidates) != 1:
                     hazards.add("unbound-sealed-type")

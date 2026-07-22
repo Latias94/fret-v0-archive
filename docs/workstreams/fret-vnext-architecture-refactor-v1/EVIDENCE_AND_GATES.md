@@ -1733,3 +1733,33 @@ dispatch, or closure of the remaining exact and owner-coverage debt.
 | `python3 tools/check_code_retention_zones.py` | Pass: 28 exact fields, 7 field debts, 14 owners, 6 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | The full VirtualList product is recursively sealed and every field is tracked |
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 13 violations | Seven exact debts and six incomplete-owner coverage debts still block U9 closeout |
 | `cargo fmt --check` | Pass | The narrow Rust type-qualification changes remain formatted |
+
+## U9 SceneChunk retained graph closure evidence (partial checkpoint 2026-07-23)
+
+U9 remains open. This slice closes the `SceneChunk` owner-coverage debt without claiming static
+Node dispatch, a complete Window frame product, or closure of the remaining exact and owner
+coverage debt.
+
+### Outcome and ownership
+
+- All four production fields of `SceneChunk` (`ops`, `text_blob_ids`, `closure`, and
+  `fingerprint`) are recursively classified. The graph reaches only renderer DTOs, scalar
+  geometry, stable resource IDs, and standard containers; it rejects code, callbacks, type-erased
+  state, and user drop glue.
+- The retention checker now distinguishes direct array-length const expressions from types, resolves
+  only local relative reexports whose modules are explicitly declared at top level and unique glob
+  imports, binds `crate::` paths to one source crate, and rejects ambiguous imports or an external
+  crate path rewritten as a local module. These rules make the complete scene graph inspectable
+  without a broad allowlist.
+- `TextInputProps`, `TextInput`, `ViewCacheBuildBoundaryFrame`, `WindowElementState`, and `Node`
+  are the five remaining explicit owner-coverage debts. Seven exact code-bearing fields remain
+  visible; zero-debt mode therefore fails by design with twelve findings.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `PYTHONPATH=tools python3 -m unittest tools.test_check_code_retention_zones -v` | Pass: 70/70 | Direct array-length, declared-local-relative, unique-glob, external-use, and foreign-`crate::` reexport resolution remain fail-closed while existing carrier, Drop, and alias regressions stay protected |
+| `python3 tools/check_code_retention_zones.py` | Pass: 28 exact fields, 7 field debts, 14 owners, 5 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | `SceneChunk` is fully sealed and every remaining debt is explicit |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations | Seven exact code-bearing fields and five incomplete-owner graphs still block U9 closeout |
+| `cargo nextest run -p fret-core --lib -E 'test(scene_chunk_)' --no-fail-fast` | Pass: 6/6 | Replay, closure metadata, resource references, scope rejection, and manifest behavior remain unchanged |

@@ -715,13 +715,13 @@ constructed rows to the mounted list host. This avoids mutating a cache fingerpr
 cache has already finalized for the frame. Detached-period dependency freshness remains open under
 ADR 0343.
 
-At this checkpoint the checker validates fifteen exact retained fields, binds fourteen retained
-owners to field-inventory digests, records seven exact temporary field debts plus seven
+At this checkpoint the checker validates twenty-eight exact retained fields, binds fourteen retained
+owners to field-inventory digests, records seven exact temporary field debts plus five
 incomplete-owner coverage debts, and rejects drift across twenty-six removed production identifiers
-while scanning 6,865 Rust files. Normal mode accepts those fourteen explicitly named migration
-debts; `--require-zero-debt` rejects all fourteen. The sealed scene product and its nested `SceneChunk`
-graph are registered owners, but the latter still has an explicit recursive-coverage debt. This is
-stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
+while scanning 6,865 Rust files. Normal mode accepts those twelve explicitly named migration
+debts; `--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk`
+graph are fully recursively classified. This is stronger migration evidence, not a complete
+retained-product, safe-point, or old-epoch-zero proof.
 
 The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
 Element child vectors now die with the active frame path instead of crossing frames solely to reuse

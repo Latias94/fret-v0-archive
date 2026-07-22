@@ -582,6 +582,287 @@ class RetainedOwnerContractTests(unittest.TestCase):
 
 
 class SealedTypeGraphTests(unittest.TestCase):
+    def test_array_length_const_block_does_not_hide_element_hazards(self) -> None:
+        owner_source = """
+            struct Marker<const VALUE: usize>;
+            struct SealedProduct {
+                callbacks: [(Marker<{ 1; 1 }>, Box<dyn Fn()>); 1],
+            }
+            struct Owner { product: SealedProduct }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source)
+            fixture.write_policy(
+                sealed_type("src/lib.rs", "SealedProduct")
+                + retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(violations))
+            self.assertIn("callback", violations[0].message)
+
+    def test_external_glob_cannot_bind_an_unmounted_local_module(self) -> None:
+        owner_path = "crates/owner/src/owner.rs"
+        unmounted_path = "crates/owner/src/sealed_model/product.rs"
+        owner_source = (
+            "use sealed_model::product::*; struct Owner { product: SealedProduct }"
+        )
+        unmounted_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(unmounted_source, unmounted_path)
+            fixture.write_policy(
+                sealed_type(unmounted_path, "SealedProduct")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("ambiguous-import", result.violations[0].message)
+
+    def test_external_use_cannot_bind_an_unmounted_local_module(self) -> None:
+        owner_path = "crates/owner/src/lib.rs"
+        unmounted_path = "crates/owner/src/sealed_model/product.rs"
+        owner_source = (
+            "use sealed_model::product::SealedProduct; "
+            "struct Owner { product: SealedProduct }"
+        )
+        unmounted_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(unmounted_source, unmounted_path)
+            fixture.write_policy(
+                sealed_type(unmounted_path, "SealedProduct")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unbound-sealed-type", result.violations[0].message)
+
+    def test_macro_tokens_cannot_declare_a_local_module(self) -> None:
+        owner_path = "crates/owner/src/lib.rs"
+        unmounted_path = "crates/owner/src/sealed_model/product.rs"
+        owner_source = """
+            macro_rules! macro_like { ($($tokens:tt)*) => {}; }
+            macro_like!(mod sealed_model);
+            use sealed_model::product::SealedProduct;
+            struct Owner { product: SealedProduct }
+        """
+        unmounted_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(unmounted_source, unmounted_path)
+            fixture.write_policy(
+                sealed_type(unmounted_path, "SealedProduct")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unbound-sealed-type", result.violations[0].message)
+
+    def test_crate_root_reexport_cannot_bind_a_foreign_sealed_type(self) -> None:
+        owner_path = "crates/owner/src/lib.rs"
+        sealed_path = "crates/sealed-model/src/lib.rs"
+        owner_source = (
+            "pub use foreign::ImageId; struct Owner { product: crate::ImageId }"
+        )
+        sealed_source = "struct ImageId(u64);"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(sealed_source, sealed_path)
+            fixture.write_policy(
+                sealed_type(sealed_path, "ImageId", ("crate::ImageId",))
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unbound-sealed-type", result.violations[0].message)
+
+    def test_external_use_path_is_not_rewritten_as_a_local_module(self) -> None:
+        owner_path = "crates/owner/src/owner.rs"
+        sealed_path = "crates/sealed-model/src/product.rs"
+        owner_source = (
+            "use sealed_model::product::SealedProduct; "
+            "struct Owner { product: SealedProduct }"
+        )
+        sealed_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(sealed_source, sealed_path)
+            fixture.write_policy(
+                sealed_type(sealed_path, "SealedProduct")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_unique_glob_import_binds_sealed_type(self) -> None:
+        owner_path = "src/tree/node.rs"
+        parent_path = "src/tree/mod.rs"
+        sealed_path = "src/kernel.rs"
+        owner_source = "use super::*; struct Owner { product: KernelProduct }"
+        parent_source = "use crate::kernel::KernelProduct;"
+        sealed_source = "struct KernelProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(parent_source, parent_path)
+            fixture.write_source(sealed_source, sealed_path)
+            fixture.write_policy(
+                sealed_type(sealed_path, "KernelProduct")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_relative_module_reexport_binds_sealed_type(self) -> None:
+        owner_path = "src/scene/mod.rs"
+        sealed_path = "src/scene/payload.rs"
+        owner_source = (
+            "mod payload; pub use payload::SealedProduct; "
+            "struct Owner { product: SealedProduct }"
+        )
+        sealed_source = "struct SealedProduct { id: u64, enabled: bool }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, owner_path)
+            fixture.write_source(sealed_source, sealed_path)
+            fixture.write_policy(
+                sealed_type(sealed_path, "SealedProduct")
+                + retained_owner(
+                    owner_path,
+                    "Owner",
+                    owner_inventory(owner_source, path=owner_path, item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_array_length_constant_is_not_treated_as_a_nominal_type(self) -> None:
+        owner_source = """
+            const CAPACITY: usize = 4;
+            struct SealedProduct { values: [u64; CAPACITY] }
+            struct Owner { product: SealedProduct }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source)
+            fixture.write_policy(
+                sealed_type("src/lib.rs", "SealedProduct")
+                + retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_array_length_constant_does_not_hide_element_hazards(self) -> None:
+        owner_source = """
+            const CAPACITY: usize = 4;
+            struct SealedProduct { callbacks: [Box<dyn Fn()>; CAPACITY] }
+            struct Owner { product: SealedProduct }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source)
+            fixture.write_policy(
+                sealed_type("src/lib.rs", "SealedProduct")
+                + retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(violations))
+            self.assertIn("callback", violations[0].message)
+
     def test_exact_cross_file_sealed_type_is_recursively_accepted(self) -> None:
         owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
         sealed_source = "struct SealedProduct { id: u64, enabled: bool }"
