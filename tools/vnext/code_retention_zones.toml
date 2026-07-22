@@ -107,6 +107,26 @@ path = "crates/fret-ui/src/elements/id.rs"
 item = "GlobalElementId"
 rust_paths = ["crate::elements::GlobalElementId"]
 
+[[sealed_type]]
+path = "crates/fret-core/src/dock/mod.rs"
+item = "Axis"
+rust_paths = ["fret_core::Axis"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/geometry.rs"
+item = "Px"
+rust_paths = ["fret_core::Px"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/element.rs"
+item = "VirtualListMeasureMode"
+rust_paths = ["crate::element::VirtualListMeasureMode"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/virtual_list/mod.rs"
+item = "VirtualRange"
+rust_paths = ["crate::virtual_list::VirtualRange"]
+
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/node_storage.rs"
 item = "Node"
@@ -193,9 +213,22 @@ fully_analyzed_fields = ["key", "virtual_list_window"]
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/prepaint/mod.rs"
 item = "VirtualListPrepaintWindowOutput"
-field_inventory_sha256 = "828035a301c059dfa200be4ae38cfb180b8a694f4bcebbf0cd81e04b42062b78"
-fully_analyzed_fields = ["len", "items_revision", "overscan"]
-temporary_coverage_debt = "U9 must recursively classify the remaining stable IDs, geometry DTOs, ranges, and virtual-list policy enums"
+field_inventory_sha256 = "9ec521004937c85746b6997c56680b4fef956505bbce80a5a6bf11ad9282c8af"
+fully_analyzed_fields = [
+    "element",
+    "axis",
+    "len",
+    "items_revision",
+    "measure_mode",
+    "overscan",
+    "estimate_row_height",
+    "gap",
+    "scroll_margin",
+    "visible_range",
+    "window_range",
+    "viewport",
+    "offset",
+]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/view_boundary.rs"
@@ -232,6 +265,71 @@ field = "pointer_gestures"
 path = "crates/fret-ui/src/tree/pointer_gesture.rs"
 item = "PointerGestureLedger"
 field = "active"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "element"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "axis"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "len"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "items_revision"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "measure_mode"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "overscan"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "estimate_row_height"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "gap"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "scroll_margin"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "visible_range"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "window_range"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "viewport"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/prepaint/mod.rs"
+item = "VirtualListPrepaintWindowOutput"
+field = "offset"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/element.rs"

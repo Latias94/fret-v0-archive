@@ -205,20 +205,21 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds fourteen retained owners, analyzes fifteen exact retained
-  fields, reports seven exact field debts plus seven owner-coverage debts, and prevents resurrection
+- The exact retention gate now binds fourteen retained owners, analyzes twenty-eight exact retained
+  fields, reports seven exact field debts plus six owner-coverage debts, and prevents resurrection
   of twenty-six removed production identifiers while scanning 6,865 Rust files. Its zero-debt mode
-  rejects all fourteen remaining debts. Registering the real Node owner exposes the pre-existing
+  rejects all thirteen remaining debts. Registering the real Node owner exposes the pre-existing
   `Node::widget` and incomplete-owner debt rather than creating new retained code. The mechanism
   baseline now protects 1,012 tests above its unchanged 995-test minimum and has contract digest
   `c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c`; the added layout-query,
   action-route, cache-hit, terminal-cleanup, panic-restoration, Window-rebind, active-topology, and
   node lifecycle regressions plus strengthened retained virtual-list and rebind oracles remove no
   prior name or assertion fingerprint, so they need no behavior-relaxation control.
-- U9 remains open. `SceneChunk` and `VirtualListPrepaintWindowOutput` are explicitly partial owner
-  graphs until the seven coverage debts are eliminated. The boundary-local scene product is not a
-  complete Window frame manifest, so ordinary UI intentionally remains on FlatCompat; U12/U18 own
-  a complete Window-level producer and render-class closure. Docking still rebuilds one
+- U9 remains open. `VirtualListPrepaintWindowOutput` is now fully classified as a concrete,
+  code-free prepaint product; `SceneChunk` remains one of six explicitly partial owner graphs.
+  The boundary-local scene product is not a complete Window frame manifest, so ordinary UI
+  intentionally remains on FlatCompat; U12/U18 own a complete Window-level producer and
+  render-class closure. Docking still rebuilds one
   `DockSpaceLayoutSnapshot` during paint; U9 cannot close until associated frame state removes that
   repeat without retaining another global/generic phase carrier. The Window Subscription drain now
   has a kernel-owned empty-to-ready source index, visits no source records while idle, and cannot

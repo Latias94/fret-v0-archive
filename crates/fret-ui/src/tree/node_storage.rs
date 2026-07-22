@@ -1,5 +1,5 @@
 use super::*;
-use fret_core::NodeId;
+use fret_core::{NodeId, Px};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ViewCacheFlags {

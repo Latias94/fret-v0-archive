@@ -1701,3 +1701,35 @@ legacy closure hooks, or the remaining scan fallbacks.
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 14 violations | Seven exact field debts and seven incomplete-owner coverage debts still block U9 closeout |
 | `python3 tools/check_vnext_mechanism_baseline.py --print-contract-digest` | Pass: 1,012 protected tests, 995 minimum, digest `c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c` | Twelve ledger lifecycle tests are additive, and the strengthened panic oracle proves capture cleanup without removing a prior assertion fingerprint |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --verify-compiled-inventory` | Pass | The historical comparison accepts no behavior relaxation and every tracked host-applicable test is present in a compiled binary |
+
+## U9 VirtualList retained product closure evidence (partial checkpoint 2026-07-23)
+
+U9 remains open. This slice closes only the owner-coverage debt for the concrete
+`VirtualListPrepaintWindowOutput`; it does not claim a complete Window frame product, static Node
+dispatch, or closure of the remaining exact and owner-coverage debt.
+
+### Outcome and ownership
+
+- Every production field of `VirtualListPrepaintWindowOutput` is now an exact retained zone. The
+  product contains only a stable element identity, sealed virtual-list policy/range values, sealed
+  core axis and pixel DTOs, and primitive counters.
+- The retention graph recursively seals `Axis`, `Px`, `VirtualListMeasureMode`, and `VirtualRange`.
+  The prepaint output names `fret_core::Px` directly, and the existing Node text-measure cache
+  imports the same core type directly, so a wildcard import cannot bypass exact sealed-type
+  resolution.
+- The production prepaint lifecycle remains unchanged: the product is published by the real
+  virtual-list prepaint traversal and cleared on its authoritative key or node lifecycle. This is a
+  type-closure tightening, not a compatibility API or behavior change.
+- `SceneChunk`, `TextInputProps`, `TextInput`, `ViewCacheBuildBoundaryFrame`, `WindowElementState`,
+  and `Node` remain the six explicit owner-coverage debts. Seven exact code-bearing fields remain
+  visible; zero-debt mode therefore still fails by design.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib -E 'test(virtual_list_prepaint_product_follows_production_key_and_node_lifecycle) or test(text_wrapped_measure_cache)' --no-fail-fast` | Pass: 4/4 | The production prepaint product still follows key/node lifecycle, and the Node text-measure cache remains correct after explicit core type binding |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 60/60 | Parser, owner, sealed-type, removed-symbol, and zero-debt policy regressions remain intact |
+| `python3 tools/check_code_retention_zones.py` | Pass: 28 exact fields, 7 field debts, 14 owners, 6 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | The full VirtualList product is recursively sealed and every field is tracked |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 13 violations | Seven exact debts and six incomplete-owner coverage debts still block U9 closeout |
+| `cargo fmt --check` | Pass | The narrow Rust type-qualification changes remain formatted |

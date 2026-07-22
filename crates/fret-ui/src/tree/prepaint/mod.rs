@@ -44,27 +44,27 @@ struct VirtualListPrepaintInputs {
     items_revision: u64,
     measure_mode: crate::element::VirtualListMeasureMode,
     overscan: usize,
-    estimate_row_height: Px,
-    gap: Px,
-    scroll_margin: Px,
+    estimate_row_height: fret_core::Px,
+    gap: fret_core::Px,
+    scroll_margin: fret_core::Px,
     scroll_handle: crate::scroll::VirtualListScrollHandle,
 }
 
 #[derive(Debug, Clone, Copy)]
 struct VirtualListPrepaintWindowUpdate {
     prev_items_revision: u64,
-    prev_viewport: Px,
-    prev_offset: Px,
+    prev_viewport: fret_core::Px,
+    prev_offset: fret_core::Px,
     visible_range: Option<crate::virtual_list::VirtualRange>,
     prev_window_range: Option<crate::virtual_list::VirtualRange>,
     render_window_range: Option<crate::virtual_list::VirtualRange>,
     window_range: Option<crate::virtual_list::VirtualRange>,
-    viewport: Px,
-    offset: Px,
+    viewport: fret_core::Px,
+    offset: fret_core::Px,
     deferred_scroll_to_item: bool,
     window_mismatch: bool,
     window_shift_kind: crate::tree::UiDebugVirtualListWindowShiftKind,
-    content_extent: Px,
+    content_extent: fret_core::Px,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -75,13 +75,13 @@ pub(crate) struct VirtualListPrepaintWindowOutput {
     pub(crate) items_revision: u64,
     pub(crate) measure_mode: crate::element::VirtualListMeasureMode,
     pub(crate) overscan: usize,
-    pub(crate) estimate_row_height: Px,
-    pub(crate) gap: Px,
-    pub(crate) scroll_margin: Px,
+    pub(crate) estimate_row_height: fret_core::Px,
+    pub(crate) gap: fret_core::Px,
+    pub(crate) scroll_margin: fret_core::Px,
     pub(crate) visible_range: Option<crate::virtual_list::VirtualRange>,
     pub(crate) window_range: Option<crate::virtual_list::VirtualRange>,
-    pub(crate) viewport: Px,
-    pub(crate) offset: Px,
+    pub(crate) viewport: fret_core::Px,
+    pub(crate) offset: fret_core::Px,
     #[cfg(test)]
     pub(crate) window_shift_kind: crate::tree::UiDebugVirtualListWindowShiftKind,
 }
