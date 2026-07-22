@@ -1,5 +1,8 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex};
+
+use crate::resource::ScopeId;
+use crate::window_publication::WindowSubscriptionSourceId;
 
 use super::{SourceSubmitError, SourceSubmitErrorKind};
 
@@ -7,8 +10,102 @@ pub(crate) const WINDOW_SOURCE_INBOX_CAPACITY: usize = 1024;
 pub(crate) const WINDOW_SOURCE_INBOX_BYTE_CAPACITY: usize = 8 * 1024 * 1024;
 pub(crate) const WINDOW_SOURCE_MAX_PAYLOAD_BYTES: usize = 1024 * 1024;
 
+#[derive(Default)]
+pub(crate) struct WindowSourceReadyIndex {
+    sources_by_window: Mutex<HashMap<ScopeId, HashSet<WindowSubscriptionSourceId>>>,
+}
+
+impl WindowSourceReadyIndex {
+    fn mark_ready(&self, window: ScopeId, source: WindowSubscriptionSourceId) {
+        self.sources_by_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .entry(window)
+            .or_default()
+            .insert(source);
+    }
+
+    pub(crate) fn take_ready(&self, window: ScopeId) -> HashSet<WindowSubscriptionSourceId> {
+        self.sources_by_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&window)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn restore_ready(
+        &self,
+        window: ScopeId,
+        sources: impl IntoIterator<Item = WindowSubscriptionSourceId>,
+    ) {
+        let mut sources = sources.into_iter().peekable();
+        if sources.peek().is_none() {
+            return;
+        }
+        let mut state = self
+            .sources_by_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.entry(window).or_default().extend(sources);
+    }
+
+    fn remove(&self, window: ScopeId, source: WindowSubscriptionSourceId) {
+        let mut state = self
+            .sources_by_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let remove_window = state.get_mut(&window).is_some_and(|ready| {
+            ready.remove(&source);
+            ready.is_empty()
+        });
+        if remove_window {
+            state.remove(&window);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ready_count(&self, window: ScopeId) -> usize {
+        self.sources_by_window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&window)
+            .map_or(0, HashSet::len)
+    }
+}
+
+struct WindowSourceReadyTarget {
+    window: ScopeId,
+    source: WindowSubscriptionSourceId,
+    index: Arc<WindowSourceReadyIndex>,
+}
+
+enum WindowSourceReadyRegistration {
+    Indexed(WindowSourceReadyTarget),
+    #[cfg(test)]
+    Detached,
+}
+
+impl WindowSourceReadyRegistration {
+    fn mark_ready(&self) {
+        match self {
+            Self::Indexed(target) => target.index.mark_ready(target.window, target.source),
+            #[cfg(test)]
+            Self::Detached => {}
+        }
+    }
+
+    fn remove(&self) {
+        match self {
+            Self::Indexed(target) => target.index.remove(target.window, target.source),
+            #[cfg(test)]
+            Self::Detached => {}
+        }
+    }
+}
+
 pub(crate) struct WindowSourceInbox {
     state: Mutex<WindowSourceInboxState>,
+    ready: WindowSourceReadyRegistration,
     message_capacity: usize,
     byte_capacity: usize,
     max_payload_bytes: usize,
@@ -22,15 +119,39 @@ struct WindowSourceInboxState {
 }
 
 impl WindowSourceInbox {
-    pub(crate) fn with_default_capacity() -> Self {
-        Self::new(
+    pub(crate) fn with_default_capacity(
+        window: ScopeId,
+        source: WindowSubscriptionSourceId,
+        ready_index: Arc<WindowSourceReadyIndex>,
+    ) -> Self {
+        Self::with_ready_registration(
+            WindowSourceReadyRegistration::Indexed(WindowSourceReadyTarget {
+                window,
+                source,
+                index: ready_index,
+            }),
             WINDOW_SOURCE_INBOX_CAPACITY,
             WINDOW_SOURCE_INBOX_BYTE_CAPACITY,
             WINDOW_SOURCE_MAX_PAYLOAD_BYTES,
         )
     }
 
+    #[cfg(test)]
     fn new(message_capacity: usize, byte_capacity: usize, max_payload_bytes: usize) -> Self {
+        Self::with_ready_registration(
+            WindowSourceReadyRegistration::Detached,
+            message_capacity,
+            byte_capacity,
+            max_payload_bytes,
+        )
+    }
+
+    fn with_ready_registration(
+        ready: WindowSourceReadyRegistration,
+        message_capacity: usize,
+        byte_capacity: usize,
+        max_payload_bytes: usize,
+    ) -> Self {
         Self {
             state: Mutex::new(WindowSourceInboxState {
                 open: true,
@@ -38,6 +159,7 @@ impl WindowSourceInbox {
                 queued_bytes: 0,
                 accounting_failed: false,
             }),
+            ready,
             message_capacity,
             byte_capacity,
             max_payload_bytes,
@@ -92,6 +214,9 @@ impl WindowSourceInbox {
         let should_wake = state.queue.is_empty();
         state.queued_bytes = queued_bytes;
         state.queue.push_back(payload);
+        if should_wake {
+            self.ready.mark_ready();
+        }
         Ok(should_wake)
     }
 
@@ -115,13 +240,20 @@ impl WindowSourceInbox {
             std::mem::take(&mut state.queue)
         };
         drop(queued);
+        self.ready.remove();
     }
 
     pub(super) fn mark_accounting_failed(&self) {
-        self.state
+        let mut state = self
+            .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .accounting_failed = true;
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !state.open {
+            return;
+        }
+        state.accounting_failed = true;
+        // Keep inbox -> ready-index lock order so close either prevents or removes this enrollment.
+        self.ready.mark_ready();
     }
 
     pub(crate) fn take_accounting_failure(&self) -> bool {

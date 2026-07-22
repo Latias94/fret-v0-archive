@@ -467,6 +467,7 @@ fn window_close_waits_for_managed_source_ack_before_resource_drop() {
     let probe = TestSubscriptionProbe {
         activations: Rc::new(Cell::new(0)),
         activation_order: Rc::new(RefCell::new(Vec::new())),
+        callback_order: Rc::new(RefCell::new(Vec::new())),
         receivers: Rc::new(RefCell::new(Vec::new())),
         unregisters: unregisters.clone(),
     };

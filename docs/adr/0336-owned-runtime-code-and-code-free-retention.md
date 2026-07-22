@@ -592,6 +592,12 @@ Reuse compares the complete code-free descriptor rather than trusting its finger
 removal, failure, Window close, and Application shutdown fence the exact source and retain unregister
 work until terminal acknowledgement. Retirement compares only with the affected Window's retained
 publication rather than scanning every Window head.
+Window inboxes now publish empty-to-ready transitions into one kernel-owned, per-Window deduplicated
+source index. A drain consumes only ready IDs, filters and orders them through the current
+publication's exact source-to-prepared-rank map, and visits zero source records when idle. Closing an
+inbox removes its ready identity, while a failed drain restores only its unprocessed ready tail. A
+wake panic marks accounting failure and re-enrolls the exact source while the inbox remains open, so
+a late failure cannot be stranded after another host turn already consumed the prior ready ID.
 `Application` now owns one construction-bound process-lifetime dispatcher/spawner pair shared by
 Tasks and Entity/Window sources. Source activation receives that exact dispatcher, and the native
 focus and browser visibility adapters no longer store independent dispatcher fields. There is no
@@ -611,7 +617,7 @@ origin, mailbox-accounting failure, and callback panic remain fail-closed.
 iterations, reports counts and `Idle`/`Progress`/`Yielded`/`RestartRequired`, and requires one
 coalesced follow-up boundary only for `Yielded`. It does not use a tail wake to conceal additional
 work. The implementation gives each runnable lane bounded progress within the shared budget. The
-current production native and web `fret-launch` runners consume the result once per event-loop turn
+current production native and web launch runners consume the result once per event-loop turn
 opened by `new_events`, schedule one coalesced proxy wake for `Yielded`, and refuse to spend another
 runtime budget inside the same bounded effect loop. Native yielded intent remains pending until a
 later turn consumes it, and forces `ControlFlow::Poll` as a fallback for Winit's documented
@@ -712,7 +718,7 @@ ADR 0343.
 At this checkpoint the checker validates twelve exact retained fields, binds twelve retained owners
 to field-inventory digests, records six exact temporary field debts plus six incomplete-owner
 coverage debts, and rejects drift across twenty-five removed production identifiers while scanning
-6,841 Rust files. Normal mode accepts those twelve explicitly named migration debts;
+6,862 Rust files. Normal mode accepts those twelve explicitly named migration debts;
 `--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk`
 graph are registered owners, but the latter still has an explicit recursive-coverage debt. This is
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
@@ -822,7 +828,7 @@ Full alignment still requires all of these to pass:
   drop glue, patch-domain generic storage, and raw pointers;
 - owner/slot generation and ABA/stale-ID tests;
 - final U13/U19 native/web host composition and fixed-point join tests for the implemented
-  send/local Entity Task and Entity/Window Source lanes after the current `fret-launch` path is
+  send/local Entity Task and Entity/Window Source lanes after the current legacy launch path is
   replaced;
 - Closing entry-gate races across handlers, Entity updates, timers, queues, and renderer frame
   phases;

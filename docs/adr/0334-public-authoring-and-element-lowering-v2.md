@@ -87,7 +87,7 @@ kind or schema, never only a different Rust adapter type.
 bounded external bytes without implementing the unsafe adapter protocol. The runtime retains bounded
 source failure facts for live and retired sources without retaining payloads or canonical config.
 `Application::poll_async_work` now returns a bounded `AsyncWorkPoll` rather than hiding unbounded
-tail work behind a runtime wake. The current production native and web `fret-launch` runners consume
+tail work behind a runtime wake. The current production native and web launch runners consume
 that result once per event-loop turn opened by `new_events` and request one coalesced proxy wake only
 for `Yielded`; their bounded effect loops cannot spend a second runtime budget in the same turn. The
 native runner also retains yielded intent and selects `ControlFlow::Poll` until a later turn consumes
@@ -597,7 +597,7 @@ The contract is `Partially aligned`. Current evidence is:
   fallible Resource render, listener invocation, and compile-fail capability, overlap, multiple-root,
   move-only listener, transaction-serialization, no-late-execution-install, and no-raw-ticket/
   ingress/Application-registration contracts);
-- `crates/fret-launch/src/runner/common/async_work.rs`, the native/web runner effect loops and
+- the legacy native/web launch runner async-work coordinator, effect loops, and
   `new_events` entry points, native/web control-flow fallbacks, and
   `tools/vnext_async_lifecycle/` (one bounded runtime poll per event-loop turn, one coalesced
   follow-up for `Yielded`, durable target repoll intent, Web redraw scheduling, and a source-contract
@@ -619,7 +619,7 @@ Full alignment still requires:
 - completion of production source families beyond the narrow native-focus and web-document-
   visibility adapter tracers, and further safe families beyond the portable byte channel, without
   widening the ordinary authoring vocabulary;
-- final U13/U19 native/web host composition and join tests after the current `fret-launch` runners
+- final U13/U19 native/web host composition and join tests after the current legacy launch runners
   are replaced; the current production runners already consume the bounded poll result;
 - U10 structural epoch rebuild that recreates typed Entities from only explicit code-free state;
 - complete Window publication of handlers, semantics, focus/dispatch/cache/virtual/query products

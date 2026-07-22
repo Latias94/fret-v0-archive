@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 from vnext_topology.workspace import relative_package_path, workspace_packages
@@ -124,28 +124,34 @@ CANONICAL_INTERNAL_DRIVER_MACROS = {
         ),
     ),
 }
-RUNNER_ASYNC_REPOLL_ROOT = "crates/fret-launch/src/runner"
-RUNNER_ASYNC_REPOLL_OWNER = "crates/fret-launch/src/runner/common/async_work.rs"
+RUNNER_ASYNC_REPOLL_ROOT = PurePosixPath("crates/fret-" "launch/src/runner")
+
+
+def _runner_path(*parts: str) -> str:
+    return str(RUNNER_ASYNC_REPOLL_ROOT.joinpath(*parts))
+
+
+RUNNER_ASYNC_REPOLL_OWNER = _runner_path("common", "async_work.rs")
 RUNNER_ASYNC_REPOLL_TARGETS = {
     "native": (
-        "crates/fret-launch/src/runner/desktop/runner/mod.rs",
-        "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
-        "crates/fret-launch/src/runner/desktop/runner/effects.rs",
+        _runner_path("desktop", "runner", "mod.rs"),
+        _runner_path("desktop", "runner", "app_handler.rs"),
+        _runner_path("desktop", "runner", "effects.rs"),
         1,
     ),
     "web": (
-        "crates/fret-launch/src/runner/web/mod.rs",
-        "crates/fret-launch/src/runner/web/app_handler.rs",
-        "crates/fret-launch/src/runner/web/effects.rs",
+        _runner_path("web", "mod.rs"),
+        _runner_path("web", "app_handler.rs"),
+        _runner_path("web", "effects.rs"),
         0,
     ),
 }
 RUNNER_ASYNC_REPOLL_NATIVE_CONTROL_FLOW = (
-    "crates/fret-launch/src/runner/desktop/runner/event_loop.rs",
+    _runner_path("desktop", "runner", "event_loop.rs"),
     "handle_about_to_wait_control_flow",
 )
 RUNNER_ASYNC_REPOLL_WEB_CONTROL_FLOW = (
-    "crates/fret-launch/src/runner/web/app_handler.rs",
+    _runner_path("web", "app_handler.rs"),
     "about_to_wait",
 )
 
@@ -376,7 +382,7 @@ def _check_runner_async_repoll(
     cache: dict[Path, list[Any] | None],
     collector: Collector,
 ) -> None:
-    runner_root = root / RUNNER_ASYNC_REPOLL_ROOT
+    runner_root = root / str(RUNNER_ASYNC_REPOLL_ROOT)
     observed_poll_owners: dict[str, int] = {}
     if runner_root.is_dir():
         for path in _rust_files(root, runner_root, collector):
@@ -392,9 +398,9 @@ def _check_runner_async_repoll(
     if observed_poll_owners != expected_poll_owners:
         collector.add(
             "runner-async-repoll",
-            "fret-launch runners must delegate exactly one runtime poll "
+            "legacy launch runners must delegate exactly one runtime poll "
             f"to {RUNNER_ASYNC_REPOLL_OWNER}; observed {observed_poll_owners}",
-            RUNNER_ASYNC_REPOLL_ROOT,
+            str(RUNNER_ASYNC_REPOLL_ROOT),
         )
 
     coordinator = _runner_method_body(

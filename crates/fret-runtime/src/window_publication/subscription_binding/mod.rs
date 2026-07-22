@@ -1,5 +1,6 @@
 mod contract;
 mod declaration;
+mod delivery;
 mod registry;
 
 pub use contract::{

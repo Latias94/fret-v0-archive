@@ -1606,3 +1606,43 @@ platform and runner files outside this slice; wasm compilation succeeds. This ch
 current production `fret-launch` poll-consumption gap, not the U13/U19 final-host composition, browser
 execution, registration-fencing, or join-test work. U8 also remains open for complete source/event
 families and expansion of the scorecard to final author journeys.
+
+## U9 Window Subscription ready-index evidence (partial checkpoint 2026-07-22)
+
+U9 remains open. This slice closes only the Window Subscription full-source drain scan from scenario
+6; it does not claim the remaining retention debts, cache/subtree membership indexes, interaction
+snapshot, frame-carrier census, or complete Window-frame product.
+
+### Outcome and ownership
+
+- `WindowSourceInbox` records its exact `(Window scope, source ID)` and inserts that source into one
+  runtime-owned ready index only when its bounded queue changes from empty to non-empty. The index is
+  per Window and uses a set, so repeated payloads and concurrent producers cannot duplicate a ready
+  source.
+- Each prepared publication stores an exact `WindowSubscriptionSourceId -> prepared rank` map.
+  Drain takes only the ready set for the requested Window, filters stale identities through the
+  current head, and sorts that subset by the already prepared placement/key rank. No current-source
+  vector is cloned or scanned.
+- Source replacement, retirement, activation failure, Window close, and Application shutdown close
+  the inbox and remove its ready identity. If drain fails before processing its complete batch, the
+  unprocessed ready tail is restored rather than losing its edge notification.
+- Wake failure records accounting failure and re-enrolls the exact source while its inbox remains
+  open. A barrier-controlled regression consumes the original ready ID and payload before the wake
+  panics, then proves the next drain observes the failure, retires the source, and requests restart.
+- Delivery orchestration lives in `subscription_binding/delivery.rs`; the registry remains focused
+  on source identity, activation, retirement, diagnostics, and ready-index ownership.
+- Test-only visit accounting measures registry source-record inspection, not output callbacks. The
+  original implementation produced structural red evidence: idle drain visited 3 records instead of
+  0, and one ready source with two payloads visited all 3 records instead of 1.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime -E 'test(ready_index)'` | Pass: 7/7 | Zero-record idle drain, one-record sparse drain, concurrent deduplication, stable order, cross-Window isolation, exact error-tail restoration, and late wake-panic recovery |
+| `cargo nextest run -p fret-runtime -E 'test(/^window_publication::tests::subscriptions::/)'` | Pass: 32/32 | Complete Window source activation, reuse, replacement, failure, retirement, shutdown, and delivery surface |
+| `cargo nextest run -p fret-runtime -E 'test(window_publication)'` | Pass: 44/44 | Subscription changes preserve the full publication and Window lifecycle contract |
+| `cargo nextest run -p fret-runtime -E 'test(/changed_window_subscription_is_stale_at_head_swap_before_unregister/)'` | Pass: 1/1 | A queued retiring source is removed from the ready index before the replacement head drains |
+| `cargo nextest run -p fret-runtime --no-fail-fast --status-level fail` | Pass: 529/529 | Complete runtime regression surface after ready-index reliability and module-boundary review fixes |
+| `cargo clippy -p fret-runtime --all-targets -- -D warnings` | Pass | Runtime production and test targets remain warning-free |
+| `python3 tools/check_code_retention_zones.py` | Pass: 12 exact fields, 6 field debts, 12 owners, 6 coverage debts, 25 removed identifiers absent from 6,862 production Rust files | This scan removal does not hide or reduce unrelated retention debt |

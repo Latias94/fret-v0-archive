@@ -61,7 +61,7 @@ pub(super) struct PublicationRecord {
     pub(super) placements: HashMap<ViewPlacementId, PublishedPlacementProduct>,
     handlers: Vec<PublishedWindowHandler>,
     subscriptions: HashMap<WindowSubscriptionIdentity, PublishedWindowSubscription>,
-    subscription_sources: Vec<WindowSubscriptionSourceId>,
+    subscription_source_ranks: HashMap<WindowSubscriptionSourceId, usize>,
     subscription_activation_sources: Vec<WindowSubscriptionSourceId>,
 }
 
@@ -246,7 +246,7 @@ impl WindowPublicationStore {
             placements: HashMap::new(),
             handlers: Vec::new(),
             subscriptions: HashMap::new(),
-            subscription_sources: Vec::new(),
+            subscription_source_ranks: HashMap::new(),
             subscription_activation_sources: Vec::new(),
         });
         WindowPublicationId::new(self.runtime, slot)
@@ -507,7 +507,7 @@ impl WindowPublicationStore {
                 .contains_key(&subscription.identity.placement)
         }));
         record.subscriptions = subscription_index.products;
-        record.subscription_sources = subscription_index.sources;
+        record.subscription_source_ranks = subscription_index.source_ranks;
         record.subscription_activation_sources = subscription_index.activation_sources;
         record.state = PublicationState::Prepared;
         Ok(PreparedPublicationProducts {

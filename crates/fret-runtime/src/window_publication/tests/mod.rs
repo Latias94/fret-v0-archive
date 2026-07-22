@@ -417,6 +417,7 @@ const TEST_SUBSCRIPTION_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_10
 struct TestSubscriptionProbe {
     activations: Rc<Cell<usize>>,
     activation_order: Rc<RefCell<Vec<&'static str>>>,
+    callback_order: Rc<RefCell<Vec<&'static str>>>,
     receivers: Rc<RefCell<Vec<SourceReceiver>>>,
     unregisters: Arc<AtomicUsize>,
 }
@@ -426,6 +427,7 @@ impl TestSubscriptionProbe {
         Self {
             activations: Rc::new(Cell::new(0)),
             activation_order: Rc::new(RefCell::new(Vec::new())),
+            callback_order: Rc::new(RefCell::new(Vec::new())),
             receivers: Rc::new(RefCell::new(Vec::new())),
             unregisters: Arc::new(AtomicUsize::new(0)),
         }
@@ -456,6 +458,7 @@ fn test_window_subscription_with_schema(
 ) -> PendingWindowSubscription {
     let activations = probe.activations.clone();
     let activation_order = probe.activation_order.clone();
+    let callback_order = probe.callback_order.clone();
     let receivers = probe.receivers.clone();
     let unregisters = probe.unregisters.clone();
     let descriptor = SourceDescriptor::new(
@@ -481,6 +484,7 @@ fn test_window_subscription_with_schema(
             Ok(activated.finish())
         },
         move |value: &mut u64, payload, _cx| {
+            callback_order.borrow_mut().push(key);
             *value += u64::from(payload[0]) * callback_scale;
             Ok(())
         },

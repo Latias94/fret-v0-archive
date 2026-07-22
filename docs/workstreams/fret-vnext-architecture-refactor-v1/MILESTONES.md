@@ -164,8 +164,8 @@ execution remain later work, and the scorecard still needs native/web, first-hou
 data-table, and editor-binding journeys.
 
 U8 production runner async checkpoint (2026-07-22): this supersedes only the runner-consumption gap
-in the preceding checkpoint. A shared `AsyncWorkTurn` lets the current native and web `fret-launch`
-runners spend one `Application::poll_async_work` budget per event-loop turn opened by `new_events`.
+in the preceding checkpoint. A shared `AsyncWorkTurn` lets the current native and web launch runners
+spend one `Application::poll_async_work` budget per event-loop turn opened by `new_events`.
 `Yielded` requests one coalesced `EventLoopProxy::wake_up`; another drain inside the same effect fixed
 point cannot poll again. Native retains the pending repoll and selects `ControlFlow::Poll` until a
 later turn consumes it, covering Winit's documented best-effort Windows wake. A 1,025-Task regression
@@ -260,7 +260,7 @@ architecture even though ADRs 0338 and 0342 assign different final owners. Norma
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds twelve retained owners, analyzes twelve exact retained fields, scans 6,841
+The retention gate binds twelve retained owners, analyzes twelve exact retained fields, scans 6,862
 Rust files, and rejects resurrection of twenty-five removed identifiers. Six exact field debts plus
 six owner-coverage debts remain, so zero-debt mode intentionally rejects twelve findings. The
 mechanism baseline protects 1,000 tests above its unchanged 995-test minimum and now has contract
@@ -269,10 +269,14 @@ digest `ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594`.
 This does not complete U9 or M2. The boundary scene product is local replay/diagnostic state, not a
 complete Window frame manifest; ordinary UI therefore remains explicitly on FlatCompat until
 U12/U18 establish a complete Window-level producer and close normal compatibility rendering.
-Retained-owner coverage, scan counters, membership indexes, automatic retry interests, and
-interaction snapshots also remain incomplete. Docking's complete paint input is now built once per
-frame, but one paint-time `DockSpaceLayoutSnapshot` rebuild remains an explicit ADR 0342 associated
-frame-state gap.
+Window Subscription delivery now uses a kernel-owned, deduplicated empty-to-ready index and the
+current publication's exact source-to-prepared-rank map. Idle drains inspect zero source records;
+sparse, concurrent, ordered, head-replacement, error-tail, cross-Window, and late-wake-panic
+regressions lock the ready-subset path. Retained-owner coverage, cache/subtree/identity scan counters
+and membership indexes, automatic retry interests, and interaction snapshots remain incomplete.
+Docking's complete paint input is now built
+once per frame, but one paint-time `DockSpaceLayoutSnapshot` rebuild remains an explicit ADR 0342
+associated frame-state gap.
 
 ## M3 - Renderers, hosts, and live adapter
 

@@ -380,9 +380,15 @@ reconciliation identity and Application execution ownership.
 Raw receivers, permits, source IDs, placement ownership, and publication coordinates never enter
 ordinary View authoring.
 
-Prepare fixes source order once as `(placement stable rank, stable key)`. Activation and the current
-scan-based drain consume that order without depending on declaration or hash-map iteration order.
-U9 replaces the scan with an empty-to-ready index while preserving the same prepared order.
+Prepare fixes source order once as `(placement stable rank, stable key)`. The current publication
+retains an exact source-to-rank index. Each Window inbox inserts its source into one kernel-owned,
+per-Window ready set only on an empty-to-ready transition; repeated payloads and concurrent producers
+therefore enqueue the source once. Drain takes only those ready IDs, filters them through the current
+publication index, and sorts that ready subset by the prepared rank. It never enumerates every
+current source. Replacement, retirement, Window close, and Application shutdown remove the exact
+source from the ready set before its inbox can remain externally reachable. A wake panic records an
+accounting failure and re-enrolls the source while the inbox is still open, including when another
+host turn consumed the preceding ready ID and payload before the wake returned.
 
 A removed or changed declaration becomes unreachable at the head swap; physical cancellation,
 external unregister, callback-lease drain, and owner quiescence continue in retirement without
@@ -607,8 +613,10 @@ The contract is now partially aligned:
 - `crates/fret-runtime/src/subscription/source.rs` and `source/window_inbox.rs` own the shared
   Entity/Window descriptor, sealed activation/receiver/receipt protocol, message-count,
   per-payload, and aggregate-byte-bounded Window inbox, exact target wake, synchronous driver-drop
-  fencing, and decode-error retirement. Window publication owns reconciliation, current membership,
-  callback binding, and physical retirement rather than duplicating those source mechanisms;
+  fencing, decode-error retirement, and the deduplicated per-Window ready-source index. Window
+  publication owns reconciliation, the source-to-prepared-rank membership index, ready-subset
+  ordering, callback binding, and physical retirement rather than duplicating those source
+  mechanisms;
 - `crates/fret-runtime/src/resource/{application,dependency}.rs` records Resource observations as
   placement/publication consumers and filters invalidation through current-head reachability;
 - `crates/fret-ui/src/{authoring,view,component,publication,window_subscription}.rs` lowers
@@ -637,7 +645,10 @@ The contract is now partially aligned:
   Application-shutdown receiver fencing, Window Resource scope derivation, composed cross-Window
   Entity tear-out, stale and generic-bypass rejection, retirement, authority serialization,
   single- and multi-Window close/shutdown including whole-set preflight and panic continuation,
-  opaque restart diagnostics, mixed-lane reservation,
+  opaque restart diagnostics, mixed-lane reservation, zero-record idle drain, one-record sparse
+  drain, concurrent empty-to-ready deduplication, prepared ready-subset delivery order, queued
+  source removal during head replacement, error-tail restoration, cross-Window isolation, and
+  late-wake-panic accounting recovery,
   typed source activation/reuse with callback-generation replacement, and panic isolation;
 - `crates/fret-host-winit/src/window_sources/focus.rs` and
   `crates/fret-host-web/src/document_visibility/` provide narrow target-backed source tracers

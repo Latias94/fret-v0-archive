@@ -1,5 +1,7 @@
 use super::*;
 
+mod ready_index;
+
 #[test]
 fn dropping_uninstalled_source_reaps_a_placement_blocked_only_by_its_activator() {
     let mut app = test_application();
@@ -43,9 +45,10 @@ fn unbound_window_without_sources_completes_without_a_restart() {
         .prepare_window_publication_with_subscriptions(&authority, draft, vec![], vec![])
         .unwrap()
         .publish();
+    let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
-        swap.complete_with_spawner(&RetainedDriverSpawner::default()),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
     assert_eq!(app.restart_reason(), None);
@@ -83,9 +86,10 @@ fn unbound_window_aborts_prepared_sources_before_requesting_restart() {
         )
         .unwrap()
         .publish();
+    let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
-        swap.complete_with_spawner(&RetainedDriverSpawner::default()),
+        swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::RestartRequired
     );
     assert_eq!(
@@ -338,7 +342,23 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
         second_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
     );
+    assert_eq!(
+        app.runtime()
+            .window_subscriptions
+            .borrow()
+            .ready_source_count(window),
+        0,
+        "retiring a queued source must remove its ready ID before any drain"
+    );
     assert_eq!(app.drain_window_subscriptions(window).unwrap(), 0);
+    assert_eq!(
+        app.runtime()
+            .window_subscriptions
+            .borrow()
+            .drain_source_visits(),
+        0,
+        "retiring a queued source must remove its ready-index entry"
+    );
     assert_eq!(entity.read(&app, |value| *value).unwrap(), 0);
     assert_eq!(probe.activations.get(), 2);
     assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()), Poll::Pending]);
@@ -361,6 +381,13 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
             .is_ok()
     );
     assert_eq!(app.drain_window_subscriptions(window).unwrap(), 1);
+    assert_eq!(
+        app.runtime()
+            .window_subscriptions
+            .borrow()
+            .drain_source_visits(),
+        1
+    );
     assert_eq!(entity.read(&app, |value| *value).unwrap(), 20);
 }
 

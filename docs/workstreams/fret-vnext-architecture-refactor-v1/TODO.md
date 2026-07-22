@@ -189,7 +189,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds twelve retained owners, analyzes twelve exact retained fields,
   reports six exact field debts plus six owner-coverage debts, and prevents resurrection of
-  twenty-five removed production identifiers while scanning 6,841 Rust files. Its zero-debt mode
+  twenty-five removed production identifiers while scanning 6,862 Rust files. Its zero-debt mode
   rejects all twelve remaining debts. The mechanism baseline now protects 1,000 tests above its
   unchanged 995-test minimum and now has contract digest
   `ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594`; the added layout-query
@@ -200,5 +200,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   complete Window frame manifest, so ordinary UI intentionally remains on FlatCompat; U12/U18 own
   a complete Window-level producer and render-class closure. Docking still rebuilds one
   `DockSpaceLayoutSnapshot` during paint; U9 cannot close until associated frame state removes that
-  repeat without retaining another global/generic phase carrier. Truthful membership indexes,
-  zero-scan gates, automatic retry interests, and interaction epoch snapshots also remain open.
+  repeat without retaining another global/generic phase carrier. The Window Subscription drain now
+  has a kernel-owned empty-to-ready source index, visits no source records while idle, and cannot
+  strand a late wake-panic accounting failure; cache, subtree, identity, and complete Window-product
+  zero-scan gates, automatic retry interests, and interaction epoch snapshots remain open.

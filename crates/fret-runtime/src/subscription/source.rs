@@ -25,7 +25,7 @@ pub use diagnostics::{
 
 pub(crate) use diagnostics::SourceFailureDiagnosticsStore;
 pub(crate) use event_queue::{EntitySourceEventQueue, EntitySourceInbox};
-pub(crate) use window_inbox::WindowSourceInbox;
+pub(crate) use window_inbox::{WindowSourceInbox, WindowSourceReadyIndex};
 
 pub(crate) const ENTITY_SOURCE_CAPACITY: usize = 4096;
 pub(crate) const ENTITY_SOURCE_EVENT_CAPACITY: usize = 4096;
