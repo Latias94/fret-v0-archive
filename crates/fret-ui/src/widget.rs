@@ -40,6 +40,7 @@ pub struct EventCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
     pub node: NodeId,
+    pub(crate) pointer_gestures: Option<&'a mut crate::tree::PointerGestureLedger>,
     pub layer_root: Option<NodeId>,
     pub window: Option<AppWindowId>,
     pub pointer_id: Option<fret_core::PointerId>,
@@ -129,6 +130,7 @@ impl<'a> EventCx<'a> {
             app,
             services,
             node,
+            pointer_gestures: None,
             layer_root,
             window,
             pointer_id,
@@ -160,6 +162,26 @@ impl<'a> EventCx<'a> {
 
     pub fn theme(&self) -> &Theme {
         Theme::global(&*self.app)
+    }
+
+    pub(crate) fn record_pointer_down(&mut self, down: crate::action::PointerDownCx) {
+        let node = self.node;
+        let pointer_id = down.pointer_id;
+        let button = down.button;
+        if let Some(gestures) = self.pointer_gestures.as_deref_mut() {
+            gestures.record(node, pointer_id, button, down.into());
+        }
+    }
+
+    pub(crate) fn take_pointer_down(
+        &mut self,
+        pointer_id: fret_core::PointerId,
+        button: fret_core::MouseButton,
+    ) -> Option<crate::tree::PointerDownSnapshot> {
+        let node = self.node;
+        self.pointer_gestures
+            .as_deref_mut()
+            .and_then(|gestures| gestures.take(node, pointer_id, button))
     }
 
     /// Returns the pointer position in the current widget's local coordinate space (origin at

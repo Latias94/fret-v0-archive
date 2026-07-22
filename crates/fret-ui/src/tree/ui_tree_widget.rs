@@ -116,7 +116,6 @@ impl UiTree {
             warn_with_widget_mut_failure_once(node, "widget_missing");
             return R::default();
         };
-
         let mut widget = widget;
         let result = catch_unwind(AssertUnwindSafe(|| f(widget.as_mut(), self)));
 

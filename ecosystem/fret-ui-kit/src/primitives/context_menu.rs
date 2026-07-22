@@ -101,6 +101,14 @@ pub fn set_context_menu_anchor_for_open_model(
     });
 }
 
+/// Returns whether a pointer-down event opens a context menu immediately.
+///
+/// The shared predicate keeps trigger-specific anchor handling aligned with the base open policy.
+pub fn context_menu_opens_from_pointer_down(down: PointerDownCx) -> bool {
+    down.button == MouseButton::Right
+        || (cfg!(target_os = "macos") && down.button == MouseButton::Left && down.modifiers.ctrl)
+}
+
 /// A Radix-aligned pointer-down policy for opening a context menu.
 ///
 /// Mirrors the common desktop behavior:
@@ -109,23 +117,19 @@ pub fn set_context_menu_anchor_for_open_model(
 ///
 /// Usage (typical):
 /// - wrap your trigger in a `PointerRegion`,
-/// - call `cx.pointer_region_on_pointer_down(context_menu_pointer_down_policy(open.clone()))`,
-/// - read `PointerRegionState::last_down` to anchor the popup at the click position.
+/// - install this policy as the pointer-down handler.
 ///
-/// Note: `PointerRegionState::last_down` is per-element state; if you need the anchor to persist
-/// across re-renders (or want to decouple it from element identity), copy `down.position` into an
-/// app-owned model (e.g. `Model<Option<Point>>`, or a map keyed by your `open` model id).
+/// Callers that also own a cursor anchor must publish it before invoking this policy so observers
+/// of the open-model update cannot see stale placement state.
 pub fn context_menu_pointer_down_policy(open: Model<bool>) -> OnPointerDown {
     Arc::new(move |host: &mut PointerActionCx<'_>, down: PointerDownCx| {
-        let is_right_click = down.button == MouseButton::Right;
-        let is_macos_ctrl_click =
-            cfg!(target_os = "macos") && down.button == MouseButton::Left && down.modifiers.ctrl;
-
-        if !is_right_click && !is_macos_ctrl_click {
+        if !context_menu_opens_from_pointer_down(down) {
             return false;
         }
 
-        let _ = host.update_model(&open, |v| *v = true);
+        if host.update_model(&open, |v| *v = true).is_none() {
+            return false;
+        }
         host.request_redraw();
         true
     })

@@ -41,7 +41,7 @@ use crate::foundation::field_motion::{
 use crate::foundation::floating_label;
 use crate::foundation::icon::svg_source_for_icon;
 use crate::foundation::indication::{
-    RippleClip, material_hover_state_layer_opacity, material_ink_layer_for_pressable,
+    RippleClip, material_hover_state_layer_opacity, material_ink_layer_in_pointer_region,
     material_pressable_indication_config_in_scope, material_pressed_state_layer_opacity,
 };
 use crate::foundation::interactive_size::minimum_interactive_size;
@@ -1360,10 +1360,6 @@ impl TextField {
                                         props.layout.size.height = Length::Fill;
 
                                         vec![cx.pointer_region(props, move |cx| {
-                                            cx.pointer_region_on_pointer_down(Arc::new(
-                                                |_action_cx, _down| false,
-                                            ));
-
                                             let pressed = enabled && state.pressed;
                                             let hovered = enabled && state.hovered;
                                             let state_layer_target = if pressed {
@@ -1374,7 +1370,7 @@ impl TextField {
                                                 0.0
                                             };
 
-                                            let overlay = material_ink_layer_for_pressable(
+                                            let overlay = material_ink_layer_in_pointer_region(
                                                 cx,
                                                 pressable_id,
                                                 now_frame,

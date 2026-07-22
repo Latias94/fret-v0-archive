@@ -448,6 +448,8 @@ impl UiTree {
             }
         }
 
+        self.prune_pointer_gestures_outside_active_input_layers();
+
         if propagate {
             // Structural changes must invalidate ancestors so the next layout pass walks far
             // enough to place newly mounted subtrees, even when view-cache invalidation

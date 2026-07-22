@@ -1,4 +1,5 @@
 use super::*;
+use fret_core::NodeId;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ViewCacheFlags {
@@ -151,7 +152,7 @@ impl TextWrappedMeasureCaches {
 
 pub(super) struct Node {
     pub(super) widget: Option<Box<dyn Widget>>,
-    pub(super) element: Option<GlobalElementId>,
+    pub(super) element: Option<crate::elements::GlobalElementId>,
     pub(super) element_binding_generation: u64,
     pub(super) parent: Option<NodeId>,
     pub(super) children: Vec<NodeId>,

@@ -42,6 +42,7 @@ mod observation;
 mod paint;
 mod paint_cache;
 pub(crate) mod paint_style;
+mod pointer_gesture;
 mod prepaint;
 pub(crate) use prepaint::PrepaintAfterLayoutInputs;
 #[cfg(test)]
@@ -138,6 +139,7 @@ use node_storage::{
 };
 pub use paint_cache::PaintCachePolicy;
 use paint_cache::{PaintCacheEntry, PaintCacheKey, WindowPaintReplayState};
+pub(crate) use pointer_gesture::{PointerDownSnapshot, PointerGestureLedger};
 use shortcuts::{
     KeydownShortcutParams, PendingShortcut, PointerDownOutsideOutcome, PointerDownOutsideParams,
 };
@@ -405,6 +407,7 @@ pub struct UiTree {
     focus: Option<NodeId>,
     pending_focus_target: Option<GlobalElementId>,
     captured: HashMap<PointerId, NodeId>,
+    pointer_gestures: crate::tree::pointer_gesture::PointerGestureLedger,
     active_touch_drag_target: HashMap<PointerId, GlobalElementId>,
     last_pointer_move_hit: HashMap<PointerId, Option<NodeId>>,
     touch_pointer_down_outside_candidates: HashMap<PointerId, TouchPointerDownOutsideCandidate>,

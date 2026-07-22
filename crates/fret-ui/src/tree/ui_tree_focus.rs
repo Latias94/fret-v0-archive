@@ -6,6 +6,7 @@ impl UiTree {
             self.accessibility.reset_tree();
             self.semantics = None;
             self.mark_semantics_dirty();
+            self.pointer_gestures.clear();
         }
         self.window = Some(window);
     }

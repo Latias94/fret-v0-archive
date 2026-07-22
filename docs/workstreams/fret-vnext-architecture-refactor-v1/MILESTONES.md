@@ -228,6 +228,19 @@ The arbitrary element-state lag ring and its diagnostic/reporting surface are de
 is absent for one complete frame drops at the next boundary unless an explicit view-cache product
 touches it; node/debug identity uses the separately named `node_gc_lag_frames` policy.
 
+The first sealed Window pointer-gesture tracer is now live. `UiTree::pointer_gestures` owns active
+code-free snapshots keyed by exact `(PointerId, MouseButton)` and participating `NodeId`. Down
+records without a down hook; matching Up takes one owner, real Up clears the exact key, and real
+Cancel clears only the matching pointer. Top-level cleanup also runs after capture-stop and before a
+hook panic resumes, clearing stale capture only for the panicking terminal pointer. Compatible cache
+hits preserve outstanding entries; retained kind transition,
+actual element rebind, and node removal prune only the affected owner. The widget extraction guard
+restores the widget before unwind resumes. The generic public `PointerRegionState` is deleted.
+Material indication captures pointer origin in its recipe-local runtime with explicit PointerRegion
+observers. Shadcn ContextMenu composition commits its exact Window anchor before invoking the
+shared open policy. This is deliberately partial: retained `Node::widget` and legacy closure hooks
+remain measured migration debts, not a static-dispatch claim.
+
 Layout-query region metadata and revisions now use a private sealed typed store instead of generic
 element state. View-cache products record exact code-free region IDs, including nested cache
 membership, and replay them without marker downcasts. Membership comes only from accepted elements
@@ -260,11 +273,16 @@ architecture even though ADRs 0338 and 0342 assign different final owners. Norma
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds twelve retained owners, analyzes twelve exact retained fields, scans 6,862
-Rust files, and rejects resurrection of twenty-five removed identifiers. Six exact field debts plus
-six owner-coverage debts remain, so zero-debt mode intentionally rejects twelve findings. The
-mechanism baseline protects 1,000 tests above its unchanged 995-test minimum and now has contract
-digest `ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594`.
+The retention gate binds fourteen retained owners, analyzes fifteen exact retained fields, scans
+6,865 Rust files, and rejects resurrection of twenty-six removed identifiers. Seven exact field
+debts plus seven owner-coverage debts remain, so zero-debt mode intentionally rejects fourteen
+findings. The newly visible `Node::widget` and Node-coverage findings are pre-existing debt exposed
+by registering the real owner. The mechanism baseline protects 1,012 tests above its unchanged
+995-test minimum and now has contract digest
+`c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c`.
+A follow-up proves that a Window rebind, active-input topology transition, handler panic, and
+interleaved pointer/button terminals cannot retain or misroute a prior gesture snapshot; a handler
+panic also cannot leave capture behind for its terminal pointer.
 
 This does not complete U9 or M2. The boundary scene product is local replay/diagnostic state, not a
 complete Window frame manifest; ordinary UI therefore remains explicitly on FlatCompat until
@@ -273,7 +291,8 @@ Window Subscription delivery now uses a kernel-owned, deduplicated empty-to-read
 current publication's exact source-to-prepared-rank map. Idle drains inspect zero source records;
 sparse, concurrent, ordered, head-replacement, error-tail, cross-Window, and late-wake-panic
 regressions lock the ready-subset path. Retained-owner coverage, cache/subtree/identity scan counters
-and membership indexes, automatic retry interests, and interaction snapshots remain incomplete.
+and membership indexes, automatic retry interests, and the remaining interaction snapshots remain
+incomplete.
 Docking's complete paint input is now built
 once per frame, but one paint-time `DockSpaceLayoutSnapshot` rebuild remains an explicit ADR 0342
 associated frame-state gap.

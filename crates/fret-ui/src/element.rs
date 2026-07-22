@@ -335,12 +335,6 @@ pub struct SemanticFlexProps {
     pub flex: FlexProps,
 }
 
-/// Per-element pointer state for `PointerRegion`.
-#[derive(Debug, Default, Clone)]
-pub struct PointerRegionState {
-    pub last_down: Option<crate::action::PointerDownCx>,
-}
-
 /// A pointer event listener region primitive.
 ///
 /// This is a mechanism-only building block: it does not imply click/activation semantics.

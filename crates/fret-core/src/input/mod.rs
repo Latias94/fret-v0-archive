@@ -14,7 +14,7 @@ pub use viewport::{ViewportInputEvent, ViewportInputGeometry, ViewportInputKind}
 #[cfg(test)]
 mod viewport_input_event_tests;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MouseButton {
     Left,
     Right,

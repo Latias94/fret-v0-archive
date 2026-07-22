@@ -51,7 +51,7 @@ use crate::foundation::field_overlay::{
 use crate::foundation::floating_label;
 use crate::foundation::icon::svg_source_for_icon;
 use crate::foundation::indication::{
-    RippleClip, material_focus_state_layer_opacity, material_ink_layer_for_pressable,
+    RippleClip, material_focus_state_layer_opacity, material_ink_layer_in_pointer_region,
     material_pressable_indication_config_in_scope, material_pressed_state_layer_opacity,
 };
 use crate::foundation::logical_edges::horizontal_logical_edges;
@@ -1029,8 +1029,6 @@ fn select_trigger_element(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let now_frame = cx.frame_id.0;
                 let (state_layer_color, hover_opacity) = hover_state_layer;
 
@@ -1044,7 +1042,7 @@ fn select_trigger_element(
                     0.0
                 };
 
-                let overlay = material_ink_layer_for_pressable(
+                let overlay = material_ink_layer_in_pointer_region(
                     cx,
                     pressable_id,
                     now_frame,
@@ -2362,8 +2360,6 @@ fn select_list_item(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let now_frame = cx.frame_id.0;
                 let supporting_text = item.supporting_text.clone();
                 let trailing_supporting_text = item.trailing_supporting_text.clone();
@@ -2502,7 +2498,7 @@ fn select_list_item(
                 } else {
                     0.0
                 };
-                let overlay = material_ink_layer_for_pressable(
+                let overlay = material_ink_layer_in_pointer_region(
                     cx,
                     pressable_id,
                     now_frame,

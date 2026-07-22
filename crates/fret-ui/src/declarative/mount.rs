@@ -1820,6 +1820,11 @@ fn mount_element(
         ElementKind::Scrollbar(p) => ElementInstance::Scrollbar(p),
     };
 
+    ui.sync_node_pointer_gesture_owner(
+        node,
+        matches!(&instance, ElementInstance::PointerRegion(_)),
+    );
+
     collect_scroll_handle_bindings(id, &instance, scroll_bindings);
     let interactivity_gate_state = match &instance {
         ElementInstance::InteractivityGate(p) => Some((p.present, p.interactive)),

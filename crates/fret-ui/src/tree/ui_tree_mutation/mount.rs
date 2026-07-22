@@ -157,6 +157,8 @@ impl UiTree {
             }
         }
 
+        self.prune_pointer_gestures_outside_active_input_layers();
+
         if propagate {
             if skip_redundant_initial_mount_walk {
                 self.bump_command_availability_revision();

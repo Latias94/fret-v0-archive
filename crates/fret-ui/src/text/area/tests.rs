@@ -1391,6 +1391,7 @@ fn event_cx<'a>(
         app,
         services,
         node,
+        pointer_gestures: None,
         layer_root: None,
         window: Some(window),
         input_ctx: fret_runtime::InputContext {

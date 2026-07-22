@@ -460,7 +460,7 @@ changing the clean user-facing element lifecycle.
 
 ## Required Evidence and Acceptance Gates
 
-Two U9 carrier conversions are implemented. Text-input insertion filters are now the closed
+Several U9 carrier conversions are implemented. Text-input insertion filters are now the closed
 `TextInputFilterSpec` descriptor in both declarative props and retained `TextInput` state. The
 former `TextInputInsertFilter` and IMUI `InputTextCustomFilter` callback surfaces are deleted, and
 normal text, clipboard, primary-selection, IME commit, accessibility value mutation, and platform
@@ -492,6 +492,24 @@ membership product. A completely unrendered frame makes the value unreachable an
 boundary destroys it; a later element with the same key cannot resurrect it. The node/debug-identity
 reclamation setting is now named `node_gc_lag_frames` and has no state-lifetime authority. Current
 diagnostics and memory reports no longer expose the deleted lag implementation.
+
+Pointer gesture classification is the first concrete state family removed from the generic public
+element-state store without becoming retained node state. A Window-scoped, short-lived
+`UiTree::pointer_gestures` ledger owns code-free snapshots keyed by exact `(PointerId, MouseButton)`
+and participating `NodeId`. Down records classification without requiring a hook, matching Up takes
+one owner, and top-level real Up and Cancel cleanup remove every relevant owner even when capture
+stops dispatch or a hook panics. If a terminal handler panics, cleanup also removes capture for
+that pointer before unwind resumes; normal PointerUp keeps its explicit component-owned capture
+lifetime. Cancel clears every button only for that pointer; synthetic
+capture-switch Cancel does not end the physical gesture. Rebinding to a different Window clears the
+ledger. Owners remain valid only while continuously reachable from the active input forest, so child
+detachment, base-root replacement, visible or hit-testable layer deactivation, and a newly active
+blocking overlay prune invalid owners. Compatible PointerRegion cache hits preserve entries. The
+widget extraction guard restores the widget before a panic resumes. The public `PointerRegionState`
+carrier is deleted. Material indication keeps visual pointer origin in recipe-owned
+`IndicationRuntime` and installs explicit PointerRegion observers instead of reading kernel state.
+This is a tracer, not static dispatch: `Node::widget` remains an explicit retained behavior-object
+debt.
 
 Layout-query regions are the first former element-state family moved completely out of the generic
 `(GlobalElementId, TypeId) -> Any` carrier. A private `LayoutQueryRegionStore` owns only a sealed
@@ -539,10 +557,12 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates twelve exact retained fields, twelve retained
-owners, six exact temporary debts, six incomplete-owner coverage debts, and twenty-five removed
-production identifiers across 6,841 Rust files. Zero-debt mode correctly rejects the twelve
-remaining debts.
+`tools/check_code_retention_zones.py` now validates fifteen exact retained fields, fourteen retained
+owners, seven exact temporary debts, seven incomplete-owner coverage debts, and twenty-six removed
+production identifiers across 6,865 Rust files. Zero-debt mode correctly rejects the fourteen
+remaining debts. The additional `Node::widget` field and `Node` coverage findings expose
+pre-existing retained behavior debt that the Window gesture ledger made auditable; they do not
+represent newly retained code.
 This justifies partial alignment only: retained `Widget`, `ElementHostWidget`, `CanvasPaintHooks`,
 the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
 and a complete Window-level render product remain open.
@@ -596,6 +616,24 @@ keep-alive regression authors a discarded raw state once, verifies two no-access
 then proves deterministic destruction across detach, rebuild, and reattach. A replay with no valid
 element releases all boundary-owned state. No previous test or assertion fingerprint is removed.
 
+The Window gesture-ledger tracer and lifecycle hardening raise the protected inventory from 1,000
+to 1,008 tests and move the mechanism contract digest to
+`be38b1b8a541254b6ae14f9120e949db90a18d7adbee996a8e8e283fc912ae13`.
+`pointer_down_snapshot_survives_consecutive_view_cache_hits` proves that an up-only handler receives
+the exact matching classification after two cache-hit boundaries. The retained-kind and actual
+rebind regressions prove only the affected owner is pruned. Terminal cleanup covers exact
+pointer/button Up cleanup, pointer-wide Cancel cleanup, and capture-stop cleanup; removal preserves
+other owners on the same gesture. `widget_restores_before_panic_resumes` proves extraction cleanup
+before unwind resumes. No previous test name or assertion fingerprint is removed.
+
+The lifecycle follow-up raises the inventory to 1,012 tests and moves the mechanism contract digest
+to `c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c`.
+The added regressions prove Window rebinding clears all gesture owners, active-input topology changes
+cannot reuse detached or occluded owners, terminal cleanup removes both the ledger entry and stale
+pointer capture after a real handler panic, and
+multiple pointer/button streams remain exact. The capture-stop oracle now also proves the skipped
+inner hooks never run. No prior test name or assertion fingerprint is removed.
+
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
 1. Source-policy checks report zero definitions or uses of `trait Widget`, `impl Widget`,
@@ -630,6 +668,10 @@ The following paths show the implemented sealed-product slice and the carriers t
 full alignment:
 
 - `crates/fret-ui/src/widget.rs` defines the retained `Widget` lifecycle surface.
+- `crates/fret-ui/src/tree/pointer_gesture.rs` owns the Window-scoped sealed gesture ledger, while
+  `crates/fret-ui/src/tree/node_storage.rs` records `Node::widget` as an exact retained
+  behavior-object debt. PointerRegion dispatch accesses the ledger through a crate-private `EventCx`
+  capability; the generic public `PointerRegionState` no longer exists.
 - `crates/fret-ui/src/declarative/host_widget.rs` implements the universal dispatcher and
   `Widget::cleanup_resources`.
 - `crates/fret-ui/src/declarative/frame.rs` stores the current `ElementRecord`/`ElementInstance`
@@ -651,6 +693,9 @@ full alignment:
   eviction. Docking and node minimap consumers prove that generic output transport is no longer
   required by those surfaces. Docking's remaining paint-time snapshot rebuild is an explicit
   associated-frame-state acceptance gap, not the final performance architecture.
+- `ecosystem/fret-ui-material3/src/foundation/indication.rs` keeps pointer-origin history in the
+  recipe-owned indication runtime and attaches an explicit PointerRegion observer. This removes a
+  public kernel-state dependency but still uses legacy closure hooks pending HandlerId migration.
 
 Current tests around remaining Canvas callbacks, managed-surface phases, text editing, scrolling,
 semantics, and release behavior still need conversion into parity and deletion gates. The sealed

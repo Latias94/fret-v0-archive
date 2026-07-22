@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use fret_core::{Color, Corners, DrawOrder, Point, Px, Rect};
 use fret_ui::Theme;
@@ -118,8 +119,24 @@ struct IndicationFrame {
     want_frames: bool,
 }
 
+#[derive(Debug, Clone, Copy)]
+struct IndicationPointerDown {
+    position: Point,
+    tick_id: fret_runtime::TickId,
+}
+
+impl From<fret_ui::action::PointerDownCx> for IndicationPointerDown {
+    fn from(down: fret_ui::action::PointerDownCx) -> Self {
+        Self {
+            position: down.position,
+            tick_id: down.tick_id,
+        }
+    }
+}
+
 #[derive(Default)]
 struct IndicationRuntime {
+    last_pointer_down: Option<IndicationPointerDown>,
     prev_pressed: bool,
     state_target: f32,
     state_layer: StateLayerAnimator,
@@ -150,7 +167,7 @@ impl IndicationRuntime {
         now_frame: u64,
         bounds: Rect,
         ripple_bounds: Rect,
-        last_down: Option<fret_ui::action::PointerDownCx>,
+        last_down: Option<IndicationPointerDown>,
         pressed: bool,
         state_layer_target: f32,
         ripple_fallback_color: Color,
@@ -328,14 +345,28 @@ fn indication_runtime_for(
     )
 }
 
+fn indication_runtime_for_pointer_region(
+    cx: &mut ElementContext<'_>,
+    pressable_id: fret_ui::elements::GlobalElementId,
+) -> (SharedIndicationRuntime, Option<IndicationPointerDown>) {
+    let runtime = indication_runtime_for(cx, pressable_id);
+    let last_down = runtime.borrow().last_pointer_down;
+    let runtime_for_down = runtime.clone();
+    cx.pointer_region_on_pointer_down(Arc::new(move |_action_cx, down| {
+        runtime_for_down.borrow_mut().last_pointer_down = Some(down.into());
+        false
+    }));
+    (runtime, last_down)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn prepare_indication_for_pressable_with_ripple_bounds(
     cx: &mut ElementContext<'_>,
-    pressable_id: fret_ui::elements::GlobalElementId,
+    runtime: SharedIndicationRuntime,
     now_frame: u64,
     bounds: Rect,
     ripple_bounds: Rect,
-    last_down: Option<fret_ui::action::PointerDownCx>,
+    last_down: Option<IndicationPointerDown>,
     pressed: bool,
     state_layer_target: f32,
     ripple_fallback_color: Color,
@@ -349,7 +380,6 @@ fn prepare_indication_for_pressable_with_ripple_bounds(
         .then_some(last_down)
         .flatten()
         .filter(|down| now_tick.0.saturating_sub(down.tick_id.0) <= 2);
-    let runtime = indication_runtime_for(cx, pressable_id);
     runtime.borrow_mut().update_pressable(
         now_frame,
         bounds,
@@ -365,7 +395,11 @@ fn prepare_indication_for_pressable_with_ripple_bounds(
     (runtime, ripple)
 }
 
-pub fn material_ink_layer_for_pressable(
+/// Builds a Material ink layer and owns the current `PointerRegion`'s pointer-down hook.
+///
+/// The current element root must be the dedicated pointer region for this indication. Call
+/// [`material_ink_layer_with_pointer_down`] when pointer input is owned elsewhere.
+pub(crate) fn material_ink_layer_in_pointer_region(
     cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
@@ -378,11 +412,12 @@ pub fn material_ink_layer_for_pressable(
     config: IndicationConfig,
     extra_want_frames: bool,
 ) -> AnyElement {
-    material_ink_layer_for_pressable_with_last_down(
+    let (runtime, last_down) = indication_runtime_for_pointer_region(cx, pressable_id);
+    material_ink_layer_with_runtime(
         cx,
-        pressable_id,
+        runtime,
         now_frame,
-        None,
+        last_down,
         corner_radii,
         ripple_clip,
         state_layer_color,
@@ -395,11 +430,43 @@ pub fn material_ink_layer_for_pressable(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn material_ink_layer_for_pressable_with_last_down(
+pub(crate) fn material_ink_layer_with_pointer_down(
     cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
-    last_down_override: Option<fret_ui::action::PointerDownCx>,
+    last_pointer_down: Option<fret_ui::action::PointerDownCx>,
+    corner_radii: Corners,
+    ripple_clip: RippleClip,
+    state_layer_color: Color,
+    pressed: bool,
+    state_layer_target: f32,
+    ripple_base_opacity: f32,
+    config: IndicationConfig,
+    extra_want_frames: bool,
+) -> AnyElement {
+    let runtime = indication_runtime_for(cx, pressable_id);
+    material_ink_layer_with_runtime(
+        cx,
+        runtime,
+        now_frame,
+        last_pointer_down.map(Into::into),
+        corner_radii,
+        ripple_clip,
+        state_layer_color,
+        pressed,
+        state_layer_target,
+        ripple_base_opacity,
+        config,
+        extra_want_frames,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn material_ink_layer_with_runtime(
+    cx: &mut ElementContext<'_>,
+    runtime: SharedIndicationRuntime,
+    now_frame: u64,
+    last_down: Option<IndicationPointerDown>,
     corner_radii: Corners,
     ripple_clip: RippleClip,
     state_layer_color: Color,
@@ -412,15 +479,10 @@ pub fn material_ink_layer_for_pressable_with_last_down(
     let bounds = cx
         .last_bounds_for_element(cx.root_id())
         .unwrap_or(cx.bounds);
-    let last_down = last_down_override.or_else(|| {
-        cx.root_state(fret_ui::element::PointerRegionState::default, |st| {
-            st.last_down
-        })
-    });
 
     let (runtime, ripple) = prepare_indication_for_pressable_with_ripple_bounds(
         cx,
-        pressable_id,
+        runtime,
         now_frame,
         bounds,
         local_bounds_for(bounds),
@@ -443,7 +505,8 @@ pub fn material_ink_layer_for_pressable_with_last_down(
     )
 }
 
-pub fn material_ink_layer_for_pressable_with_ripple_bounds(
+/// Like [`material_ink_layer_in_pointer_region`], with explicit paint and ripple bounds.
+pub(crate) fn material_ink_layer_in_pointer_region_with_ripple_bounds(
     cx: &mut ElementContext<'_>,
     pressable_id: fret_ui::elements::GlobalElementId,
     now_frame: u64,
@@ -461,13 +524,11 @@ pub fn material_ink_layer_for_pressable_with_ripple_bounds(
     let bounds = cx
         .last_bounds_for_element(cx.root_id())
         .unwrap_or(cx.bounds);
-    let last_down = cx.root_state(fret_ui::element::PointerRegionState::default, |st| {
-        st.last_down
-    });
+    let (runtime, last_down) = indication_runtime_for_pointer_region(cx, pressable_id);
 
     let (runtime, ripple) = prepare_indication_for_pressable_with_ripple_bounds(
         cx,
-        pressable_id,
+        runtime,
         now_frame,
         bounds,
         ripple_bounds,

@@ -15,6 +15,7 @@ fn attributed_plain(text: &str) -> fret_core::AttributedText {
 
 mod key_propagation;
 mod layer_interaction;
+mod pointer_region_view_cache;
 mod pointer_regions;
 mod pressable;
 mod resizable_panel_group;

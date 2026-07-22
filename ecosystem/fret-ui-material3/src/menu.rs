@@ -33,7 +33,7 @@ use fret_ui_kit::{
 
 use crate::foundation::icon::svg_source_for_icon;
 use crate::foundation::indication::{
-    RippleClip, material_ink_layer_for_pressable, material_pressable_indication_config_in_scope,
+    RippleClip, material_ink_layer_in_pointer_region, material_pressable_indication_config_in_scope,
 };
 use crate::foundation::interactive_size::enforce_minimum_interactive_size;
 use crate::foundation::style_overrides::merge_style_override_slots;
@@ -1557,8 +1557,6 @@ fn material_menu_item(
             props.layout.size.min_width = Some(Length::Px(layout.min_width));
             props.layout.size.max_width = Some(Length::Px(layout.max_width));
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let now_frame = cx.frame_id.0;
                 let focus_visible =
                     fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));
@@ -1666,7 +1664,7 @@ fn material_menu_item(
                         trailing_text_style,
                     )
                 };
-                let overlay = material_ink_layer_for_pressable(
+                let overlay = material_ink_layer_in_pointer_region(
                     cx,
                     pressable_id,
                     now_frame,

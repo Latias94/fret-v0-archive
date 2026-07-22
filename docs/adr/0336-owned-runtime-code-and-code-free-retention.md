@@ -715,11 +715,11 @@ constructed rows to the mounted list host. This avoids mutating a cache fingerpr
 cache has already finalized for the frame. Detached-period dependency freshness remains open under
 ADR 0343.
 
-At this checkpoint the checker validates twelve exact retained fields, binds twelve retained owners
-to field-inventory digests, records six exact temporary field debts plus six incomplete-owner
-coverage debts, and rejects drift across twenty-five removed production identifiers while scanning
-6,862 Rust files. Normal mode accepts those twelve explicitly named migration debts;
-`--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk`
+At this checkpoint the checker validates fifteen exact retained fields, binds fourteen retained
+owners to field-inventory digests, records seven exact temporary field debts plus seven
+incomplete-owner coverage debts, and rejects drift across twenty-six removed production identifiers
+while scanning 6,865 Rust files. Normal mode accepts those fourteen explicitly named migration
+debts; `--require-zero-debt` rejects all fourteen. The sealed scene product and its nested `SceneChunk`
 graph are registered owners, but the latter still has an explicit recursive-coverage debt. This is
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
 
@@ -734,6 +734,23 @@ the immediately previous frame through normal access or explicit view-cache memb
 the next frame boundary destroys it. This removes one cross-frame user-vtable/drop-glue carrier but
 does not bless the remaining `rendered_state` and `next_state` maps. Those maps remain exact U9 debt
 until Entity/View, Resource, or sealed kernel state owns every value.
+
+Pointer gesture classification is a Window-scoped, short-lived `UiTree::pointer_gestures` ledger,
+not retained node state. `PointerGestureLedger` owns entries keyed by exact `(PointerId,
+MouseButton)` and by each participating `NodeId`; every entry carries only four code-free hit
+classifications. Pointer Down records even without a user hook. Matching Up takes the individual
+owner, while top-level real Up and Cancel cleanup removes every remaining owner before a stopped
+capture hook or a panic can strand it; Cancel removes all buttons only for the matching pointer.
+Rebinding a tree to a different Window clears the ledger. An entry remains valid only while its
+owner is continuously reachable from the active input forest: child detachment, base-root
+replacement, visible or hit-testable layer deactivation, and activation of a blocking overlay prune
+invalid owners. Compatible PointerRegion cache hits preserve entries. Synthetic capture-switch
+Cancel does not end the physical gesture. The widget extraction guard restores the extracted widget
+before a hook panic resumes. The generic public `PointerRegionState` carrier is deleted, and
+Material indication owns visual pointer-origin history in recipe-local `IndicationRuntime` through
+an explicit observer. The ledger deliberately exposes `Node::widget` plus incomplete `Node` field
+coverage as pre-existing retained-code debt made measurable by registering the real owner, not newly
+introduced carriers.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime
@@ -860,5 +877,9 @@ be described as a complete safe point, atomic epoch transaction, or live-code pr
 - Current example reset/leak path: `apps/fret-examples/src/hotpatch.rs`
 - Current execution surface: `crates/fret-runtime/src/execution.rs` and
   `ecosystem/fret-executor/src/lib.rs`
-- Current element/callback storage: `crates/fret-ui/src/element.rs` and
-  `crates/fret-ui/src/elements/runtime.rs`
+- Current element/callback storage: `crates/fret-ui/src/element.rs`,
+  `crates/fret-ui/src/elements/runtime.rs`, and `crates/fret-ui/src/tree/node_storage.rs`
+- Window-scoped gesture ledger and recipe-owned indication consumer:
+  `crates/fret-ui/src/tree/pointer_gesture.rs`,
+  `crates/fret-ui/src/declarative/host_widget/event/pointer_region.rs`, and
+  `ecosystem/fret-ui-material3/src/foundation/indication.rs`

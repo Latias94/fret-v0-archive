@@ -29,7 +29,7 @@ use crate::foundation::elevation::{
 use crate::foundation::focus_ring::material_focus_ring_for_component;
 use crate::foundation::icon::svg_source_for_icon;
 use crate::foundation::indication::{
-    RippleClip, material_ink_layer_for_pressable, material_pressable_indication_config_in_scope,
+    RippleClip, material_ink_layer_in_pointer_region, material_pressable_indication_config_in_scope,
 };
 use crate::foundation::interaction::{PressableInteraction, pressable_interaction};
 use crate::foundation::interactive_size::{
@@ -286,8 +286,6 @@ impl Fab {
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
                     cx.pointer_region(props, |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                         let interaction = tokens_interaction;
 
                         let now_frame = cx.frame_id.0;
@@ -466,7 +464,7 @@ impl Fab {
                             )
                         };
 
-                        let overlay = material_ink_layer_for_pressable(
+                        let overlay = material_ink_layer_in_pointer_region(
                             cx,
                             pressable_id,
                             now_frame,

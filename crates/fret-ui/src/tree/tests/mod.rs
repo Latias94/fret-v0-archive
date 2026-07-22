@@ -284,6 +284,7 @@ mod timer_dispatch;
 mod timer_dispatch_harness;
 mod transforms;
 mod view_cache;
+mod widget_access;
 mod window_command_action_availability_snapshot;
 mod window_input_arbitration_snapshot;
 mod window_input_context_snapshot;

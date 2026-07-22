@@ -58,14 +58,16 @@ fn node_center(ui: &UiTree, node: NodeId) -> Point {
     )
 }
 
-fn chrome_rect(ui: &UiTree) -> RectSig {
+fn chrome_bounds(ui: &UiTree) -> Rect {
     let chrome = semantics_node_id_by_test_id(ui, "m3-search-bar.chrome")
         .expect("expected m3-search-bar.chrome");
-    rect_sig(
-        ui.debug_node_visual_bounds(chrome)
-            .or_else(|| ui.debug_node_bounds(chrome))
-            .expect("expected SearchBar chrome bounds"),
-    )
+    ui.debug_node_visual_bounds(chrome)
+        .or_else(|| ui.debug_node_bounds(chrome))
+        .expect("expected SearchBar chrome bounds")
+}
+
+fn chrome_rect(ui: &UiTree) -> RectSig {
+    rect_sig(chrome_bounds(ui))
 }
 
 fn rect_sig(rect: Rect) -> RectSig {
@@ -217,15 +219,22 @@ fn search_bar_press_ripple_expands_on_fixed_frames() {
         bounds,
         query.clone(),
     );
-    let node = search_bar_node(&ui);
-    let center = node_center(&ui, node);
-    let chrome = chrome_rect(&ui);
+    let chrome_bounds = chrome_bounds(&ui);
+    let press_at = Point::new(
+        Px(chrome_bounds.origin.x.0 + chrome_bounds.size.width.0 * 0.23),
+        Px(chrome_bounds.origin.y.0 + chrome_bounds.size.height.0 * 0.69),
+    );
+    let chrome = rect_sig(chrome_bounds);
     assert!(
         ripple_quad(&scene_quad_signature(&idle_scene), chrome).is_none(),
         "expected no SearchBar ripple before press"
     );
 
-    ui.dispatch_event(&mut app, &mut services, &pointer_down(PointerId(1), center));
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &pointer_down(PointerId(1), press_at),
+    );
     let first_press_scene = render_search_bar_frame(
         &mut ui,
         &mut app,
@@ -256,6 +265,15 @@ fn search_bar_press_ripple_expands_on_fixed_frames() {
         "expected SearchBar ripple radius to expand, first={:?}, later={:?}",
         first_ripple.rect,
         later_ripple.rect
+    );
+    let ripple_center = Point::new(
+        Px((later_ripple.rect.x + later_ripple.rect.w / 2) as f32 / 10.0),
+        Px((later_ripple.rect.y + later_ripple.rect.h / 2) as f32 / 10.0),
+    );
+    assert!(
+        (ripple_center.x.0 - press_at.x.0).abs() < 1.0
+            && (ripple_center.y.0 - press_at.y.0).abs() < 1.0,
+        "expected SearchBar ripple origin to retain the pointer-down position: ripple_center={ripple_center:?} press_at={press_at:?}"
     );
 }
 

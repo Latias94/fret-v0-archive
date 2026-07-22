@@ -1645,4 +1645,59 @@ snapshot, frame-carrier census, or complete Window-frame product.
 | `cargo nextest run -p fret-runtime -E 'test(/changed_window_subscription_is_stale_at_head_swap_before_unregister/)'` | Pass: 1/1 | A queued retiring source is removed from the ready index before the replacement head drains |
 | `cargo nextest run -p fret-runtime --no-fail-fast --status-level fail` | Pass: 529/529 | Complete runtime regression surface after ready-index reliability and module-boundary review fixes |
 | `cargo clippy -p fret-runtime --all-targets -- -D warnings` | Pass | Runtime production and test targets remain warning-free |
-| `python3 tools/check_code_retention_zones.py` | Pass: 12 exact fields, 6 field debts, 12 owners, 6 coverage debts, 25 removed identifiers absent from 6,862 production Rust files | This scan removal does not hide or reduce unrelated retention debt |
+| `python3 tools/check_code_retention_zones.py` | Pass: 15 exact fields, 7 field debts, 14 owners, 7 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | The later gesture-ledger tracer makes the real Node debt measurable without hiding the ready-index scan removal |
+
+## U9 Window pointer-gesture ledger evidence (partial checkpoint 2026-07-22)
+
+U9 remains open. This checkpoint proves a Window-scoped gesture ledger and removes one public
+generic state carrier; it does not delete retained `Widget`, the rendered/candidate `Any` maps,
+legacy closure hooks, or the remaining scan fallbacks.
+
+### Outcome and ownership
+
+- `UiTree::pointer_gestures` owns a private, Window-scoped `PointerGestureLedger`. It stores active
+  snapshots by exact `(PointerId, MouseButton)` and participating `NodeId`; each entry contains four
+  code-free hit classifications, so neither user data nor callbacks can enter the type.
+- Down records classification even when no down hook exists. Matching Up takes one owner, real Up
+  clears the exact pointer/button key, and real Cancel clears every button for only that pointer.
+  Interleaved pointer/button entries resolve independently.
+- Top-level terminal cleanup runs even when capture stops propagation or a hook panics. A terminal
+  panic also clears capture for that pointer before unwind resumes; normal PointerUp retains its
+  explicit component-owned capture lifetime. Synthetic capture-switch Cancel is intentionally not
+  terminal because the physical gesture continues.
+- Compatible PointerRegion nodes preserve outstanding entries across repeated `ViewCache` hits.
+  Rebinding to another Window clears the ledger, while child detachment, root replacement, visible
+  or hit-testable layer deactivation, and a newly active blocking overlay prune owners outside the
+  active input forest. The widget extraction guard restores the widget before a hook panic resumes.
+- The former public `PointerRegionState` and every production reference are deleted. PointerRegion
+  dispatch reaches the sealed ledger through a crate-private `EventCx` capability.
+- Material indication keeps visual pointer origin in recipe-owned `IndicationRuntime` and installs
+  one explicit PointerRegion observer. The explicit SearchBar path remains explicit and never falls
+  back to hidden kernel state.
+- Shadcn's ContextMenu evaluates immediate opening before it writes an anchor or arms touch long
+  press. An accepted immediate right-click publishes the exact Window coordinate before the shared
+  open policy; a rejected open restores or removes that anchor and arms neither timer nor capture.
+  Both production and regression-harness paths use the same helper.
+- The cache-hit regression was written first and failed after the second consecutive cache-hit
+  boundary: pointer-down pressable classification observed `Some(false)` instead of `Some(true)`.
+  It passes only after the Window ledger became the gesture owner.
+- The pointer/button hardening was also proof-first: the compile failed with missing exact-key and
+  owner operations before the ledger existed. The ContextMenu regression likewise failed until the
+  downstream anchor write moved ahead of the shared open transition.
+- Registering `Node` in the retention ledger increases visible debt from twelve to fourteen:
+  `Node::widget` and incomplete Node coverage were already present in production. Making those
+  findings exact is evidence against hiding retained behavior, not an implementation regression.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib -E 'test(pointer_down_snapshot_survives_consecutive_view_cache_hits) \| test(pointer_down_snapshot_resets_across_retained_kind_transition) \| test(terminal_pointer_events_clear_snapshots_skipped_by_capture_stop) \| test(terminal_pointer_events_clear_snapshots_before_handler_panic) \| test(terminal_cleanup_is_exact_by_button_and_pointer) \| test(terminal_dispatch_is_exact_across_pointer_ids_and_buttons) \| test(rebinding_a_tree_to_a_new_window_clears_pointer_gesture_owners) \| test(detached_or_inactive_input_owners_cannot_reuse_pointer_gestures) \| test(removing_an_owner_preserves_other_owners_of_the_same_gesture) \| test(removing_a_node_prunes_its_pointer_gesture_owner) \| test(element_rebind_prunes_its_pointer_gesture_owner) \| test(widget_restores_before_panic_resumes) \| test(pointer_up_payload_exposes_pressable_hit_target_from_pointer_down)' --no-fail-fast` | Pass: 13/13 | Exact terminal cleanup, capture-stop and panic cleanup, exact multi-stream ownership, cache/kind/rebind and active-topology pruning, node removal, and panic restoration are locked |
+| `cargo nextest run -p fret-ui -E 'test(pointer_region)' --no-fail-fast` | Pass: 25/25 | PointerRegion capture, bubbling, hit classification, cache reuse, and lifecycle behavior remain coherent |
+| `cargo nextest run -p fret-ui-shadcn --lib -E 'test(context_menu_ignores_right_mouse_up_directly_under_anchor_before_move) \| test(context_menu_left_pointer_down_does_not_open_or_write_an_anchor) \| test(context_menu_rolls_back_anchor_when_immediate_open_is_rejected)' --no-fail-fast` | Pass: 3/3 | Normal left clicks leave ContextMenu state untouched; immediate right-click commits anchor before open, and rejected opening rolls it back without timers or capture |
+| `cargo nextest run -p fret-ui-material3 -E 'test(switch_ripple_origin_tracks_pointer_down_position) | test(switch_keyboard_ripple_origin_ignores_stale_pointer_down) | test(radio_ripple_origin_tracks_pointer_down_position) | test(search_bar_press_ripple_expands_on_fixed_frames)' --no-fail-fast` | Pass: 4/4 | Recipe-owned pointer history preserves pointer and keyboard ripple-origin behavior, including the explicit SearchBar path |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 60/60 | Parser, owner, sealed-type, removed-symbol, and zero-debt policy regressions remain intact |
+| `python3 tools/check_code_retention_zones.py` | Pass: 15 exact fields, 7 field debts, 14 owners, 7 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | The sealed Window ledger is recursively code-free and the generic public state identifier cannot return |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 14 violations | Seven exact field debts and seven incomplete-owner coverage debts still block U9 closeout |
+| `python3 tools/check_vnext_mechanism_baseline.py --print-contract-digest` | Pass: 1,012 protected tests, 995 minimum, digest `c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c` | Twelve ledger lifecycle tests are additive, and the strengthened panic oracle proves capture cleanup without removing a prior assertion fingerprint |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --verify-compiled-inventory` | Pass | The historical comparison accepts no behavior relaxation and every tracked host-applicable test is present in a compiled binary |

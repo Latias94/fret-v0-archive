@@ -303,16 +303,20 @@ pub struct PointerUpCx {
     pub pointer_type: PointerType,
     /// The deepest pressable element in the pointer-down hit-test chain (if any).
     ///
-    /// This is populated from the pressable/pointer-region state recorded on pointer down, and is
-    /// intended for policy decisions like suppressing row selection when the click started inside
-    /// a nested button.
+    /// This is populated from the runtime-managed active gesture snapshot matched by exact
+    /// `(pointer_id, button, action target)` ownership. It is `None` when no matching active
+    /// pointer-down snapshot exists. It is intended for policy decisions like suppressing row
+    /// selection when the click started inside a nested button.
     pub down_hit_pressable_target: Option<crate::GlobalElementId>,
     /// `true` when `down_hit_pressable_target` was a strict descendant of the current action
-    /// target on pointer down.
+    /// target on pointer down. This is `false` when no matching active pointer-down snapshot
+    /// exists.
     pub down_hit_pressable_target_in_descendant_subtree: bool,
-    /// `true` when the pointer-down hit a text input subtree.
+    /// `true` when the pointer-down hit a text input subtree; `false` when no matching active
+    /// pointer-down snapshot exists.
     pub down_hit_is_text_input: bool,
-    /// `true` when the pointer-down hit a pressable subtree.
+    /// `true` when the pointer-down hit a pressable subtree; `false` when no matching active
+    /// pointer-down snapshot exists.
     pub down_hit_is_pressable: bool,
 }
 

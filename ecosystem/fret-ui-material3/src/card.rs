@@ -28,7 +28,7 @@ use crate::foundation::elevation::{
 };
 use crate::foundation::focus_ring::material_focus_ring_for_component;
 use crate::foundation::indication::{
-    RippleClip, material_ink_layer_for_pressable, material_pressable_indication_config_in_scope,
+    RippleClip, material_ink_layer_in_pointer_region, material_pressable_indication_config_in_scope,
 };
 use crate::foundation::interaction::{PressableInteraction, pressable_interaction};
 use crate::foundation::style_overrides::merge_style_override_slots;
@@ -342,9 +342,7 @@ impl Card {
                     props.layout.size.width = fret_ui::element::Length::Fill;
                     props.layout.size.height = fret_ui::element::Length::Fill;
                     cx.pointer_region(props, move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
-                        let overlay = material_ink_layer_for_pressable(
+                        let overlay = material_ink_layer_in_pointer_region(
                             cx,
                             pressable_id,
                             now_frame,

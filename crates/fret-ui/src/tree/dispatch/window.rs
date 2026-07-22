@@ -15,6 +15,7 @@ impl UiTree {
             .base_layer
             .and_then(|id| self.layers.get(id).map(|l| l.root))
         else {
+            self.finish_terminal_pointer_gesture(event);
             return;
         };
 
@@ -74,12 +75,35 @@ impl UiTree {
         base_root: NodeId,
     ) {
         let trace_enabled = tracing::enabled!(tracing::Level::TRACE);
-        let ((), elapsed) = fret_perf::measure_span(
-            self.debug_enabled,
-            trace_enabled,
-            || tracing::trace_span!("fret.ui.dispatch.inner_body"),
-            || self.dispatch_event_inner_body(app, services, event, base_root),
+        let terminal_pointer_gesture = matches!(
+            event,
+            Event::Pointer(PointerEvent::Up { .. }) | Event::PointerCancel(_)
         );
+        let ((), elapsed) = if terminal_pointer_gesture {
+            let result = catch_unwind(AssertUnwindSafe(|| {
+                fret_perf::measure_span(
+                    self.debug_enabled,
+                    trace_enabled,
+                    || tracing::trace_span!("fret.ui.dispatch.inner_body"),
+                    || self.dispatch_event_inner_body(app, services, event, base_root),
+                )
+            }));
+            self.finish_terminal_pointer_gesture(event);
+            match result {
+                Ok(result) => result,
+                Err(payload) => {
+                    self.abort_terminal_pointer_capture(event);
+                    resume_unwind(payload)
+                }
+            }
+        } else {
+            fret_perf::measure_span(
+                self.debug_enabled,
+                trace_enabled,
+                || tracing::trace_span!("fret.ui.dispatch.inner_body"),
+                || self.dispatch_event_inner_body(app, services, event, base_root),
+            )
+        };
         if let Some(elapsed) = elapsed {
             self.debug_stats.dispatch_inner_body_time += elapsed;
         }
@@ -1764,6 +1788,7 @@ impl UiTree {
                                     notify_requested: false,
                                     notify_requested_location: None,
                                     stop_propagation: false,
+                                    pointer_gestures: Some(&mut tree.pointer_gestures),
                                 };
                                 widget.event_capture(&mut cx, event_for_node);
                                 (
@@ -1991,6 +2016,7 @@ impl UiTree {
                                     notify_requested: false,
                                     notify_requested_location: None,
                                     stop_propagation: false,
+                                    pointer_gestures: Some(&mut tree.pointer_gestures),
                                 };
                                 widget.event(&mut cx, event_for_node);
                                 if cx.requested_cursor.is_none()
@@ -2251,6 +2277,7 @@ impl UiTree {
                                     notify_requested: false,
                                     notify_requested_location: None,
                                     stop_propagation: false,
+                                    pointer_gestures: Some(&mut tree.pointer_gestures),
                                 };
                                 widget.event_capture(&mut cx, event);
                                 (
@@ -2430,6 +2457,7 @@ impl UiTree {
                                     notify_requested: false,
                                     notify_requested_location: None,
                                     stop_propagation: false,
+                                    pointer_gestures: Some(&mut tree.pointer_gestures),
                                 };
                                 widget.event(&mut cx, event);
                                 (
@@ -2631,6 +2659,7 @@ impl UiTree {
                         notify_requested: false,
                         notify_requested_location: None,
                         stop_propagation: false,
+                        pointer_gestures: Some(&mut tree.pointer_gestures),
                     };
                     widget.event(&mut cx, event);
                     (

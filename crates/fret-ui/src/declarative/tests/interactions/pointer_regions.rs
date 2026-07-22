@@ -1,4 +1,5 @@
 use super::*;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[test]
 fn declarative_pointer_region_can_capture_and_receive_move_up() {
@@ -408,10 +409,6 @@ fn pointer_up_payload_exposes_pressable_hit_target_from_pointer_down() {
         |cx| {
             let seen_target = seen_target.clone();
             let seen_descendant = seen_descendant.clone();
-            let on_down = Arc::new(
-                move |_action_cx: &mut crate::action::PointerActionCx<'_>,
-                      _down: crate::action::PointerDownCx| { false },
-            );
             let on_up = Arc::new(
                 move |action_cx: &mut crate::action::PointerActionCx<'_>,
                       up: crate::action::PointerUpCx| {
@@ -432,7 +429,6 @@ fn pointer_up_payload_exposes_pressable_hit_target_from_pointer_down() {
 
             let pressable_id = pressable_id.clone();
             vec![cx.pointer_region(region_props, move |cx| {
-                cx.pointer_region_on_pointer_down(on_down);
                 cx.pointer_region_on_pointer_up(on_up);
                 vec![cx.pressable_with_id(
                     crate::element::PressableProps::default(),
@@ -741,6 +737,402 @@ fn pointer_payload_distinguishes_descendant_from_ancestor_pressable_targets() {
         Some(Some(false)),
         "expected pointer up to exclude ancestor pressables from descendant classification"
     );
+}
+
+#[test]
+fn terminal_pointer_events_clear_snapshots_skipped_by_capture_stop() {
+    let mut app = TestHost::new();
+    let mut ui: UiTree = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(100.0), Px(60.0)),
+    );
+    let mut services = FakeTextService::default();
+    let inner_up_calls = app.models_mut().insert(0u32);
+    let inner_cancel_calls = app.models_mut().insert(0u32);
+
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "pointer-region-terminal-cleanup-after-capture-stop",
+        |cx| {
+            let stop_up = Arc::new(
+                |_action_cx: &mut crate::action::PointerActionCx<'_>,
+                 _up: crate::action::PointerUpCx| true,
+            );
+            let stop_cancel = Arc::new(
+                |_action_cx: &mut crate::action::PointerActionCx<'_>,
+                 _cancel: crate::action::PointerCancelCx| true,
+            );
+            let inner_up_calls = inner_up_calls.clone();
+            let inner_up = Arc::new(
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
+                      _up: crate::action::PointerUpCx| {
+                    let _ = action_cx
+                        .update_model(&inner_up_calls, |calls| *calls = calls.saturating_add(1));
+                    false
+                },
+            );
+            let inner_cancel_calls = inner_cancel_calls.clone();
+            let inner_cancel = Arc::new(
+                move |action_cx: &mut crate::action::PointerActionCx<'_>,
+                      _cancel: crate::action::PointerCancelCx| {
+                    let _ = action_cx.update_model(&inner_cancel_calls, |calls| {
+                        *calls = calls.saturating_add(1)
+                    });
+                    false
+                },
+            );
+
+            let mut outer_props = crate::element::PointerRegionProps::default();
+            outer_props.layout.size.width = Length::Fill;
+            outer_props.layout.size.height = Length::Fill;
+
+            let mut inner_props = crate::element::PointerRegionProps::default();
+            inner_props.layout.size.width = Length::Fill;
+            inner_props.layout.size.height = Length::Fill;
+
+            vec![cx.pointer_region(outer_props, move |cx| {
+                cx.pointer_region_on_pointer_up(stop_up);
+                cx.pointer_region_on_pointer_cancel(stop_cancel);
+                vec![cx.pointer_region(inner_props, move |cx| {
+                    cx.pointer_region_on_pointer_up(inner_up);
+                    cx.pointer_region_on_pointer_cancel(inner_cancel);
+                    Vec::<AnyElement>::new()
+                })]
+            })]
+        },
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    let outer = ui.children(root)[0];
+    let inner = ui.children(outer)[0];
+    let inner_bounds = ui
+        .debug_node_bounds(inner)
+        .expect("inner pointer region bounds");
+    let position = Point::new(
+        Px(inner_bounds.origin.x.0 + 5.0),
+        Px(inner_bounds.origin.y.0 + 5.0),
+    );
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(40),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(1));
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: fret_core::PointerId(40),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(0));
+    assert_eq!(
+        app.models().get_copied(&inner_up_calls),
+        Some(0),
+        "outer capture stop must skip the inner pointer-up hook; top-level terminal cleanup owns the ledger cleanup"
+    );
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(41),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(1));
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::PointerCancel(fret_core::PointerCancelEvent {
+            pointer_id: fret_core::PointerId(41),
+            position: None,
+            buttons: fret_core::MouseButtons::default(),
+            modifiers: Modifiers::default(),
+            pointer_type: fret_core::PointerType::Mouse,
+            reason: fret_core::PointerCancelReason::LeftWindow,
+        }),
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(0));
+    assert_eq!(
+        app.models().get_copied(&inner_cancel_calls),
+        Some(0),
+        "outer capture stop must skip the inner pointer-cancel hook; top-level terminal cleanup owns the ledger cleanup"
+    );
+}
+
+#[test]
+fn terminal_pointer_events_clear_snapshots_before_handler_panic() {
+    let mut app = TestHost::new();
+    let mut ui: UiTree = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(100.0), Px(60.0)),
+    );
+    let mut services = FakeTextService::default();
+    let panic_up_once = Arc::new(AtomicBool::new(true));
+    let panic_cancel_once = Arc::new(AtomicBool::new(true));
+
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "pointer-region-terminal-cleanup-after-handler-panic",
+        |cx| {
+            let on_down = Arc::new(
+                |action_cx: &mut crate::action::PointerActionCx<'_>,
+                 _down: crate::action::PointerDownCx| {
+                    action_cx.capture_pointer();
+                    false
+                },
+            );
+            let panic_up_once = panic_up_once.clone();
+            let on_up = Arc::new(
+                move |_action_cx: &mut crate::action::PointerActionCx<'_>,
+                      _up: crate::action::PointerUpCx| {
+                    if panic_up_once.swap(false, Ordering::SeqCst) {
+                        panic!("injected pointer-up handler panic");
+                    }
+                    false
+                },
+            );
+            let panic_cancel_once = panic_cancel_once.clone();
+            let on_cancel = Arc::new(
+                move |_action_cx: &mut crate::action::PointerActionCx<'_>,
+                      _cancel: crate::action::PointerCancelCx| {
+                    if panic_cancel_once.swap(false, Ordering::SeqCst) {
+                        panic!("injected pointer-cancel handler panic");
+                    }
+                    false
+                },
+            );
+
+            let mut props = crate::element::PointerRegionProps::default();
+            props.layout.size.width = Length::Fill;
+            props.layout.size.height = Length::Fill;
+
+            vec![cx.pointer_region(props, move |cx| {
+                cx.pointer_region_on_pointer_down(on_down);
+                cx.pointer_region_on_pointer_up(on_up);
+                cx.pointer_region_on_pointer_cancel(on_cancel);
+                let mut inner_props = crate::element::PointerRegionProps::default();
+                inner_props.layout.size.width = Length::Fill;
+                inner_props.layout.size.height = Length::Fill;
+                vec![cx.pointer_region(inner_props, |_| Vec::<AnyElement>::new())]
+            })]
+        },
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    let outer = ui.children(root)[0];
+    let inner = ui.children(outer)[0];
+    let inner_bounds = ui
+        .debug_node_bounds(inner)
+        .expect("inner pointer region bounds");
+    let position = Point::new(
+        Px(inner_bounds.origin.x.0 + 5.0),
+        Px(inner_bounds.origin.y.0 + 5.0),
+    );
+    let down = |pointer_id| {
+        fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(pointer_id),
+            pointer_type: fret_core::PointerType::Mouse,
+        })
+    };
+    let up = |pointer_id| {
+        fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: fret_core::PointerId(pointer_id),
+            pointer_type: fret_core::PointerType::Mouse,
+        })
+    };
+    let cancel = |pointer_id| {
+        fret_core::Event::PointerCancel(fret_core::PointerCancelEvent {
+            pointer_id: fret_core::PointerId(pointer_id),
+            position: None,
+            buttons: fret_core::MouseButtons::default(),
+            modifiers: Modifiers::default(),
+            pointer_type: fret_core::PointerType::Mouse,
+            reason: fret_core::PointerCancelReason::LeftWindow,
+        })
+    };
+
+    ui.dispatch_event(&mut app, &mut services, &down(42));
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ui.dispatch_event(&mut app, &mut services, &up(42));
+    }));
+    assert!(panic.is_err(), "the injected pointer-up panic must resume");
+    assert_eq!(ui.debug_pointer_gesture_down_count(outer), Some(0));
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(0));
+    assert_eq!(
+        ui.captured_for(fret_core::PointerId(42)),
+        None,
+        "a panicking pointer-up handler must not leave pointer capture behind"
+    );
+
+    ui.dispatch_event(&mut app, &mut services, &down(43));
+    ui.dispatch_event(&mut app, &mut services, &up(43));
+    assert_eq!(ui.debug_pointer_gesture_down_count(outer), Some(0));
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(0));
+
+    ui.dispatch_event(&mut app, &mut services, &down(44));
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ui.dispatch_event(&mut app, &mut services, &cancel(44));
+    }));
+    assert!(
+        panic.is_err(),
+        "the injected pointer-cancel panic must resume"
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(outer), Some(0));
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(0));
+    assert_eq!(
+        ui.captured_for(fret_core::PointerId(44)),
+        None,
+        "a panicking pointer-cancel handler must not leave pointer capture behind"
+    );
+
+    ui.dispatch_event(&mut app, &mut services, &down(45));
+    ui.dispatch_event(&mut app, &mut services, &cancel(45));
+    assert_eq!(ui.debug_pointer_gesture_down_count(outer), Some(0));
+    assert_eq!(ui.debug_pointer_gesture_down_count(inner), Some(0));
+}
+
+#[test]
+fn terminal_dispatch_is_exact_across_pointer_ids_and_buttons() {
+    let mut app = TestHost::new();
+    let mut ui: UiTree = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let bounds = Rect::new(
+        fret_core::Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(100.0), Px(60.0)),
+    );
+    let mut services = FakeTextService::default();
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "pointer-region-terminal-exactness",
+        |cx| {
+            let mut props = crate::element::PointerRegionProps::default();
+            props.layout.size.width = Length::Fill;
+            props.layout.size.height = Length::Fill;
+            vec![cx.pointer_region(props, |_| Vec::<AnyElement>::new())]
+        },
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    let region = ui.children(root)[0];
+    let region_bounds = ui.debug_node_bounds(region).expect("pointer region bounds");
+    let position = Point::new(
+        Px(region_bounds.origin.x.0 + 5.0),
+        Px(region_bounds.origin.y.0 + 5.0),
+    );
+    let down = |pointer_id, button| {
+        fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(pointer_id),
+            pointer_type: fret_core::PointerType::Mouse,
+        })
+    };
+
+    ui.dispatch_event(&mut app, &mut services, &down(46, MouseButton::Left));
+    ui.dispatch_event(&mut app, &mut services, &down(46, MouseButton::Right));
+    ui.dispatch_event(&mut app, &mut services, &down(47, MouseButton::Left));
+    assert_eq!(ui.debug_pointer_gesture_down_count(region), Some(3));
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: fret_core::PointerId(46),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(region), Some(2));
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::PointerCancel(fret_core::PointerCancelEvent {
+            pointer_id: fret_core::PointerId(46),
+            position: None,
+            buttons: fret_core::MouseButtons::default(),
+            modifiers: Modifiers::default(),
+            pointer_type: fret_core::PointerType::Mouse,
+            reason: fret_core::PointerCancelReason::LeftWindow,
+        }),
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(region), Some(1));
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::PointerCancel(fret_core::PointerCancelEvent {
+            pointer_id: fret_core::PointerId(47),
+            position: None,
+            buttons: fret_core::MouseButtons::default(),
+            modifiers: Modifiers::default(),
+            pointer_type: fret_core::PointerType::Mouse,
+            reason: fret_core::PointerCancelReason::LeftWindow,
+        }),
+    );
+    assert_eq!(ui.debug_pointer_gesture_down_count(region), Some(0));
 }
 
 #[test]

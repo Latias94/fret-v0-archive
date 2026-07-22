@@ -63,6 +63,7 @@ impl UiTree {
         // Layer order changes can move the active modal/focus barriers. Ensure focus/capture do
         // not remain under a barrier after reordering.
         let (active_roots, barrier_root) = self.active_input_layers();
+        self.prune_pointer_gesture_owners_to_active_roots(&active_roots);
         if barrier_root.is_some() {
             self.enforce_modal_barrier_scope(&active_roots);
         }
@@ -107,6 +108,7 @@ impl UiTree {
         focus_reason: &'static str,
     ) {
         let (active_input_roots, _) = self.active_input_layers();
+        self.prune_pointer_gesture_owners_to_active_roots(&active_input_roots);
         let to_remove: Vec<PointerId> = self
             .captured
             .iter()
@@ -195,8 +197,9 @@ impl UiTree {
         self.index_live_subtree(root);
         self.sync_live_view_boundary_state_for_subtree(root);
 
+        let (active_roots, _barrier_root) = self.active_input_layers();
+        self.prune_pointer_gesture_owners_to_active_roots(&active_roots);
         if options.blocks_underlay_input {
-            let (active_roots, _barrier_root) = self.active_input_layers();
             self.enforce_modal_barrier_scope(&active_roots);
         }
 
@@ -282,6 +285,7 @@ impl UiTree {
             self.mark_semantics_dirty();
             self.request_post_layout_window_runtime_snapshot_refine_if_layout_active();
             let (active_roots, barrier_root) = self.active_input_layers();
+            self.prune_pointer_gesture_owners_to_active_roots(&active_roots);
             if barrier_root.is_some() {
                 self.enforce_modal_barrier_scope(&active_roots);
             }
@@ -334,6 +338,7 @@ impl UiTree {
             self.mark_semantics_dirty();
             self.request_post_layout_window_runtime_snapshot_refine_if_layout_active();
             let (active_roots, barrier_root) = self.active_input_layers();
+            self.prune_pointer_gesture_owners_to_active_roots(&active_roots);
             if barrier_root.is_some() {
                 self.enforce_modal_barrier_scope(&active_roots);
             }
@@ -554,6 +559,41 @@ impl UiTree {
             }
         }
         (roots, barrier_root)
+    }
+
+    /// Discards pointer-down snapshots whose owner has left the active input forest.
+    ///
+    /// A gesture snapshot is valid only while its owner remains continuously reachable from a
+    /// currently active input root. This intentionally treats a temporary structural detach or
+    /// a layer deactivation as a canceled ownership relationship; a later reattachment starts a
+    /// new gesture rather than reviving pre-detach pointer-down classification.
+    pub(in crate::tree) fn prune_pointer_gestures_outside_active_input_layers(&mut self) {
+        if self.pointer_gestures.is_empty() {
+            return;
+        }
+        let (roots, _) = self.active_input_layers();
+        self.prune_pointer_gesture_owners_to_active_roots(&roots);
+    }
+
+    fn prune_pointer_gesture_owners_to_active_roots(&mut self, roots: &[NodeId]) {
+        if self.pointer_gestures.is_empty() {
+            return;
+        }
+
+        let mut reachable = std::collections::HashSet::new();
+        let mut pending = roots.to_vec();
+
+        while let Some(node) = pending.pop() {
+            if !reachable.insert(node) {
+                continue;
+            }
+            if let Some(entry) = self.nodes.get(node) {
+                pending.extend(entry.children.iter().copied());
+            }
+        }
+
+        self.pointer_gestures
+            .retain_nodes(|node| reachable.contains(&node));
     }
 
     /// Returns whether a visible layer currently blocks input to layers below it.

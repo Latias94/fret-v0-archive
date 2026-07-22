@@ -147,6 +147,7 @@ impl UiTree {
                         notify_requested: false,
                         notify_requested_location: None,
                         stop_propagation: false,
+                        pointer_gestures: Some(&mut tree.pointer_gestures),
                     };
                     widget.event(&mut cx, &event_for_node);
                     (
@@ -370,6 +371,7 @@ impl UiTree {
                     notify_requested: false,
                     notify_requested_location: None,
                     stop_propagation: false,
+                    pointer_gestures: Some(&mut tree.pointer_gestures),
                 };
                 widget.event(&mut cx, event);
                 (
@@ -660,6 +662,7 @@ impl UiTree {
                     notify_requested: false,
                     notify_requested_location: None,
                     stop_propagation: false,
+                    pointer_gestures: Some(&mut tree.pointer_gestures),
                 };
                 widget.event(&mut cx, event);
                 (

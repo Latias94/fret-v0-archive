@@ -13,6 +13,7 @@ impl Default for UiTree {
             focus: None,
             pending_focus_target: None,
             captured: HashMap::new(),
+            pointer_gestures: PointerGestureLedger::default(),
             active_touch_drag_target: HashMap::new(),
             last_pointer_move_hit: HashMap::new(),
             touch_pointer_down_outside_candidates: HashMap::new(),

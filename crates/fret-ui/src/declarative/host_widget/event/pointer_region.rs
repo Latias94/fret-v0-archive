@@ -80,19 +80,11 @@ pub(super) fn handle_pointer_region(
                     .pointer_hit_pressable_target_in_descendant_subtree,
             };
 
+            cx.record_pointer_down(down);
+
             let Some(h) = hook else {
                 return;
             };
-
-            crate::elements::with_element_state(
-                &mut *cx.app,
-                window,
-                this.element,
-                crate::element::PointerRegionState::default,
-                |state| {
-                    state.last_down = Some(down);
-                },
-            );
 
             let mut action_cx = action::PointerActionCx::new(
                 &mut *cx.app,
@@ -326,6 +318,7 @@ pub(super) fn handle_pointer_region(
                 |hooks| hooks.on_pointer_up.clone(),
             );
 
+            let down = cx.take_pointer_down(*pointer_id, *button);
             let up = action::PointerUpCx {
                 pointer_id: *pointer_id,
                 position: *position,
@@ -342,39 +335,11 @@ pub(super) fn handle_pointer_region(
                 is_click: *is_click,
                 click_count: *click_count,
                 pointer_type: *pointer_type,
-                down_hit_pressable_target: crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    crate::element::PointerRegionState::default,
-                    |state| state.last_down.and_then(|down| down.hit_pressable_target),
-                ),
-                down_hit_pressable_target_in_descendant_subtree:
-                    crate::elements::with_element_state(
-                        &mut *cx.app,
-                        window,
-                        this.element,
-                        crate::element::PointerRegionState::default,
-                        |state| {
-                            state
-                                .last_down
-                                .is_some_and(|down| down.hit_pressable_target_in_descendant_subtree)
-                        },
-                    ),
-                down_hit_is_text_input: crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    crate::element::PointerRegionState::default,
-                    |state| state.last_down.is_some_and(|down| down.hit_is_text_input),
-                ),
-                down_hit_is_pressable: crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    crate::element::PointerRegionState::default,
-                    |state| state.last_down.is_some_and(|down| down.hit_is_pressable),
-                ),
+                down_hit_pressable_target: down.and_then(|down| down.hit_pressable_target),
+                down_hit_pressable_target_in_descendant_subtree: down
+                    .is_some_and(|down| down.hit_pressable_target_in_descendant_subtree),
+                down_hit_is_text_input: down.is_some_and(|down| down.hit_is_text_input),
+                down_hit_is_pressable: down.is_some_and(|down| down.hit_is_pressable),
             };
 
             if let Some(h) = hook {

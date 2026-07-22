@@ -36,7 +36,7 @@ use time::Time;
 use crate::button::{Button, ButtonVariant};
 use crate::foundation::focus_ring::material_focus_ring_for_component;
 use crate::foundation::indication::{
-    RippleClip, material_ink_layer_for_pressable, material_pressable_indication_config_in_scope,
+    RippleClip, material_ink_layer_in_pointer_region, material_pressable_indication_config_in_scope,
 };
 use crate::foundation::interaction::{PressableInteraction, pressable_interaction};
 use crate::foundation::modal_motion::material_modal_panel_transform;
@@ -1641,8 +1641,6 @@ fn time_selector_field(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let (
                     background,
                     label_color,
@@ -1684,7 +1682,7 @@ fn time_selector_field(
                         label_style,
                     )
                 };
-                let overlay = material_ink_layer_for_pressable(
+                let overlay = material_ink_layer_in_pointer_region(
                     cx,
                     pressable_id,
                     now_frame,
@@ -2457,8 +2455,6 @@ fn dial_label(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let (label_color, label_style) = {
                     let theme = Theme::global(&*cx.app);
                     let label_color = time_tokens::clock_dial_label_text_color(theme, selected);
@@ -2676,8 +2672,6 @@ fn time_input_period_item(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let (
                     state_layer_color,
                     state_layer_target,
@@ -2727,7 +2721,7 @@ fn time_input_period_item(
                         label_style,
                     )
                 };
-                let overlay = material_ink_layer_for_pressable(
+                let overlay = material_ink_layer_in_pointer_region(
                     cx,
                     pressable_id,
                     now_frame,
@@ -2928,8 +2922,6 @@ fn period_item(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let (
                     state_layer_color,
                     state_layer_target,
@@ -2972,7 +2964,7 @@ fn period_item(
                         label_style,
                     )
                 };
-                let overlay = material_ink_layer_for_pressable(
+                let overlay = material_ink_layer_in_pointer_region(
                     cx,
                     pressable_id,
                     now_frame,

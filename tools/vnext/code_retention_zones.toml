@@ -28,10 +28,26 @@ identifiers = [
     "LayoutQueryRegionMarker",
     "layout_query_region_revisions",
     "layout_query_regions_changed_this_frame",
+    "PointerRegionState",
 ]
 
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
 # replaces these carriers. A debt table also declares its exact field as a retained zone.
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "PointerId"
+rust_paths = ["fret_core::PointerId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "NodeId"
+rust_paths = ["fret_core::NodeId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/input/mod.rs"
+item = "MouseButton"
+rust_paths = ["fret_core::MouseButton"]
 
 [[sealed_type]]
 path = "crates/fret-ui/src/element.rs"
@@ -66,9 +82,47 @@ path = "crates/fret-ui/src/elements/runtime.rs"
 item = "AuthoringIdentityEdge"
 
 [[sealed_type]]
+path = "crates/fret-ui/src/tree/pointer_gesture.rs"
+item = "PointerDownSnapshot"
+rust_paths = ["crate::tree::PointerDownSnapshot"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/tree/pointer_gesture.rs"
+item = "PointerGestureKey"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/tree/pointer_gesture.rs"
+item = "PointerGestureOwner"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/tree/pointer_gesture.rs"
+item = "PointerGestureLedger"
+rust_paths = [
+    "crate::tree::PointerGestureLedger",
+    "crate::tree::pointer_gesture::PointerGestureLedger",
+]
+
+[[sealed_type]]
 path = "crates/fret-ui/src/elements/id.rs"
 item = "GlobalElementId"
 rust_paths = ["crate::elements::GlobalElementId"]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/tree/node_storage.rs"
+item = "Node"
+field_inventory_sha256 = "1261780e7797736d5a0d6458f31d12049130fef89cbe95417b715019d9a6bfc7"
+fully_analyzed_fields = ["widget"]
+temporary_coverage_debt = "U9 must recursively classify every remaining retained Node field and delete the retained Widget behavior object"
+
+[[retained_owner]]
+path = "crates/fret-ui/src/tree/pointer_gesture.rs"
+item = "PointerGestureLedger"
+rust_paths = [
+    "crate::tree::PointerGestureLedger",
+    "crate::tree::pointer_gesture::PointerGestureLedger",
+]
+field_inventory_sha256 = "f1046304864f129dfcf3998ef3bd832e13654ea892fef4844e248a5f3f8819e3"
+fully_analyzed_fields = ["active"]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
@@ -170,6 +224,16 @@ field_inventory_sha256 = "cf45092e660e521be512191faf6dfb420ecc8c2008bed53f4116a2
 fully_analyzed_fields = ["key", "product", "used_entries", "rejected_entries", "last_reject_reason"]
 
 [[retained_zone]]
+path = "crates/fret-ui/src/tree/mod.rs"
+item = "UiTree"
+field = "pointer_gestures"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/tree/pointer_gesture.rs"
+item = "PointerGestureLedger"
+field = "active"
+
+[[retained_zone]]
 path = "crates/fret-ui/src/element.rs"
 item = "TextInputProps"
 field = "insert_filter"
@@ -198,6 +262,14 @@ field = "retained_subtree_boundaries"
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
 field = "layout_query_regions"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/tree/node_storage.rs"
+item = "Node"
+field = "widget"
+type_signature = "Option < Box < dyn Widget > >"
+hazards = ["trait-object"]
+reason = "U9 must replace the retained Widget behavior object with sealed ElementRecord data and exhaustive static kernel dispatch"
 
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"

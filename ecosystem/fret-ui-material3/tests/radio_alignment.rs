@@ -156,8 +156,8 @@ fn radio_ripple_origin_tracks_pointer_down_position() {
         let radio_bounds = find_first_bounds_with_size(&ui, root, 40.0, 40.0)
             .expect("expected a 40x40 radio chrome bounds");
         let press_at = Point::new(
-            Px(radio_bounds.origin.x.0 + radio_bounds.size.width.0 * 0.5),
-            Px(radio_bounds.origin.y.0 + radio_bounds.size.height.0 * 0.5),
+            Px(radio_bounds.origin.x.0 + radio_bounds.size.width.0 * 0.27),
+            Px(radio_bounds.origin.y.0 + radio_bounds.size.height.0 * 0.73),
         );
 
         ui.dispatch_event(

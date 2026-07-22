@@ -638,6 +638,62 @@ fn context_menu_cancel_open_stop_without_close(
     context_menu_cancel_open_clear_inner(action_cx, &mut state);
 }
 
+fn context_menu_trigger_pointer_down(
+    disabled: bool,
+    open: Model<bool>,
+    anchor_store_model: Model<HashMap<ModelId, Point>>,
+    touch_long_press: menu::ContextMenuTouchLongPress,
+    cancel_open: ContextMenuCancelOpenShared,
+) -> fret_ui::action::OnPointerDown {
+    let open_model_id = open.id();
+    let open_on_pointer_down = menu::context_menu_pointer_down_policy(open);
+
+    Arc::new(
+        move |host: &mut PointerActionCx<'_>, down: fret_ui::action::PointerDownCx| {
+            if disabled {
+                return false;
+            }
+
+            if !menu::context_menu_opens_from_pointer_down(down) {
+                return menu::context_menu_touch_long_press_on_pointer_down(
+                    &touch_long_press,
+                    host,
+                    down,
+                );
+            }
+
+            let Some(previous_anchor) = host.update_model(&anchor_store_model, |anchors| {
+                anchors.insert(open_model_id, down.position_window.unwrap_or(down.position))
+            }) else {
+                return false;
+            };
+
+            if !open_on_pointer_down(host, down) {
+                let _ = host.update_model(&anchor_store_model, |anchors| match previous_anchor {
+                    Some(anchor) => {
+                        anchors.insert(open_model_id, anchor);
+                    }
+                    None => {
+                        anchors.remove(&open_model_id);
+                    }
+                });
+                return false;
+            }
+
+            menu::context_menu_touch_long_press_clear(&touch_long_press, host.as_action());
+            // Base UI: once opened, wait 500ms before allowing `mouseup` to cancel-open.
+            // (`LONG_PRESS_DELAY = 500` in `ContextMenuTrigger.tsx`.)
+            if down.button == fret_core::MouseButton::Right {
+                context_menu_cancel_open_start(&cancel_open, host, down.pointer_id, down.position);
+                // Capture pointer so we keep receiving move/up during the guard window.
+                host.capture_pointer();
+            }
+
+            true
+        },
+    )
+}
+
 fn context_menu_cancel_open_item_pointer_up_handler(
     shared: ContextMenuCancelOpenShared,
     open: Model<bool>,
@@ -3407,51 +3463,17 @@ impl ContextMenu {
             let anchor_store_model: Model<HashMap<ModelId, Point>> =
                 menu::context_menu_anchor_store_model(cx.app);
 
-            let base_pointer_policy = menu::context_menu_pointer_down_policy(open.clone());
             // Keep pending touch long-press state tied to the menu instance rather than the
             // current render root so timer dispatch survives owner churn.
             let touch_long_press: menu::ContextMenuTouchLongPress =
                 menu::context_menu_touch_long_press_for_open_model(cx.app, &open);
-            let pointer_policy = Arc::new({
-                let anchor_store_model = anchor_store_model.clone();
-                let touch_long_press = touch_long_press.clone();
-                let cancel_open = cancel_open.clone();
-                move |host: &mut PointerActionCx<'_>,
-                      down: fret_ui::action::PointerDownCx| {
-                    if disabled {
-                        return false;
-                    }
-                    let touch_long_press_handled = menu::context_menu_touch_long_press_on_pointer_down(
-                        &touch_long_press,
-                        host,
-                        down,
-                    );
-                    let handled = base_pointer_policy(host, down);
-                    if handled {
-                        menu::context_menu_touch_long_press_clear(
-                            &touch_long_press,
-                            host.as_action(),
-                        );
-                        let anchor_position = down.position_window.unwrap_or(down.position);
-                        let _ = host.update_model(&anchor_store_model, |map| {
-                            map.insert(open_model_id, anchor_position);
-                        });
-                        // Base UI: once opened, wait 500ms before allowing `mouseup` to cancel-open.
-                        // (`LONG_PRESS_DELAY = 500` in `ContextMenuTrigger.tsx`.)
-                        if down.button == fret_core::MouseButton::Right {
-                            context_menu_cancel_open_start(
-                                &cancel_open,
-                                host,
-                                down.pointer_id,
-                                down.position,
-                            );
-                            // Capture pointer so we keep receiving move/up during the guard window.
-                            host.capture_pointer();
-                        }
-                    }
-                    touch_long_press_handled || handled
-                }
-            });
+            let pointer_policy = context_menu_trigger_pointer_down(
+                disabled,
+                open.clone(),
+                anchor_store_model.clone(),
+                touch_long_press.clone(),
+                cancel_open.clone(),
+            );
 
             let pointer_policy_for_region = pointer_policy.clone();
             let open_for_region = open.clone();
@@ -5204,41 +5226,14 @@ mod tests {
                 let open_model_id = open.id();
                 let anchor_store_model: Model<HashMap<ModelId, Point>> =
                     menu::context_menu_anchor_store_model(cx.app);
-                let base_pointer_policy = menu::context_menu_pointer_down_policy(open.clone());
                 let touch_long_press = menu::context_menu_touch_long_press();
-                let pointer_policy = Arc::new({
-                    let anchor_store_model = anchor_store_model.clone();
-                    let touch_long_press = touch_long_press.clone();
-                    let cancel_open = shared.clone();
-                    move |host: &mut PointerActionCx<'_>, down: fret_ui::action::PointerDownCx| {
-                        let touch_long_press_handled =
-                            menu::context_menu_touch_long_press_on_pointer_down(
-                                &touch_long_press,
-                                host,
-                                down,
-                            );
-                        let handled = base_pointer_policy(host, down);
-                        if handled {
-                            menu::context_menu_touch_long_press_clear(
-                                &touch_long_press,
-                                host.as_action(),
-                            );
-                            let _ = host.update_model(&anchor_store_model, |map| {
-                                map.insert(open_model_id, down.position);
-                            });
-                            if down.button == fret_core::MouseButton::Right {
-                                context_menu_cancel_open_start(
-                                    &cancel_open,
-                                    host,
-                                    down.pointer_id,
-                                    down.position,
-                                );
-                                host.capture_pointer();
-                            }
-                        }
-                        touch_long_press_handled || handled
-                    }
-                });
+                let pointer_policy = context_menu_trigger_pointer_down(
+                    false,
+                    open.clone(),
+                    anchor_store_model.clone(),
+                    touch_long_press.clone(),
+                    shared.clone(),
+                );
 
                 let pointer_policy_for_region = pointer_policy.clone();
                 let open_for_region = open.clone();
@@ -8265,6 +8260,8 @@ mod tests {
             Px(trigger_bounds.origin.x.0 + trigger_bounds.size.width.0 / 2.0),
             Px(trigger_bounds.origin.y.0 + trigger_bounds.size.height.0 / 2.0),
         );
+        let anchor_store = menu::context_menu_anchor_store_model(&mut app);
+        let _ = app.take_changed_models();
 
         ui.dispatch_event(
             &mut app,
@@ -8277,6 +8274,27 @@ mod tests {
                 pointer_type: fret_core::PointerType::Mouse,
                 click_count: 1,
             }),
+        );
+
+        let changed_models = app.take_changed_models();
+        let anchor_change = changed_models
+            .iter()
+            .position(|model| *model == anchor_store.id())
+            .expect("right-click must change the cursor-anchor model");
+        let open_change = changed_models
+            .iter()
+            .position(|model| *model == open.id())
+            .expect("right-click must change the open model");
+        assert!(
+            anchor_change < open_change,
+            "the anchor must be published before observers can see the open transition; changed={changed_models:?}"
+        );
+        assert_eq!(
+            app.models()
+                .get_cloned(&anchor_store)
+                .and_then(|anchors| anchors.get(&open.id()).copied()),
+            Some(anchor_pos),
+            "right-click policy must publish the cursor anchor with the open transition"
         );
 
         let effects = app.flush_effects();
@@ -8337,6 +8355,143 @@ mod tests {
             app.models().get_copied(&open),
             Some(true),
             "right mouseup at anchor should not close freshly opened context menu"
+        );
+    }
+
+    #[test]
+    fn context_menu_left_pointer_down_does_not_open_or_write_an_anchor() {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
+        ui.set_window(window);
+
+        let open = app.models_mut().insert(false);
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(400.0), Px(240.0)),
+        );
+        let mut services = FakeServices;
+        let root = render_frame_focusable_trigger(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            open.clone(),
+        );
+        let trigger = ui
+            .first_focusable_descendant_including_declarative(&mut app, window, root)
+            .expect("focusable trigger");
+        let trigger_bounds = ui.debug_node_bounds(trigger).expect("trigger bounds");
+        let position = Point::new(
+            Px(trigger_bounds.origin.x.0 + trigger_bounds.size.width.0 / 2.0),
+            Px(trigger_bounds.origin.y.0 + trigger_bounds.size.height.0 / 2.0),
+        );
+        let anchor_store = menu::context_menu_anchor_store_model(&mut app);
+        let _ = app.take_changed_models();
+
+        ui.dispatch_event(
+            &mut app,
+            &mut services,
+            &Event::Pointer(fret_core::PointerEvent::Down {
+                pointer_id: fret_core::PointerId(70),
+                position,
+                button: MouseButton::Left,
+                modifiers: Modifiers::default(),
+                pointer_type: fret_core::PointerType::Mouse,
+                click_count: 1,
+            }),
+        );
+
+        assert_eq!(app.models().get_copied(&open), Some(false));
+        assert!(
+            app.models()
+                .get_cloned(&anchor_store)
+                .is_some_and(|anchors| !anchors.contains_key(&open.id())),
+            "ordinary left pointer-down must not create a context-menu anchor"
+        );
+        let changed_models = app.take_changed_models();
+        assert!(
+            !changed_models
+                .iter()
+                .any(|model| *model == anchor_store.id() || *model == open.id()),
+            "ordinary left pointer-down must not mutate the anchor or open models; changed={changed_models:?}"
+        );
+    }
+
+    #[test]
+    fn context_menu_rolls_back_anchor_when_immediate_open_is_rejected() {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        let mut ui: UiTree = UiTree::new();
+        ui.set_window(window);
+
+        let open = app.models_mut().insert(false);
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(400.0), Px(240.0)),
+        );
+        let mut services = FakeServices;
+        let root = render_frame_focusable_trigger(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            open.clone(),
+        );
+        let trigger = ui
+            .first_focusable_descendant_including_declarative(&mut app, window, root)
+            .expect("focusable trigger");
+        let trigger_bounds = ui.debug_node_bounds(trigger).expect("trigger bounds");
+        let position = Point::new(
+            Px(trigger_bounds.origin.x.0 + trigger_bounds.size.width.0 / 2.0),
+            Px(trigger_bounds.origin.y.0 + trigger_bounds.size.height.0 / 2.0),
+        );
+        let anchor_store = menu::context_menu_anchor_store_model(&mut app);
+        let _ = app.take_changed_models();
+        let _ = app.flush_effects();
+
+        let open_lease = open.clone();
+        open_lease
+            .update(&mut app, |_, cx| {
+                ui.dispatch_event(
+                    cx.app(),
+                    &mut services,
+                    &Event::Pointer(fret_core::PointerEvent::Down {
+                        pointer_id: fret_core::PointerId(71),
+                        position,
+                        button: MouseButton::Right,
+                        modifiers: Modifiers::default(),
+                        pointer_type: fret_core::PointerType::Mouse,
+                        click_count: 1,
+                    }),
+                );
+            })
+            .expect("the outer lease itself must remain valid");
+
+        assert_eq!(
+            app.models().get_copied(&open),
+            Some(false),
+            "the immediate open must fail while its model is leased"
+        );
+        assert!(
+            app.models()
+                .get_cloned(&anchor_store)
+                .is_some_and(|anchors| !anchors.contains_key(&open.id())),
+            "failed immediate open must roll the anchor back"
+        );
+        let effects = app.flush_effects();
+        assert!(
+            effects.iter().all(|effect| {
+                !matches!(
+                    effect,
+                    Effect::SetTimer { after, .. }
+                        if *after == CONTEXT_MENU_CANCEL_OPEN_DELAY
+                            || *after == menu::CONTEXT_MENU_TOUCH_LONG_PRESS_DELAY
+                )
+            }),
+            "a failed immediate open must not arm cancel-open or touch long-press timers; effects={effects:?}"
         );
     }
 

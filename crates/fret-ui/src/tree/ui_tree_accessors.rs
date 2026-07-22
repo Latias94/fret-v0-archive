@@ -58,6 +58,8 @@ impl UiTree {
             return;
         };
 
+        self.pointer_gestures.remove_node(node);
+
         if let Some(old_element) = old_element {
             self.unindex_node_element_binding(node, old_element);
         }
@@ -66,6 +68,45 @@ impl UiTree {
         {
             self.index_node_element_binding(node, new_element);
         }
+    }
+
+    pub(crate) fn sync_node_pointer_gesture_owner(&mut self, node: NodeId, present: bool) {
+        if !present {
+            self.pointer_gestures.remove_node(node);
+        }
+    }
+
+    pub(in crate::tree) fn finish_terminal_pointer_gesture(&mut self, event: &Event) {
+        // Capture-switch cancellation is delivered through a node chain while the physical
+        // pointer stream continues. Only a top-level terminal event finishes this ledger.
+        match event {
+            Event::Pointer(PointerEvent::Up {
+                pointer_id, button, ..
+            }) => self.pointer_gestures.finish_up(*pointer_id, *button),
+            Event::PointerCancel(cancel) => self.pointer_gestures.finish_cancel(cancel.pointer_id),
+            _ => {}
+        }
+    }
+
+    pub(in crate::tree) fn abort_terminal_pointer_capture(&mut self, event: &Event) {
+        // Normal pointer-up handlers own their capture lifetime. A panic bypasses that handler's
+        // cleanup, so the terminal stream must not leave a capture behind for its pointer.
+        match event {
+            Event::Pointer(PointerEvent::Up { pointer_id, .. }) => {
+                self.captured.remove(pointer_id);
+            }
+            Event::PointerCancel(cancel) => {
+                self.captured.remove(&cancel.pointer_id);
+            }
+            _ => {}
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn debug_pointer_gesture_down_count(&self, node: NodeId) -> Option<usize> {
+        self.nodes
+            .contains_key(node)
+            .then(|| self.pointer_gestures.active_entry_count_for_node(node))
     }
 
     pub(crate) fn set_node_widget_prepaint_enabled(&mut self, node: NodeId, enabled: bool) {

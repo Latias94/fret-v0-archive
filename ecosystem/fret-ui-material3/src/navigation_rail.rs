@@ -28,7 +28,7 @@ use crate::foundation::active_indicator::{ActiveIndicatorRect, material_active_i
 use crate::foundation::arc_str::empty_arc_str;
 use crate::foundation::icon::svg_source_for_icon;
 use crate::foundation::indication::{
-    RippleClip, material_ink_layer_for_pressable_with_ripple_bounds,
+    RippleClip, material_ink_layer_in_pointer_region_with_ripple_bounds,
     material_pressable_indication_config_in_scope,
 };
 use crate::foundation::interaction::{PressableInteraction, pressable_interaction};
@@ -546,8 +546,6 @@ fn navigation_rail_item(
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             cx.pointer_region(props, |cx| {
-                cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                 let now_frame = cx.frame_id.0;
                 let focus_visible =
                     fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));
@@ -581,7 +579,7 @@ fn navigation_rail_item(
                     fret_core::Size::new(indicator_w, indicator_h),
                 );
 
-                let overlay = material_ink_layer_for_pressable_with_ripple_bounds(
+                let overlay = material_ink_layer_in_pointer_region_with_ripple_bounds(
                     cx,
                     pressable_id,
                     now_frame,

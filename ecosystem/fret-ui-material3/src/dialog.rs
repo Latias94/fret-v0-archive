@@ -31,7 +31,7 @@ use fret_ui_kit::{
 };
 
 use crate::foundation::indication::{
-    RippleClip, material_ink_layer_for_pressable, material_pressable_indication_config_in_scope,
+    RippleClip, material_ink_layer_in_pointer_region, material_pressable_indication_config_in_scope,
 };
 use crate::foundation::modal_motion::material_modal_panel_transform;
 use crate::foundation::style_overrides::merge_style_override_slots;
@@ -213,8 +213,6 @@ impl DialogAction {
                     ..Default::default()
                 },
                 move |cx| {
-                    cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
                     let focus_visible =
                         fret_ui::focus_visible::is_focus_visible(&mut *cx.app, Some(cx.window));
                     let is_pressed = enabled && st.pressed;
@@ -262,7 +260,7 @@ impl DialogAction {
                             label_style,
                         )
                     };
-                    let ink = material_ink_layer_for_pressable(
+                    let ink = material_ink_layer_in_pointer_region(
                         cx,
                         pressable_id,
                         cx.frame_id.0,

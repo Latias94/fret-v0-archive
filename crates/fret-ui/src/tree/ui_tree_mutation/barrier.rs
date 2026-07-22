@@ -197,6 +197,8 @@ impl UiTree {
             }
         }
 
+        self.prune_pointer_gestures_outside_active_input_layers();
+
         self.pending_barrier_relayouts.push(parent);
     }
 

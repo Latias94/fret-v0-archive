@@ -33,7 +33,7 @@ use crate::foundation::elevation::{
 use crate::foundation::focus_ring::material_focus_ring_for_component;
 use crate::foundation::icon::svg_source_for_icon;
 use crate::foundation::indication::{
-    RippleClip, material_ink_layer_for_pressable, material_pressable_indication_config_in_scope,
+    RippleClip, material_ink_layer_in_pointer_region, material_pressable_indication_config_in_scope,
 };
 use crate::foundation::interaction::{PressableInteraction, pressable_interaction};
 use crate::foundation::motion_roles::{MaterialMotionRole, material_motion_spring_in_scope};
@@ -447,12 +447,8 @@ impl Button {
                     props.enabled = enabled;
                     props.layout.size.width = Length::Fill;
                     props.layout.size.height = Length::Fill;
-                    // PointerRegion is used to record `PointerRegionState.last_down` so ripple
-                    // origins can align to pointer position without custom hook plumbing.
                     cx.pointer_region(props, move |cx| {
-                        cx.pointer_region_on_pointer_down(Arc::new(|_action_cx, _down| false));
-
-                        let overlay = material_ink_layer_for_pressable(
+                        let overlay = material_ink_layer_in_pointer_region(
                             cx,
                             pressable_id,
                             now_frame,

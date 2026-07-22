@@ -387,6 +387,7 @@ impl UiTree {
                 self.set_focus_unchecked(None, "mutation/remove: removed focused node");
             }
             self.captured.retain(|_, n| *n != node);
+            self.pointer_gestures.remove_node(node);
 
             self.cleanup_node_resources(services, node);
             if let Some(n) = self.nodes.get(node) {

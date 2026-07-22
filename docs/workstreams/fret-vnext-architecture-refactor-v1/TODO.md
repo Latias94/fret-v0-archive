@@ -157,6 +157,24 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   it drops at the next frame boundary and cannot resurrect by key. Node/debug-identity reclamation
   remains a separate `node_gc_lag_frames` policy, and current diagnostics no longer publish lag
   metrics.
+- Pointer gesture classification is the first retained family moved into a Window-scoped sealed
+  ledger rather than node state. Active snapshots are keyed by exact `(PointerId, MouseButton)` and
+  participating `NodeId`, and contain only four code-free hit classifications. Down records without
+  requiring a hook; matching Up takes one owner, real Up clears the exact key, and real Cancel clears
+  every button for that pointer. Top-level cleanup also survives capture-stop and a hook panic;
+  the panic path clears stale capture for that terminal pointer while normal PointerUp keeps
+  component-owned capture lifetime.
+  Rebinding to a different Window clears every entry. Repeated `ViewCache` hits preserve outstanding
+  entries, but an owner must remain continuously reachable from the active input forest: node-kind
+  change, actual element rebind, node removal, child detachment, root replacement, visible or
+  hit-testable layer deactivation, and activation of a blocking overlay prune invalid ownership. The
+  widget extraction guard restores the widget before unwind resumes. The generic public
+  `PointerRegionState` is deleted. Material indication owns visual pointer-origin history in its
+  recipe-local runtime through explicit observers. Shadcn ContextMenu evaluates immediate opening
+  before it writes an anchor or arms touch long press; an accepted immediate open publishes its
+  exact Window anchor before the shared open policy, while rejection rolls the anchor back and arms
+  neither timer nor capture. `Node::widget` remains an exact retained behavior-object debt until
+  static kernel dispatch lands.
 - Layout-query region metadata and revisions no longer use a generic element-state marker. A
   private sealed typed store owns the records, while each view-cache build boundary records exact
   code-free region IDs derived from accepted elements or the authoritative mounted frame. A
@@ -187,16 +205,18 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds twelve retained owners, analyzes twelve exact retained fields,
-  reports six exact field debts plus six owner-coverage debts, and prevents resurrection of
-  twenty-five removed production identifiers while scanning 6,862 Rust files. Its zero-debt mode
-  rejects all twelve remaining debts. The mechanism baseline now protects 1,000 tests above its
-  unchanged 995-test minimum and now has contract digest
-  `ae0430c77cb6edeabaef5a5159b9924bc393f132c0b4963772f96054dbe18594`; the added layout-query
-  and action-route regressions plus strengthened retained virtual-list oracle remove no prior name
-  or assertion fingerprint, so they need no behavior-relaxation control.
+- The exact retention gate now binds fourteen retained owners, analyzes fifteen exact retained
+  fields, reports seven exact field debts plus seven owner-coverage debts, and prevents resurrection
+  of twenty-six removed production identifiers while scanning 6,865 Rust files. Its zero-debt mode
+  rejects all fourteen remaining debts. Registering the real Node owner exposes the pre-existing
+  `Node::widget` and incomplete-owner debt rather than creating new retained code. The mechanism
+  baseline now protects 1,012 tests above its unchanged 995-test minimum and has contract digest
+  `c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c`; the added layout-query,
+  action-route, cache-hit, terminal-cleanup, panic-restoration, Window-rebind, active-topology, and
+  node lifecycle regressions plus strengthened retained virtual-list and rebind oracles remove no
+  prior name or assertion fingerprint, so they need no behavior-relaxation control.
 - U9 remains open. `SceneChunk` and `VirtualListPrepaintWindowOutput` are explicitly partial owner
-  graphs until the six coverage debts are eliminated. The boundary-local scene product is not a
+  graphs until the seven coverage debts are eliminated. The boundary-local scene product is not a
   complete Window frame manifest, so ordinary UI intentionally remains on FlatCompat; U12/U18 own
   a complete Window-level producer and render-class closure. Docking still rebuilds one
   `DockSpaceLayoutSnapshot` during paint; U9 cannot close until associated frame state removes that
