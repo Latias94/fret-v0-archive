@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-22
+Last updated: 2026-07-23
 
 ## Baseline
 
@@ -1763,3 +1763,44 @@ coverage debt.
 | `python3 tools/check_code_retention_zones.py` | Pass: 28 exact fields, 7 field debts, 14 owners, 5 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | `SceneChunk` is fully sealed and every remaining debt is explicit |
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations | Seven exact code-bearing fields and five incomplete-owner graphs still block U9 closeout |
 | `cargo nextest run -p fret-core --lib -E 'test(scene_chunk_)' --no-fail-fast` | Pass: 6/6 | Replay, closure metadata, resource references, scope rejection, and manifest behavior remain unchanged |
+
+## U9 NodeKernel carrier dispatch evidence (partial checkpoint 2026-07-23)
+
+U9 remains open. This slice removes the production `Node::widget: Box<dyn Widget>` retention debt
+without claiming the final static `ElementRecord` dispatch required by ADR 0342.
+
+### Outcome and ownership
+
+- `Node` retains a sealed `NodeKernel::Element` carrier whose only production variant owns a
+  concrete boxed declarative `ElementHostWidget`. The `Box<dyn Widget>` probe is isolated behind
+  `#[cfg(test)]`, so it cannot enter the shipping retained graph.
+- The final first-party `compat-retained-widgets` feature and `FixedSplit` helper are deleted. The
+  linked-cursor example and the layout fallback probe now use declarative `Flex` composition.
+- `UiTree::with_node_kernel_mut` preserves the prior take/call/restore-or-deferred-cleanup panic
+  boundary. Every production lifecycle path now accesses the sealed carrier rather than a dynamic
+  `Node::widget` field.
+- The retention ledger removes the exact Node trait-object debt. It now reports 27 exact fields,
+  6 exact debts, 14 owners, and 5 owner-coverage debts; strict mode fails on the remaining 11
+  debts. `Node` coverage, the retained `Widget` lifecycle, `ElementHostWidget` decomposition, and
+  final `ElementRecord` matching remain explicit U9 work.
+- The mechanism baseline remains at 1,012 protected tests. Its ADR-controlled transition renames
+  the internal panic-restoration access API from `with_widget_mut` to `with_node_kernel_mut` and
+  replaces the retained split probe with the same no-widget-fallback assertion on the declarative
+  path.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib element_node_uses_the_sealed_element_kernel --no-fail-fast` | Pass: 1/1 | Production element construction selects `NodeKernel::Element` while element binding remains deferred to normal mount ownership |
+| `cargo nextest run -p fret-ui --lib widget_restores_before_panic_resumes --no-fail-fast` | Pass: 1/1 | Carrier extraction restores after an injected panic before unwind resumes |
+| `cargo nextest run -p fret-ui --lib declarative_flex_registers_viewport_roots_without_widget_fallback_solves --no-fail-fast` | Pass: 1/1 | Declarative split layout remains in the engine path without widget fallback solves |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,276/1,276 | Sealed carrier dispatch, panic restoration, and the existing UI mechanism suite remain compatible |
+| `cargo nextest run -p fret-examples --test basic_plot_demos_surface --no-fail-fast` | Pass: 28/28 | The linked-cursor example exposes declarative plot and Flex composition only |
+| `python3 tools/test_check_surface_policy.py` | Pass | The positive linked-cursor fixture proves one vertical Flex root; the rejected fixture locks `FixedSplit` as forbidden |
+| `python3 tools/check_surface_policy.py --compare-ref 20091a7297` | Expected inherited failure: 3 ContextMenu legacy-ledger drifts | The affected ContextMenu files are unchanged from the comparison point; the linked-cursor declarative boundary passes without widening an allowlist |
+| `cargo clippy -p fret-ui --lib -- -D warnings` | Pass | The sealed kernel and deletion-first public surface add no lint warnings |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 70/70 | Exact-field, owner-coverage, removed-symbol, and strict-mode policy regressions remain protected |
+| `python3 tools/check_code_retention_zones.py` | Pass: 27 exact fields, 6 field debts, 14 owners, 5 coverage debts, 26 removed identifiers absent from 6,864 production Rust files | The production Node trait-object field is no longer a debt entry |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 11 violations | Six exact code-bearing fields and five incomplete-owner graphs still block U9 closeout |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 20091a7297 --print-contract-digest` | Pass: digest `41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0` | ADR 0342 binds the API rename and declarative compatibility-exit probe transition |

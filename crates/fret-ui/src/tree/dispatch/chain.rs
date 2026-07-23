@@ -110,7 +110,7 @@ impl UiTree {
                     notify_requested,
                     notify_requested_location,
                     stop_propagation,
-                ) = self.with_widget_mut(node_id, |widget, tree| {
+                ) = self.with_node_kernel_mut(node_id, |widget, tree| {
                     let (children, bounds) = tree
                         .nodes
                         .get(node_id)
@@ -335,7 +335,7 @@ impl UiTree {
                 notify_requested,
                 notify_requested_location,
                 stop_propagation,
-            ) = self.with_widget_mut(node_id, |widget, tree| {
+            ) = self.with_node_kernel_mut(node_id, |widget, tree| {
                 let (children, bounds) = tree
                     .nodes
                     .get(node_id)
@@ -626,7 +626,7 @@ impl UiTree {
                 notify_requested,
                 notify_requested_location,
                 stop_propagation,
-            ) = self.with_widget_mut(node_id, |widget, tree| {
+            ) = self.with_node_kernel_mut(node_id, |widget, tree| {
                 let (children, bounds) = tree
                     .nodes
                     .get(node_id)

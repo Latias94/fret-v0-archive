@@ -4212,6 +4212,7 @@ class SurfacePolicyTests(unittest.TestCase):
                     LinePlotCanvas::create_node(&mut state.ui, top_canvas);
                     let _ = AreaPlotCanvas::new();
                     AreaPlotCanvas::create_node(&mut state.ui, bottom_canvas);
+                    let _ = FixedSplit::create_node_with_children();
                     let _member = LinkedPlotMember;
                     let _top_props = LinePlotPanelProps::new(top_plot)
                         .state(top_state)
@@ -4255,6 +4256,7 @@ class SurfacePolicyTests(unittest.TestCase):
             self.assertIn("PlotOutput", messages)
             self.assertIn("LinePlotPanelProps", messages)
             self.assertIn("AreaPlotPanelProps", messages)
+            self.assertIn("FixedSplit::", messages)
 
     def test_plot_linked_cursor_declarative_binding_surface_is_allowed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -4266,6 +4268,8 @@ class SurfacePolicyTests(unittest.TestCase):
                 use fret_plot::linking::{LinkedPlotGroup, PlotLinkPolicy};
                 use fret_plot::models::{AreaPlotModel, AreaSeries, LinePlotModel, LineSeries};
                 use fret_plot::{AreaPlotPanelBinding, LinePlotPanelBinding};
+                use fret_core::Axis;
+                use fret_ui::element::{FlexProps, LayoutStyle, Length};
                 use fret_ui::{UiTree, declarative};
 
                 struct LinkedCursorDemoWindowState {
@@ -4311,26 +4315,40 @@ class SurfacePolicyTests(unittest.TestCase):
                     bounds: Rect,
                     state: &mut LinkedCursorDemoWindowState,
                 ) {
-                    let top_node = declarative::RenderRootContext::new(&mut state.ui, app, services, window, bounds)
-                        .render_root("linked-cursor-demo-top", {
+                    let root = declarative::RenderRootContext::new(&mut state.ui, app, services, window, bounds)
+                        .render_root("linked-cursor-demo", {
                             let top_plot = state.top_plot.clone();
-                            move |cx| {
-                                let top_style = LinePlotStyle::default();
-                                let props = top_plot.panel_props().style(top_style);
-                                vec![line_plot_panel_in(cx, props)]
-                            }
-                        });
-                    let bottom_node = declarative::RenderRootContext::new(&mut state.ui, app, services, window, bounds)
-                        .render_root("linked-cursor-demo-bottom", {
                             let bottom_plot = state.bottom_plot.clone();
                             move |cx| {
-                                let bottom_style = LinePlotStyle::default();
-                                let props = bottom_plot.panel_props().style(bottom_style);
-                                vec![area_plot_panel_in(cx, props)]
+                                let mut split = FlexProps::default();
+                                split.direction = Axis::Vertical;
+                                split.layout.size.width = Length::Fill;
+                                split.layout.size.height = Length::Fill;
+
+                                let mut panel_layout = LayoutStyle::default();
+                                panel_layout.size.width = Length::Fill;
+                                panel_layout.size.height = Length::Fill;
+                                panel_layout.flex.grow = 1.0;
+                                panel_layout.flex.basis = Length::Fraction(0.5);
+
+                                vec![cx.flex(split, |cx| {
+                                    let top_style = LinePlotStyle::default();
+                                    let top_props = top_plot
+                                        .panel_props()
+                                        .style(top_style)
+                                        .layout(panel_layout);
+                                    let top_panel = line_plot_panel_in(cx, top_props);
+                                    let bottom_style = LinePlotStyle::default();
+                                    let bottom_props = bottom_plot
+                                        .panel_props()
+                                        .style(bottom_style)
+                                        .layout(panel_layout);
+                                    let bottom_panel = area_plot_panel_in(cx, bottom_props);
+                                    vec![top_panel, bottom_panel]
+                                })]
                             }
                         });
-                    state.ui.set_focus(Some(top_node));
-                    let _ = bottom_node;
+                    state.ui.set_focus(Some(root));
                 }
                 """,
             )

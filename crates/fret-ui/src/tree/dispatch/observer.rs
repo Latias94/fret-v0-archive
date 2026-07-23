@@ -31,7 +31,7 @@ impl UiTree {
             let chain = self.build_mapped_event_chain(start, event, snapshot);
             for (node_id, event_for_node) in chain {
                 let (invalidations, notify_requested, notify_requested_location) = self
-                    .with_widget_mut(node_id, |widget, tree| {
+                    .with_node_kernel_mut(node_id, |widget, tree| {
                         let (children, bounds) = tree
                             .nodes
                             .get(node_id)
@@ -102,7 +102,7 @@ impl UiTree {
         let mut node_id = start;
         loop {
             let (invalidations, notify_requested, notify_requested_location) = self
-                .with_widget_mut(node_id, |widget, tree| {
+                .with_node_kernel_mut(node_id, |widget, tree| {
                     let (children, bounds) = tree
                         .nodes
                         .get(node_id)

@@ -1,9 +1,39 @@
 # Retained Public Surface Exit v1 - Evidence and Gates
 
-Status: Active
-Last updated: 2026-05-25
+Status: Closed (historical)
+Last updated: 2026-07-23
 
-## Canonical Gates
+## Closeout Gates (2026-07-23)
+
+- `cargo nextest run -p fret-ui retained_widget_authoring_exports_are_not_root_exported --no-fail-fast`
+  - Proves the root public surface does not recreate retained authoring exports, the compatibility
+    feature, or `FixedSplit`.
+- `cargo check -p fret-ui --no-default-features`
+  - Proves the minimal current `fret-ui` surface compiles without a compatibility feature.
+- `python3 tools/test_check_surface_policy.py`
+  - Proves the linked-cursor policy fixture accepts one declarative `Flex` root and rejects
+    `FixedSplit`.
+- `python3 tools/check_workstream_catalog.py`
+  - Proves the historical closeout and catalog status agree.
+- `git diff --check`
+  - Proves no whitespace errors in touched files.
+
+## 2026-07-23 Closeout Validation
+
+- Passed: `cargo nextest run -p fret-ui retained_widget_authoring_exports_are_not_root_exported --no-fail-fast`.
+- Passed: `cargo check -p fret-ui --no-default-features`.
+- Passed: `python3 tools/test_check_surface_policy.py`.
+- Passed: `python3 tools/check_workstream_catalog.py` and `git diff --check`.
+
+The wider surface-policy comparison reports three pre-existing ContextMenu ledger drifts outside
+this lane's diff. The comparison is recorded in the active vNext evidence ledger; this closeout
+does not widen that allowance.
+
+## Historical Gates (2026-05-25)
+
+The following commands describe the original compatibility-gating milestone. They are not current
+gates: U9 intentionally removes the named feature, the node compatibility island, and the test
+whose assertion was feature presence.
 
 - `cargo test -p fret-ui retained_widget_authoring_exports_are_compat_feature_gated`
   - Proves retained authoring root exports are compatibility-gated while shared mechanism data
@@ -27,8 +57,10 @@ Last updated: 2026-05-25
 - `ecosystem/fret-node/Cargo.toml`
 - `ecosystem/fret-node/src/lib.rs`
 - `docs/workstreams/retained-public-surface-exit-v1/DESIGN.md`
+- `docs/workstreams/retained-public-surface-exit-v1/CLOSEOUT_AUDIT_2026-07-23.md`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md`
 
-## 2026-05-25 - Root export compatibility gate
+## 2026-05-25 - Historical Root Export Compatibility Gate
 
 Claim to verify:
 

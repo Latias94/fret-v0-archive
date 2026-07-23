@@ -144,7 +144,7 @@ enum SvgCacheKey {
     Bytes { ptr: usize, len: usize },
 }
 
-pub(super) struct ElementHostWidget {
+pub(crate) struct ElementHostWidget {
     element: GlobalElementId,
     text_cache: TextCache,
     deferred_paint_text_blobs: Vec<fret_core::TextBlobId>,
@@ -183,7 +183,7 @@ struct ScrollChildTransform {
 }
 
 impl ElementHostWidget {
-    pub(super) fn new(element: GlobalElementId) -> Self {
+    pub(crate) fn new(element: GlobalElementId) -> Self {
         Self {
             element,
             text_cache: TextCache::default(),

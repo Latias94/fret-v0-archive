@@ -101,7 +101,7 @@ impl AccessibilityActionOperation {
 }
 
 /// Pure capability-query context used while publishing a semantics snapshot.
-#[allow(dead_code)] // Read-only getters are consumed by compat retained widgets.
+#[allow(dead_code)] // Read-only getters support internal semantics integrations.
 pub struct AccessibilityActionQueryCx<'a> {
     pub(crate) app: &'a mut Application,
     pub(crate) node: NodeId,
@@ -139,7 +139,7 @@ pub struct AccessibilityActionCx<'a> {
     effects: AccessibilityActionEffects,
 }
 
-#[allow(dead_code)] // Read-only getters are consumed by compat retained widgets.
+#[allow(dead_code)] // Read-only getters support internal semantics integrations.
 impl<'a> AccessibilityActionCx<'a> {
     pub(crate) fn new(
         app: &'a mut Application,

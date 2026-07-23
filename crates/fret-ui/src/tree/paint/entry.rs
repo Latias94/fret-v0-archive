@@ -284,7 +284,7 @@ impl UiTree {
                                 } else {
                                     self.focus
                                         .and_then(|focus| self.nodes.get(focus))
-                                        .and_then(|n| n.widget.as_ref())
+                                        .and_then(|n| n.kernel.as_ref())
                                         .and_then(|w| w.platform_text_input_snapshot())
                                         .unwrap_or_else(|| fret_runtime::WindowTextInputSnapshot {
                                             focus_is_text_input: true,

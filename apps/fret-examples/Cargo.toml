@@ -44,7 +44,7 @@ fret-fonts = { path = "../../crates/fret-fonts" }
 fret-runtime = { path = "../../crates/fret-runtime" }
 fret-render = { path = "../../crates/fret-render" }
 fret-app = { path = "../../crates/fret-app" }
-fret-ui = { path = "../../crates/fret-ui", features = ["compat-retained-widgets"] }
+fret-ui = { path = "../../crates/fret-ui" }
 fret-markdown = { path = "../../ecosystem/fret-markdown" }
 fret-node = { path = "../../ecosystem/fret-node" }
 fret-editor = { path = "../fret-editor" }

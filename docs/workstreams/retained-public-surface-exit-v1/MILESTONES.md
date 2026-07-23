@@ -1,7 +1,10 @@
 # Retained Public Surface Exit v1 - Milestones
 
-Status: Active
-Last updated: 2026-05-25
+Status: Closed (historical)
+Last updated: 2026-07-23
+
+M0 through M3 describe the state accepted on 2026-05-25. They are retained as evidence only; the
+compatibility features they mention are intentionally absent from current code.
 
 ## M0 - ADR Accepted
 
@@ -45,3 +48,16 @@ Status: Complete.
 Evidence:
 
 - `docs/workstreams/fret-node-low-level-adapter-v1/WORKSTREAM.json`
+
+## M4 - Historical Closeout
+
+Exit criteria:
+
+- The old feature-gated compatibility target is explicitly marked superseded by the vNext
+  deletion-first direction.
+- Current gates prove retained authoring is not a root export and the workstream catalog reflects
+  a closed lane.
+- A dated closeout audit names the current owner and forbids reopening this lane as a
+  compatibility product.
+
+Status: Complete (2026-07-23).

@@ -41,7 +41,7 @@ impl UiTree {
             let owner = StableNodeHandle::new(target, node.element_binding_generation);
             let element = node.element;
             let bounds = node.bounds;
-            let Some(widget) = node.widget.as_ref() else {
+            let Some(widget) = node.kernel.as_ref() else {
                 semantics_node.actions = Default::default();
                 continue;
             };
@@ -169,7 +169,7 @@ impl UiTree {
         let Some(widget) = self
             .nodes
             .get(request.target)
-            .and_then(|node| node.widget.as_ref())
+            .and_then(|node| node.kernel.as_ref())
         else {
             return reject(SemanticsActionRejectReason::StaleHandler);
         };
@@ -195,7 +195,7 @@ impl UiTree {
                 else {
                     return reject(SemanticsActionRejectReason::StaleHandler);
                 };
-                let effects = self.with_widget_mut(request.target, |widget, _tree| {
+                let effects = self.with_node_kernel_mut(request.target, |widget, _tree| {
                     let mut cx =
                         AccessibilityActionCx::new(app, request.target, window, element, bounds);
                     widget.accessibility_action(&mut cx, &request.action);

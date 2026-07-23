@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-19
+Last amended: 2026-07-23
 
 Decision owner: advanced Element lifetime, layout/prepaint carrier state, Canvas execution,
 retained node representation, static kernel dispatch, code-free resource release, and frame-carrier
@@ -505,11 +505,12 @@ capture-switch Cancel does not end the physical gesture. Rebinding to a differen
 ledger. Owners remain valid only while continuously reachable from the active input forest, so child
 detachment, base-root replacement, visible or hit-testable layer deactivation, and a newly active
 blocking overlay prune invalid owners. Compatible PointerRegion cache hits preserve entries. The
-widget extraction guard restores the widget before a panic resumes. The public `PointerRegionState`
-carrier is deleted. Material indication keeps visual pointer origin in recipe-owned
-`IndicationRuntime` and installs explicit PointerRegion observers instead of reading kernel state.
-This is a tracer, not static dispatch: `Node::widget` remains an explicit retained behavior-object
-debt.
+node-kernel extraction guard restores the kernel before a panic resumes. The public
+`PointerRegionState` carrier is deleted. Material indication keeps visual pointer origin in
+recipe-owned `IndicationRuntime` and installs explicit PointerRegion observers instead of reading
+kernel state. This is a tracer, not final static dispatch: production `Node::widget` is replaced by
+the sealed `NodeKernel::Element` carrier, while `Widget`/`ElementHostWidget` and final
+`ElementRecord` matches remain migration debt.
 
 Layout-query regions are the first former element-state family moved completely out of the generic
 `(GlobalElementId, TypeId) -> Any` carrier. A private `LayoutQueryRegionStore` owns only a sealed
@@ -557,14 +558,16 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates twenty-eight exact retained fields, fourteen
-retained owners, seven exact temporary debts, five incomplete-owner coverage debts, and twenty-six
-removed production identifiers across 6,865 Rust files. Zero-debt mode correctly rejects the twelve
-remaining debts. The `SceneChunk` graph is fully recursively classified; the additional `Node::widget`
-field and `Node` coverage findings expose
-pre-existing retained behavior debt that the Window gesture ledger made auditable; they do not
-represent newly retained code.
-This justifies partial alignment only: retained `Widget`, `ElementHostWidget`, `CanvasPaintHooks`,
+`tools/check_code_retention_zones.py` now validates twenty-seven exact retained fields, fourteen
+retained owners, six exact temporary debts, five incomplete-owner coverage debts, and twenty-six
+removed production identifiers across 6,864 Rust files. Zero-debt mode correctly rejects the eleven
+remaining debts. The `SceneChunk` graph is fully recursively classified. Production `Node` now
+retains a sealed `NodeKernel::Element` containing the concrete `ElementHostWidget` rather than a
+`Box<dyn Widget>` field; the only trait-object branch is `#[cfg(test)]` support for focused mechanism
+probes. `Node` coverage remains an explicit debt because its field graph, the retained `Widget`
+lifecycle, and the `ElementHostWidget` state have not yet been decomposed into final sealed kernel
+products.
+This justifies partial alignment only: retained `Widget` and `ElementHostWidget`, `CanvasPaintHooks`,
 the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
 and a complete Window-level render product remain open.
 
@@ -635,6 +638,20 @@ pointer capture after a real handler panic, and
 multiple pointer/button streams remain exact. The capture-stop oracle now also proves the skipped
 inner hooks never run. No prior test name or assertion fingerprint is removed.
 
+The sealed `NodeKernel` carrier and retained-compatibility exit keep the protected inventory at
+1,012 tests and move the mechanism baseline contract digest from
+`c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c` to
+`41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0`. The transition refreshes
+the `widget_restores_before_panic_resumes` oracle that names the internal access API: the test now
+calls `with_node_kernel_mut`, while its panic-resumption and restored-access assertions are
+unchanged. It also replaces the compatibility-only `FixedSplit` layout probe with
+`declarative_flex_registers_viewport_roots_without_widget_fallback_solves`, preserving the
+no-widget-fallback assertion on the shipping declarative path. The former
+`compat-retained-widgets` feature and `FixedSplit` surface are deleted; the one in-tree example now
+uses a vertical declarative `Flex`. The manifest binds this reviewed surface reduction to this
+Accepted ADR rather than treating a renamed test or deleted compatibility island as an unreviewed
+baseline relaxation.
+
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
 1. Source-policy checks report zero definitions or uses of `trait Widget`, `impl Widget`,
@@ -670,9 +687,11 @@ full alignment:
 
 - `crates/fret-ui/src/widget.rs` defines the retained `Widget` lifecycle surface.
 - `crates/fret-ui/src/tree/pointer_gesture.rs` owns the Window-scoped sealed gesture ledger, while
-  `crates/fret-ui/src/tree/node_storage.rs` records `Node::widget` as an exact retained
-  behavior-object debt. PointerRegion dispatch accesses the ledger through a crate-private `EventCx`
-  capability; the generic public `PointerRegionState` no longer exists.
+  `crates/fret-ui/src/tree/node_storage.rs` retains production nodes through the sealed
+  `NodeKernel::Element` carrier. `Node::widget` and its production `Box<dyn Widget>` no longer
+  exist; a `#[cfg(test)]` `TestWidget` branch preserves narrow mechanism probes. PointerRegion
+  dispatch accesses the ledger through a crate-private `EventCx` capability; the generic public
+  `PointerRegionState` no longer exists.
 - `crates/fret-ui/src/declarative/host_widget.rs` implements the universal dispatcher and
   `Widget::cleanup_resources`.
 - `crates/fret-ui/src/declarative/frame.rs` stores the current `ElementRecord`/`ElementInstance`

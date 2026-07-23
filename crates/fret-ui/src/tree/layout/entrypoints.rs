@@ -2146,7 +2146,7 @@ impl UiTree {
             if self
                 .nodes
                 .get(id)
-                .and_then(|n| n.widget.as_ref())
+                .and_then(|n| n.kernel.as_ref())
                 .is_some_and(|w| w.can_scroll_descendant_into_view())
             {
                 return Some(id);

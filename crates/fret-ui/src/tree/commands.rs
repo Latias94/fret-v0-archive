@@ -1164,12 +1164,12 @@ impl UiTree {
             prepaint
                 .as_ref()
                 .map(|p| p.is_focusable)
-                .unwrap_or_else(|| n.widget.as_ref().is_some_and(|w| w.is_focusable())),
+                .unwrap_or_else(|| n.kernel.as_ref().is_some_and(|w| w.is_focusable())),
             prepaint
                 .as_ref()
                 .map(|p| p.focus_traversal_children)
                 .unwrap_or_else(|| {
-                    n.widget
+                    n.kernel
                         .as_ref()
                         .map(|w| w.focus_traversal_children())
                         .unwrap_or(true)
@@ -1289,7 +1289,7 @@ impl UiTree {
         #[cfg(test)]
         super::record_command_availability_widget_probe();
 
-        self.with_widget_mut(node_id, |widget, tree| {
+        self.with_node_kernel_mut(node_id, |widget, tree| {
             let window = tree.window;
             let focus = tree.focus;
             let mut cx = CommandAvailabilityCx {
@@ -2228,7 +2228,7 @@ impl UiTree {
                     notify_requested,
                     notify_requested_location,
                     stop_bubbling,
-                ) = self.with_widget_mut(node_id, |widget, tree| {
+                ) = self.with_node_kernel_mut(node_id, |widget, tree| {
                     let window = tree.window;
                     let focus = tree.focus;
                     let mut cx = CommandCx {
@@ -2581,14 +2581,14 @@ impl UiTree {
                 continue;
             };
 
-            let Some(widget) = self.nodes.get(id).and_then(|n| n.widget.as_ref()) else {
+            let Some(widget) = self.nodes.get(id).and_then(|n| n.kernel.as_ref()) else {
                 continue;
             };
             if !widget.can_scroll_descendant_into_view() {
                 continue;
             }
 
-            let result = self.with_widget_mut(id, |widget, tree| {
+            let result = self.with_node_kernel_mut(id, |widget, tree| {
                 let mut cx = crate::widget::ScrollIntoViewCx {
                     app,
                     node: id,
@@ -2610,7 +2610,7 @@ impl UiTree {
                         && self
                             .nodes
                             .get(target)
-                            .and_then(|n| n.widget.as_ref())
+                            .and_then(|n| n.kernel.as_ref())
                             .is_some_and(|w| w.is_text_input())
                     {
                         self.mark_invalidation(target, Invalidation::Paint);
@@ -2637,7 +2637,7 @@ impl UiTree {
             return false;
         };
 
-        let result = self.with_widget_mut(target, |widget, tree| {
+        let result = self.with_node_kernel_mut(target, |widget, tree| {
             let mut cx = crate::widget::ScrollByCx {
                 app,
                 node: target,

@@ -71,7 +71,7 @@ impl UiTree {
         let widget_kind = self
             .nodes
             .get(solve_root)
-            .and_then(|n| n.widget.as_ref())
+            .and_then(|n| n.kernel.as_ref())
             .map(|w| w.debug_type_name());
         let widget_path = widget_kind.map(|k| format!("widget:{k}"));
 

@@ -9,9 +9,10 @@
 }
 -->
 
-vNext amendment note (2026-07-12): ADR 0338 preserves the retained engine as an internal mechanism
-while relocating package ownership; ADRs 0334 and 0336 govern its public escape hatches and
-code-free products. This vNext amendment is not implemented yet.
+vNext amendment note (2026-07-23): ADR 0338 preserves the retained engine as an internal mechanism
+while relocating package ownership; ADRs 0334, 0336, and 0342 govern its public escape hatches and
+code-free products. The final in-tree retained widget compatibility feature and `FixedSplit` helper
+are deleted; declarative composition is now the only supported authoring route.
 
 Status: Accepted
 
@@ -53,8 +54,7 @@ trait as the default component API.
 2. Retained widget authoring is not the default public authoring surface.
    - `Widget`, `EventCx`, `CommandCx`, `CommandAvailabilityCx`, `LayoutCx`, `PrepaintCx`,
      `PaintCx`, and `SemanticsCx` must not be exported from the default `fret-ui` root surface.
-   - Those names may be exported only behind an explicit compatibility feature or another
-     intentionally named low-level adapter surface.
+   - No compatibility feature or low-level root adapter may re-export those authoring names.
 
 3. Declarative authoring is the ecosystem contract.
    - Component and recipe crates author through `Render` / `RenderOnce` / `IntoElement`,
@@ -62,13 +62,12 @@ trait as the default component API.
    - New reusable UI primitives must not require downstream crates to implement retained
      `Widget`.
 
-4. Compatibility islands are explicit and delete-planned.
-   - Existing low-level legacy surfaces may keep using retained contexts only when a workstream
-     records why a declarative/binding-first adapter is not yet sufficient.
-   - Such crates must opt into `fret-ui/compat-retained-widgets` explicitly.
-   - Compatibility islands must be source-policy gated and tracked by workstreams, not normalized
-     as the public ecosystem API.
-   - `fret-node` no longer has a retained canvas compatibility island or a
+4. Compatibility islands are deleted rather than supported.
+   - `fret-ui` defines no `compat-retained-widgets` feature and exports no retained widget authoring
+     adapter.
+   - The last in-tree retained split helper is replaced by declarative `Flex` composition; no
+     first-party example teaches direct retained node construction.
+   - `fret-node` likewise has no retained canvas compatibility island or
      `compat-retained-canvas` feature.
 
 5. Shared mechanism contract types can remain public.
@@ -85,20 +84,22 @@ trait as the default component API.
   stable authoring contract.
 - `fret-node` now uses binding/controller/declarative composition for supported UI authoring; the
   legacy retained canvas feature and node-local retained widget island were deleted.
-- Any new component crate or first-party example that needs retained widget contexts must justify
-  that as a low-level adapter, not as ordinary component authoring.
+- New component crates and first-party examples must compose declarative elements rather than
+  introduce a retained widget adapter.
 
 ## Implementation Notes
 
 - `crates/fret-ui/src/lib.rs` keeps `CommandAvailability` and `Invalidation` on the default root
-  surface and gates `Widget` plus retained contexts behind `compat-retained-widgets`.
+  surface while leaving `Widget` and retained contexts crate-private.
+- `crates/fret-ui/src/fixed_split.rs` and `fret-ui/compat-retained-widgets` are deleted; the
+  linked-cursor example uses declarative `Flex` composition instead.
 - `ecosystem/fret-node/Cargo.toml` no longer defines `compat-retained-canvas`, and
   `ecosystem/fret-node/src/ui/canvas` now contains only supported declarative-surface support
   modules such as geometry, route math, spatial lookup, and resize handle types.
 - `ecosystem/fret-node/src/surface_policy_tests.rs` locks the retained exit by checking that the
   feature, raw retained transport queue, and retained widget source island stay removed.
-- `docs/workstreams/retained-public-surface-exit-v1/` tracks the public-surface exit and the next
-  adapter migration slices.
+- `docs/workstreams/retained-public-surface-exit-v1/` is the historical record of the
+  feature-gated transition; the vNext amendment and U9 own the current deletion-first exit.
 - The broader six-cut convergence plan is tracked by
   `docs/workstreams/fearless-architecture-convergence-v1/`.
 

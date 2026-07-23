@@ -715,13 +715,15 @@ constructed rows to the mounted list host. This avoids mutating a cache fingerpr
 cache has already finalized for the frame. Detached-period dependency freshness remains open under
 ADR 0343.
 
-At this checkpoint the checker validates twenty-eight exact retained fields, binds fourteen retained
-owners to field-inventory digests, records seven exact temporary field debts plus five
+At this checkpoint the checker validates twenty-seven exact retained fields, binds fourteen retained
+owners to field-inventory digests, records six exact temporary field debts plus five
 incomplete-owner coverage debts, and rejects drift across twenty-six removed production identifiers
-while scanning 6,865 Rust files. Normal mode accepts those twelve explicitly named migration
-debts; `--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk`
-graph are fully recursively classified. This is stronger migration evidence, not a complete
-retained-product, safe-point, or old-epoch-zero proof.
+while scanning 6,864 Rust files. Normal mode accepts those eleven explicitly named migration debts;
+`--require-zero-debt` rejects all eleven. The sealed scene product and its nested `SceneChunk` graph
+are fully recursively classified. Production `Node` no longer owns a `Box<dyn Widget>`: it carries
+the sealed `NodeKernel::Element` variant, while the trait-object probe branch is compiled only for
+tests. Full Node coverage and decomposition of the retained `Widget` lifecycle remain open. This is
+stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
 
 The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
 Element child vectors now die with the active frame path instead of crossing frames solely to reuse
@@ -745,12 +747,15 @@ Rebinding a tree to a different Window clears the ledger. An entry remains valid
 owner is continuously reachable from the active input forest: child detachment, base-root
 replacement, visible or hit-testable layer deactivation, and activation of a blocking overlay prune
 invalid owners. Compatible PointerRegion cache hits preserve entries. Synthetic capture-switch
-Cancel does not end the physical gesture. The widget extraction guard restores the extracted widget
+Cancel does not end the physical gesture. The widget extraction guard restores the extracted kernel
 before a hook panic resumes. The generic public `PointerRegionState` carrier is deleted, and
 Material indication owns visual pointer-origin history in recipe-local `IndicationRuntime` through
-an explicit observer. The ledger deliberately exposes `Node::widget` plus incomplete `Node` field
-coverage as pre-existing retained-code debt made measurable by registering the real owner, not newly
-introduced carriers.
+an explicit observer. The later sealed `NodeKernel::Element` carrier removes the production
+`Node::widget` trait object; its test-only probe branch does not enter the shipping graph.
+The compatibility-only `FixedSplit` surface and `compat-retained-widgets` feature are deleted, and
+the remaining in-tree example now lowers the same split through declarative `Flex` elements.
+Incomplete `Node` field coverage and the retained `Widget` lifecycle remain explicit migration debt
+rather than newly introduced carriers.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime

@@ -1011,11 +1011,9 @@ fn hit_test_layers_cached_checks_transformed_higher_z_siblings_before_reuse() {
         "prime a cached path to the lower-z target"
     );
 
-    if let Some(widget) = ui.nodes[sibling].widget.as_mut() {
-        *widget = Box::new(TranslatedSibling {
-            delta: Point::new(Px(-60.0), Px(0.0)),
-        });
-    }
+    ui.nodes[sibling].replace_test_widget(TranslatedSibling {
+        delta: Point::new(Px(-60.0), Px(0.0)),
+    });
     let stats_before_rehit = ui.debug_stats();
     assert_eq!(
         ui.hit_test_layers_cached(&[root], pointer),

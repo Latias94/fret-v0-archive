@@ -317,7 +317,7 @@ impl UiTree {
                         }
                         continue;
                     }
-                            let widget = node.widget.as_ref();
+                            let widget = node.kernel.as_ref();
                             if widget.is_some_and(|w| !w.semantics_present()) {
                                 if node.subtree_semantics_dirty_count > 0 {
                                     cleared_semantics_dirty_nodes.push(id);
@@ -488,7 +488,7 @@ impl UiTree {
 
                         // Allow widgets to override semantics metadata.
                         if let Some(widget) =
-                            self.nodes.get_mut(id).and_then(|node| node.widget.as_mut())
+                            self.nodes.get_mut(id).and_then(|node| node.kernel.as_mut())
                         {
                             let mut cx = SemanticsCx {
                                 app,

@@ -1,30 +1,36 @@
 # Retained Public Surface Exit v1 - Handoff
 
-Updated: 2026-05-25
+Status: Closed (historical)
+Updated: 2026-07-23
 
-## Current State
+## Closeout State
 
-The first implementation slice has landed and has a named follow-on owner:
+The feature-gated compatibility transition documented here is complete historical evidence, not an
+active implementation target. U9 of the vNext architecture work deletes its temporary product:
 
-- ADR 0330 defines retained runtime as internal/compat-only authoring surface.
-- `crates/fret-ui/src/lib.rs` gates retained widget authoring exports behind
-  `compat-retained-widgets`.
-- `ecosystem/fret-node/compat-retained-canvas` explicitly enables that feature.
-- Node adapter migration continues in `docs/workstreams/fret-node-low-level-adapter-v1/`.
+- `compat-retained-widgets` and `compat-retained-canvas` no longer exist.
+- `FixedSplit` no longer exists; first-party composition uses declarative `Flex`.
+- `crates/fret-ui/src/lib.rs` locks the absence of retained authoring root exports.
+- Production `Node` uses a sealed `NodeKernel::Element` carrier; the remaining retained-runtime
+  removal is owned by U9, not this historical lane.
 
-## Recorded Gates
+## Current Closeout Gates
 
-Recorded in `EVIDENCE_AND_GATES.md`:
+Recorded in `EVIDENCE_AND_GATES.md` and the closeout audit:
 
-- `cargo test -p fret-ui retained_widget_authoring_exports_are_compat_feature_gated`
-- `cargo check -p fret-ui`
-- `cargo check -p fret-node --features compat-retained-canvas`
-- `python3 tools/check_layering.py`
+- `cargo nextest run -p fret-ui retained_widget_authoring_exports_are_not_root_exported --no-fail-fast`
+- `cargo check -p fret-ui --no-default-features`
+- `python3 tools/test_check_surface_policy.py`
 - `python3 tools/check_workstream_catalog.py`
 - `git diff --check`
 
-## Follow-On
+## Historical Gates
 
-The next code move belongs in `docs/workstreams/fret-node-low-level-adapter-v1/`, likely `NLA-010`.
-It should introduce a clearer low-level adapter or delete another retained canvas edge; it should
-not reopen this public-surface lane as a broad node graph rewrite.
+The 2026-05 feature-gate commands remain in `EVIDENCE_AND_GATES.md` as historical proof only.
+They intentionally do not describe current code and must not be restored as a future gate set.
+
+## Future Ownership
+
+The active owner is `docs/workstreams/fret-vnext-architecture-refactor-v1/`, U9. Start a narrower
+follow-on only if fresh evidence identifies a distinct retained-runtime concern. Do not reopen this
+lane to reintroduce a feature-gated retained widget API.

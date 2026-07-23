@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-22
+Last updated: 2026-07-23
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -168,13 +168,18 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   entries, but an owner must remain continuously reachable from the active input forest: node-kind
   change, actual element rebind, node removal, child detachment, root replacement, visible or
   hit-testable layer deactivation, and activation of a blocking overlay prune invalid ownership. The
-  widget extraction guard restores the widget before unwind resumes. The generic public
+  node-kernel extraction guard restores the kernel before unwind resumes. The generic public
   `PointerRegionState` is deleted. Material indication owns visual pointer-origin history in its
   recipe-local runtime through explicit observers. Shadcn ContextMenu evaluates immediate opening
   before it writes an anchor or arms touch long press; an accepted immediate open publishes its
   exact Window anchor before the shared open policy, while rejection rolls the anchor back and arms
-  neither timer nor capture. `Node::widget` remains an exact retained behavior-object debt until
-  static kernel dispatch lands.
+  neither timer nor capture. Production `Node` now uses the sealed `NodeKernel::Element` carrier
+  with a concrete boxed `ElementHostWidget`, rather than retaining `Node::widget: Box<dyn Widget>`;
+  the trait-object test probe is
+  `#[cfg(test)]`. The last first-party `compat-retained-widgets` feature and `FixedSplit` helper
+  are deleted; its example now composes the split through declarative `Flex`. This is not final
+  `ElementRecord` dispatch: the retained `Widget` lifecycle and complete Node field
+  classification remain U9 debt.
 - Layout-query region metadata and revisions no longer use a generic element-state marker. A
   private sealed typed store owns the records, while each view-cache build boundary records exact
   code-free region IDs derived from accepted elements or the authoritative mounted frame. A
@@ -205,16 +210,17 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds fourteen retained owners, analyzes twenty-eight exact retained
-  fields, reports seven exact field debts plus five owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,865 Rust files. Its zero-debt mode
-  rejects all twelve remaining debts. Registering the real Node owner exposes the pre-existing
-  `Node::widget` and incomplete-owner debt rather than creating new retained code. The mechanism
-  baseline now protects 1,012 tests above its unchanged 995-test minimum and has contract digest
-  `c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c`; the added layout-query,
-  action-route, cache-hit, terminal-cleanup, panic-restoration, Window-rebind, active-topology, and
-  node lifecycle regressions plus strengthened retained virtual-list and rebind oracles remove no
-  prior name or assertion fingerprint, so they need no behavior-relaxation control.
+- The exact retention gate now binds fourteen retained owners, analyzes twenty-seven exact retained
+  fields, reports six exact field debts plus five owner-coverage debts, and prevents resurrection
+  of twenty-six removed production identifiers while scanning 6,864 Rust files. Its zero-debt mode
+  rejects all eleven remaining debts. The production `Node::widget` trait object is gone; incomplete
+  Node-owner coverage and the retained `Widget` lifecycle remain visible debt. The mechanism
+  baseline protects 1,012 tests above its unchanged 995-test minimum and has contract digest
+  `41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0`. ADR 0342 binds the
+  panic-restoration access rename and the replacement of the retained split probe with the same
+  no-widget-fallback assertion on declarative `Flex`; the layout-query, action-route, cache-hit,
+  terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain
+  protected.
 - U9 remains open. `VirtualListPrepaintWindowOutput` and `SceneChunk` are now fully classified
   code-free retained products; five explicitly partial owner graphs remain.
   The boundary-local scene product is not a complete Window frame manifest, so ordinary UI

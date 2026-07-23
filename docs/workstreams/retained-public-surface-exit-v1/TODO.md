@@ -1,7 +1,14 @@
 # Retained Public Surface Exit v1 - TODO
 
-Status: Active
-Last updated: 2026-05-25
+Status: Closed (historical)
+Last updated: 2026-07-23
+
+## Closeout Decision (2026-07-23)
+
+RPS-M0 through RPS-M3 record the completed compatibility-gating transition as historical
+evidence. U9 supersedes its feature-preserving target by deleting the compatibility features and
+the first-party retained helper. This lane must stay closed; future retained-runtime work belongs
+to the vNext workstream, not to a renewed compatibility island.
 
 ## RPS-M0 - Contract Freeze
 
@@ -35,10 +42,12 @@ Last updated: 2026-05-25
   Evidence: `docs/workstreams/fret-node-low-level-adapter-v1/WORKSTREAM.json`
   Handoff: Do not expand this retained public-surface lane into the full node canvas rewrite.
 
-## RPS-M4 - Closeout
+## RPS-M4 - Historical Closeout
 
-- [ ] RPS-050 [owner=planner] [deps=RPS-040] [scope=docs/workstreams/retained-public-surface-exit-v1]
-  Goal: Close or mark maintenance after gates are recorded and adapter follow-on is assigned.
-  Validation: `python3 tools/check_workstream_catalog.py`; `git diff --check`
-  Evidence: `EVIDENCE_AND_GATES.md`, `HANDOFF.md`, `WORKSTREAM.json`
-  Handoff: Remaining work belongs in the node adapter lane.
+- [x] RPS-050 [owner=planner] [deps=RPS-040] [scope=docs/workstreams/retained-public-surface-exit-v1]
+  Goal: Close the compatibility-gating lane as historical after U9 removes its feature-preserving
+  target.
+  Validation: `cargo nextest run -p fret-ui retained_widget_authoring_exports_are_not_root_exported --no-fail-fast`; `python3 tools/check_workstream_catalog.py`; `git diff --check`
+  Evidence: `CLOSEOUT_AUDIT_2026-07-23.md`, `EVIDENCE_AND_GATES.md`, `HANDOFF.md`, `WORKSTREAM.json`
+  Handoff: Remaining retained-runtime removal belongs in vNext U9 or a newly scoped follow-on;
+  do not recreate the compatibility features.

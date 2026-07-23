@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-22
+Last updated: 2026-07-23
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -234,12 +234,15 @@ records without a down hook; matching Up takes one owner, real Up clears the exa
 Cancel clears only the matching pointer. Top-level cleanup also runs after capture-stop and before a
 hook panic resumes, clearing stale capture only for the panicking terminal pointer. Compatible cache
 hits preserve outstanding entries; retained kind transition,
-actual element rebind, and node removal prune only the affected owner. The widget extraction guard
-restores the widget before unwind resumes. The generic public `PointerRegionState` is deleted.
+actual element rebind, and node removal prune only the affected owner. The node-kernel extraction
+guard restores the kernel before unwind resumes. The generic public `PointerRegionState` is deleted.
 Material indication captures pointer origin in its recipe-local runtime with explicit PointerRegion
 observers. Shadcn ContextMenu composition commits its exact Window anchor before invoking the
-shared open policy. This is deliberately partial: retained `Node::widget` and legacy closure hooks
-remain measured migration debts, not a static-dispatch claim.
+shared open policy. Production `Node` now retains the sealed `NodeKernel::Element` carrier with a
+concrete boxed `ElementHostWidget`, rather than `Node::widget`; the trait-object test probe is
+`#[cfg(test)]`. This is deliberately partial:
+the retained `Widget` lifecycle, `ElementHostWidget` state, and legacy closure hooks remain measured
+migration debts, not a final `ElementRecord` static-dispatch claim.
 
 Layout-query region metadata and revisions now use a private sealed typed store instead of generic
 element state. View-cache products record exact code-free region IDs, including nested cache
@@ -273,14 +276,16 @@ architecture even though ADRs 0338 and 0342 assign different final owners. Norma
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds fourteen retained owners, analyzes twenty-eight exact retained fields,
-scans 6,865 Rust files, and rejects resurrection of twenty-six removed identifiers. Seven exact
-field debts plus five owner-coverage debts remain, so zero-debt mode intentionally rejects twelve
+The retention gate binds fourteen retained owners, analyzes twenty-seven exact retained fields,
+scans 6,864 Rust files, and rejects resurrection of twenty-six removed identifiers. Six exact
+field debts plus five owner-coverage debts remain, so zero-debt mode intentionally rejects eleven
 findings. `VirtualListPrepaintWindowOutput` and `SceneChunk` are fully classified as concrete
-code-free products; the newly visible `Node::widget` and Node-coverage findings are pre-existing
-debt exposed by registering the real owner. The mechanism baseline protects 1,012 tests above its unchanged
-995-test minimum and now has contract digest
-`c17766061165c00af60bdf6bef01100a8b7ac4f0cd27d0787c4bf78cb7cc214c`.
+code-free products. Production `Node::widget` is gone; incomplete Node coverage and the retained
+`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,012 tests above its
+unchanged 995-test minimum and now has contract digest
+`41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0`. The last
+`compat-retained-widgets` feature and `FixedSplit` helper are deleted; the retained split probe and
+example now use the declarative `Flex` path.
 A follow-up proves that a Window rebind, active-input topology transition, handler panic, and
 interleaved pointer/button terminals cannot retain or misroute a prior gesture snapshot; a handler
 panic also cannot leave capture behind for its terminal pointer.

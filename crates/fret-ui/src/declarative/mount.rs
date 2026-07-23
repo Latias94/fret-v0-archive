@@ -2,7 +2,6 @@ use super::frame::layout_style_for_instance;
 use super::frame::{
     ElementFrame, ElementInstance, ElementRecord, LayerInteractionRootProps, WindowFrame,
 };
-use super::host_widget::ElementHostWidget;
 use super::prelude::*;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -520,7 +519,7 @@ where
             let root_node = ui
                 .resolve_reusable_node_for_element_seeded(root_id, seeded_root)
                 .unwrap_or_else(|| {
-                    let node = ui.create_node(ElementHostWidget::new(root_id));
+                    let node = ui.create_element_node(root_id);
                     ui.set_node_element(node, Some(root_id));
                     window_state.set_node_entry(
                         root_id,
@@ -1070,7 +1069,7 @@ where
             let root_node = ui
                 .resolve_reusable_node_for_element_seeded(root_id, seeded_root)
                 .unwrap_or_else(|| {
-                    let node = ui.create_node(ElementHostWidget::new(root_id));
+                    let node = ui.create_element_node(root_id);
                     ui.set_node_element(node, Some(root_id));
                     window_state.set_node_entry(
                         root_id,
@@ -1487,7 +1486,7 @@ pub(crate) fn mount_detached_root(
     ui.begin_debug_frame_if_needed(frame_id);
     prepare_window_frame_for_frame(window_frame, frame_id);
 
-    let root_node = ui.create_node(ElementHostWidget::new(root_id));
+    let root_node = ui.create_element_node(root_id);
     ui.set_node_element(root_node, Some(root_id));
     window_state.set_node_entry(
         root_id,
@@ -1651,7 +1650,7 @@ fn mount_element(
     let node = ui
         .resolve_reusable_node_for_element_seeded(id, seeded)
         .unwrap_or_else(|| {
-            let node = ui.create_node(ElementHostWidget::new(id));
+            let node = ui.create_element_node(id);
             ui.set_node_element(node, Some(id));
             window_state.set_node_entry(
                 id,
@@ -1891,13 +1890,13 @@ fn mount_element(
     }
 
     if let Some((present, interactive)) = interactivity_gate_state {
-        ui.sync_interactivity_gate_widget(node, present, interactive);
+        ui.sync_interactivity_gate_kernel(node, present, interactive);
     }
     if let Some(hit_test) = hit_test_gate_state {
-        ui.sync_hit_test_gate_widget(node, hit_test);
+        ui.sync_hit_test_gate_kernel(node, hit_test);
     }
     if let Some(traverse) = focus_traversal_gate_state {
-        ui.sync_focus_traversal_gate_widget(node, traverse);
+        ui.sync_focus_traversal_gate_kernel(node, traverse);
     }
     ui.set_node_paint_passthrough(
         node,

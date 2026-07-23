@@ -613,7 +613,7 @@ impl UiTree {
                     }
                     let start = scene.ops_len();
                     let text_blob_start = scene.text_blob_ids().len();
-                    self.with_widget_mut(node, |widget, tree| {
+                    self.with_node_kernel_mut(node, |widget, tree| {
                         if tree.debug_enabled {
                             widget_type = widget.debug_type_name();
                         }

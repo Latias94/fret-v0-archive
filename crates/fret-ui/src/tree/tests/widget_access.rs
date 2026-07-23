@@ -110,7 +110,7 @@ fn widget_restores_before_panic_resumes() {
     let node = ui.create_node(TestStack);
 
     let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let _: () = ui.with_widget_mut(node, |_widget, _tree| {
+        let _: () = ui.with_node_kernel_mut(node, |_widget, _tree| {
             panic!("injected widget event panic");
         });
     }));
@@ -119,7 +119,7 @@ fn widget_restores_before_panic_resumes() {
         "the injected panic must resume to the caller"
     );
 
-    assert!(ui.with_widget_mut(node, |_widget, _tree| true));
+    assert!(ui.with_node_kernel_mut(node, |_widget, _tree| true));
 }
 
 #[test]

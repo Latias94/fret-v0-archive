@@ -69,7 +69,7 @@ impl UiTree {
                 let range = self
                     .nodes
                     .get(focus)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .and_then(|w| w.platform_text_input_selected_range_utf16());
                 fret_runtime::PlatformTextInputQueryResult::Range(range)
             }
@@ -77,7 +77,7 @@ impl UiTree {
                 let range = self
                     .nodes
                     .get(focus)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .and_then(|w| w.platform_text_input_marked_range_utf16());
                 fret_runtime::PlatformTextInputQueryResult::Range(range)
             }
@@ -85,12 +85,12 @@ impl UiTree {
                 let text = self
                     .nodes
                     .get(focus)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .and_then(|w| w.platform_text_input_text_for_range_utf16(*range));
                 fret_runtime::PlatformTextInputQueryResult::Text(text)
             }
             fret_runtime::PlatformTextInputQuery::BoundsForRange { range } => {
-                let out = self.with_widget_mut(focus, |w, _tree| {
+                let out = self.with_node_kernel_mut(focus, |w, _tree| {
                     let mut cx = PlatformTextInputCx {
                         app,
                         services,
@@ -104,7 +104,7 @@ impl UiTree {
                 fret_runtime::PlatformTextInputQueryResult::Bounds(out)
             }
             fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { point } => {
-                let out = self.with_widget_mut(focus, |w, _tree| {
+                let out = self.with_node_kernel_mut(focus, |w, _tree| {
                     let mut cx = PlatformTextInputCx {
                         app,
                         services,
@@ -163,7 +163,7 @@ impl UiTree {
             }
         }
 
-        let changed = self.with_widget_mut(focus, |w, _tree| {
+        let changed = self.with_node_kernel_mut(focus, |w, _tree| {
             let mut cx = PlatformTextInputCx {
                 app,
                 services,
@@ -226,7 +226,7 @@ impl UiTree {
             }
         }
 
-        let changed = self.with_widget_mut(focus, |w, _tree| {
+        let changed = self.with_node_kernel_mut(focus, |w, _tree| {
             let mut cx = PlatformTextInputCx {
                 app,
                 services,

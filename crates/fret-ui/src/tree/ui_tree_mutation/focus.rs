@@ -94,7 +94,7 @@ impl UiTree {
             } else {
                 self.nodes
                     .get(id)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .is_some_and(|w| w.is_focusable())
             };
 
@@ -113,7 +113,7 @@ impl UiTree {
             let focusable = self
                 .nodes
                 .get(id)
-                .and_then(|n| n.widget.as_ref())
+                .and_then(|n| n.kernel.as_ref())
                 .is_some_and(|w| w.is_focusable());
             if focusable {
                 return Some(id);
@@ -121,7 +121,7 @@ impl UiTree {
 
             if let Some(node) = self.nodes.get(id) {
                 let traverse_children = node
-                    .widget
+                    .kernel
                     .as_ref()
                     .map(|w| w.focus_traversal_children())
                     .unwrap_or(true);
@@ -176,13 +176,13 @@ impl UiTree {
                 let traverse_children = self
                     .nodes
                     .get(id)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .map(|w| w.focus_traversal_children())
                     .unwrap_or(true);
                 let focusable = self
                     .nodes
                     .get(id)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .is_some_and(|w| w.is_focusable());
                 (focusable, traverse_children)
             };
@@ -237,13 +237,13 @@ impl UiTree {
                 let traverse_children = self
                     .nodes
                     .get(id)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .map(|w| w.focus_traversal_children())
                     .unwrap_or(true);
                 let focusable = self
                     .nodes
                     .get(id)
-                    .and_then(|n| n.widget.as_ref())
+                    .and_then(|n| n.kernel.as_ref())
                     .is_some_and(|w| w.is_focusable());
                 (focusable, traverse_children)
             };

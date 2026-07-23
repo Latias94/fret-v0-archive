@@ -41,24 +41,24 @@ impl UiTree {
         services: &mut dyn UiServices,
         node: NodeId,
     ) {
-        let widget = self.nodes.get_mut(node).and_then(|n| n.widget.take());
-        if let Some(mut widget) = widget {
-            widget.cleanup_resources(services);
+        let kernel = self.nodes.get_mut(node).and_then(|n| n.kernel.take());
+        if let Some(mut kernel) = kernel {
+            kernel.cleanup_resources(services);
             if let Some(n) = self.nodes.get_mut(node) {
-                n.widget = Some(widget);
+                n.kernel = Some(kernel);
             } else {
-                self.deferred_cleanup.push(widget);
+                self.deferred_cleanup.push(kernel);
             }
         }
     }
 
     #[track_caller]
-    pub(in crate::tree) fn with_widget_mut<R: Default>(
+    pub(in crate::tree) fn with_node_kernel_mut<R: Default>(
         &mut self,
         node: NodeId,
-        f: impl FnOnce(&mut dyn Widget, &mut UiTree) -> R,
+        f: impl FnOnce(&mut NodeKernel, &mut UiTree) -> R,
     ) -> R {
-        fn warn_with_widget_mut_failure_once(node: NodeId, reason: &'static str) {
+        fn warn_node_kernel_access_failure_once(node: NodeId, reason: &'static str) {
             static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
             let caller = Location::caller();
@@ -82,7 +82,7 @@ impl UiTree {
                     file = caller.file(),
                     line = caller.line(),
                     column = caller.column(),
-                    "UiTree widget access failed; returning default"
+                    "UiTree node kernel access failed; returning default"
                 );
             }
         }
@@ -91,38 +91,38 @@ impl UiTree {
             if crate::strict_runtime::strict_runtime_enabled() {
                 let caller = Location::caller();
                 panic!(
-                    "UiTree::with_widget_mut: node missing: {node:?} at {}:{}:{}",
+                    "UiTree::with_node_kernel_mut: node missing: {node:?} at {}:{}:{}",
                     caller.file(),
                     caller.line(),
                     caller.column()
                 );
             }
 
-            warn_with_widget_mut_failure_once(node, "node_missing");
+            warn_node_kernel_access_failure_once(node, "node_missing");
             return R::default();
         };
 
-        let Some(widget) = n.widget.take() else {
+        let Some(kernel) = n.kernel.take() else {
             if crate::strict_runtime::strict_runtime_enabled() {
                 let caller = Location::caller();
                 panic!(
-                    "UiTree::with_widget_mut: widget missing (re-entrant borrow?): {node:?} at {}:{}:{}",
+                    "UiTree::with_node_kernel_mut: kernel missing (re-entrant borrow?): {node:?} at {}:{}:{}",
                     caller.file(),
                     caller.line(),
                     caller.column()
                 );
             }
 
-            warn_with_widget_mut_failure_once(node, "widget_missing");
+            warn_node_kernel_access_failure_once(node, "kernel_missing");
             return R::default();
         };
-        let mut widget = widget;
-        let result = catch_unwind(AssertUnwindSafe(|| f(widget.as_mut(), self)));
+        let mut kernel = kernel;
+        let result = catch_unwind(AssertUnwindSafe(|| f(&mut kernel, self)));
 
         if let Some(n) = self.nodes.get_mut(node) {
-            n.widget = Some(widget);
+            n.kernel = Some(kernel);
         } else {
-            self.deferred_cleanup.push(widget);
+            self.deferred_cleanup.push(kernel);
         }
 
         match result {
@@ -131,7 +131,7 @@ impl UiTree {
         }
     }
 
-    pub(crate) fn sync_interactivity_gate_widget(
+    pub(crate) fn sync_interactivity_gate_kernel(
         &mut self,
         node: NodeId,
         present: bool,
@@ -142,7 +142,7 @@ impl UiTree {
         if self
             .nodes
             .get(node)
-            .and_then(|n| n.widget.as_ref())
+            .and_then(|n| n.kernel.as_ref())
             .is_none()
         {
             return;
@@ -150,60 +150,60 @@ impl UiTree {
         #[cfg(debug_assertions)]
         if crate::runtime_config::ui_runtime_config().debug_interactivity_gate_sync {
             eprintln!(
-                "sync_interactivity_gate_widget: node={node:?} present={present} interactive={interactive}"
+                "sync_interactivity_gate_kernel: node={node:?} present={present} interactive={interactive}"
             );
         }
-        self.with_widget_mut(node, |w, _ui| {
+        self.with_node_kernel_mut(node, |w, _ui| {
             w.sync_interactivity_gate(present, interactive);
         });
     }
 
-    pub(crate) fn sync_hit_test_gate_widget(&mut self, node: NodeId, hit_test: bool) {
+    pub(crate) fn sync_hit_test_gate_kernel(&mut self, node: NodeId, hit_test: bool) {
         if self
             .nodes
             .get(node)
-            .and_then(|n| n.widget.as_ref())
+            .and_then(|n| n.kernel.as_ref())
             .is_none()
         {
             return;
         }
         #[cfg(debug_assertions)]
         if crate::runtime_config::ui_runtime_config().debug_hit_test_gate_sync {
-            eprintln!("sync_hit_test_gate_widget: node={node:?} hit_test={hit_test}");
+            eprintln!("sync_hit_test_gate_kernel: node={node:?} hit_test={hit_test}");
         }
-        self.with_widget_mut(node, |w, _ui| {
+        self.with_node_kernel_mut(node, |w, _ui| {
             w.sync_hit_test_gate(hit_test);
         });
     }
 
-    pub(crate) fn sync_focus_traversal_gate_widget(&mut self, node: NodeId, traverse: bool) {
+    pub(crate) fn sync_focus_traversal_gate_kernel(&mut self, node: NodeId, traverse: bool) {
         if self
             .nodes
             .get(node)
-            .and_then(|n| n.widget.as_ref())
+            .and_then(|n| n.kernel.as_ref())
             .is_none()
         {
             return;
         }
         #[cfg(debug_assertions)]
         if crate::runtime_config::ui_runtime_config().debug_focus_traversal_gate_sync {
-            eprintln!("sync_focus_traversal_gate_widget: node={node:?} traverse={traverse}");
+            eprintln!("sync_focus_traversal_gate_kernel: node={node:?} traverse={traverse}");
         }
-        self.with_widget_mut(node, |w, _ui| {
+        self.with_node_kernel_mut(node, |w, _ui| {
             w.sync_focus_traversal_gate(traverse);
         });
     }
 
     pub(in crate::tree) fn node_render_transform(&self, node: NodeId) -> Option<Transform2D> {
         let n = self.nodes.get(node)?;
-        let w = n.widget.as_ref()?;
+        let w = n.kernel.as_ref()?;
         let t = w.render_transform(n.bounds)?;
         t.inverse().is_some().then_some(t)
     }
 
     pub(crate) fn node_children_render_transform(&self, node: NodeId) -> Option<Transform2D> {
         let n = self.nodes.get(node)?;
-        let w = n.widget.as_ref()?;
+        let w = n.kernel.as_ref()?;
         let t = w.children_render_transform(n.bounds)?;
         t.inverse().is_some().then_some(t)
     }

@@ -1,5 +1,38 @@
 use super::*;
 
+struct HorizontalTestSplit;
+
+impl Widget for HorizontalTestSplit {
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+        let left_width = Px((cx.available.width.0 * 0.5).max(0.0));
+        let right_width = Px((cx.available.width.0 - left_width.0).max(0.0));
+        let origin = cx.bounds.origin;
+        let is_final = cx.pass_kind == crate::layout_pass::LayoutPassKind::Final;
+
+        if let Some(&left) = cx.children.first() {
+            let rect = Rect::new(origin, Size::new(left_width, cx.available.height));
+            if is_final {
+                let _ = cx.layout_viewport_root(left, rect);
+            } else {
+                let _ = cx.layout_in(left, rect);
+            }
+        }
+        if let Some(&right) = cx.children.get(1) {
+            let rect = Rect::new(
+                Point::new(Px(origin.x.0 + left_width.0), origin.y),
+                Size::new(right_width, cx.available.height),
+            );
+            if is_final {
+                let _ = cx.layout_viewport_root(right, rect);
+            } else {
+                let _ = cx.layout_in(right, rect);
+            }
+        }
+
+        cx.available
+    }
+}
+
 #[test]
 fn pointer_move_is_forwarded_to_previous_hover_target() {
     #[derive(Default)]
@@ -35,12 +68,9 @@ fn pointer_move_is_forwarded_to_previous_hover_target() {
         moves: right_moves.clone(),
     });
 
-    let root = crate::FixedSplit::create_node_with_children(
-        &mut ui,
-        crate::FixedSplit::horizontal(0.5),
-        left,
-        right,
-    );
+    let root = ui.create_node(HorizontalTestSplit);
+    ui.add_child(root, left);
+    ui.add_child(root, right);
     ui.set_root(root);
 
     let mut services = FakeUiServices;
@@ -113,12 +143,9 @@ fn synthetic_hover_move_is_pointer_local() {
         moves: right_moves.clone(),
     });
 
-    let root = crate::FixedSplit::create_node_with_children(
-        &mut ui,
-        crate::FixedSplit::horizontal(0.5),
-        left,
-        right,
-    );
+    let root = ui.create_node(HorizontalTestSplit);
+    ui.add_child(root, left);
+    ui.add_child(root, right);
     ui.set_root(root);
 
     let mut services = FakeUiServices;

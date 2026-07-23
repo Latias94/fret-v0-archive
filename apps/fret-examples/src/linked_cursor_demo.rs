@@ -1,6 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context as _;
-use fret_core::{AppWindowId, Color, Event, Px};
+use fret_core::{AppWindowId, Axis, Color, Event, Px};
 use fret_launch::{
     FnDriver, WinitEventContext, WinitHotReloadContext, WinitRenderContext, WinitRunnerConfig,
 };
@@ -13,7 +13,8 @@ use fret_plot::style::LinePlotStyle;
 use fret_plot::{AreaPlotPanelBinding, LinePlotPanelBinding};
 use fret_runtime::PlatformCapabilities;
 use fret_runtime::{Application, Effect, WindowRequest};
-use fret_ui::{FixedSplit, UiTree, declarative};
+use fret_ui::element::{FlexProps, LayoutStyle, Length};
+use fret_ui::{UiTree, declarative};
 
 struct LinkedCursorDemoWindowState {
     ui: UiTree,
@@ -204,35 +205,41 @@ fn render(
     } = context;
 
     if state.root.is_none() {
-        let top_node =
+        let root =
             declarative::RenderRootContext::new(&mut state.ui, app, services, window, bounds)
-                .render_root("linked-cursor-demo-top", {
+                .render_root("linked-cursor-demo", {
                     let top_plot = state.top_plot.clone();
-                    move |cx| {
-                        let top_style = LinePlotStyle::default();
-                        let props = top_plot.panel_props().style(top_style);
-                        vec![line_plot_panel_in(cx, props)]
-                    }
-                });
-        let bottom_node =
-            declarative::RenderRootContext::new(&mut state.ui, app, services, window, bounds)
-                .render_root("linked-cursor-demo-bottom", {
                     let bottom_plot = state.bottom_plot.clone();
                     move |cx| {
-                        let bottom_style = LinePlotStyle::default();
-                        let props = bottom_plot.panel_props().style(bottom_style);
-                        vec![area_plot_panel_in(cx, props)]
+                        let mut split = FlexProps::default();
+                        split.direction = Axis::Vertical;
+                        split.layout.size.width = Length::Fill;
+                        split.layout.size.height = Length::Fill;
+
+                        let mut panel_layout = LayoutStyle::default();
+                        panel_layout.size.width = Length::Fill;
+                        panel_layout.size.height = Length::Fill;
+                        panel_layout.flex.grow = 1.0;
+                        panel_layout.flex.basis = Length::Fraction(0.5);
+
+                        vec![cx.flex(split, |cx| {
+                            let top_style = LinePlotStyle::default();
+                            let top_props =
+                                top_plot.panel_props().style(top_style).layout(panel_layout);
+                            let top_panel = line_plot_panel_in(cx, top_props);
+                            let bottom_style = LinePlotStyle::default();
+                            let bottom_props = bottom_plot
+                                .panel_props()
+                                .style(bottom_style)
+                                .layout(panel_layout);
+                            let bottom_panel = area_plot_panel_in(cx, bottom_props);
+                            vec![top_panel, bottom_panel]
+                        })]
                     }
                 });
-        let root = FixedSplit::create_node_with_children(
-            &mut state.ui,
-            FixedSplit::vertical(0.5),
-            top_node,
-            bottom_node,
-        );
 
         state.ui.set_root(root);
-        state.ui.set_focus(Some(top_node));
+        state.ui.set_focus(Some(root));
         state.ui.publish_window_runtime_snapshots(app);
         state.root = Some(root);
     }

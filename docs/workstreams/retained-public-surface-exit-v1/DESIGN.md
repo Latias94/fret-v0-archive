@@ -1,7 +1,19 @@
 # Retained Public Surface Exit v1
 
-Status: Active
-Last updated: 2026-05-25
+Status: Closed (historical)
+Last updated: 2026-07-23
+
+## Historical Closeout
+
+This document records the 2026-05 compatibility-gating transition. Its target state below was
+correct for that intermediate migration, but it is no longer an active architecture direction.
+Under the ADR 0330 vNext amendment and U9, `compat-retained-widgets`,
+`compat-retained-canvas`, and `FixedSplit` are deleted rather than preserved as a compatibility
+product.
+
+Do not resume this lane to restore those features. The active owner for retained-runtime removal
+is `docs/workstreams/fret-vnext-architecture-refactor-v1/`, U9; the closeout audit records the
+replacement gates and evidence.
 
 ## Why This Lane Exists
 
@@ -50,7 +62,7 @@ to depend on retained authoring by accident.
 At the same time, `Invalidation` and `CommandAvailability` are still shared mechanism data types.
 Moving them in the same slice would create churn without proving the retained-authoring boundary.
 
-## Target State
+## Historical Target State
 
 - Default `fret-ui` root keeps `Invalidation` and `CommandAvailability`.
 - Default `fret-ui` root does not expose retained widget authoring types.
@@ -83,7 +95,7 @@ Moving them in the same slice would create churn without proving the retained-au
 | `fret-node/compat-retained-canvas` is the only current external retained authoring consumer that needs the gated exports. | Likely | `rg` usage scan points at `ecosystem/fret-node/src/ui/canvas/widget/**`. | If wrong, `cargo check --workspace` or focused package checks will reveal another explicit compat island. |
 | Keeping root paths behind a feature is an acceptable first step before a dedicated compat namespace. | Likely | `retained-bridge-exit-v1` already removed the old facade; this slice minimizes churn while restoring explicit opt-in. | If wrong, next slice should introduce `fret_ui::compat_retained_widgets::*` and migrate node imports. |
 
-## Architecture Direction
+## Historical Architecture Direction
 
 The split is:
 
@@ -95,7 +107,7 @@ The split is:
 This lets the project answer the retained question precisely: retain retained internally; remove it
 from the default public authoring contract.
 
-## Closeout Condition
+## Original Closeout Condition
 
 This lane can close when:
 

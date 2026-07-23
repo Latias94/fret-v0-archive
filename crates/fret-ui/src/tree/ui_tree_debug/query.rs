@@ -716,7 +716,7 @@ impl UiTree {
 
     pub fn debug_node_clips_hit_test(&self, node: NodeId) -> Option<bool> {
         let n = self.nodes.get(node)?;
-        let widget = n.widget.as_ref();
+        let widget = n.kernel.as_ref();
         let prepaint = (!self.inspection_active && !n.invalidation.hit_test)
             .then_some(n.prepaint_hit_test)
             .flatten();
@@ -730,7 +730,7 @@ impl UiTree {
 
     pub fn debug_node_can_scroll_descendant_into_view(&self, node: NodeId) -> Option<bool> {
         let n = self.nodes.get(node)?;
-        let widget = n.widget.as_ref();
+        let widget = n.kernel.as_ref();
         let prepaint = (!self.inspection_active && !n.invalidation.hit_test)
             .then_some(n.prepaint_hit_test)
             .flatten();
@@ -748,7 +748,7 @@ impl UiTree {
 
     pub fn debug_node_render_transform(&self, node: NodeId) -> Option<Transform2D> {
         let n = self.nodes.get(node)?;
-        let widget = n.widget.as_ref();
+        let widget = n.kernel.as_ref();
         if let Some(transform) = widget.and_then(|w| w.render_transform(n.bounds)) {
             return Some(transform);
         }
@@ -763,7 +763,7 @@ impl UiTree {
 
     pub fn debug_node_children_render_transform(&self, node: NodeId) -> Option<Transform2D> {
         let n = self.nodes.get(node)?;
-        let widget = n.widget.as_ref();
+        let widget = n.kernel.as_ref();
         if let Some(transform) = widget.and_then(|w| w.children_render_transform(n.bounds)) {
             return Some(transform);
         }

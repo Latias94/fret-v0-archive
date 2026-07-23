@@ -198,7 +198,7 @@ impl UiTree {
                 child_inclusive_time: Duration::default(),
             });
         }
-        let size = self.with_widget_mut(node, |widget, tree| {
+        let size = self.with_node_kernel_mut(node, |widget, tree| {
             struct LayoutCallDepthGuard(*mut u32);
 
             impl Drop for LayoutCallDepthGuard {
@@ -574,7 +574,7 @@ impl UiTree {
                     child_inclusive_time: Duration::default(),
                 });
         }
-        let size = self.with_widget_mut(node, |widget, tree| {
+        let size = self.with_node_kernel_mut(node, |widget, tree| {
             if tree.debug_enabled {
                 widget_type = widget.debug_type_name();
             }

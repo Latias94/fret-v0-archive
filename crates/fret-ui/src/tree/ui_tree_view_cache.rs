@@ -112,8 +112,8 @@ impl UiTree {
     /// Configure view-cache behavior for a specific node.
     ///
     /// This is an advanced/low-level knob. Most applications should prefer declarative
-    /// view-cache boundaries, but retained widgets (and diagnostics harnesses) may need to enable
-    /// view caching explicitly on a node.
+    /// view-cache boundaries; diagnostics harnesses and framework mechanisms may enable view
+    /// caching explicitly on a node.
     pub fn set_node_view_cache_flags(
         &mut self,
         node: NodeId,

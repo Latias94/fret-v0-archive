@@ -134,8 +134,8 @@ use hit_test::HitTestPathRoutingCacheState;
 use layers::UiLayer;
 pub use layers::{OverlayRootOptions, UiLayerId};
 use node_storage::{
-    ChildrenWritePolicy, Node, NodeMeasureCache, NodeMeasureCacheKey, PrepaintHitTestCache,
-    ViewCacheFlags,
+    ChildrenWritePolicy, Node, NodeKernel, NodeMeasureCache, NodeMeasureCacheKey,
+    PrepaintHitTestCache, ViewCacheFlags,
 };
 pub use paint_cache::PaintCachePolicy;
 use paint_cache::{PaintCacheEntry, PaintCacheKey, WindowPaintReplayState};
@@ -554,7 +554,7 @@ pub struct UiTree {
     layout_node_profile: Option<LayoutNodeProfileState>,
     measure_node_profile: Option<MeasureNodeProfileState>,
     scroll_layout_kind_profile_stack: Vec<ScrollLayoutKindProfileScope>,
-    deferred_cleanup: Vec<Box<dyn Widget>>,
+    deferred_cleanup: Vec<NodeKernel>,
 }
 
 #[cfg(test)]

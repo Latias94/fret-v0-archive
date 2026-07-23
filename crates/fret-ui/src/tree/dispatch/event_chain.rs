@@ -263,7 +263,7 @@ impl UiTree {
                 .get(node_id)
                 .map(|n| n.bounds)
                 .unwrap_or_default();
-            let requested = self.with_widget_mut(node_id, |widget, _tree| {
+            let requested = self.with_node_kernel_mut(node_id, |widget, _tree| {
                 widget.cursor_icon_at(bounds, position, input_ctx)
             });
             if requested.is_some() {

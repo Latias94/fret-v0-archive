@@ -30,7 +30,7 @@ impl ElementHostWidget {
                 constraints.available.height = RuntimeAvailableSpace::MaxContent;
             }
 
-            // Avoid re-entrant `with_widget_mut(cx.node)` by measuring the current widget directly.
+            // Avoid re-entrant `with_node_kernel_mut(cx.node)` by measuring the current widget directly.
             let mut measure_cx = MeasureCx {
                 app: cx.app,
                 tree: cx.tree,

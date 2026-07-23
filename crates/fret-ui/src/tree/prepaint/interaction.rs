@@ -102,7 +102,7 @@ impl UiTree {
         if runs_widget_prepaint {
             let window = self.window;
             self.begin_scene_fragment_for_node(node, key);
-            self.with_widget_mut(node, |widget, tree| {
+            self.with_node_kernel_mut(node, |widget, tree| {
                 let mut cx = crate::widget::PrepaintCx {
                     app,
                     services: &mut *inputs.services,
@@ -160,7 +160,7 @@ impl UiTree {
                         let (bounds, widget) = self
                             .nodes
                             .get(record.node)
-                            .map(|n| (n.bounds, n.widget.as_ref()))
+                            .map(|n| (n.bounds, n.kernel.as_ref()))
                             .unwrap_or((record.bounds, None));
 
                         let (
@@ -240,7 +240,7 @@ impl UiTree {
 
         let start = self.interaction_cache.records.len();
         let (render_transform, children_render_transform, clips_hit_test, corner_radii) =
-            match self.nodes.get(node).and_then(|n| n.widget.as_ref()) {
+            match self.nodes.get(node).and_then(|n| n.kernel.as_ref()) {
                 Some(widget) => {
                     let render_transform_inv =
                         widget.render_transform(bounds).and_then(|t| t.inverse());
@@ -259,7 +259,7 @@ impl UiTree {
         let (is_focusable, focus_traversal_children, can_scroll_descendant_into_view) = self
             .nodes
             .get(node)
-            .and_then(|n| n.widget.as_ref())
+            .and_then(|n| n.kernel.as_ref())
             .map(|w| {
                 (
                     w.is_focusable(),

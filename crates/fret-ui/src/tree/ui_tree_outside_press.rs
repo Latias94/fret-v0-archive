@@ -258,7 +258,7 @@ impl UiTree {
         let is_focusable = prepaint
             .as_ref()
             .map(|p| p.is_focusable)
-            .unwrap_or_else(|| n.widget.as_ref().is_some_and(|w| w.is_focusable()));
+            .unwrap_or_else(|| n.kernel.as_ref().is_some_and(|w| w.is_focusable()));
         if is_focusable {
             out.push(node);
         }
@@ -267,7 +267,7 @@ impl UiTree {
             .as_ref()
             .map(|p| p.focus_traversal_children)
             .unwrap_or_else(|| {
-                n.widget
+                n.kernel
                     .as_ref()
                     .map(|w| w.focus_traversal_children())
                     .unwrap_or(true)
@@ -307,7 +307,7 @@ impl UiTree {
         let is_focusable = prepaint
             .as_ref()
             .map(|p| p.is_focusable)
-            .unwrap_or_else(|| n.widget.as_ref().is_some_and(|w| w.is_focusable()));
+            .unwrap_or_else(|| n.kernel.as_ref().is_some_and(|w| w.is_focusable()));
         if is_focusable {
             return true;
         }
@@ -316,7 +316,7 @@ impl UiTree {
             .as_ref()
             .map(|p| p.focus_traversal_children)
             .unwrap_or_else(|| {
-                n.widget
+                n.kernel
                     .as_ref()
                     .map(|w| w.focus_traversal_children())
                     .unwrap_or(true)
@@ -361,7 +361,7 @@ impl UiTree {
                 .as_ref()
                 .map(|p| p.can_scroll_descendant_into_view)
                 .unwrap_or_else(|| {
-                    n.widget
+                    n.kernel
                         .as_ref()
                         .is_some_and(|w| w.can_scroll_descendant_into_view())
                 });
@@ -393,11 +393,11 @@ impl UiTree {
         if self
             .nodes
             .get(focus)
-            .and_then(|n| n.widget.as_ref())
+            .and_then(|n| n.kernel.as_ref())
             .is_none()
         {
             return false;
         }
-        self.with_widget_mut(focus, |widget, _tree| widget.is_text_input())
+        self.with_node_kernel_mut(focus, |widget, _tree| widget.is_text_input())
     }
 }

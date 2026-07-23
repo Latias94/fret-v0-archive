@@ -4,8 +4,21 @@ use crate::tree::node_storage::{
 };
 
 impl UiTree {
+    #[cfg(test)]
     pub(crate) fn create_node(&mut self, widget: impl Widget + 'static) -> NodeId {
-        let node = Node::new(widget);
+        let node = Node::new_test_widget(widget);
+        self.insert_node(node)
+    }
+
+    pub(crate) fn create_element_node(
+        &mut self,
+        element: crate::elements::GlobalElementId,
+    ) -> NodeId {
+        let node = Node::new_element(element);
+        self.insert_node(node)
+    }
+
+    fn insert_node(&mut self, node: Node) -> NodeId {
         let inv = node.invalidation;
         let id = self.nodes.insert(node);
         self.sync_view_boundary_state_for_node(id);
@@ -78,21 +91,7 @@ impl UiTree {
         widget: impl Widget + 'static,
     ) -> NodeId {
         let node = Node::new_for_element(element, widget);
-        let inv = node.invalidation;
-        let id = self.nodes.insert(node);
-        self.sync_view_boundary_state_for_node(id);
-        self.mark_semantics_dirty();
-        self.update_invalidation_counters(InvalidationFlags::default(), inv);
-        if inv.layout {
-            self.layout_invalidations_count = self.layout_invalidations_count.saturating_add(1);
-            self.debug_note_layout_dirty_source(
-                id,
-                id,
-                UiDebugInvalidationSource::Other,
-                UiDebugInvalidationDetail::InitialMount,
-            );
-        }
-        id
+        self.insert_node(node)
     }
 
     #[cfg(test)]

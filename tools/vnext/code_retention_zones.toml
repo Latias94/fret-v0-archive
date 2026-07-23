@@ -423,9 +423,9 @@ rust_paths = ["fret_core::scene::SceneChunkClosureMetadata"]
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/node_storage.rs"
 item = "Node"
-field_inventory_sha256 = "1261780e7797736d5a0d6458f31d12049130fef89cbe95417b715019d9a6bfc7"
-fully_analyzed_fields = ["widget"]
-temporary_coverage_debt = "U9 must recursively classify every remaining retained Node field and delete the retained Widget behavior object"
+field_inventory_sha256 = "446203305fbc91dec7f09483100e4688dc82700c7f6ce4c394c0e872f874b0bb"
+fully_analyzed_fields = []
+temporary_coverage_debt = "U9 must recursively classify every retained Node field, split the concrete ElementHostWidget state into sealed kernel products, and delete the remaining Widget lifecycle surface"
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/pointer_gesture.rs"
@@ -652,14 +652,6 @@ field = "retained_subtree_boundaries"
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
 field = "layout_query_regions"
-
-[[temporary_debt]]
-path = "crates/fret-ui/src/tree/node_storage.rs"
-item = "Node"
-field = "widget"
-type_signature = "Option < Box < dyn Widget > >"
-hazards = ["trait-object"]
-reason = "U9 must replace the retained Widget behavior object with sealed ElementRecord data and exhaustive static kernel dispatch"
 
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"

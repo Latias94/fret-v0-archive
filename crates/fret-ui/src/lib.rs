@@ -28,8 +28,6 @@ pub mod declarative;
 mod drag_route;
 pub mod element;
 pub mod elements;
-#[cfg(any(test, feature = "compat-retained-widgets"))]
-pub mod fixed_split;
 pub mod focus_visible;
 mod frame_cx;
 pub mod frame_pipeline;
@@ -80,16 +78,9 @@ pub mod window_subscription;
 #[allow(dead_code)]
 pub(crate) mod windowed_surface_host;
 
-#[cfg(any(test, feature = "compat-retained-widgets"))]
-pub use accessibility::{
-    AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
-    AccessibilityValueKind,
-};
 pub use authoring::{AuthoringError, Fragment, IntoElement, ParentElement};
 pub use component::{ComponentCx, RenderOnce};
 pub use elements::{ElementContext, ElementContextAccess, ElementRuntime, GlobalElementId};
-#[cfg(any(test, feature = "compat-retained-widgets"))]
-pub use fixed_split::FixedSplit;
 pub use frame_cx::{UiFrameContext, UiFrameCx};
 pub use pending_shortcut::PendingShortcutOverlayState;
 pub use scroll::{ScrollHandle, ScrollStrategy, VirtualListScrollHandle};
@@ -103,15 +94,6 @@ pub use tree::{
 };
 pub use view::{View, ViewCx};
 pub use widget::{CommandAvailability, Invalidation};
-/// Compatibility-only retained widget authoring surface.
-///
-/// Retained widgets remain an internal runtime mechanism for `fret-ui`. External crates that still
-/// host a legacy retained implementation must opt into `compat-retained-widgets`; default
-/// ecosystem authoring should use declarative elements instead.
-#[cfg(any(test, feature = "compat-retained-widgets"))]
-pub use widget::{
-    CommandAvailabilityCx, CommandCx, EventCx, LayoutCx, PaintCx, PrepaintCx, SemanticsCx, Widget,
-};
 
 #[cfg(test)]
 mod public_surface_policy_tests {
@@ -132,14 +114,14 @@ mod public_surface_policy_tests {
     }
 
     #[test]
-    fn retained_widget_authoring_exports_are_compat_feature_gated() {
+    fn retained_widget_authoring_exports_are_not_root_exported() {
         let public_surface = public_surface_before_tests();
         assert!(public_surface.contains("pub use widget::{CommandAvailability, Invalidation};"));
-        assert!(public_surface.contains(
-            "#[cfg(any(test, feature = \"compat-retained-widgets\"))]\npub use widget::{\n    CommandAvailabilityCx, CommandCx, EventCx, LayoutCx, PaintCx, PrepaintCx, SemanticsCx, Widget,\n};"
-        ));
 
         for forbidden in [
+            "compat-retained-widgets",
+            "pub mod fixed_split;",
+            "pub use fixed_split::FixedSplit;",
             "pub use widget::CommandAvailabilityCx;",
             "pub use widget::CommandCx;",
             "pub use widget::EventCx;",
@@ -151,7 +133,7 @@ mod public_surface_policy_tests {
         ] {
             assert!(
                 !public_surface.contains(forbidden),
-                "retained widget authoring export must stay behind compat-retained-widgets: {forbidden}"
+                "retained widget authoring export must stay out of the root surface: {forbidden}"
             );
         }
     }

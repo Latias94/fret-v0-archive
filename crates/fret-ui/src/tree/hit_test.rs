@@ -259,7 +259,7 @@ impl UiTree {
                     let Some(n) = self.nodes.get(node) else {
                         continue;
                     };
-                    let widget = n.widget.as_ref();
+                    let widget = n.kernel.as_ref();
 
                     let prepaint = (!self.inspection_active && !n.invalidation.hit_test)
                         .then_some(n.prepaint_hit_test)
@@ -341,7 +341,7 @@ impl UiTree {
                     let Some(n) = self.nodes.get(node) else {
                         continue;
                     };
-                    let widget = n.widget.as_ref();
+                    let widget = n.kernel.as_ref();
                     let hit = n.bounds.contains(position_local)
                         && widget
                             .map(|w| w.hit_test(n.bounds, position_local))
@@ -488,7 +488,7 @@ impl UiTree {
             let Some(n) = self.nodes.get(node) else {
                 return false;
             };
-            let widget = n.widget.as_ref();
+            let widget = n.kernel.as_ref();
 
             let prepaint = (!self.inspection_active && !n.invalidation.hit_test)
                 .then_some(n.prepaint_hit_test)
@@ -604,7 +604,7 @@ impl UiTree {
         let Some(n) = self.nodes.get(node) else {
             return false;
         };
-        let widget = n.widget.as_ref();
+        let widget = n.kernel.as_ref();
 
         let prepaint = (!self.inspection_active && !n.invalidation.hit_test)
             .then_some(n.prepaint_hit_test)
@@ -666,7 +666,7 @@ impl UiTree {
 
         for (idx, &node) in path.iter().enumerate() {
             let n = self.nodes.get(node)?;
-            let widget = n.widget.as_ref();
+            let widget = n.kernel.as_ref();
 
             let prepaint = (!self.inspection_active && !n.invalidation.hit_test)
                 .then_some(n.prepaint_hit_test)

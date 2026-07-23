@@ -3756,7 +3756,7 @@ fn overlay_root_scroll_precomputes_child_flow_islands() {
 }
 
 #[test]
-fn fixed_split_registers_viewport_roots_to_avoid_widget_fallback_solves() {
+fn declarative_flex_registers_viewport_roots_without_widget_fallback_solves() {
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
@@ -3769,62 +3769,40 @@ fn fixed_split_registers_viewport_roots_to_avoid_widget_fallback_solves() {
     );
     let mut text = FakeTextService::default();
 
-    let left = render_root(
+    let root = render_root(
         &mut ui,
         &mut app,
         &mut text,
         window,
         bounds,
-        "fixed-split-left",
+        "declarative-flex-viewport-root",
         |cx| {
-            vec![cx.flex(
-                crate::element::FlexProps {
-                    direction: fret_core::Axis::Horizontal,
-                    gap: Px(0.0).into(),
-                    layout: {
-                        let mut l = crate::element::LayoutStyle::default();
-                        l.size.width = Length::Fill;
-                        l.size.height = Length::Fill;
-                        l
-                    },
-                    ..Default::default()
-                },
-                |cx| vec![cx.text("left")],
-            )]
+            let mut split = crate::element::FlexProps::default();
+            split.direction = fret_core::Axis::Horizontal;
+            split.layout.size.width = Length::Fill;
+            split.layout.size.height = Length::Fill;
+
+            let mut left = crate::element::FlexProps::default();
+            left.direction = fret_core::Axis::Horizontal;
+            left.layout.size.height = Length::Fill;
+            left.layout.flex.grow = 1.0;
+            left.layout.flex.basis = Length::Fraction(0.5);
+
+            let mut right = crate::element::GridProps::default();
+            right.cols = 1;
+            right.layout.size.height = Length::Fill;
+            right.layout.flex.grow = 1.0;
+            right.layout.flex.basis = Length::Fraction(0.5);
+
+            vec![cx.flex(split, |cx| {
+                vec![
+                    cx.flex(left, |cx| vec![cx.text("left")]),
+                    cx.grid(right, |cx| vec![cx.text("right")]),
+                ]
+            })]
         },
     );
-
-    let right = render_root(
-        &mut ui,
-        &mut app,
-        &mut text,
-        window,
-        bounds,
-        "fixed-split-right",
-        |cx| {
-            vec![cx.grid(
-                crate::element::GridProps {
-                    cols: 1,
-                    layout: {
-                        let mut l = crate::element::LayoutStyle::default();
-                        l.size.width = Length::Fill;
-                        l.size.height = Length::Fill;
-                        l
-                    },
-                    ..Default::default()
-                },
-                |cx| vec![cx.text("right")],
-            )]
-        },
-    );
-
-    let split = crate::FixedSplit::create_node_with_children(
-        &mut ui,
-        crate::FixedSplit::horizontal(0.5),
-        left,
-        right,
-    );
-    ui.set_root(split);
+    ui.set_root(root);
 
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
     assert_eq!(ui.debug_stats().layout_engine_widget_fallback_solves, 0);
