@@ -54,6 +54,46 @@ path = "crates/fret-ui/src/element.rs"
 item = "TextInputFilterSpec"
 
 [[sealed_type]]
+path = "crates/fret-runtime/src/model/mod.rs"
+item = "ModelId"
+rust_paths = ["fret_runtime::ModelId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/semantics.rs"
+item = "SemanticsRole"
+rust_paths = ["fret_core::SemanticsRole"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/semantics.rs"
+item = "SemanticsInvalid"
+rust_paths = ["fret_core::SemanticsInvalid"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/input_style.rs"
+item = "TextInputStyle"
+rust_paths = ["crate::TextInputStyle"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/area/style.rs"
+item = "TextAreaStyle"
+rust_paths = ["crate::TextAreaStyle", "crate::text_area::TextAreaStyle"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/resizable_panel_group/style.rs"
+item = "ResizablePanelGroupStyle"
+rust_paths = ["crate::resizable_panel_group::ResizablePanelGroupStyle"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "TextStyle"
+rust_paths = ["fret_core::TextStyle"]
+
+[[sealed_type]]
+path = "crates/fret-runtime/src/command.rs"
+item = "CommandId"
+rust_paths = ["fret_runtime::CommandId"]
+
+[[sealed_type]]
 path = "crates/fret-ui/src/tree/paint_cache.rs"
 item = "PaintCacheKey"
 
@@ -440,9 +480,73 @@ fully_analyzed_fields = ["active"]
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
 item = "TextInputProps"
-field_inventory_sha256 = "08a44ec36839d6e550ce845f7e5204d374c14fe1d68653b0e7400e419e18327e"
-fully_analyzed_fields = ["insert_filter"]
-temporary_coverage_debt = "U9 must recursively classify every remaining TextInputProps field as sealed kernel data or owner state"
+field_inventory_sha256 = "5536414da21e3fb5e678eaf164f3bd022275eec188d5068f1f03df782279b6b0"
+fully_analyzed_fields = [
+    "layout",
+    "enabled",
+    "focusable",
+    "model",
+    "a11y_label",
+    "a11y_state_description",
+    "a11y_role",
+    "test_id",
+    "placeholder",
+    "read_only",
+    "obscure_text",
+    "insert_filter",
+    "a11y_required",
+    "a11y_invalid",
+    "active_descendant",
+    "labelled_by_element",
+    "described_by_element",
+    "active_descendant_element",
+    "controls_element",
+    "expanded",
+    "chrome",
+    "focus_ring_always_paint",
+    "text_style",
+    "submit_command",
+    "cancel_command",
+]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field_inventory_sha256 = "f61bf3d26532eaf09dc99985f1cd9d77edc2828a71497a15555814cf21362e97"
+fully_analyzed_fields = [
+    "layout",
+    "enabled",
+    "focusable",
+    "model",
+    "placeholder",
+    "read_only",
+    "allow_tab_input",
+    "a11y_required",
+    "a11y_invalid",
+    "a11y_label",
+    "a11y_state_description",
+    "labelled_by_element",
+    "described_by_element",
+    "test_id",
+    "chrome",
+    "focus_ring_always_paint",
+    "text_style",
+    "min_height",
+    "max_height",
+]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field_inventory_sha256 = "1323837a9397bd8c9ad092840a05dbe450e84bf421ca8ccb7d0940c6c259247c"
+fully_analyzed_fields = [
+    "layout",
+    "axis",
+    "model",
+    "min_px",
+    "enabled",
+    "chrome",
+]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/text/input/mod.rs"
@@ -626,12 +730,257 @@ field = "offset"
 [[retained_zone]]
 path = "crates/fret-ui/src/element.rs"
 item = "TextInputProps"
+field = "layout"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "enabled"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "focusable"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "model"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "a11y_label"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "a11y_state_description"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "a11y_role"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "test_id"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "placeholder"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "read_only"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "obscure_text"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
 field = "insert_filter"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "a11y_required"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "a11y_invalid"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "active_descendant"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "labelled_by_element"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "described_by_element"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "active_descendant_element"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "controls_element"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "expanded"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "chrome"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "focus_ring_always_paint"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "text_style"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "submit_command"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextInputProps"
+field = "cancel_command"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/text/input/mod.rs"
 item = "TextInput"
 field = "insert_filter"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "layout"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "enabled"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "focusable"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "model"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "placeholder"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "read_only"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "allow_tab_input"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "a11y_required"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "a11y_invalid"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "a11y_label"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "a11y_state_description"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "labelled_by_element"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "described_by_element"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "test_id"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "chrome"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "focus_ring_always_paint"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "text_style"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "min_height"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "max_height"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field = "layout"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field = "axis"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field = "model"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field = "min_px"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field = "enabled"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field = "chrome"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"
@@ -700,3 +1049,19 @@ field = "observed_globals_next"
 type_signature = "HashMap < GlobalElementId , Vec < ( TypeId , Invalidation ) > >"
 hazards = ["type-id"]
 reason = "U9 must keep candidate observation products code-free before publication"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/element.rs"
+item = "TextAreaProps"
+field = "model"
+type_signature = "Model < String >"
+hazards = ["unknown-type"]
+reason = "U9 must replace the retained strong text-area model with a non-owning stable identity"
+
+[[temporary_debt]]
+path = "crates/fret-ui/src/element.rs"
+item = "ResizablePanelGroupProps"
+field = "model"
+type_signature = "Model < Vec < f32 > >"
+hazards = ["unknown-type"]
+reason = "U9 must replace the retained strong panel-fraction model with a non-owning stable identity"

@@ -505,8 +505,8 @@ mod tests {
     fn material3_search_view_offers_uncontrolled_copyable_path_while_keeping_controlled_new() {
         let normalized = normalize_ws(include_str!("search_view.rs"));
         let required_markers = [
-            "pub fn new(open: Model<bool>, query: Model<String>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn new(open: Model<bool>, query: &Model<String>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, query: Option<&Model<String>>, default_query: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn open_model(&self) -> Model<bool> {",
             "pub fn query_model(&self) -> Model<String> {",
@@ -526,8 +526,8 @@ mod tests {
     {
         let normalized = normalize_ws(include_str!("autocomplete.rs"));
         let required_markers = [
-            "pub fn new(query: Model<String>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn new(query: &Model<String>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, query: Option<&Model<String>>, default_query: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn query_model(&self) -> Model<String> {",
         ];
@@ -546,11 +546,11 @@ mod tests {
         let normalized = normalize_ws(include_str!("exposed_dropdown.rs"));
         let required_markers = [
             "pub fn new(selected_value: Model<Option<Arc<str>>>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected_value: Option<Model<Option<Arc<str>>>>, default_selected_value: Option<Arc<str>>, query: Option<Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected_value: Option<Model<Option<Arc<str>>>>, default_selected_value: Option<Arc<str>>, query: Option<&Model<String>>, default_query: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn selected_value_model(&self) -> Model<Option<Arc<str>>> {",
             "pub fn query_model(&self) -> Model<String> {",
-            "pub fn query(mut self, query: Model<String>) -> Self {",
+            "pub fn query(mut self, query: &Model<String>) -> Self {",
         ];
 
         for marker in required_markers {
@@ -616,8 +616,8 @@ mod tests {
     fn material3_text_field_offers_uncontrolled_copyable_value_path_while_keeping_controlled_new() {
         let normalized = normalize_ws(include_str!("text_field.rs"));
         let required_markers = [
-            "pub fn new(model: Model<String>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, value: Option<Model<String>>, default_value: impl Into<String>, ) -> Self {",
+            "pub fn new(model: &Model<String>) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, value: Option<&Model<String>>, default_value: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
             "pub fn value_model(&self) -> Model<String> {",
         ];
@@ -629,6 +629,19 @@ mod tests {
                 "text_field.rs should keep `new(model)` as the explicit controlled seam and expose `new_controllable(...)`, `uncontrolled(cx)`, and `value_model()` for copyable teaching surfaces"
             );
         }
+    }
+
+    #[test]
+    fn material3_search_bar_borrows_its_author_owned_text_model() {
+        let normalized = normalize_ws(include_str!("search_bar.rs"));
+        assert!(
+            normalized.contains(&normalize_ws("pub fn new(model: &Model<String>) -> Self {")),
+            "search_bar.rs should borrow the controlled model at its public recipe boundary"
+        );
+        assert!(
+            !normalized.contains(&normalize_ws("pub fn new(model: Model<String>) -> Self {")),
+            "search_bar.rs must not accept ownership of the caller's only strong model handle"
+        );
     }
 
     #[test]

@@ -1692,7 +1692,7 @@ fn clean_geometry_small_resize_runs_text_input_layout_as_side_effect_boundary() 
             };
             let model = model.clone();
             vec![cx.stack_props(stack, move |cx| {
-                let mut input = TextInputProps::new(model.clone());
+                let mut input = TextInputProps::new(&model);
                 input.layout.size.width = Length::Fill;
                 input.layout.size.height = Length::Fill;
                 vec![cx.text_input(input)]

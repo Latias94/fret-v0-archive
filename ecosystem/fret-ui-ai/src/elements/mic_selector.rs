@@ -645,7 +645,7 @@ impl MicSelectorInput {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
 
-        let mut input = CommandInput::new(controller.query)
+        let mut input = CommandInput::new(&controller.query)
             .placeholder(self.placeholder)
             .into_element(cx);
 

@@ -1,10 +1,10 @@
 use fret_runtime::Model;
 
-/// Narrow interop bridge for text-value widgets that still store their value in a `Model<String>`.
+/// Narrow interop bridge for multiline widgets that still own a `Model<String>` recipe field.
 ///
-/// This intentionally stays small: it exists so `Input` / `Textarea` can accept both explicit
-/// `Model<String>` handles and ecosystem-level local-state handles without introducing a broad
-/// `IntoModel<T>` conversion story for every widget.
+/// Single-line text recipes borrow their application- or View-owned model at public entry points.
+/// `Textarea` remains on this bridge until `TextAreaProps` is converted to the same non-owning
+/// retained binding contract.
 pub trait IntoTextValueModel {
     fn into_text_value_model(self) -> Model<String>;
 }

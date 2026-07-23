@@ -98,7 +98,7 @@ impl ExposedDropdown {
         cx: &mut ElementContext<'_>,
         selected_value: Option<Model<Option<Arc<str>>>>,
         default_selected_value: Option<Arc<str>>,
-        query: Option<Model<String>>,
+        query: Option<&Model<String>>,
         default_query: impl Into<String>,
     ) -> Self {
         let selected_value = controllable_state::use_controllable_model(cx, selected_value, || {
@@ -106,9 +106,11 @@ impl ExposedDropdown {
         })
         .model();
         let default_query = default_query.into();
-        let query = controllable_state::use_controllable_model(cx, query, || default_query).model();
+        let query =
+            controllable_state::use_controllable_model(cx, query.cloned(), || default_query)
+                .model();
 
-        Self::new(selected_value).query(query)
+        Self::new(selected_value).query(&query)
     }
 
     /// Default teaching-surface constructor for an exposed dropdown that owns its selection and
@@ -133,8 +135,8 @@ impl ExposedDropdown {
             .expect("ExposedDropdown query model is only available after `.query(...)`, `new_controllable(...)`, or `uncontrolled(cx)`")
     }
 
-    pub fn query(mut self, query: Model<String>) -> Self {
-        self.query = Some(query);
+    pub fn query(mut self, query: &Model<String>) -> Self {
+        self.query = Some(query.clone());
         self
     }
 
@@ -271,7 +273,7 @@ fn exposed_dropdown_into_element(
             }
         }
 
-        let mut ac = Autocomplete::new(query)
+        let mut ac = Autocomplete::new(&query)
             .selected_value(exposed.selected_value)
             .items(exposed.items)
             .variant(exposed.variant)
@@ -351,7 +353,7 @@ mod tests {
                     cx,
                     Some(controlled_selected.clone()),
                     None,
-                    Some(controlled_query.clone()),
+                    Some(&controlled_query),
                     "",
                 );
                 assert_eq!(exposed.selected_value_model(), controlled_selected);

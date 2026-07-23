@@ -2323,7 +2323,7 @@ fn web_vs_fret_button_group_input_geometry_and_chrome_match() {
     let (snap, scene) = render_and_paint(|cx| {
         let model: fret_runtime::Model<String> = cx.app.models_mut().insert(String::new());
 
-        let input = shadcn::Input::new(model)
+        let input = shadcn::Input::new(&model)
             .a11y_label("ButtonGroupInputInput")
             .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(web_input.rect.w)))
             .corner_radii_override(Corners {
@@ -2453,7 +2453,7 @@ fn web_vs_fret_input_demo_focus_ring_matches() {
         |cx| {
             let model: fret_runtime::Model<String> = cx.app.models_mut().insert(String::new());
             vec![
-                shadcn::Input::new(model)
+                shadcn::Input::new(&model)
                     .a11y_label("InputDemoInput")
                     .refine_layout(
                         fret_ui_kit::LayoutRefinement::default()
@@ -2524,7 +2524,7 @@ fn web_vs_fret_input_demo_aria_invalid_focus_ring_matches() {
         |cx| {
             let model: fret_runtime::Model<String> = cx.app.models_mut().insert(String::new());
             vec![
-                shadcn::Input::new(model)
+                shadcn::Input::new(&model)
                     .a11y_label("InputDemoInputInvalid")
                     .aria_invalid(true)
                     .refine_layout(
@@ -2612,7 +2612,7 @@ fn web_vs_fret_input_group_demo_focus_ring_matches() {
                 ink_overflow: Default::default(),
             })];
 
-            let group = shadcn::InputGroup::new(model)
+            let group = shadcn::InputGroup::new(&model)
                 .a11y_label("InputGroupControl")
                 .leading(leading)
                 .trailing(trailing)
@@ -2698,7 +2698,7 @@ fn web_vs_fret_input_group_demo_aria_invalid_focus_ring_matches() {
                 ink_overflow: Default::default(),
             })];
 
-            let group = shadcn::InputGroup::new(model)
+            let group = shadcn::InputGroup::new(&model)
                 .a11y_label("InputGroupControlInvalid")
                 .aria_invalid(true)
                 .leading(leading)
@@ -2808,7 +2808,7 @@ fn web_vs_fret_button_group_select_geometry_and_chrome_match() {
             })
             .into_element(cx);
 
-        let input = shadcn::Input::new(input_model)
+        let input = shadcn::Input::new(&input_model)
             .a11y_label("ButtonGroupSelectInput")
             .refine_layout(
                 fret_ui_kit::LayoutRefinement::default()
@@ -3007,7 +3007,7 @@ fn web_vs_fret_button_group_input_group_geometry_matches() {
             .test_id("button-group-input-group.left")
             .into_element(cx);
 
-        let input = shadcn::Input::new(model)
+        let input = shadcn::Input::new(&model)
             .a11y_label("ButtonGroupInputGroupInput")
             .refine_style(
                 ChromeRefinement::default()
@@ -3245,7 +3245,7 @@ fn web_vs_fret_input_demo_control_chrome_matches() {
     let (snap, scene) = render_and_paint(|cx| {
         let model: fret_runtime::Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::Input::new(model)
+            shadcn::Input::new(&model)
                 .a11y_label("Input")
                 .into_element(cx),
         ]
@@ -3287,7 +3287,7 @@ fn assert_input_demo_shadow_matches(
     let (snap, scene) = render_and_paint_with_theme_scheme(scheme, |cx| {
         let model: fret_runtime::Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::Input::new(model)
+            shadcn::Input::new(&model)
                 .a11y_label("InputShadow")
                 .refine_layout(
                     fret_ui_kit::LayoutRefinement::default()
@@ -3354,7 +3354,7 @@ fn web_vs_fret_input_demo_aria_invalid_border_color_matches() {
     let (snap, scene) = render_and_paint(|cx| {
         let model: fret_runtime::Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::Input::new(model)
+            shadcn::Input::new(&model)
                 .a11y_label("Input")
                 .aria_invalid(true)
                 .into_element(cx),
@@ -3409,7 +3409,7 @@ fn web_vs_fret_input_group_demo_aria_invalid_border_color_matches() {
     let (_snap, scene) = render_and_paint_in_bounds(CoreSize::new(Px(web_w), Px(web_h)), |cx| {
         let model: fret_runtime::Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::InputGroup::new(model)
+            shadcn::InputGroup::new(&model)
                 .aria_invalid(true)
                 .into_element(cx),
         ]
@@ -3470,7 +3470,7 @@ fn assert_input_group_demo_shadow_matches(
             })];
 
             vec![
-                shadcn::InputGroup::new(model)
+                shadcn::InputGroup::new(&model)
                     .leading(leading)
                     .trailing(trailing)
                     .refine_layout(

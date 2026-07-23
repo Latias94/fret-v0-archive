@@ -1399,7 +1399,7 @@ fn declarative_text_input_sets_semantics_label() {
         bounds,
         "a11y-text-input-label",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(model);
+            let mut props = crate::element::TextInputProps::new(&model);
             props.a11y_label = Some("Search".into());
             vec![cx.text_input(props)]
         },
@@ -1441,7 +1441,7 @@ fn declarative_text_input_respects_a11y_role_override_and_expanded() {
         bounds,
         "a11y-text-input-role-override",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(model);
+            let mut props = crate::element::TextInputProps::new(&model);
             props.a11y_label = Some("Combobox".into());
             props.a11y_state_description = Some("Suggestions below".into());
             props.a11y_role = Some(fret_core::SemanticsRole::ComboBox);

@@ -107,7 +107,7 @@ fn web_vs_fret_layout_spinner_input_group_geometry_matches() {
                         move |cx| vec![shadcn::Spinner::new().speed(0.0).into_element(cx)],
                     );
 
-                    let group0 = shadcn::InputGroup::new(model0.clone())
+                    let group0 = shadcn::InputGroup::new(&model0)
                         .a11y_label("Golden:spinner-input-group:0:input")
                         .trailing(vec![spinner0])
                         .into_element(cx);
@@ -171,7 +171,7 @@ fn web_vs_fret_layout_spinner_input_group_geometry_matches() {
                     );
 
                     let group1_addon = vec![spinner1, cx.text("Validating..."), send_button];
-                    let group1 = shadcn::InputGroup::new(model1.clone())
+                    let group1 = shadcn::InputGroup::new(&model1)
                         .textarea()
                         .a11y_label("Golden:spinner-input-group:1:textarea")
                         .block_end(group1_addon)

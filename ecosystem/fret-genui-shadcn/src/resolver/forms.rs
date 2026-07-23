@@ -98,7 +98,7 @@ impl ShadcnResolver {
             let _ = cx.app.models_mut().update(&model, |v| *v = desired.clone());
         }
 
-        let mut input = shadcn::Input::new(model);
+        let mut input = shadcn::Input::new(&model);
         if let Some(placeholder) = placeholder {
             input = input.placeholder(placeholder);
         }

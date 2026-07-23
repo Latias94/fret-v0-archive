@@ -162,6 +162,9 @@ class Fixture:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(textwrap.dedent(source), encoding="utf-8")
 
+    def write_manifest(self, body: str) -> None:
+        (self.root / "Cargo.toml").write_text(textwrap.dedent(body), encoding="utf-8")
+
     def write_policy(self, body: str) -> None:
         if "[removed_symbols]" not in body:
             body += removed_symbols(("production",))
@@ -1202,6 +1205,203 @@ class NominalTypeResolutionTests(unittest.TestCase):
             result = fixture.check()
 
             self.assertEqual((), result.violations)
+
+    def test_exact_pinned_external_value_type_is_code_free(self) -> None:
+        source = """
+            use smol_str::SmolStr;
+            struct Owner { tag: SmolStr }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_manifest(
+                """
+                [package]
+                name = "retention-fixture"
+                version = "0.0.0"
+
+                [dependencies]
+                smol_str = "0.2"
+                """
+            )
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("tag",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_inline_module_cannot_impersonate_pinned_external_value(self) -> None:
+        source = """
+            mod smol_str {
+                pub struct SmolStr { callback: Box<dyn Fn()> }
+            }
+            struct Owner { tag: smol_str::SmolStr }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_manifest(
+                """
+                [package]
+                name = "retention-fixture"
+                version = "0.0.0"
+
+                [dependencies]
+                smol_str = "0.2"
+                """
+            )
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("tag",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_nested_inline_module_cannot_impersonate_pinned_external_value(self) -> None:
+        source = """
+            mod owner {
+                mod smol_str {
+                    pub struct SmolStr { callback: Box<dyn Fn()> }
+                }
+                struct Owner { tag: smol_str::SmolStr }
+            }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_manifest(
+                """
+                [package]
+                name = "retention-fixture"
+                version = "0.0.0"
+
+                [dependencies]
+                smol_str = "0.2"
+                """
+            )
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("tag",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_extern_crate_alias_cannot_impersonate_pinned_external_value(self) -> None:
+        source = """
+            extern crate dangerous as smol_str;
+            struct Owner { tag: smol_str::SmolStr }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_manifest(
+                """
+                [package]
+                name = "retention-fixture"
+                version = "0.0.0"
+
+                [dependencies]
+                smol_str = "0.2"
+                """
+            )
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("tag",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_dependency_alias_cannot_impersonate_pinned_external_value(self) -> None:
+        source = """
+            struct Owner { tag: smol_str::SmolStr }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_manifest(
+                """
+                [package]
+                name = "retention-fixture"
+                version = "0.0.0"
+
+                [dependencies]
+                smol_str = { package = "dangerous", path = "dangerous" }
+                """
+            )
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("tag",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_local_smol_str_cannot_impersonate_pinned_external_value(self) -> None:
+        source = """
+            struct SmolStr { callback: Box<dyn Fn()> }
+            struct Owner { tag: crate::SmolStr }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("tag",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
 
     def test_custom_glob_vec_and_send_cannot_shadow_trusted_prelude_names(self) -> None:
         owner_path = "src/owner.rs"

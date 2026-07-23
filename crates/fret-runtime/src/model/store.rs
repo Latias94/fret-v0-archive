@@ -398,12 +398,25 @@ impl ModelStore {
         model: &Model<T>,
         f: impl FnOnce(&T) -> R,
     ) -> Result<R, ModelUpdateError> {
+        self.read_by_id(model.id(), f)
+    }
+
+    /// Reads a live model through a non-owning stable ID.
+    ///
+    /// This never increments the model's strong count. It is intended for kernel bindings that
+    /// retain only stable IDs; ordinary application code should keep using [`Model`] handles.
+    #[doc(hidden)]
+    pub fn read_by_id<T: Any, R>(
+        &self,
+        id: ModelId,
+        f: impl FnOnce(&T) -> R,
+    ) -> Result<R, ModelUpdateError> {
         // IMPORTANT: do not run user code while holding a store borrow.
         //
         // Model values can contain other `Model<_>` handles. Cloning/dropping those handles
         // re-enters this store, so holding a borrow would trigger a re-entrant borrow panic (and
         // used to deadlock when this was a mutex).
-        let mut lease = self.lease_shared(model)?;
+        let mut lease = self.lease_shared_by_id(id)?;
         let result = if cfg!(panic = "unwind") {
             catch_unwind(AssertUnwindSafe(|| f(lease.value_ref())))
         } else {
@@ -447,7 +460,18 @@ impl ModelStore {
         &self,
         model: &Model<T>,
     ) -> Result<Option<T>, ModelUpdateError> {
-        match self.read(model, |v| v.clone()) {
+        self.try_get_cloned_by_id(model.id())
+    }
+
+    /// Clones a live model through a non-owning stable ID.
+    ///
+    /// Like [`Self::read_by_id`], this does not keep the model alive.
+    #[doc(hidden)]
+    pub fn try_get_cloned_by_id<T: Any + Clone>(
+        &self,
+        id: ModelId,
+    ) -> Result<Option<T>, ModelUpdateError> {
+        match self.read_by_id(id, |v: &T| v.clone()) {
             Ok(v) => Ok(Some(v)),
             Err(ModelUpdateError::NotFound) => Ok(None),
             Err(err) => Err(err),
@@ -587,8 +611,18 @@ impl ModelStore {
     }
 
     pub fn revision<T: Any>(&self, model: &Model<T>) -> Option<u64> {
+        self.revision_by_id(model.id())
+    }
+
+    /// Returns a live model's revision without extending its lifetime.
+    #[doc(hidden)]
+    pub fn revision_by_id(&self, id: ModelId) -> Option<u64> {
         let state = self.state();
-        state.storage.get(model.id()).map(|e| e.revision)
+        state
+            .storage
+            .get(id)
+            .filter(|entry| entry.strong > 0)
+            .map(|entry| entry.revision)
     }
 
     #[track_caller]
@@ -597,9 +631,23 @@ impl ModelStore {
         model: &Model<T>,
         f: impl FnOnce(&mut T) -> R,
     ) -> Result<R, ModelUpdateError> {
+        self.update_by_id(model.id(), f)
+    }
+
+    /// Updates a live model through a non-owning stable ID.
+    ///
+    /// This validates `T` against the stored model and never increments the model's strong count.
+    /// Kernel bindings use it only after their author-owned model has been observed as live.
+    #[track_caller]
+    #[doc(hidden)]
+    pub fn update_by_id<T: Any, R>(
+        &mut self,
+        id: ModelId,
+        f: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, ModelUpdateError> {
         let changed_at = Location::caller();
 
-        let mut lease = self.lease(model)?;
+        let mut lease = self.lease_shared_by_id(id)?;
         let result = if cfg!(panic = "unwind") {
             catch_unwind(AssertUnwindSafe(|| f(lease.value_mut())))
         } else {
@@ -652,14 +700,14 @@ impl ModelStore {
     }
 
     #[track_caller]
-    fn lease_shared<T: Any>(&self, model: &Model<T>) -> Result<ModelLease<T>, ModelUpdateError> {
+    fn lease_shared_by_id<T: Any>(&self, id: ModelId) -> Result<ModelLease<T>, ModelUpdateError> {
         #[cfg(debug_assertions)]
         let caller = Location::caller();
         let boxed = {
             let mut state = self.state_mut();
             let entry = state
                 .storage
-                .get_mut(model.id())
+                .get_mut(id)
                 .ok_or(ModelUpdateError::NotFound)?;
             if entry.strong == 0 {
                 return Err(ModelUpdateError::NotFound);
@@ -681,7 +729,7 @@ impl ModelStore {
                         if let Some(leased_at) = entry.leased_at {
                             eprintln!(
                                 "model already leased: id={:?} type={} leased_at={}:{}:{} attempted_at={}:{}:{}",
-                                model.id(),
+                                id,
                                 leased_type,
                                 leased_at.file(),
                                 leased_at.line(),
@@ -693,7 +741,7 @@ impl ModelStore {
                         } else {
                             eprintln!(
                                 "model already leased: id={:?} type={} attempted_at={}:{}:{} (lease origin unknown)",
-                                model.id(),
+                                id,
                                 leased_type,
                                 caller.file(),
                                 caller.line(),
@@ -708,7 +756,7 @@ impl ModelStore {
 
         match boxed.downcast::<T>() {
             Ok(value) => Ok(ModelLease {
-                id: model.id(),
+                id,
                 value: Some(value),
                 dirty: false,
             }),
@@ -716,10 +764,10 @@ impl ModelStore {
                 #[cfg(debug_assertions)]
                 {
                     let state = self.state();
-                    if let Some(entry) = state.storage.get(model.id()) {
+                    if let Some(entry) = state.storage.get(id) {
                         eprintln!(
                             "model type mismatch: id={:?} stored_type={} stored_at={}:{}:{} expected_type={} attempted_at={}:{}:{}",
-                            model.id(),
+                            id,
                             entry.created_type,
                             entry.created_at.file(),
                             entry.created_at.line(),
@@ -733,7 +781,7 @@ impl ModelStore {
                 }
 
                 let mut state = self.state_mut();
-                if let Some(entry) = state.storage.get_mut(model.id())
+                if let Some(entry) = state.storage.get_mut(id)
                     && entry.value.is_none()
                 {
                     entry.value = Some(boxed);
@@ -752,7 +800,7 @@ impl ModelStore {
         &mut self,
         model: &Model<T>,
     ) -> Result<ModelLease<T>, ModelUpdateError> {
-        self.lease_shared(model)
+        self.lease_shared_by_id(model.id())
     }
 
     #[track_caller]
@@ -1366,6 +1414,44 @@ mod tests {
 
         // Ensure the original value remains intact after the failed access.
         assert_eq!(store.get_copied(&model_u32), Some(123_u32));
+    }
+
+    #[test]
+    fn id_access_is_typed_non_owning_and_fails_closed_after_release() {
+        let mut store = ModelStore::default();
+        let model = store.insert(String::from("before"));
+        let id = model.id();
+
+        assert_eq!(
+            store.try_get_cloned_by_id::<String>(id),
+            Ok(Some(String::from("before")))
+        );
+        assert_eq!(
+            store.read_by_id::<String, _>(id, String::len),
+            Ok("before".len())
+        );
+        assert!(matches!(
+            store.try_get_cloned_by_id::<u32>(id),
+            Err(ModelUpdateError::TypeMismatch)
+        ));
+
+        store
+            .update_by_id::<String, _>(id, |value| value.push_str(" after"))
+            .expect("live model should update through its ID");
+        assert_eq!(store.revision_by_id(id), Some(1));
+        assert_eq!(
+            store.try_get_cloned_by_id::<String>(id),
+            Ok(Some(String::from("before after")))
+        );
+
+        drop(model);
+
+        assert_eq!(store.revision_by_id(id), None);
+        assert_eq!(store.try_get_cloned_by_id::<String>(id), Ok(None));
+        assert!(matches!(
+            store.update_by_id::<String, _>(id, |_| {}),
+            Err(ModelUpdateError::NotFound)
+        ));
     }
 
     #[test]

@@ -129,7 +129,7 @@ pub(in crate::controls::enum_select::overlay) fn enum_select_overlay_panel(
                         move |cx| {
                             let mut out: Vec<AnyElement> = Vec::new();
 
-                            let mut search = MiniSearchBox::new(query.clone()).into_element(cx);
+                            let mut search = MiniSearchBox::new(&query).into_element(cx);
                             if let Some(test_id) = search_test_id.as_ref() {
                                 search = search.test_id(test_id.clone());
                             }

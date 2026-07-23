@@ -224,18 +224,7 @@ impl ElementHostWidget {
                 cx.set_role(props.role);
             }
             ElementInstance::TextInput(props) => {
-                let model = props.model.clone();
-                let model_id = model.id();
-                if self.text_input.is_none() {
-                    self.text_input = Some(BoundTextInput::new(model.clone()));
-                }
-                let Some(input) = self.text_input.as_mut() else {
-                    debug_assert!(false, "text input must be initialized");
-                    return;
-                };
-                if input.model_id() != model_id {
-                    input.set_model(model);
-                }
+                let input = self.text_input_for_model(props.model_id());
                 input.set_enabled(props.enabled);
                 input.set_focusable(props.focusable);
                 input.set_read_only(props.read_only);

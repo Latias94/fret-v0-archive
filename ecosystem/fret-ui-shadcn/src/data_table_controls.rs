@@ -16,7 +16,6 @@ use crate::dropdown_menu::{
     DropdownMenu, DropdownMenuAlign, DropdownMenuCheckboxItem, DropdownMenuEntry, DropdownMenuLabel,
 };
 use crate::input::Input;
-use crate::text_value_model::IntoTextValueModel;
 
 pub(crate) fn is_column_visible(state: &TableState, id: &ColumnId) -> bool {
     state.column_visibility.get(id).copied().unwrap_or(true)
@@ -461,9 +460,9 @@ pub struct DataTableGlobalFilterInput {
 }
 
 impl DataTableGlobalFilterInput {
-    pub fn new(model: impl IntoTextValueModel) -> Self {
+    pub fn new(model: &Model<String>) -> Self {
         Self {
-            model: model.into_text_value_model(),
+            model: model.clone(),
             placeholder: Arc::from("Filter..."),
         }
     }
@@ -475,7 +474,7 @@ impl DataTableGlobalFilterInput {
 
     #[track_caller]
     pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
-        Input::new(self.model)
+        Input::new(&self.model)
             .placeholder(self.placeholder)
             .into_element(cx)
     }

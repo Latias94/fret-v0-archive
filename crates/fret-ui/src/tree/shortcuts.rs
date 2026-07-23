@@ -1312,7 +1312,7 @@ mod tests {
                 .get_mut(focusable)
                 .expect("focused element record");
             record.instance = crate::declarative::frame::ElementInstance::TextInput(
-                crate::element::TextInputProps::new(value.clone()),
+                crate::element::TextInputProps::new(&value),
             );
         });
 

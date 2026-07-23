@@ -248,9 +248,9 @@ pub struct SearchBar {
 }
 
 impl SearchBar {
-    pub fn new(model: Model<String>) -> Self {
+    pub fn new(model: &Model<String>) -> Self {
         Self {
-            model,
+            model: model.clone(),
             style: SearchBarStyle::default(),
             placeholder: None,
             a11y_label: None,
@@ -550,7 +550,7 @@ impl SearchBar {
                 let input = cx.text_input_with_id_props(|_cx, id| {
                     input_id = id;
 
-                    let mut props = TextInputProps::new(self.model.clone());
+                    let mut props = TextInputProps::new(&self.model);
                     props.enabled = enabled;
                     props.focusable = enabled;
                     props.a11y_role = Some(SemanticsRole::TextField);

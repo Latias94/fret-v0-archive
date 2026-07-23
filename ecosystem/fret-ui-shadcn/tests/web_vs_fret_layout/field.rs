@@ -145,7 +145,7 @@ fn web_vs_fret_layout_field_responsive_orientation_places_input_beside_content()
         );
 
         let model: Model<String> = cx.app.models_mut().insert(String::new());
-        let input = shadcn::Input::new(model)
+        let input = shadcn::Input::new(&model)
             .a11y_label("NameInput")
             .placeholder("Evil Rabbit")
             .into_element(cx);
@@ -271,7 +271,7 @@ fn web_vs_fret_layout_field_input_geometry() {
             },
             move |cx| {
                 vec![
-                    shadcn::Input::new(username)
+                    shadcn::Input::new(&username)
                         .a11y_label("Username")
                         .placeholder("Max Leiter")
                         .into_element(cx),
@@ -312,7 +312,7 @@ fn web_vs_fret_layout_field_input_geometry() {
             },
             move |cx| {
                 vec![
-                    shadcn::Input::new(password)
+                    shadcn::Input::new(&password)
                         .a11y_label("Password")
                         .placeholder("????????")
                         .into_element(cx),
@@ -1651,7 +1651,7 @@ fn web_vs_fret_layout_field_fieldset_geometry() {
             },
             move |cx| {
                 vec![
-                    shadcn::Input::new(street)
+                    shadcn::Input::new(&street)
                         .a11y_label("Street Address")
                         .placeholder("123 Main St")
                         .into_element(cx),
@@ -1676,7 +1676,7 @@ fn web_vs_fret_layout_field_fieldset_geometry() {
             },
             move |cx| {
                 vec![
-                    shadcn::Input::new(city)
+                    shadcn::Input::new(&city)
                         .a11y_label("City")
                         .placeholder("New York")
                         .into_element(cx),
@@ -1701,7 +1701,7 @@ fn web_vs_fret_layout_field_fieldset_geometry() {
             },
             move |cx| {
                 vec![
-                    shadcn::Input::new(zip)
+                    shadcn::Input::new(&zip)
                         .a11y_label("Postal Code")
                         .placeholder("90502")
                         .into_element(cx),

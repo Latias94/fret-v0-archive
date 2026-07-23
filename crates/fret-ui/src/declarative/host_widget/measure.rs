@@ -1532,7 +1532,7 @@ impl ElementHostWidget {
     ) -> Size {
         let text_change_invalidation = super::text_input_text_change_invalidation(&props);
         if text_change_invalidation == Invalidation::Layout {
-            (cx.observe_model)(props.model.id(), Invalidation::Layout);
+            cx.observe_model_id(props.model_id(), Invalidation::Layout);
         }
 
         let avail = available_px_or_zero(cx.constraints);
@@ -1561,8 +1561,14 @@ impl ElementHostWidget {
             align: fret_core::TextAlign::Start,
             scale_factor: cx.scale_factor,
         };
-        let text = (text_change_invalidation == Invalidation::Layout)
-            .then(|| cx.app.models().get_cloned(&props.model).unwrap_or_default());
+        let text = (text_change_invalidation == Invalidation::Layout).then(|| {
+            cx.app
+                .models()
+                .try_get_cloned_by_id::<String>(props.model_id())
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+        });
         let measure_text = text
             .as_deref()
             .filter(|text| !text.is_empty())

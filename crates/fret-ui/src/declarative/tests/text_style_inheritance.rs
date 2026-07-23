@@ -523,7 +523,7 @@ fn measure_text_input_size(with_inherited: bool) -> Size {
         bounds(),
         "text-style-inheritance-text-input",
         |cx| {
-            let input = cx.text_input(TextInputProps::new(model));
+            let input = cx.text_input(TextInputProps::new(&model));
             let child = cx.container(ContainerProps::default(), move |_cx| vec![input]);
             if with_inherited {
                 vec![child.inherit_text_style(inherited_refinement(30.0, 38.0))]

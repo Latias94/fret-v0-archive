@@ -24,7 +24,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::overlay_motion;
-use crate::text_value_model::IntoTextValueModel;
 
 fn tailwind_transition_ease_in_out(t: f32) -> f32 {
     // Tailwind default transition timing function: cubic-bezier(0.4, 0, 0.2, 1).
@@ -198,9 +197,9 @@ impl std::fmt::Debug for InputOtp {
 }
 
 impl InputOtp {
-    pub fn new(model: impl IntoTextValueModel) -> Self {
+    pub fn new(model: &Model<String>) -> Self {
         Self {
-            model: model.into_text_value_model(),
+            model: model.clone(),
             a11y_label: None,
             labelled_by_element: None,
             control_id: None,
@@ -445,7 +444,7 @@ impl InputOtp {
                 let control_id = self.control_id.clone();
                 let control_registry = control_id.as_ref().map(|_| control_registry_model(cx));
 
-                let mut input = TextInputProps::new(self.model);
+                let mut input = TextInputProps::new(&self.model);
                 input.chrome = chrome;
                 let default_slot_line_height = self
                     .slot_line_height_px_override
@@ -1298,7 +1297,7 @@ mod tests {
         let root =
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "otp", |cx| {
                 vec![
-                    InputOtp::new(model)
+                    InputOtp::new(&model)
                         .length(6)
                         .test_id_prefix("otp")
                         .into_element(cx),
@@ -1365,7 +1364,7 @@ mod tests {
             "otp",
             |cx| {
                 vec![
-                    InputOtp::new(model.clone())
+                    InputOtp::new(&model)
                         .length(6)
                         .pattern(InputOtpPattern::DigitsAndChars)
                         .into_element(cx),
@@ -1556,7 +1555,7 @@ mod tests {
 
             let root =
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "otp", |cx| {
-                    let el = InputOtp::new(model)
+                    let el = InputOtp::new(&model)
                         .length(6)
                         .test_id_prefix("otp")
                         .into_element(cx);
@@ -1726,7 +1725,7 @@ mod tests {
             "otp",
             |cx| {
                 vec![
-                    InputOtp::new(model)
+                    InputOtp::new(&model)
                         .length(6)
                         .aria_invalid(true)
                         .test_id_prefix("otp")
@@ -1771,7 +1770,7 @@ mod tests {
             "otp-slot-invalid",
             |cx| {
                 vec![
-                    InputOtp::new(model)
+                    InputOtp::new(&model)
                         .length(6)
                         .test_id_prefix("otp-slot-invalid")
                         .into_element_parts(cx, |_cx| {
@@ -1827,7 +1826,7 @@ mod tests {
             "otp-required",
             |cx| {
                 vec![
-                    InputOtp::new(model)
+                    InputOtp::new(&model)
                         .length(6)
                         .required(true)
                         .test_id_prefix("otp-required")
@@ -1877,7 +1876,7 @@ mod tests {
             "otp-group-slot-size",
             |cx| {
                 vec![
-                    InputOtp::new(model)
+                    InputOtp::new(&model)
                         .length(6)
                         .test_id_prefix("otp-group-slot-size")
                         .into_element_parts(cx, |_cx| {
@@ -1958,7 +1957,7 @@ mod tests {
                         )
                         .for_control(id.clone())
                         .into_element(cx),
-                        InputOtp::new(model.clone()).control_id(id).into_element(cx),
+                        InputOtp::new(&model).control_id(id).into_element(cx),
                     ]
                 })
             },
@@ -2034,7 +2033,7 @@ mod tests {
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds, "input_otp_parts", |cx| {
-                InputOtp::new(model.clone())
+                InputOtp::new(&model)
                     .length(4)
                     .numeric_only(true)
                     .into_element_parts(cx, |_cx| {
@@ -2083,7 +2082,7 @@ mod tests {
             bounds,
             "input_otp_group_size",
             |cx| {
-                InputOtp::new(model.clone())
+                InputOtp::new(&model)
                     .length(6)
                     .group_size(Some(3))
                     .into_element(cx)
@@ -2111,7 +2110,7 @@ mod tests {
             window,
             bounds,
             "input_otp_disabled_opacity",
-            |cx| InputOtp::new(model).disabled(true).into_element(cx),
+            |cx| InputOtp::new(&model).disabled(true).into_element(cx),
         );
 
         let ElementKind::Opacity(_) = &el.kind else {

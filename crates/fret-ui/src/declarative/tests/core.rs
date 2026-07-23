@@ -897,7 +897,7 @@ fn key_hook_runs_for_focused_text_input() {
         bounds,
         "key-hook-text-input",
         |cx| {
-            let mut props = TextInputProps::new(value);
+            let mut props = TextInputProps::new(&value);
             props.layout.size.width = Length::Px(Px(160.0));
             props.layout.size.height = Length::Px(Px(32.0));
             let input = cx.text_input(props);
@@ -993,7 +993,7 @@ fn render_root_rebuild_refreshes_window_input_context_snapshot_before_paint() {
         bounds,
         "rebuild-input-ctx",
         |cx| {
-            let input = cx.text_input(TextInputProps::new(value.clone()));
+            let input = cx.text_input(TextInputProps::new(&value));
             input_element = Some(input.id);
             vec![input]
         },
@@ -1588,7 +1588,7 @@ fn render_layer_interaction_root_parent_attach_commits_window_snapshot_after_roo
         window,
         bounds,
         "layer-interaction-parent-attach-overlay",
-        |cx| vec![cx.text_input(TextInputProps::new(value.clone()))],
+        |cx| vec![cx.text_input(TextInputProps::new(&value))],
     );
 
     ui.set_children(base_root, vec![attached_root]);
@@ -1718,7 +1718,7 @@ fn imperative_tree_mutation_requires_explicit_window_snapshot_commit_for_input_c
         bounds,
         "imperative-input-ctx-commit",
         |cx| {
-            let input = cx.text_input(TextInputProps::new(value.clone()));
+            let input = cx.text_input(TextInputProps::new(&value));
             input_element = Some(input.id);
             vec![input]
         },
@@ -1959,7 +1959,7 @@ fn layout_all_after_imperative_tree_mutation_still_requires_explicit_window_snap
         bounds,
         "imperative-layout-commit",
         |cx| {
-            let input = cx.text_input(TextInputProps::new(value.clone()));
+            let input = cx.text_input(TextInputProps::new(&value));
             input_element = Some(input.id);
             let root = cx
                 .container(crate::element::ContainerProps::default(), |_cx| vec![input])

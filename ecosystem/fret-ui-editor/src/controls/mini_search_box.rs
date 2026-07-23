@@ -68,9 +68,9 @@ pub struct MiniSearchBox {
 }
 
 impl MiniSearchBox {
-    pub fn new(model: Model<String>) -> Self {
+    pub fn new(model: &Model<String>) -> Self {
         Self {
-            model,
+            model: model.clone(),
             options: MiniSearchBoxOptions::default(),
         }
     }
@@ -106,7 +106,7 @@ impl MiniSearchBox {
             (density, frame_chrome, chrome, text_style)
         };
 
-        let mut input_props = TextInputProps::new(model.clone());
+        let mut input_props = TextInputProps::new(&model);
         input_props.layout = LayoutStyle {
             size: SizeStyle {
                 width: Length::Fill,

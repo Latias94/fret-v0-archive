@@ -72,7 +72,7 @@ fn field_input_inherits_label_and_description_association() {
                     );
                     out.push_ui(
                         cx,
-                        shadcn::Input::new(model.clone())
+                        shadcn::Input::new(&model)
                             .placeholder("name@example.com")
                             .test_id("field.input.control"),
                     );

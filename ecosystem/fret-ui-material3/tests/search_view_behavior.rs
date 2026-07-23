@@ -99,7 +99,7 @@ fn search_view_full_screen_uses_modal_overlay_and_closes_on_escape() {
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
             vec![
-                SearchView::new(open, query)
+                SearchView::new(open, &query)
                     .test_id("m3-search-view")
                     .placeholder("Search")
                     .presentation(SearchViewPresentation::FullScreen)
@@ -218,7 +218,7 @@ fn search_view_docked_overlay_fades_and_expands_on_open_close_frames() {
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
             vec![
-                SearchView::new(open, query)
+                SearchView::new(open, &query)
                     .test_id("m3-search-view")
                     .placeholder("Search")
                     .max_height(Px(240.0))
@@ -332,7 +332,7 @@ fn search_view_docked_overlay_flips_and_clamps_near_viewport_bottom() {
         let open = open_model.clone();
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
-            let search = SearchView::new(open, query)
+            let search = SearchView::new(open, &query)
                 .test_id("m3-search-view")
                 .placeholder("Search bottom edge")
                 .max_height(Px(180.0))
@@ -453,7 +453,7 @@ fn search_view_style_overrides_docked_overlay_paint_contract() {
         let style = style.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
             vec![
-                SearchView::new(open, query)
+                SearchView::new(open, &query)
                     .style(style)
                     .test_id("m3-search-view")
                     .placeholder("Search")
@@ -524,7 +524,7 @@ fn search_view_docked_header_uses_search_view_header_height_token() {
         bounds,
         "root",
         |cx| {
-            let search_view = SearchView::new(open.clone(), query.clone())
+            let search_view = SearchView::new(open.clone(), &query)
                 .test_id("m3-search-view")
                 .placeholder("Search")
                 .into_element(cx, |cx| vec![cx.text("Result alpha")]);
@@ -574,7 +574,7 @@ fn search_view_style_overrides_full_screen_header_layout_contract() {
         let style = style.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
             vec![
-                SearchView::new(open, query)
+                SearchView::new(open, &query)
                     .style(style)
                     .test_id("m3-search-view")
                     .placeholder("Search")
@@ -636,7 +636,7 @@ fn search_view_full_screen_overlay_expands_from_input_geometry() {
         let query = query_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", move |cx| {
             vec![
-                SearchView::new(open, query)
+                SearchView::new(open, &query)
                     .test_id("m3-search-view")
                     .placeholder("Search")
                     .presentation(SearchViewPresentation::FullScreen)
@@ -745,7 +745,7 @@ fn search_view_inputs_control_overlay_semantics() {
                     "root",
                     move |cx| {
                         vec![
-                            SearchView::new(open, query)
+                            SearchView::new(open, &query)
                                 .test_id("m3-search-view")
                                 .placeholder("Search")
                                 .into_element(cx, |cx| vec![cx.text("Result alpha")]),
@@ -826,7 +826,7 @@ fn search_view_inputs_control_overlay_semantics() {
                     "root",
                     move |cx| {
                         vec![
-                            SearchView::new(open, query)
+                            SearchView::new(open, &query)
                                 .test_id("m3-search-view")
                                 .placeholder("Search")
                                 .presentation(SearchViewPresentation::FullScreen)

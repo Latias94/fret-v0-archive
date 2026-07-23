@@ -777,7 +777,7 @@ impl std::fmt::Debug for ModelSelectorInput {
 }
 
 impl ModelSelectorInput {
-    pub fn new(model: Model<String>) -> Self {
+    pub fn new(model: &Model<String>) -> Self {
         Self {
             inner: CommandInput::new(model)
                 .wrapper_height_auto()
@@ -1294,7 +1294,7 @@ mod tests {
                         ModelSelectorChild::Trigger(ModelSelectorTrigger::new(cx.text("Select"))),
                         ModelSelectorChild::Content(
                             ModelSelectorContent::new(Vec::<AnyElement>::new())
-                                .input(ModelSelectorInput::new(query.clone()))
+                                .input(ModelSelectorInput::new(&query))
                                 .list(ModelSelectorList::new()),
                         ),
                     ])

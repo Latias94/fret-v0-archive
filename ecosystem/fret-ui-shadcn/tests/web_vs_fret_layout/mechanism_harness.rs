@@ -66,7 +66,7 @@ fn observe_case(
                     shadcn::ButtonGroupText::new("https://")
                         .test_id("mechanism-button-group-text-prefix")
                         .into(),
-                    shadcn::Input::new(model)
+                    shadcn::Input::new(&model)
                         .control_id(control_id)
                         .a11y_label("URL")
                         .placeholder("my-app")
@@ -273,7 +273,7 @@ fn render_popover_command_shell_frame(
                     cx,
                     |_cx| trigger,
                     move |cx| {
-                        let input = shadcn::CommandInput::new(query_for_content.clone())
+                        let input = shadcn::CommandInput::new(&query_for_content)
                             .input_test_id("mechanism-popover-input")
                             .into_element(cx);
                         let list = shadcn::CommandList::new([

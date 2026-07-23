@@ -49,7 +49,7 @@ fn material3_autocomplete_semantics_v1() {
 
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let ac = Autocomplete::new(model.clone())
+            let ac = Autocomplete::new(&model)
                 .selected_value(selected_value.clone())
                 .items(items.clone())
                 .a11y_label("autocomplete")
@@ -225,7 +225,7 @@ fn material3_autocomplete_filters_items_by_query_v1() {
 
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let ac = Autocomplete::new(model.clone())
+            let ac = Autocomplete::new(&model)
                 .items(items.clone())
                 .a11y_label("autocomplete")
                 .test_id("material3-autocomplete")
@@ -336,7 +336,7 @@ fn material3_autocomplete_enter_commits_and_does_not_reopen_v1() {
 
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let ac = Autocomplete::new(model.clone())
+            let ac = Autocomplete::new(&model)
                 .selected_value(selected_value_for_render.clone())
                 .items(items.clone())
                 .a11y_label("autocomplete")
@@ -481,13 +481,13 @@ fn material3_exposed_dropdown_reverts_query_to_committed_selection_on_blur_v1() 
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let exposed = ExposedDropdown::new(selected_value.clone())
-                .query(query_for_render.clone())
+                .query(&query_for_render)
                 .items(items.clone())
                 .a11y_label("exposed dropdown")
                 .test_id("material3-exposed-dropdown")
                 .into_element(cx);
 
-            let other = TextField::new(other.clone())
+            let other = TextField::new(&other)
                 .variant(TextFieldVariant::Outlined)
                 .label("Other")
                 .test_id("other-field")
@@ -631,7 +631,7 @@ fn material3_exposed_dropdown_trailing_icon_toggles_overlay_v1() {
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let exposed = ExposedDropdown::new(selected_value.clone())
-                .query(query_for_render.clone())
+                .query(&query_for_render)
                 .items(items.clone())
                 .a11y_label("exposed dropdown")
                 .test_id("material3-exposed-dropdown")

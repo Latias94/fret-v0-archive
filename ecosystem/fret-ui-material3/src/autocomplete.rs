@@ -155,9 +155,9 @@ impl std::fmt::Debug for Autocomplete {
 }
 
 impl Autocomplete {
-    pub fn new(query: Model<String>) -> Self {
+    pub fn new(query: &Model<String>) -> Self {
         Self {
-            query,
+            query: query.clone(),
             selected_value: None,
             items: Arc::from([]),
             variant: AutocompleteVariant::default(),
@@ -187,12 +187,14 @@ impl Autocomplete {
     /// from `default_query`.
     pub fn new_controllable(
         cx: &mut ElementContext<'_>,
-        query: Option<Model<String>>,
+        query: Option<&Model<String>>,
         default_query: impl Into<String>,
     ) -> Self {
         let default_query = default_query.into();
-        let query = controllable_state::use_controllable_model(cx, query, || default_query).model();
-        Self::new(query)
+        let query =
+            controllable_state::use_controllable_model(cx, query.cloned(), || default_query)
+                .model();
+        Self::new(&query)
     }
 
     /// Default teaching-surface constructor for an autocomplete that owns its query model.
@@ -608,7 +610,7 @@ fn autocomplete_into_element(
             cx.request_animation_frame();
         }
 
-        let mut text_field = TextField::new(autocomplete.query.clone())
+        let mut text_field = TextField::new(&autocomplete.query)
             .variant(autocomplete.variant.as_text_field_variant())
             .token_namespace(TextFieldTokenNamespace::Autocomplete)
             .label_opt(autocomplete.label.clone())
@@ -1481,8 +1483,7 @@ mod tests {
             bounds(),
             "material3-autocomplete-controlled",
             |cx| {
-                let autocomplete =
-                    Autocomplete::new_controllable(cx, Some(controlled_query.clone()), "");
+                let autocomplete = Autocomplete::new_controllable(cx, Some(&controlled_query), "");
                 assert_eq!(autocomplete.query_model(), controlled_query);
             },
         );

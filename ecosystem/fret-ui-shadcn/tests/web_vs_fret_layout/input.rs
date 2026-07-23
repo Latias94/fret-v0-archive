@@ -233,7 +233,7 @@ fn web_vs_fret_layout_input_demo_geometry() {
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::Input::new(model)
+            shadcn::Input::new(&model)
                 .a11y_label("Input")
                 .into_element(cx),
         ]
@@ -270,7 +270,7 @@ fn web_vs_fret_layout_input_disabled_geometry_matches() {
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::Input::new(model)
+            shadcn::Input::new(&model)
                 .disabled(true)
                 .a11y_label("Golden:input-disabled:input")
                 .into_element(cx),
@@ -324,7 +324,7 @@ fn web_vs_fret_layout_input_file_geometry_matches() {
             move |cx| vec![shadcn::Label::new("Picture").into_element(cx)],
         );
 
-        let input = shadcn::Input::new(model)
+        let input = shadcn::Input::new(&model)
             .a11y_label("Golden:input-file:input")
             .into_element(cx);
 
@@ -401,7 +401,7 @@ fn web_vs_fret_layout_input_with_button_geometry_matches() {
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
 
-        let input = shadcn::Input::new(model)
+        let input = shadcn::Input::new(&model)
             .a11y_label("Golden:input-with-button:input")
             .into_element(cx);
 
@@ -529,7 +529,7 @@ fn web_vs_fret_layout_input_with_text_geometry_matches() {
             },
         );
 
-        let input = shadcn::Input::new(model)
+        let input = shadcn::Input::new(&model)
             .a11y_label("Golden:input-with-text:input")
             .into_element(cx);
 
@@ -713,7 +713,7 @@ fn web_vs_fret_layout_input_group_label_geometry_matches() {
                 );
 
                 vec![
-                    shadcn::InputGroup::new(model0.clone())
+                    shadcn::InputGroup::new(&model0)
                         .a11y_label("Golden:input-group-label:0:input")
                         .leading(vec![addon])
                         .into_element(cx),
@@ -761,7 +761,7 @@ fn web_vs_fret_layout_input_group_label_geometry_matches() {
                 );
 
                 vec![
-                    shadcn::InputGroup::new(model1.clone())
+                    shadcn::InputGroup::new(&model1)
                         .a11y_label("Golden:input-group-label:1:input")
                         .block_start(vec![header_row])
                         .into_element(cx),
@@ -884,7 +884,7 @@ fn web_vs_fret_layout_input_group_button_group_geometry_matches() {
 
         let icon = decl_icon::icon(cx, IconId::new_static("lucide.link-2"));
 
-        let input_group = shadcn::InputGroup::new(model)
+        let input_group = shadcn::InputGroup::new(&model)
             .a11y_label("Golden:input-group-button-group:input")
             .trailing(vec![icon]);
 
@@ -1183,7 +1183,7 @@ fn assert_input_otp_block_relative_geometry_matches_web(web_name: &str, row_toke
     let label_str: &str = &label;
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
-        let otp = shadcn::InputOtp::new(model)
+        let otp = shadcn::InputOtp::new(&model)
             .length(web_slots.len())
             .slot_gap_px(Px(slot_gap))
             .slot_size_px(Px(slot_w), Px(slot_h));
@@ -1292,7 +1292,7 @@ fn web_vs_fret_layout_input_otp_demo_geometry_matches() {
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::InputOtp::new(model)
+            shadcn::InputOtp::new(&model)
                 .group_size(Some(3))
                 .into_element(cx),
         ]
@@ -1319,7 +1319,7 @@ fn web_vs_fret_layout_input_otp_separator_geometry_matches() {
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::InputOtp::new(model)
+            shadcn::InputOtp::new(&model)
                 .group_size(Some(2))
                 .into_element(cx),
         ]
@@ -1345,7 +1345,7 @@ fn web_vs_fret_layout_input_otp_pattern_geometry_matches() {
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
         vec![
-            shadcn::InputOtp::new(model)
+            shadcn::InputOtp::new(&model)
                 .numeric_only(false)
                 .into_element(cx),
         ]
@@ -1367,7 +1367,7 @@ fn web_vs_fret_layout_input_otp_controlled_geometry_matches() {
 
     let snap = run_fret_root(bounds, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
-        vec![shadcn::InputOtp::new(model).into_element(cx)]
+        vec![shadcn::InputOtp::new(&model).into_element(cx)]
     });
 
     let fret_slots = fret_collect_rects_by_size(&snap, Px(36.0), Px(36.0), 1.0);
@@ -1572,7 +1572,7 @@ fn web_vs_fret_layout_input_with_label_geometry() {
             move |cx| vec![shadcn::Label::new("Email").into_element(cx)],
         );
 
-        let input = shadcn::Input::new(model)
+        let input = shadcn::Input::new(&model)
             .a11y_label("Email")
             .placeholder("Email")
             .into_element(cx);
@@ -1686,7 +1686,7 @@ fn web_vs_fret_layout_input_group_dropdown_height() {
                     ..Default::default()
                 },
                 move |cx| {
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Input group")
                         .into_element(cx);
 
@@ -1783,7 +1783,7 @@ fn web_vs_fret_layout_input_group_icon_geometry_matches() {
                         move |cx| vec![decl_icon::icon(cx, fret_icons::ids::ui::SEARCH)],
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:input-group-icon:input")
                         .leading(vec![icon])
                         .into_element(cx);
@@ -1936,7 +1936,7 @@ fn web_vs_fret_layout_input_group_spinner_geometry_matches() {
                         move |_cx| vec![spinner],
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:input-group-spinner:input")
                         .trailing(vec![spinner])
                         .into_element(cx);
@@ -2113,7 +2113,7 @@ fn web_vs_fret_layout_input_group_button_geometry_matches() {
                         )
                         .into_element(cx);
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:input-group-button:input")
                         .trailing_has_button(true)
                         .trailing(vec![button])
@@ -2333,7 +2333,7 @@ fn web_vs_fret_layout_input_group_tooltip_geometry_matches() {
                         )
                         .into_element(cx);
 
-                    let group0 = shadcn::InputGroup::new(model0.clone())
+                    let group0 = shadcn::InputGroup::new(&model0)
                         .a11y_label("Golden:input-group-tooltip:0:input")
                         .trailing_has_button(true)
                         .trailing(vec![button0])
@@ -2357,7 +2357,7 @@ fn web_vs_fret_layout_input_group_tooltip_geometry_matches() {
                                 .h_px(Px(24.0)),
                         )
                         .into_element(cx);
-                    let group1 = shadcn::InputGroup::new(model1.clone())
+                    let group1 = shadcn::InputGroup::new(&model1)
                         .a11y_label("Golden:input-group-tooltip:1:input")
                         .trailing_has_button(true)
                         .trailing(vec![group1_button])
@@ -2390,7 +2390,7 @@ fn web_vs_fret_layout_input_group_tooltip_geometry_matches() {
                         )
                         .into_element(cx);
 
-                    let group2 = shadcn::InputGroup::new(model2.clone())
+                    let group2 = shadcn::InputGroup::new(&model2)
                         .a11y_label("Golden:input-group-tooltip:2:input")
                         .leading_has_button(true)
                         .leading(vec![button2])
@@ -2641,7 +2641,7 @@ fn web_vs_fret_layout_empty_input_group_geometry_matches() {
                         move |cx| vec![shadcn::Kbd::new("/").into_element(cx)],
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:empty-input-group:input")
                         .leading(vec![icon])
                         .trailing_has_kbd(true)
@@ -2863,7 +2863,7 @@ fn web_vs_fret_layout_kbd_input_group_geometry_matches() {
                         move |cx| vec![shadcn::Kbd::new("K").into_element(cx)],
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:kbd-input-group:input")
                         .leading(vec![icon])
                         .trailing_has_kbd(true)
@@ -3251,7 +3251,7 @@ fn web_vs_fret_layout_input_group_textarea_geometry_matches() {
                         },
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .textarea()
                         .textarea_min_height(Px(web_textarea.rect.h))
                         .a11y_label("Golden:input-group-textarea:textarea")
@@ -3540,7 +3540,7 @@ fn web_vs_fret_layout_input_group_text_currency_geometry_matches() {
                         .refine_layout(LayoutRefinement::default().w_px(Px(web_usd.rect.w)))
                         .into_element(cx);
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:input-group-text:currency:input")
                         .leading(vec![leading])
                         .trailing(vec![trailing])
@@ -3727,7 +3727,7 @@ fn web_vs_fret_layout_input_group_text_url_geometry_matches() {
                         },
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:input-group-text:url:input")
                         .leading(vec![prefix])
                         .trailing(vec![suffix])
@@ -3926,7 +3926,7 @@ fn web_vs_fret_layout_input_group_text_email_geometry_matches() {
                         },
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .a11y_label("Golden:input-group-text:email:input")
                         .trailing(vec![suffix])
                         .into_element(cx);
@@ -4107,7 +4107,7 @@ fn web_vs_fret_layout_input_group_text_textarea_count_geometry_matches() {
                         },
                     );
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .textarea()
                         .textarea_min_height(Px(web_textarea3.rect.h))
                         .a11y_label("Golden:input-group-text:count:textarea")
@@ -4294,7 +4294,7 @@ fn web_vs_fret_layout_input_group_custom_geometry_matches() {
                         )
                         .into_element(cx);
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .custom_textarea(control)
                         .block_end(vec![submit])
                         .into_element(cx);
@@ -4585,7 +4585,7 @@ fn web_vs_fret_layout_input_group_demo_block_end_geometry_matches() {
                         .children(vec![send_icon])
                         .into_element(cx);
 
-                    let group = shadcn::InputGroup::new(model.clone())
+                    let group = shadcn::InputGroup::new(&model)
                         .textarea()
                         .textarea_min_height(Px(web_textarea.rect.h))
                         .a11y_label("Golden:input-group-demo:block:textarea")

@@ -101,10 +101,14 @@ without claiming U9 closure:
   preventing same-key reuse of stale boundary data.
 - Element child vectors are frame-local; the Window-owned `AnyElement` vector pool and its current
   diagnostics/analysis contract are deleted. Any replacement must be an epoch-bounded frame arena.
-- The retained-zone gate records 8 exact retained fields, 6 temporary field debts, 10 retained
-  owners, 6 owner-coverage debts, and 17 removed production identifiers across 6,841 Rust files.
-  Zero-debt mode rejects all 12 remaining debts. ADRs 0327, 0336, and 0342 therefore remain
-  partially aligned.
+- The retained-zone gate records 76 exact retained fields, 8 temporary field debts, 16 retained
+  owners, 4 owner-coverage debts, and 26 removed production identifiers across 6,865 Rust files.
+  `TextInputProps` and its retained binding carry a non-owning `ModelId`; author-owned model lifetime
+  is enforced by borrowing core and recipe constructors. Same-node rebind resets the prior editor
+  state before ingress, and stale ID access rejects keyboard, command, platform-text, and
+  accessibility mutation. External value trust is Cargo-provenance-bound rather than lexical.
+  Text area and resizable panel props remain exact strong-model debts. Zero-debt mode rejects all
+  12 remaining debts, so ADRs 0327, 0336, and 0342 remain partially aligned.
 
 The convergence target is GPUI-aligned but Fret-owned:
 

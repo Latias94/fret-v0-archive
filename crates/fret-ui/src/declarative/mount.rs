@@ -3016,7 +3016,7 @@ fn declarative_instance_change_mask(
             }
         }
         (ElementInstance::TextInput(a), ElementInstance::TextInput(b)) => {
-            if a.model != b.model {
+            if a.model_id() != b.model_id() {
                 paint_changed = true;
                 if matches!(
                     super::text_input_props_text_change_invalidation(b),
@@ -3162,7 +3162,7 @@ fn text_input_semantics_changed(
 ) -> bool {
     a.enabled != b.enabled
         || a.focusable != b.focusable
-        || a.model != b.model
+        || a.model_id() != b.model_id()
         || a.placeholder != b.placeholder
         || a.a11y_label != b.a11y_label
         || a.a11y_state_description != b.a11y_state_description

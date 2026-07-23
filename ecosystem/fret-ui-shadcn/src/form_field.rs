@@ -725,7 +725,7 @@ mod tests {
                 FormField::new(
                     form_state.clone(),
                     field_id.clone(),
-                    [Input::new(model.clone()).into_element(cx)],
+                    [Input::new(&model).into_element(cx)],
                 )
                 .label("Name")
                 .into_element(cx)
@@ -764,7 +764,7 @@ mod tests {
                 FormField::new(
                     form_state.clone(),
                     field_id.clone(),
-                    [InputGroup::new(model.clone())
+                    [InputGroup::new(&model)
                         .placeholder("name@example.com")
                         .into_element(cx)],
                 )
@@ -856,7 +856,7 @@ mod tests {
                     let el = FormField::new(
                         form_state.clone(),
                         field_id.clone(),
-                        [InputOtp::new(model.clone())
+                        [InputOtp::new(&model)
                             .length(6)
                             .test_id_prefix("otp")
                             .into_element(cx)],
@@ -1629,7 +1629,7 @@ mod tests {
                 FormField::new(
                     form_state.clone(),
                     field_id.clone(),
-                    [Input::new(model.clone()).into_element(cx)],
+                    [Input::new(&model).into_element(cx)],
                 )
                 .label("Name")
                 .required(true)
@@ -1691,7 +1691,7 @@ mod tests {
                 FormField::new(
                     form_state.clone(),
                     field_id.clone(),
-                    [InputGroup::new(model.clone())
+                    [InputGroup::new(&model)
                         .placeholder("name@example.com")
                         .into_element(cx)],
                 )
@@ -1724,7 +1724,7 @@ mod tests {
                 FormField::new(
                     form_state.clone(),
                     field_id.clone(),
-                    [InputOtp::new(model.clone())
+                    [InputOtp::new(&model)
                         .length(6)
                         .test_id_prefix("otp")
                         .into_element(cx)],

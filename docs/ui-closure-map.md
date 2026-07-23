@@ -180,10 +180,14 @@ Current U9 partial closure state:
   pool. The vectors are frame-local values, and the obsolete pool diagnostics and analysis keys are
   removed with the carrier. A future allocation optimization must use a bounded frame arena/epoch
   lease rather than retained Window state.
-- The retained-zone gate currently records 8 exact retained fields, 6 temporary debts, 10 retained
-  owners, 6 owner-coverage debts, and 17 removed production identifiers across 6,841 Rust files.
-  Zero-debt mode rejects all 12 remaining debts, so ADRs 0327, 0336, and 0342 stay partially
-  aligned.
+- The retained-zone gate currently records 76 exact retained fields, 8 temporary debts, 16 retained
+  owners, 4 owner-coverage debts, and 26 removed production identifiers across 6,865 Rust files.
+  `TextInputProps` and `BoundTextInput` retain only non-owning `ModelId` values. Public single-line
+  recipe constructors borrow the author-owned model; same-node rebind and final-owner release clear
+  stale editor state and fail closed across every mutation ingress. Cargo-provenance-bound external
+  value trust rejects lexical type impersonation. Text area and resizable panel props remain exact
+  strong-model debts. Zero-debt mode rejects all 12 remaining debts, so ADRs 0327, 0336, and 0342
+  stay partially aligned.
 - No complete Window render-product producer exists. Ordinary UI remains explicit `FlatCompat`;
   U12/U18 own full-frame authority and chunk-native performance closure.
 

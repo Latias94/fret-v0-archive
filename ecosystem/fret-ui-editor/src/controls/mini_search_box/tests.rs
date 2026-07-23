@@ -26,7 +26,7 @@ fn mini_search_box_without_value_keeps_input_directly_inside_frame() {
         window,
         test_bounds(),
         "mini-search-default-direct-input",
-        |cx| MiniSearchBox::new(model).into_element(cx),
+        |cx| MiniSearchBox::new(&model).into_element(cx),
     );
 
     assert!(matches!(element.kind, ElementKind::HoverRegion(_)));

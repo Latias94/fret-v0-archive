@@ -210,6 +210,14 @@ impl ElementHostWidget {
         }
     }
 
+    fn text_input_for_model(&mut self, model: fret_runtime::ModelId) -> &mut BoundTextInput {
+        let input = self
+            .text_input
+            .get_or_insert_with(|| BoundTextInput::from_model_id(model));
+        input.set_model_id(model);
+        input
+    }
+
     fn resolve_svg_for_icon(
         &mut self,
         services: &mut dyn fret_core::UiServices,
@@ -429,22 +437,7 @@ impl Widget for ElementHostWidget {
                 true
             }
             ElementInstance::TextInput(props) => {
-                let model = props.model.clone();
-                let model_id = model.id();
-                match self.text_input.as_mut() {
-                    None => {
-                        self.text_input = Some(crate::text_input::BoundTextInput::new(model));
-                    }
-                    Some(input) => {
-                        if input.model_id() != model_id {
-                            input.set_model(model);
-                        }
-                    }
-                }
-                let Some(input) = self.text_input.as_mut() else {
-                    debug_assert!(false, "text input must be initialized");
-                    return false;
-                };
+                let input = self.text_input_for_model(props.model_id());
                 let text_change_invalidation = text_input_text_change_invalidation(&props);
                 input.set_enabled(props.enabled);
                 input.set_focusable(props.focusable);

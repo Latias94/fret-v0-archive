@@ -99,7 +99,7 @@ fn assert_bug_report_form_demo_geometry_matches_web(web_name: &str) {
                 },
                 move |cx| {
                     vec![
-                        shadcn::Input::new(title)
+                        shadcn::Input::new(&title)
                             .a11y_label("Bug Title")
                             .placeholder("Bug title")
                             .into_element(cx),
@@ -117,7 +117,7 @@ fn assert_bug_report_form_demo_geometry_matches_web(web_name: &str) {
             },
             move |cx| {
                 vec![
-                    shadcn::InputGroup::new(description)
+                    shadcn::InputGroup::new(&description)
                         .textarea()
                         .a11y_label("Description")
                         .textarea_min_height(Px(96.0))
@@ -287,7 +287,7 @@ fn assert_single_field_form_card_geometry_matches_web(
             },
             move |cx| {
                 vec![match control_kind {
-                    FormControlKind::Input => shadcn::Input::new(model)
+                    FormControlKind::Input => shadcn::Input::new(&model)
                         .a11y_label(field_label)
                         .placeholder("...")
                         .into_element(cx),
@@ -549,7 +549,7 @@ fn assert_form_input_group_control_geometry_matches_web(
             move |cx| {
                 let trailing = form_trailing_icon_button(cx, &format!("Golden:{web_name}:trail"));
                 vec![
-                    shadcn::InputGroup::new(model)
+                    shadcn::InputGroup::new(&model)
                         .trailing(vec![trailing])
                         .trailing_has_button(true)
                         .a11y_label("Golden:form-input-group")

@@ -154,7 +154,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         },
     );
 
-    let mut input_props = TextInputProps::new(input_model);
+    let mut input_props = TextInputProps::new(&input_model);
     input_props.layout.size.width = Length::Fill;
     input_props.layout.size.height = Length::Px(Px(28.0));
     input_props.test_id = Some(Arc::from("ui-gallery-command-retained-active-input"));

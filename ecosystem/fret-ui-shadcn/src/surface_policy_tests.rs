@@ -1094,21 +1094,24 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             COMMAND_RS,
             &[
                 "pub fn command<I, F, T>(f: F) -> CommandBuild<F> where F: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = T>, T: IntoUiElement,",
+                "pub fn new(model: &fret_runtime::Model<String>) -> Self {",
             ][..],
             &[
                 "pub fn command<H, I, F>(cx: &mut ElementContext<'_>, f: F) -> AnyElement where F: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = AnyElement>,",
+                "pub fn new(model: fret_runtime::Model<String>) -> Self {",
             ][..],
         ),
         (
             "input_group.rs",
             INPUT_GROUP_RS,
             &[
-                "impl InputGroup { pub fn new(model: impl IntoTextValueModel) -> Self {",
+                "impl InputGroup { pub fn new(model: &Model<String>) -> Self {",
                 "pub fn input_group(group: InputGroup) -> impl IntoUiElement {",
                 "pub fn toggle_model(mut self, model: impl IntoBoolModel) -> Self {",
             ][..],
             &[
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: impl IntoTextValueModel) -> Self {",
                 "pub fn input_group<H>(cx: &mut ElementContext<'_>, group: InputGroup) -> AnyElement",
                 "pub fn toggle_model(mut self, model: Model<bool>) -> Self {",
             ][..],
@@ -1116,8 +1119,14 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
         (
             "input.rs",
             INPUT_RS,
-            &["pub fn input(model: impl IntoTextValueModel) -> Input {"][..],
             &[
+                "pub fn new(model: &Model<String>) -> Self {",
+                "pub fn input(model: &Model<String>) -> Input {",
+            ][..],
+            &[
+                "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: impl IntoTextValueModel) -> Self {",
+                "pub fn input(model: impl IntoTextValueModel) -> Input {",
                 "pub fn input<H>( cx: &mut ElementContext<'_>, model: impl IntoTextValueModel, a11y_label: Option<Arc<str>>, a11y_role: Option<SemanticsRole>, placeholder: Option<Arc<str>>, active_descendant: Option<NodeId>, expanded: Option<bool>, submit_command: Option<CommandId>, cancel_command: Option<CommandId>, ) -> AnyElement",
             ][..],
         ),
@@ -1125,12 +1134,13 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "input_otp.rs",
             INPUT_OTP_RS,
             &[
-                "impl InputOtp { pub fn new(model: impl IntoTextValueModel) -> Self {",
+                "impl InputOtp { pub fn new(model: &Model<String>) -> Self {",
                 "pub fn input_otp(otp: InputOtp) -> impl IntoUiElement {",
             ][..],
             &[
                 "pub fn input_otp<H>(cx: &mut ElementContext<'_>, otp: InputOtp) -> AnyElement",
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: impl IntoTextValueModel) -> Self {",
             ][..],
         ),
         (
@@ -1268,12 +1278,13 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             &[
                 "pub fn new(checked: impl IntoBoolModel, label: impl Into<Arc<str>>) -> Self {",
                 "pub fn new( open: impl IntoBoolModel, items: impl IntoIterator<Item = DataTableViewOptionItem>, ) -> Self {",
-                "pub fn new(model: impl IntoTextValueModel) -> Self {",
+                "pub fn new(model: &Model<String>) -> Self {",
             ][..],
             &[
                 "pub fn new(checked: Model<bool>, label: impl Into<Arc<str>>) -> Self {",
                 "pub fn new( open: Model<bool>, items: impl IntoIterator<Item = DataTableViewOptionItem>, ) -> Self {",
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: impl IntoTextValueModel) -> Self {",
             ][..],
         ),
         (
@@ -1470,8 +1481,11 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
         (
             "sidebar.rs",
             SIDEBAR_RS,
-            &["impl SidebarInput { pub fn new(model: impl IntoTextValueModel) -> Self {"][..],
-            &["pub fn new(model: Model<String>) -> Self {"][..],
+            &["impl SidebarInput { pub fn new(model: &Model<String>) -> Self {"][..],
+            &[
+                "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: impl IntoTextValueModel) -> Self {",
+            ][..],
         ),
         (
             "extras/rating.rs",

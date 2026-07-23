@@ -1324,7 +1324,7 @@ fn material3_text_field_exposes_stable_part_test_ids() {
     let value = app.models_mut().insert(String::new());
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let field = TextField::new(value.clone())
+            let field = TextField::new(&value)
                 .variant(TextFieldVariant::Filled)
                 .label("Email")
                 .placeholder("name@example.com")
@@ -1419,7 +1419,7 @@ fn material3_autocomplete_exposes_stable_part_test_ids() {
         let items = items.clone();
         let selected_model = selected_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let autocomplete = Autocomplete::new(query.clone())
+            let autocomplete = Autocomplete::new(&query)
                 .selected_value(selected_model)
                 .a11y_label("Material autocomplete")
                 .label("Search")
@@ -1566,7 +1566,7 @@ fn material3_exposed_dropdown_popup_matches_field_chrome_bounds() {
         let items = items.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             let exposed = ExposedDropdown::new(selected_value.clone())
-                .query(query.clone())
+                .query(&query)
                 .a11y_label("Material exposed dropdown")
                 .label("Assignee")
                 .placeholder("Choose")
@@ -1701,7 +1701,7 @@ fn material3_autocomplete_filled_exposes_active_indicator_part_test_id() {
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let items = items.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let autocomplete = Autocomplete::new(query.clone())
+            let autocomplete = Autocomplete::new(&query)
                 .variant(AutocompleteVariant::Filled)
                 .a11y_label("Material autocomplete")
                 .label("Search")
@@ -1924,7 +1924,7 @@ fn material3_search_bar_exposes_stable_part_test_ids() {
     let query = app.models_mut().insert(String::new());
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let bar = SearchBar::new(query.clone())
+            let bar = SearchBar::new(&query)
                 .a11y_label("Material search")
                 .placeholder("Search")
                 .leading_icon(ids::ui::SEARCH)
@@ -1997,7 +1997,7 @@ fn material3_search_view_exposes_stable_part_test_ids() {
     let full_screen_query = app.models_mut().insert(String::new());
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let view = SearchView::new(open.clone(), query.clone())
+            let view = SearchView::new(open.clone(), &query)
                 .a11y_label("Material search view")
                 .placeholder("Search")
                 .leading_icon(ids::ui::SEARCH)
@@ -2008,21 +2008,20 @@ fn material3_search_view_exposes_stable_part_test_ids() {
                         cx.text_props(fret_ui::element::TextProps::new(Arc::<str>::from("Result"))),
                     ]
                 });
-            let full_screen_view =
-                SearchView::new(full_screen_open.clone(), full_screen_query.clone())
-                    .a11y_label("Material full-screen search view")
-                    .placeholder("Search full screen")
-                    .leading_icon(ids::ui::SEARCH)
-                    .trailing_icon(ids::ui::CLOSE)
-                    .test_id("m3-search-view-full")
-                    .presentation(SearchViewPresentation::FullScreen)
-                    .into_element(cx, |cx| {
-                        vec![
-                            cx.text_props(fret_ui::element::TextProps::new(Arc::<str>::from(
-                                "Full-screen result",
-                            ))),
-                        ]
-                    });
+            let full_screen_view = SearchView::new(full_screen_open.clone(), &full_screen_query)
+                .a11y_label("Material full-screen search view")
+                .placeholder("Search full screen")
+                .leading_icon(ids::ui::SEARCH)
+                .trailing_icon(ids::ui::CLOSE)
+                .test_id("m3-search-view-full")
+                .presentation(SearchViewPresentation::FullScreen)
+                .into_element(cx, |cx| {
+                    vec![
+                        cx.text_props(fret_ui::element::TextProps::new(Arc::<str>::from(
+                            "Full-screen result",
+                        ))),
+                    ]
+                });
             vec![
                 with_padding(cx, Px(32.0), view),
                 with_padding(cx, Px(32.0), full_screen_view),

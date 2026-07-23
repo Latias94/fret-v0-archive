@@ -22,7 +22,6 @@ use fret_ui_kit::typography;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, Size};
 
 use crate::overlay_motion;
-use crate::text_value_model::IntoTextValueModel;
 
 fn tailwind_transition_ease_in_out(t: f32) -> f32 {
     // Tailwind default transition timing function: cubic-bezier(0.4, 0, 0.2, 1).
@@ -112,9 +111,13 @@ pub struct Input {
 }
 
 impl Input {
-    pub fn new(model: impl IntoTextValueModel) -> Self {
+    /// Creates a frame-local recipe for an application- or View-owned text model.
+    ///
+    /// The returned input does not become the model owner after lowering. Keep `model` in stable
+    /// application or View state for the mounted lifetime of the input.
+    pub fn new(model: &Model<String>) -> Self {
         Self {
-            model: model.into_text_value_model(),
+            model: model.clone(),
             a11y_label: None,
             a11y_role: None,
             labelled_by_element: None,
@@ -350,7 +353,7 @@ impl Input {
 }
 
 /// Builder-preserving helper for the common text-input authoring path.
-pub fn input(model: impl IntoTextValueModel) -> Input {
+pub fn input(model: &Model<String>) -> Input {
     Input::new(model)
 }
 
@@ -476,7 +479,7 @@ fn input_element(
         Length::Auto | Length::Fill | Length::Fraction(_) => Length::Fill,
     };
 
-    let mut props = TextInputProps::new(model);
+    let mut props = TextInputProps::new(&model);
     props.enabled = !disabled;
     props.focusable = !disabled;
     props.a11y_label = a11y_label;
@@ -510,7 +513,6 @@ fn input_element(
         shadow
     };
 
-    let model_for_hook = props.model.clone();
     let on_submit_hook = on_submit.clone();
     let submit_command_for_hook = submit_command.clone();
     let control_id = field_state_prim::use_field_control_id_in_scope(cx, control_id.clone());
@@ -545,9 +547,7 @@ fn input_element(
                 }),
             );
         }
-        let mut props = props.clone();
-        // Ensure the key hook reads the latest text from the model on the dispatch cycle.
-        props.model = model_for_hook.clone();
+        let mut props = props;
 
         // Text-entry controls need an active editing affordance on pointer focus as well as
         // keyboard focus, so keep the shadcn border/ring transition keyed to focus rather than the
@@ -844,9 +844,7 @@ mod tests {
         let model = app.models_mut().insert(String::new());
         let el =
             elements::with_element_cx(&mut app, window, bounds, "input-shadow-wrapper", |cx| {
-                Input::new(model.clone())
-                    .a11y_label("Input")
-                    .into_element(cx)
+                Input::new(&model).a11y_label("Input").into_element(cx)
             });
 
         let ElementKind::Container(root) = &el.kind else {
@@ -898,7 +896,7 @@ mod tests {
             bounds,
             "input-overridden-height-wrapper",
             |cx| {
-                Input::new(model.clone())
+                Input::new(&model)
                     .a11y_label("Input")
                     .refine_layout(LayoutRefinement::default().h_px(Px(48.0)))
                     .into_element(cx)
@@ -945,7 +943,7 @@ mod tests {
             bounds,
             "input-fill-height-wrapper",
             |cx| {
-                Input::new(model.clone())
+                Input::new(&model)
                     .a11y_label("Input")
                     .refine_layout(LayoutRefinement::default().h_full())
                     .into_element(cx)
@@ -1017,7 +1015,7 @@ mod tests {
                 bounds,
                 "input-focus-ring-tween",
                 move |cx| {
-                    let el = Input::new(model).a11y_label("Input").into_element(cx);
+                    let el = Input::new(&model).a11y_label("Input").into_element(cx);
 
                     let ElementKind::Container(_) = &el.kind else {
                         panic!("expected Input to wrap in a Container");
@@ -1212,7 +1210,7 @@ mod tests {
                 bounds,
                 "input-chrome-motion-disabled",
                 move |cx| {
-                    let el = Input::new(model)
+                    let el = Input::new(&model)
                         .a11y_label("Input")
                         .chrome_motion(false)
                         .into_element(cx);
@@ -1362,9 +1360,7 @@ mod tests {
             bounds,
             "input-caret-blink",
             move |cx| {
-                let el = Input::new(model.clone())
-                    .a11y_label("Input")
-                    .into_element(cx);
+                let el = Input::new(&model).a11y_label("Input").into_element(cx);
                 let ElementKind::Container(_) = &el.kind else {
                     panic!("expected Input root to be a Container");
                 };
@@ -1446,7 +1442,7 @@ mod tests {
             let label = crate::label::Label::new("Email").into_element(cx);
             let label_id = label.id;
 
-            let input = Input::new(model.clone())
+            let input = Input::new(&model)
                 .labelled_by_element(label_id)
                 .into_element(cx);
 
@@ -1507,7 +1503,7 @@ mod tests {
                     crate::field::FieldDescription::new("We will never share it.")
                         .for_control(id.clone())
                         .into_element(cx),
-                    Input::new(model.clone()).control_id(id).into_element(cx),
+                    Input::new(&model).control_id(id).into_element(cx),
                 ]
             })
         });
@@ -1562,7 +1558,7 @@ mod tests {
                         crate::label::Label::new("Email")
                             .for_control(id.clone())
                             .into_element(cx),
-                        Input::new(model.clone()).control_id(id).into_element(cx),
+                        Input::new(&model).control_id(id).into_element(cx),
                     ]
                 })
             });
@@ -1618,7 +1614,7 @@ mod tests {
 
         let model = app.models_mut().insert(String::new());
         let el = elements::with_element_cx(&mut app, window, bounds, "input-required", |cx| {
-            Input::new(model.clone())
+            Input::new(&model)
                 .a11y_label("Email")
                 .required(true)
                 .into_element(cx)

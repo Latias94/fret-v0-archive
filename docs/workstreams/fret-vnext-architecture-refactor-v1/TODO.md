@@ -210,19 +210,31 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds fourteen retained owners, analyzes twenty-seven exact retained
-  fields, reports six exact field debts plus five owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,864 Rust files. Its zero-debt mode
-  rejects all eleven remaining debts. The production `Node::widget` trait object is gone; incomplete
-  Node-owner coverage and the retained `Widget` lifecycle remain visible debt. The mechanism
-  baseline protects 1,012 tests above its unchanged 995-test minimum and has contract digest
-  `41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0`. ADR 0342 binds the
+- The exact retention gate now binds sixteen retained owners, analyzes seventy-six exact retained
+  fields, reports eight exact field debts plus four owner-coverage debts, and prevents resurrection
+  of twenty-six removed production identifiers while scanning 6,865 Rust files. Its zero-debt mode
+  rejects all twelve remaining debts. `TextInputProps` and its retained binding now carry only a
+  non-owning `ModelId`; the author-owned `Model` determines lifetime, and typed ID access fails
+  closed after final release. Explicit uninitialized/live/stale binding state prevents same-node
+  A-to-B buffer leakage and rejects keyboard, command, platform-text, and accessibility mutations
+  after release. Public single-line UI-kit, shadcn, Material 3, and UI AI recipes borrow the
+  author-owned model; app/gallery call-site migration remains U22 work. Cargo-provenance-bound
+  external value trust rejects lexical `SmolStr` impersonation. The still-strong `TextAreaProps.model` and
+  `ResizablePanelGroupProps.model` paths are separate exact debts instead of hidden descendants.
+  The frozen U7 legacy-surface ledger currently rejects 32 entries: three inherited ContextMenu
+  drifts and 29 borrowed-`Model` signature fingerprints from this safety slice. This must not be
+  repaired by extending an allowance or by retaining a by-value compatibility API. U21 removes
+  the public Model doctrine and U22 migrates consumers to the final controlled-text contract.
+  The production `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained
+  `Widget` lifecycle remain visible debt. The mechanism
+  baseline protects 1,013 tests above its unchanged 995-test minimum and has contract digest
+  `694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285`. ADR 0342 binds the
   panic-restoration access rename and the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`; the layout-query, action-route, cache-hit,
   terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain
   protected.
-- U9 remains open. `VirtualListPrepaintWindowOutput` and `SceneChunk` are now fully classified
-  code-free retained products; five explicitly partial owner graphs remain.
+- U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, and `TextInputProps` are now fully
+  classified code-free retained products; four explicitly partial owner graphs remain.
   The boundary-local scene product is not a complete Window frame manifest, so ordinary UI
   intentionally remains on FlatCompat; U12/U18 own a complete Window-level producer and
   render-class closure. Docking still rebuilds one

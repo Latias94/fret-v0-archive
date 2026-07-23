@@ -786,7 +786,7 @@ fn snapshot_input_required_invalid_semantics() {
     snapshot_for_root("input_required_invalid_semantics", bounds, |cx| {
         let model = cx.app.models_mut().insert("Hello".to_string());
         vec![
-            shadcn::Input::new(model)
+            shadcn::Input::new(&model)
                 .a11y_label("Email")
                 .required(true)
                 .aria_invalid(true)

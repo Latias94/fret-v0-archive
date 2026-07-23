@@ -47,7 +47,7 @@ fn model_change_invalidates_bound_text_input() {
     ui.set_window(AppWindowId::default());
     ui.set_paint_cache_enabled(true);
 
-    let node = ui.create_node(crate::text_input::BoundTextInput::new(model.clone()));
+    let node = ui.create_node(crate::text_input::BoundTextInput::new(&model));
     ui.set_root(node);
 
     let mut services = FakeUiServices;

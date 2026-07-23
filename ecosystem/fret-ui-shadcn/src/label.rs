@@ -268,7 +268,7 @@ mod tests {
                             .children([icon])
                             .for_control(control_id.clone())
                             .into_element(cx),
-                        crate::input::Input::new(model.clone())
+                        crate::input::Input::new(&model)
                             .control_id(control_id)
                             .into_element(cx),
                     ]

@@ -167,10 +167,10 @@ pub struct SearchView {
 }
 
 impl SearchView {
-    pub fn new(open: Model<bool>, query: Model<String>) -> Self {
+    pub fn new(open: Model<bool>, query: &Model<String>) -> Self {
         Self {
             open,
-            query,
+            query: query.clone(),
             style: SearchViewStyle::default(),
             presentation: SearchViewPresentation::default(),
             disabled: false,
@@ -193,13 +193,15 @@ impl SearchView {
         cx: &mut ElementContext<'_>,
         open: Option<Model<bool>>,
         default_open: bool,
-        query: Option<Model<String>>,
+        query: Option<&Model<String>>,
         default_query: impl Into<String>,
     ) -> Self {
         let open = controllable_state::use_controllable_model(cx, open, || default_open).model();
         let default_query = default_query.into();
-        let query = controllable_state::use_controllable_model(cx, query, || default_query).model();
-        Self::new(open, query)
+        let query =
+            controllable_state::use_controllable_model(cx, query.cloned(), || default_query)
+                .model();
+        Self::new(open, &query)
     }
 
     /// Default teaching-surface constructor for a search view that owns its open and query models.
@@ -300,7 +302,7 @@ impl SearchView {
             // Keep the input surface in the underlay so:
             // - focus stays on the text input while the overlay is open (Compose-like),
             // - the overlay can be dismissed without fighting focus-gained/blur heuristics.
-            let mut bar = SearchBar::new(self.query.clone())
+            let mut bar = SearchBar::new(&self.query)
                 .style(self.style.header_style.clone())
                 .disabled(self.disabled)
                 .placeholder_opt(self.placeholder.clone())
@@ -401,7 +403,7 @@ impl SearchView {
                     Rc::new(Cell::new(None));
                 let header_input_id_out_for_bar = header_input_id_out.clone();
 
-                let mut header = SearchBar::new(self.query.clone())
+                let mut header = SearchBar::new(&self.query)
                     .style(self.style.header_style.clone())
                     .disabled(self.disabled)
                     .placeholder_opt(self.placeholder.clone())
@@ -779,7 +781,7 @@ mod tests {
                     cx,
                     Some(controlled_open.clone()),
                     false,
-                    Some(controlled_query.clone()),
+                    Some(&controlled_query),
                     "",
                 );
                 assert_eq!(view.open_model(), controlled_open);

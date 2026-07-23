@@ -23,7 +23,7 @@ pub(super) struct ColorEditInputArgs {
 
 pub(super) fn color_hex_input(cx: &mut ElementContext<'_>, args: ColorEditInputArgs) -> AnyElement {
     // Keep the draft synced while not focused so external updates (undo, scripts) show up.
-    let mut props = TextInputProps::new(args.draft.clone());
+    let mut props = TextInputProps::new(&args.draft);
     props.layout = LayoutStyle {
         size: SizeStyle {
             width: Length::Fill,

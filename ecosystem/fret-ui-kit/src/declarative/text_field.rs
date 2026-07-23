@@ -16,7 +16,7 @@ use crate::{Items, Justify, LayoutRefinement, Size, Space};
 #[track_caller]
 pub fn text_field_with_leading_icon_and_clear(
     cx: &mut ElementContext<'_>,
-    model: Model<String>,
+    model: &Model<String>,
     size: Size,
     leading_icon: IconId,
     clear_command: CommandId,
@@ -24,7 +24,7 @@ pub fn text_field_with_leading_icon_and_clear(
 ) -> fret_ui::element::AnyElement {
     cx.scope(|cx| {
         let has_value = cx
-            .read_model_ref(&model, Invalidation::Layout, |s| !s.is_empty())
+            .read_model_ref(model, Invalidation::Layout, |s| !s.is_empty())
             .unwrap_or(false);
 
         let (

@@ -364,7 +364,7 @@ fn rename_text_input(
     submit_command: CommandId,
     cancel_command: CommandId,
 ) -> AnyElement {
-    let mut props = TextInputProps::new(model);
+    let mut props = TextInputProps::new(&model);
     props.layout.size.width = Length::Fill;
     props.layout.size.height = Length::Fill;
     props.a11y_role = Some(SemanticsRole::TextField);

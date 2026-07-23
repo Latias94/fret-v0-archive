@@ -107,6 +107,11 @@ _AUTO_TRAITS = frozenset({"Send", "Sized", "Sync", "Unpin"})
 _TRUSTED_CONTAINER_ROOTS = frozenset(
     {"alloc", "arrayvec", "core", "hashbrown", "smallvec", "std"}
 )
+# Exact immutable value types from pinned registry dependencies. Trust requires both this nominal
+# path and Cargo provenance so a local module or dependency alias cannot impersonate the type.
+_TRUSTED_EXTERNAL_VALUE_TYPES = {
+    ("smol_str", "SmolStr"): ("smol_str", frozenset({"0.2"})),
+}
 _CORE_PRELUDE_GLOB_TYPES = frozenset(
     {"Option", "Result", "Send", "Sized", "Sync", "Unpin"}
 )
@@ -308,6 +313,8 @@ class RustUnit:
     drop_targets: frozenset[tuple[str, ...]]
     use_bindings: dict[str, tuple[tuple[str, ...], ...]]
     use_globs: tuple[tuple[str, ...], ...]
+    declared_type_names: frozenset[str]
+    external_crate_shadow_names: frozenset[str]
 
 
 def _exact_repo_path(value: object, *, field: str) -> str:
@@ -956,6 +963,35 @@ def _top_level_declared_module_names(tokens: Sequence[Token]) -> frozenset[str]:
     return _top_level_declared_item_names(tokens, frozenset({"mod"}))
 
 
+def _external_crate_shadow_names(tokens: Sequence[Token]) -> frozenset[str]:
+    names: set[str] = set()
+    item_kinds = frozenset({"enum", "mod", "struct", "trait", "type", "union"})
+    for index, token in enumerate(tokens):
+        if (
+            token.text in item_kinds
+            and index + 1 < len(tokens)
+            and _IDENTIFIER_RE.fullmatch(tokens[index + 1].text) is not None
+        ):
+            names.add(tokens[index + 1].text.removeprefix("r#"))
+            continue
+        if (
+            token.text == "extern"
+            and index + 2 < len(tokens)
+            and tokens[index + 1].text == "crate"
+            and _IDENTIFIER_RE.fullmatch(tokens[index + 2].text) is not None
+        ):
+            alias = tokens[index + 2].text.removeprefix("r#")
+            if (
+                index + 4 < len(tokens)
+                and tokens[index + 3].text == "as"
+                and _IDENTIFIER_RE.fullmatch(tokens[index + 4].text) is not None
+            ):
+                alias = tokens[index + 4].text.removeprefix("r#")
+            if alias != "_":
+                names.add(alias)
+    return frozenset(names)
+
+
 def _resolve_use_path(
     type_path: tuple[str, ...],
     bindings: dict[str, tuple[tuple[str, ...], ...]],
@@ -1139,6 +1175,8 @@ def parse_rust(path: str, source: str) -> RustUnit:
         _drop_impl_type_paths(tokens),
         use_bindings,
         use_globs,
+        _top_level_declared_type_names(tokens),
+        _external_crate_shadow_names(tokens),
     )
 
 
@@ -1356,6 +1394,7 @@ class TypeGraph:
         self._module_surface_cache: dict[
             tuple[str, tuple[str, ...]], tuple[ModuleImportSurface, ...]
         ] = {}
+        self._manifest_cache: dict[Path, dict[str, object] | None] = {}
         by_name: dict[str, list[TypeDefinition]] = {}
         for path, unit in units.items():
             for name, items in unit.items.items():
@@ -1385,6 +1424,75 @@ class TypeGraph:
                     paths.add(external_path)
                 paths.update(declared_paths.get(definition.key, ()))
                 self.rust_paths[definition.key] = frozenset(paths)
+
+    def _manifest(self, path: Path) -> dict[str, object] | None:
+        cached = self._manifest_cache.get(path)
+        if cached is not None or path in self._manifest_cache:
+            return cached
+        try:
+            with path.open("rb") as handle:
+                parsed = tomllib.load(handle)
+        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
+            parsed = None
+        self._manifest_cache[path] = parsed
+        return parsed
+
+    @staticmethod
+    def _registry_dependency_matches(
+        dependency: object,
+        *,
+        package: str,
+        versions: frozenset[str],
+    ) -> bool:
+        if isinstance(dependency, str):
+            return dependency in versions
+        if not isinstance(dependency, dict):
+            return False
+        if dependency.get("package", package) != package:
+            return False
+        if any(key in dependency for key in ("git", "path", "registry")):
+            return False
+        return dependency.get("version") in versions
+
+    def is_trusted_external_value_type(
+        self,
+        unit: RustUnit,
+        type_path: tuple[str, ...],
+    ) -> bool:
+        trust = _TRUSTED_EXTERNAL_VALUE_TYPES.get(type_path)
+        if trust is None:
+            return False
+        crate_name, versions = trust
+        if (
+            crate_name in unit.external_crate_shadow_names
+            or crate_name in unit.use_bindings
+        ):
+            return False
+
+        source_root = self.root / _crate_source_root(unit.path)
+        manifest = self._manifest(source_root.parent / "Cargo.toml")
+        if manifest is None:
+            return False
+        dependencies = manifest.get("dependencies", {})
+        if not isinstance(dependencies, dict):
+            return False
+        dependency = dependencies.get(crate_name)
+        if isinstance(dependency, dict) and dependency.get("workspace") is True:
+            workspace_manifest = self._manifest(self.root / "Cargo.toml")
+            if workspace_manifest is None:
+                return False
+            workspace = workspace_manifest.get("workspace", {})
+            if not isinstance(workspace, dict):
+                return False
+            workspace_dependencies = workspace.get("dependencies", {})
+            if not isinstance(workspace_dependencies, dict):
+                return False
+            dependency = workspace_dependencies.get(crate_name)
+        return self._registry_dependency_matches(
+            dependency,
+            package=crate_name,
+            versions=versions,
+        )
 
     def _module_source_paths(
         self,
@@ -1853,7 +1961,9 @@ class TypeAnalyzer:
                 hazards.add("ambiguous-type")
                 continue
             if not candidates:
-                if _is_trusted_stable_container(qualified_path):
+                if _is_trusted_stable_container(
+                    qualified_path
+                ) or self.graph.is_trusted_external_value_type(unit, qualified_path):
                     continue
                 unknown_type = True
                 continue

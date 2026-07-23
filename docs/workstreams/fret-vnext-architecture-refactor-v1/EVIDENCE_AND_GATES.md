@@ -1804,3 +1804,54 @@ without claiming the final static `ElementRecord` dispatch required by ADR 0342.
 | `python3 tools/check_code_retention_zones.py` | Pass: 27 exact fields, 6 field debts, 14 owners, 5 coverage debts, 26 removed identifiers absent from 6,864 production Rust files | The production Node trait-object field is no longer a debt entry |
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 11 violations | Six exact code-bearing fields and five incomplete-owner graphs still block U9 closeout |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 20091a7297 --print-contract-digest` | Pass: digest `41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0` | ADR 0342 binds the API rename and declarative compatibility-exit probe transition |
+
+## U9 TextInput non-owning model evidence (partial checkpoint 2026-07-23)
+
+U9 remains open. This slice removes strong model ownership from the retained single-line text-input
+path and expands the retention ledger to name the equivalent multiline and panel-fraction debt. It
+does not claim Model migration for those controls or for legacy ecosystem components.
+
+### Outcome and ownership
+
+- `TextInputProps::new` and `BoundTextInput::new` borrow `Model<String>` and retain only its stable
+  `ModelId`. Application or View state remains the strong owner; final owner release makes the
+  binding stale instead of allowing retained UI to extend lifetime.
+- `BoundTextInput` records uninitialized, live, and stale binding states explicitly. Rebinding the
+  same retained host resets the old editor state before any event can write A's buffer into B.
+  Release of B's final owner clears text, selection, IME, asynchronous clipboard tokens, and
+  selection timers, then rejects keyboard, command, platform-text, and accessibility mutations.
+- Public single-line text recipes in `fret-ui-kit`, shadcn, Material 3, and UI AI borrow the
+  application/View-owned model at entry. Frame-local recipe clones remain implementation details;
+  the mounted product cannot become the model owner. `IntoTextValueModel` remains only for the
+  explicitly indebted multiline path.
+- The runtime's ID-based read, clone, revision, and update operations are doc-hidden cross-crate
+  integration APIs. They validate the stored type, never increment the strong count, and fail
+  closed after release.
+- All twenty-five `TextInputProps` fields are recursively classified. Exact `smol_str::SmolStr`
+  trust requires the expected Cargo package and accepted registry version. Local modules, extern
+  aliases, dependency aliases, and path/git/registry substitutions cannot inherit it.
+- `TextAreaProps` and `ResizablePanelGroupProps` are now field-inventory-bound retained owners. Their
+  strong `Model` fields are separate exact debts, and their pure style values are sealed DTOs. This
+  raises the honest strict-debt count while preventing those paths from remaining hidden under the
+  broader Node coverage debt.
+- The current ledger records 76 exact fields, 8 field debts, 16 owners, and 4 owner-coverage debts.
+  Strict mode rejects exactly 12 findings. U9 remains open for both named model paths, the four
+  partial owner graphs, remaining typed state, scans, interaction snapshots, and complete Window
+  products.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime --lib id_access_is_typed_non_owning_and_fails_closed_after_release --no-fail-fast` | Pass: 1/1 | Typed ID access works while live, rejects type mismatch, and returns NotFound after final release |
+| `cargo nextest run -p fret-ui --lib model_binding_does_not_extend_model_lifetime --no-fail-fast` | Pass: 1/1 | The retained text-input binding does not increment model ownership |
+| `cargo nextest run -p fret-ui text_input_same_node_rebind_and_owner_release_fail_closed` | Pass: 1/1 | Same-node A-to-B rebind cannot leak the old editor buffer; final owner release disables all tested edit and submit paths |
+| `cargo nextest run -p fret-ui --lib text_input --no-fail-fast` | Pass: 84/84 | Text editing, IME, selection, same-node rebind, stale-owner rejection, and declarative input behavior remain intact |
+| `cargo check -p fret-ui --tests` | Pass | Core test consumers compile against the borrowing constructor and hidden ID integration path |
+| `cargo check -p fret-ui-shadcn -p fret-ui-material3 -p fret-ui-ai -p fret-ui-editor -p fret-genui-shadcn --all-targets` | Pass | Default ecosystem consumers compile against borrowed single-line recipe APIs; app/gallery migration remains assigned to U22 |
+| `cargo nextest run -p fret-ui-shadcn -p fret-ui-material3 -E 'test(public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_raw_seam_is_required) \| test(material3_search_view_offers_uncontrolled_copyable_path_while_keeping_controlled_new) \| test(material3_autocomplete_offers_uncontrolled_copyable_query_path_while_keeping_controlled_new) \| test(material3_exposed_dropdown_offers_uncontrolled_copyable_selected_and_query_paths) \| test(material3_text_field_offers_uncontrolled_copyable_value_path_while_keeping_controlled_new) \| test(material3_search_bar_borrows_its_author_owned_text_model)' --no-fail-fast` | Pass: 6/6 | shadcn and Material 3 source contracts require borrowed single-line model entries and reject by-value regressions |
+| `PYTHONPATH=tools python3 -m unittest tools.test_check_code_retention_zones -v` | Pass: 76/76 | External-value trust is bound to Cargo provenance and rejects top-level and nested local modules plus extern/dependency aliases |
+| `python3 tools/check_code_retention_zones.py` | Pass: 76 exact fields, 8 field debts, 16 owners, 4 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | Single-line text binding is closed; multiline and panel-fraction bindings are exact debts |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations | Eight exact fields and four incomplete owner graphs still block U9 closeout |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref d98dfe00be --verify-compiled-inventory --print-contract-digest` | Pass: 1,013 protected tests, 995 minimum, digest `694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285` | The same-node rebind/final-owner-release regression is compiled and oracle-bound as a strictly additive mechanism proof |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Expected fail: 32 legacy-checkpoint violations | Three ContextMenu ledger drifts predate this slice; the remaining 29 arise because the frozen U7 scanner sees the still-legacy `Model` spelling in the now-correct borrowed single-line signatures. Do not expand the allowance: U21 must remove public Model doctrine and U22 must migrate consumers to the final controlled-text contract. |

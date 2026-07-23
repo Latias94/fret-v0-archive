@@ -121,7 +121,7 @@ fn autocomplete_popup_and_chevron_animate_on_open_close_frames() {
         let items = items.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             vec![
-                Autocomplete::new(query_model)
+                Autocomplete::new(&query_model)
                     .items(items)
                     .trailing_dropdown_icon(true)
                     .a11y_label("Autocomplete")

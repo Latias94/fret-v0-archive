@@ -28,7 +28,7 @@ fn render_search_bar_frame(
 ) -> Scene {
     app.advance_frame();
     let root = fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-        let bar = SearchBar::new(query)
+        let bar = SearchBar::new(&query)
             .a11y_label("Material search")
             .placeholder("Search")
             .test_id("m3-search-bar")
@@ -327,7 +327,7 @@ fn search_bar_style_overrides_paint_and_layout_contract() {
         bounds,
         "root",
         |cx| {
-            let bar = SearchBar::new(query.clone())
+            let bar = SearchBar::new(&query)
                 .style(style)
                 .a11y_label("Material search")
                 .placeholder("Search")

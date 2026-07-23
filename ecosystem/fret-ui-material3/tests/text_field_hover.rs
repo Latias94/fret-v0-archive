@@ -205,7 +205,7 @@ fn build_scene_for_text_field(
     error: bool,
 ) -> Scene {
     let root = fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-        let field = fret_ui_material3::TextField::new(value)
+        let field = fret_ui_material3::TextField::new(&value)
             .variant(variant)
             .label("Email")
             .placeholder("name@example.com")
@@ -365,7 +365,7 @@ fn text_field_chrome_height_with_value(
     let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let value = value_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let field = configure(fret_ui_material3::TextField::new(value).test_id("tf"));
+            let field = configure(fret_ui_material3::TextField::new(&value).test_id("tf"));
             let mut fixed = ContainerProps::default();
             fixed.layout.size.width = Length::Px(Px(240.0));
             vec![cx.container(fixed, move |cx| vec![field.into_element(cx)])]
@@ -438,7 +438,7 @@ fn text_field_label_offsets(
         bounds,
         "root",
         |cx| {
-            let mut field = fret_ui_material3::TextField::new(value.clone())
+            let mut field = fret_ui_material3::TextField::new(&value)
                 .variant(variant)
                 .label("Email")
                 .supporting_text("Required")
@@ -488,7 +488,7 @@ fn settled_text_field_label_y(
 
     let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let field = fret_ui_material3::TextField::new(value.clone())
+            let field = fret_ui_material3::TextField::new(&value)
                 .variant(variant)
                 .label("Email")
                 .placeholder("name@example.com")
@@ -548,7 +548,7 @@ fn text_field_focus_label_y_samples(
     let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let value = value_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let mut field = fret_ui_material3::TextField::new(value)
+            let mut field = fret_ui_material3::TextField::new(&value)
                 .variant(variant)
                 .label("Email")
                 .placeholder("name@example.com")
@@ -649,7 +649,7 @@ fn text_field_rtl_label_and_supporting_text_use_logical_inline_insets() {
             bounds,
             "root",
             |cx| {
-                let field = fret_ui_material3::TextField::new(value.clone())
+                let field = fret_ui_material3::TextField::new(&value)
                     .variant(variant)
                     .label("Email")
                     .supporting_text("Required")
@@ -715,7 +715,7 @@ fn text_field_rtl_icon_slots_use_logical_inline_edges() {
             bounds,
             "root",
             |cx| {
-                let field = fret_ui_material3::TextField::new(value.clone())
+                let field = fret_ui_material3::TextField::new(&value)
                     .variant(variant)
                     .label("Email")
                     .leading_icon(ids::ui::SEARCH)
@@ -1081,7 +1081,7 @@ fn filled_text_field_focus_uses_focus_indicator_thickness() {
         let value_model = value.clone();
         let render = |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-                let field = fret_ui_material3::TextField::new(value_model.clone())
+                let field = fret_ui_material3::TextField::new(&value_model)
                     .variant(fret_ui_material3::TextFieldVariant::Filled)
                     .label("Email")
                     .placeholder("name@example.com")

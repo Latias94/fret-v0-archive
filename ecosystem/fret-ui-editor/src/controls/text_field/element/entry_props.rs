@@ -118,7 +118,7 @@ pub(super) fn text_field_input_props(
     let (chrome, text_style) =
         resolve_editor_text_field_style(theme, size, &ChromeRefinement::default());
 
-    let mut props = TextInputProps::new(input_model);
+    let mut props = TextInputProps::new(&input_model);
     let height = if stable_line_boxes {
         Length::Px(control_height)
     } else {

@@ -240,7 +240,7 @@ fn web_vs_fret_form_rhf_input_control_height_matches() {
         let form_state: Model<FormState> = cx.app.models_mut().insert(FormState::default());
 
         let id = FormFieldId::from("username");
-        let input = shadcn::Input::new(input_model)
+        let input = shadcn::Input::new(&input_model)
             .a11y_label(label_text.clone())
             .into_element(cx);
         let field = shadcn::FormField::new(form_state, id, vec![input])

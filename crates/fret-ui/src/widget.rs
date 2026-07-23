@@ -691,7 +691,11 @@ impl<'a> LayoutCx<'a> {
     }
 
     pub fn observe_model<T>(&mut self, model: &Model<T>, invalidation: Invalidation) {
-        (self.observe_model)(model.id(), invalidation);
+        self.observe_model_id(model.id(), invalidation);
+    }
+
+    pub(crate) fn observe_model_id(&mut self, model: ModelId, invalidation: Invalidation) {
+        (self.observe_model)(model, invalidation);
     }
 
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {
@@ -995,7 +999,11 @@ impl<'a> MeasureCx<'a> {
     }
 
     pub fn observe_model<T>(&mut self, model: &Model<T>, invalidation: Invalidation) {
-        (self.observe_model)(model.id(), invalidation);
+        self.observe_model_id(model.id(), invalidation);
+    }
+
+    pub(crate) fn observe_model_id(&mut self, model: ModelId, invalidation: Invalidation) {
+        (self.observe_model)(model, invalidation);
     }
 
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {
@@ -1404,7 +1412,11 @@ impl<'a> PaintCx<'a> {
     }
 
     pub fn observe_model<T>(&mut self, model: &Model<T>, invalidation: Invalidation) {
-        (self.observe_model)(model.id(), invalidation);
+        self.observe_model_id(model.id(), invalidation);
+    }
+
+    pub(crate) fn observe_model_id(&mut self, model: ModelId, invalidation: Invalidation) {
+        (self.observe_model)(model, invalidation);
     }
 
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {

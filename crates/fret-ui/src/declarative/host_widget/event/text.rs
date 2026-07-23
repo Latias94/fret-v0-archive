@@ -7,22 +7,7 @@ pub(super) fn handle_text_input(
     props: crate::element::TextInputProps,
     event: &Event,
 ) {
-    let model = props.model.clone();
-    let model_id = model.id();
-    match this.text_input.as_mut() {
-        None => {
-            this.text_input = Some(BoundTextInput::new(model.clone()));
-        }
-        Some(input) => {
-            if input.model_id() != model_id {
-                input.set_model(model);
-            }
-        }
-    }
-    let Some(input) = this.text_input.as_mut() else {
-        debug_assert!(false, "text input must be initialized");
-        return;
-    };
+    let input = this.text_input_for_model(props.model_id());
     let text_change_invalidation = super::super::text_input_text_change_invalidation(&props);
     input.set_enabled(props.enabled);
     input.set_focusable(props.focusable);

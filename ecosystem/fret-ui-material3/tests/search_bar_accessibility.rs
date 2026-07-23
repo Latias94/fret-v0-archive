@@ -32,7 +32,7 @@ fn render_search_bar(
 ) {
     let bounds = bounds();
     let root = fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-        let mut bar = SearchBar::new(query.clone())
+        let mut bar = SearchBar::new(&query)
             .placeholder("Search")
             .test_id("m3-search-bar");
         if let Some(expanded) = expanded.clone() {

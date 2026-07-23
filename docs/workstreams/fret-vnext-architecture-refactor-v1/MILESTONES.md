@@ -276,14 +276,19 @@ architecture even though ADRs 0338 and 0342 assign different final owners. Norma
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds fourteen retained owners, analyzes twenty-seven exact retained fields,
-scans 6,864 Rust files, and rejects resurrection of twenty-six removed identifiers. Six exact
-field debts plus five owner-coverage debts remain, so zero-debt mode intentionally rejects eleven
-findings. `VirtualListPrepaintWindowOutput` and `SceneChunk` are fully classified as concrete
-code-free products. Production `Node::widget` is gone; incomplete Node coverage and the retained
-`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,012 tests above its
+The retention gate binds sixteen retained owners, analyzes seventy-six exact retained fields,
+scans 6,865 Rust files, and rejects resurrection of twenty-six removed identifiers. Eight exact
+field debts plus four owner-coverage debts remain, so zero-debt mode intentionally rejects twelve
+findings. `VirtualListPrepaintWindowOutput`, `SceneChunk`, and `TextInputProps` are fully classified
+as concrete code-free products. Text input props and retained bindings carry only non-owning
+`ModelId` values; the two remaining strong prop bindings for text area and resizable panel fractions
+are exact named debts. The single-line binding has explicit uninitialized/live/stale states,
+pre-ingress same-node rebind synchronization, and fail-closed release behavior. Public core and
+recipe constructors borrow the author-owned model, while Cargo-provenance checks prevent external
+value type impersonation. Production `Node::widget` is gone; incomplete Node coverage and the retained
+`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,013 tests above its
 unchanged 995-test minimum and now has contract digest
-`41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0`. The last
+`694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285`. The last
 `compat-retained-widgets` feature and `FixedSplit` helper are deleted; the retained split probe and
 example now use the declarative `Flex` path.
 A follow-up proves that a Window rebind, active-input topology transition, handler panic, and

@@ -296,9 +296,9 @@ impl std::fmt::Debug for TextField {
 }
 
 impl TextField {
-    pub fn new(model: Model<String>) -> Self {
+    pub fn new(model: &Model<String>) -> Self {
         Self {
-            model,
+            model: model.clone(),
             variant: TextFieldVariant::default(),
             label: None,
             placeholder: None,
@@ -335,12 +335,13 @@ impl TextField {
 
     pub fn new_controllable(
         cx: &mut ElementContext<'_>,
-        value: Option<Model<String>>,
+        value: Option<&Model<String>>,
         default_value: impl Into<String>,
     ) -> Self {
         let value =
-            controllable_state::use_controllable_model(cx, value, || default_value.into()).model();
-        Self::new(value)
+            controllable_state::use_controllable_model(cx, value.cloned(), || default_value.into())
+                .model();
+        Self::new(&value)
     }
 
     pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
@@ -1057,7 +1058,7 @@ impl TextField {
                                         motion.placeholder_opacity.clamp(0.0, 1.0),
                                     );
 
-                                    let mut props = TextInputProps::new(model.clone());
+                                    let mut props = TextInputProps::new(&model);
                                     props.layout.size.width = Length::Fill;
                                     props.layout.size.height = Length::Fill;
                                     props.a11y_label = a11y_label.clone();
@@ -1688,7 +1689,7 @@ mod controllable_state_tests {
             bounds(),
             "m3-text-field-controlled",
             |cx| {
-                let field = TextField::new_controllable(cx, Some(controlled.clone()), "default");
+                let field = TextField::new_controllable(cx, Some(&controlled), "default");
                 assert_eq!(field.value_model(), controlled);
             },
         );

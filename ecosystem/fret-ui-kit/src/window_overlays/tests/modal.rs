@@ -944,7 +944,7 @@ fn reopening_attached_modal_republishes_input_context_after_focus_handoff() {
         command: fret_runtime::CommandId,
     ) -> Vec<fret_ui::element::AnyElement> {
         let input = cx
-            .text_input(fret_ui::element::TextInputProps::new(value.clone()))
+            .text_input(fret_ui::element::TextInputProps::new(&value))
             .key_context("modal.reopen");
         if let Some(out) = focusable_out {
             *out = Some(input.id);

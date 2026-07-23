@@ -182,7 +182,7 @@ fn web_vs_fret_field_input_geometry() {
             },
             move |cx| {
                 vec![
-                    shadcn::Input::new(username)
+                    shadcn::Input::new(&username)
                         .a11y_label("Username")
                         .placeholder("Max Leiter")
                         .into_element(cx),
@@ -223,7 +223,7 @@ fn web_vs_fret_field_input_geometry() {
             },
             move |cx| {
                 vec![
-                    shadcn::Input::new(password)
+                    shadcn::Input::new(&password)
                         .a11y_label("Password")
                         .placeholder("????????")
                         .into_element(cx),

@@ -53,54 +53,53 @@ pub(crate) fn run_material3_headless_search_view_suite_goldens_v1() {
                 let presentation = case.presentation();
                 let results = search_view_results.clone();
 
-                let render = move |ui: &mut UiTree,
-                                   app: &mut Application,
-                                   services: &mut dyn UiServices| {
-                    let results = results.clone();
-                    fret_ui::declarative::render_root(
-                        ui,
-                        app,
-                        services,
-                        window,
-                        bounds,
-                        "root",
-                        |cx| {
-                            let content = cx.named("search_view_content", |cx| {
-                                let mut props = FlexProps::default();
-                                props.direction = fret_core::Axis::Vertical;
-                                props.gap = fret_ui::element::SpacingLength::Px(Px(8.0));
-                                cx.flex(props, |cx| {
-                                    results
-                                        .iter()
-                                        .map(|label| cx.text(label.clone()))
-                                        .collect::<Vec<_>>()
-                                })
-                            });
+                let render =
+                    move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
+                        let results = results.clone();
+                        fret_ui::declarative::render_root(
+                            ui,
+                            app,
+                            services,
+                            window,
+                            bounds,
+                            "root",
+                            |cx| {
+                                let content = cx.named("search_view_content", |cx| {
+                                    let mut props = FlexProps::default();
+                                    props.direction = fret_core::Axis::Vertical;
+                                    props.gap = fret_ui::element::SpacingLength::Px(Px(8.0));
+                                    cx.flex(props, |cx| {
+                                        results
+                                            .iter()
+                                            .map(|label| cx.text(label.clone()))
+                                            .collect::<Vec<_>>()
+                                    })
+                                });
 
-                            let search_view = SearchView::new(open_model.clone(), query.clone())
-                                .placeholder("Search")
-                                .a11y_label("Search")
-                                .test_id("sv")
-                                .presentation(presentation)
-                                .into_element(cx, |_cx| vec![content]);
+                                let search_view = SearchView::new(open_model.clone(), &query)
+                                    .placeholder("Search")
+                                    .a11y_label("Search")
+                                    .test_id("sv")
+                                    .presentation(presentation)
+                                    .into_element(cx, |_cx| vec![content]);
 
-                            let content = cx.named("search_view_root", |cx| {
-                                let mut root = FlexProps::default();
-                                root.direction = fret_core::Axis::Vertical;
-                                root.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                                cx.flex(root, |cx| {
-                                    vec![
-                                        search_view,
-                                        cx.text("Underlay probe"),
-                                        cx.text("Underlay probe 2"),
-                                    ]
-                                })
-                            });
+                                let content = cx.named("search_view_root", |cx| {
+                                    let mut root = FlexProps::default();
+                                    root.direction = fret_core::Axis::Vertical;
+                                    root.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
+                                    cx.flex(root, |cx| {
+                                        vec![
+                                            search_view,
+                                            cx.text("Underlay probe"),
+                                            cx.text("Underlay probe 2"),
+                                        ]
+                                    })
+                                });
 
-                            vec![with_padding(cx, Px(24.0), content)]
-                        },
-                    )
-                };
+                                vec![with_padding(cx, Px(24.0), content)]
+                            },
+                        )
+                    };
 
                 let message = format!(
                     "expected the Material3 search view overlay scene to be stable ({label}, {scale}, {case_name})"

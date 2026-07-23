@@ -7,7 +7,7 @@ use fret_core::{
     SemanticsOrientation, SemanticsRole, Size, SvgFit, TextAlign, TextOverflow, TextStyle,
     TextStyleRefinement, TextWrap, UvRect, ViewportFit,
 };
-use fret_runtime::{CommandId, DragKindId, Model};
+use fret_runtime::{CommandId, DragKindId, Model, ModelId};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -2181,7 +2181,7 @@ pub struct TextInputProps {
     pub layout: LayoutStyle,
     pub enabled: bool,
     pub focusable: bool,
-    pub model: Model<String>,
+    model: ModelId,
     pub a11y_label: Option<std::sync::Arc<str>>,
     pub a11y_state_description: Option<std::sync::Arc<str>>,
     pub a11y_role: Option<SemanticsRole>,
@@ -2235,12 +2235,17 @@ pub struct TextInputProps {
 }
 
 impl TextInputProps {
-    pub fn new(model: Model<String>) -> Self {
+    /// Binds the input to a live model without retaining a strong model handle.
+    ///
+    /// Keep `model` owned by application or view state for as long as the input should remain
+    /// editable. A stale binding fails closed rather than extending the model's lifetime through
+    /// retained UI state.
+    pub fn new(model: &Model<String>) -> Self {
         Self {
             layout: LayoutStyle::default(),
             enabled: true,
             focusable: true,
-            model,
+            model: model.id(),
             a11y_label: None,
             a11y_state_description: None,
             a11y_role: None,
@@ -2263,6 +2268,10 @@ impl TextInputProps {
             submit_command: None,
             cancel_command: None,
         }
+    }
+
+    pub(crate) fn model_id(&self) -> ModelId {
+        self.model
     }
 }
 

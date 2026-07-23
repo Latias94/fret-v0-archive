@@ -272,7 +272,7 @@ fn command_text_input(
     chrome.preedit_color = chrome.text_color;
     chrome.preedit_underline_color = chrome.text_color;
 
-    let mut props = TextInputProps::new(model);
+    let mut props = TextInputProps::new(&model);
     props.a11y_label = Some(a11y_label);
     props.a11y_role = a11y_role;
     props.a11y_required = a11y_required;
@@ -654,9 +654,9 @@ impl std::fmt::Debug for CommandInput {
 }
 
 impl CommandInput {
-    pub fn new(model: fret_runtime::Model<String>) -> Self {
+    pub fn new(model: &fret_runtime::Model<String>) -> Self {
         Self {
-            model,
+            model: model.clone(),
             a11y_label: None,
             placeholder: None,
             input_test_id: None,

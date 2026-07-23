@@ -652,6 +652,14 @@ uses a vertical declarative `Flex`. The manifest binds this reviewed surface red
 Accepted ADR rather than treating a renamed test or deleted compatibility island as an unreviewed
 baseline relaxation.
 
+The non-owning single-line text-input lifetime regression raises the protected inventory from
+1,012 to 1,013 tests and moves the mechanism contract digest from
+`41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0` to
+`694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285`. It proves that a retained
+node rebinding from model A to model B cannot expose A's editor buffer and that releasing B's final
+strong owner rejects keyboard, command, platform-text, and accessibility mutations. This is a
+strictly additive regression and removes no prior test name or oracle fingerprint.
+
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
 1. Source-policy checks report zero definitions or uses of `trait Widget`, `impl Widget`,

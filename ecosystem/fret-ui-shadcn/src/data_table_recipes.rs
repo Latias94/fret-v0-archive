@@ -1454,7 +1454,7 @@ impl<TData> DataTableToolbar<TData> {
                     "data-table-toolbar-global-filter-input",
                 );
                 let global_filter = filter_model.as_ref().map(|m| {
-                    Input::new(m.clone())
+                    Input::new(m)
                         .a11y_label("Global filter")
                         .a11y_role(SemanticsRole::TextField)
                         .placeholder(self.filter_placeholder.clone())
@@ -1470,7 +1470,7 @@ impl<TData> DataTableToolbar<TData> {
                     "data-table-toolbar-column-filter-input",
                 );
                 let column_filter = column_filter_model.as_ref().map(|m| {
-                    Input::new(m.clone())
+                    Input::new(m)
                         .a11y_label(self.column_filter_a11y_label.clone())
                         .a11y_role(SemanticsRole::TextField)
                         .placeholder(self.column_filter_placeholder.clone())

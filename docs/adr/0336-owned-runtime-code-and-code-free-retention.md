@@ -715,12 +715,23 @@ constructed rows to the mounted list host. This avoids mutating a cache fingerpr
 cache has already finalized for the frame. Detached-period dependency freshness remains open under
 ADR 0343.
 
-At this checkpoint the checker validates twenty-seven exact retained fields, binds fourteen retained
-owners to field-inventory digests, records six exact temporary field debts plus five
+At this checkpoint the checker validates seventy-six exact retained fields, binds sixteen retained
+owners to field-inventory digests, records eight exact temporary field debts plus four
 incomplete-owner coverage debts, and rejects drift across twenty-six removed production identifiers
-while scanning 6,864 Rust files. Normal mode accepts those eleven explicitly named migration debts;
-`--require-zero-debt` rejects all eleven. The sealed scene product and its nested `SceneChunk` graph
-are fully recursively classified. Production `Node` no longer owns a `Box<dyn Widget>`: it carries
+while scanning 6,865 Rust files. Normal mode accepts those twelve explicitly named migration debts;
+`--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk` graph
+are fully recursively classified. `TextInputProps` and `BoundTextInput` retain only a stable
+`ModelId`; their borrowing constructors leave the strong `Model` in application/View state, and
+typed kernel access neither increments the strong count nor resolves after final release. The
+binding distinguishes uninitialized, live, and stale states: same-node rebind clears the prior
+editor buffer before ingress, while final owner release clears exposed text state and rejects
+keyboard, command, platform-text, and accessibility mutations. Public single-line text recipes in
+the UI kit, shadcn, Material 3, and UI AI borrow the author-owned model at construction and clone it
+only into frame-local recipe state. Exact external `smol_str::SmolStr` trust additionally requires
+the expected registry package and version from Cargo metadata; local modules, extern aliases,
+dependency aliases, and path/git/registry substitutions fail closed. The remaining strong
+`TextAreaProps.model` and `ResizablePanelGroupProps.model` bindings are exact temporary debts.
+Production `Node` no longer owns a `Box<dyn Widget>`: it carries
 the sealed `NodeKernel::Element` variant, while the trait-object probe branch is compiled only for
 tests. Full Node coverage and decomposition of the retained `Widget` lifecycle remain open. This is
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.

@@ -36,7 +36,6 @@ use crate::overlay_motion;
 use crate::separator::SeparatorOrientation;
 use crate::sheet::{Sheet, SheetContent, SheetSide};
 use crate::skeleton::Skeleton;
-use crate::text_value_model::IntoTextValueModel;
 use crate::tooltip::{Tooltip, TooltipAlign, TooltipContent, TooltipProvider, TooltipSide};
 
 fn alpha_mul(mut c: Color, mul: f32) -> Color {
@@ -1829,9 +1828,9 @@ pub struct SidebarInput {
 }
 
 impl SidebarInput {
-    pub fn new(model: impl IntoTextValueModel) -> Self {
+    pub fn new(model: &Model<String>) -> Self {
         Self {
-            model: model.into_text_value_model(),
+            model: model.clone(),
             a11y_label: None,
             placeholder: None,
             disabled: false,
@@ -1897,7 +1896,7 @@ impl SidebarInput {
     pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let background = Theme::global(&*cx.app).color_token("background");
 
-        let mut input = Input::new(self.model)
+        let mut input = Input::new(&self.model)
             .disabled(self.disabled)
             .style(ShadcnInputStyle::default().background(ColorRef::Color(background)))
             .refine_style(self.chrome)
@@ -5594,7 +5593,7 @@ mod tests {
             bounds,
             "shadcn-sidebar-input-separator",
             |cx| {
-                let input = SidebarInput::new(model.clone())
+                let input = SidebarInput::new(&model)
                     .a11y_label("Sidebar Search")
                     .placeholder("Search")
                     .into_element(cx);

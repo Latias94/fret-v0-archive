@@ -342,6 +342,17 @@ impl TextInput {
         self.last_sent_cursor = None;
     }
 
+    pub(super) fn reset_model_binding_state(&mut self) {
+        self.set_text(String::new());
+        self.ime_surrounding_text_cache = std::cell::RefCell::default();
+        self.caret_blink_timer = None;
+        self.caret_blink_visible = true;
+        self.selection_autoscroll_timer = None;
+        self.last_visual_snapshot = None;
+        self.pending_clipboard_token = None;
+        self.pending_primary_selection_token = None;
+    }
+
     pub(super) fn bump_base_text_revision(&mut self) {
         self.base_text_revision = self.base_text_revision.wrapping_add(1);
     }

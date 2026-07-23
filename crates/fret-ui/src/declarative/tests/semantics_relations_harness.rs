@@ -113,7 +113,7 @@ fn build_scenario(
                 },
             );
 
-            let mut props = TextInputProps::new(text_model);
+            let mut props = TextInputProps::new(&text_model);
             props.layout.size.width = Length::Px(Px(120.0));
             props.layout.size.height = Length::Px(Px(28.0));
             props.test_id = Some(Arc::from("combo"));
@@ -146,7 +146,7 @@ fn build_scenario(
                 },
             );
 
-            let mut props = TextInputProps::new(text_model);
+            let mut props = TextInputProps::new(&text_model);
             props.layout.size.width = Length::Px(Px(120.0));
             props.layout.size.height = Length::Px(Px(28.0));
             props.test_id = Some(Arc::from("combo"));
