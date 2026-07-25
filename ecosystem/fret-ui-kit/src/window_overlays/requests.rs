@@ -1,16 +1,14 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Px};
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
 
 use crate::primitives::dismissable_layer::{OnDismissRequest, OnDismissiblePointerMove};
 use crate::primitives::focus_scope::{OnCloseAutoFocus, OnOpenAutoFocus};
 
-use super::{
-    DEFAULT_VISIBLE_TOASTS, ToastPosition, ToastStore, ToastVariant, toast_layer_root_name,
-};
+use super::{DEFAULT_VISIBLE_TOASTS, ToastPosition, ToastVariant, toast_layer_root_name};
 
 #[derive(Debug, Clone)]
 pub enum ToastIconOverride {
@@ -350,7 +348,7 @@ pub struct DismissiblePopoverRequest {
     pub disable_outside_pointer_events: bool,
     pub close_on_window_focus_lost: bool,
     pub close_on_window_resize: bool,
-    pub open: Model<bool>,
+    pub open: ModelId,
     pub present: bool,
     pub initial_focus: Option<GlobalElementId>,
     pub on_open_auto_focus: Option<OnOpenAutoFocus>,
@@ -371,7 +369,7 @@ pub(super) struct CachedDismissiblePopoverDecl {
     pub disable_outside_pointer_events: bool,
     pub close_on_window_focus_lost: bool,
     pub close_on_window_resize: bool,
-    pub open: Model<bool>,
+    pub open: ModelId,
     pub initial_focus: Option<GlobalElementId>,
     pub on_open_auto_focus: Option<OnOpenAutoFocus>,
     pub on_close_auto_focus: Option<OnCloseAutoFocus>,
@@ -394,7 +392,7 @@ impl CachedDismissiblePopoverDecl {
             disable_outside_pointer_events: req.disable_outside_pointer_events,
             close_on_window_focus_lost: req.close_on_window_focus_lost,
             close_on_window_resize: req.close_on_window_resize,
-            open: req.open.clone(),
+            open: req.open,
             initial_focus: req.initial_focus,
             on_open_auto_focus: req.on_open_auto_focus.clone(),
             on_close_auto_focus: req.on_close_auto_focus.clone(),
@@ -442,7 +440,7 @@ pub struct ModalRequest {
     pub trigger: Option<GlobalElementId>,
     pub close_on_window_focus_lost: bool,
     pub close_on_window_resize: bool,
-    pub open: Model<bool>,
+    pub open: ModelId,
     pub present: bool,
     pub initial_focus: Option<GlobalElementId>,
     pub on_open_auto_focus: Option<OnOpenAutoFocus>,
@@ -459,7 +457,7 @@ pub(super) struct CachedModalDecl {
     pub trigger: Option<GlobalElementId>,
     pub close_on_window_focus_lost: bool,
     pub close_on_window_resize: bool,
-    pub open: Model<bool>,
+    pub open: ModelId,
     pub initial_focus: Option<GlobalElementId>,
     pub on_open_auto_focus: Option<OnOpenAutoFocus>,
     pub on_close_auto_focus: Option<OnCloseAutoFocus>,
@@ -475,7 +473,7 @@ impl CachedModalDecl {
             trigger: req.trigger,
             close_on_window_focus_lost: req.close_on_window_focus_lost,
             close_on_window_resize: req.close_on_window_resize,
-            open: req.open.clone(),
+            open: req.open,
             initial_focus: req.initial_focus,
             on_open_auto_focus: req.on_open_auto_focus.clone(),
             on_close_auto_focus: req.on_close_auto_focus.clone(),
@@ -515,7 +513,7 @@ pub struct HoverOverlayRequest {
     /// and excluded from any observer passes.
     pub interactive: bool,
     pub trigger: GlobalElementId,
-    pub open: Model<bool>,
+    pub open: ModelId,
     pub present: bool,
     pub on_pointer_move: Option<OnDismissiblePointerMove>,
     pub children: Vec<AnyElement>,
@@ -528,7 +526,7 @@ pub(super) struct CachedHoverOverlayDecl {
     pub root_name: String,
     pub interactive: bool,
     pub trigger: GlobalElementId,
-    pub open: Model<bool>,
+    pub open: ModelId,
 }
 
 impl CachedHoverOverlayDecl {
@@ -539,7 +537,7 @@ impl CachedHoverOverlayDecl {
             root_name: req.root_name.clone(),
             interactive: req.interactive,
             trigger: req.trigger,
-            open: req.open.clone(),
+            open: req.open,
         }
     }
 }
@@ -573,7 +571,7 @@ pub struct TooltipRequest {
     /// while rich/action tooltips can receive pointer input.
     pub content_hit_testable: bool,
     pub trigger: Option<GlobalElementId>,
-    pub open: Model<bool>,
+    pub open: ModelId,
     pub present: bool,
     pub on_dismiss_request: Option<OnDismissRequest>,
     pub on_pointer_move: Option<OnDismissiblePointerMove>,
@@ -588,7 +586,7 @@ pub(super) struct CachedTooltipDecl {
     pub interactive: bool,
     pub content_hit_testable: bool,
     pub trigger: Option<GlobalElementId>,
-    pub open: Model<bool>,
+    pub open: ModelId,
     pub on_dismiss_request: Option<OnDismissRequest>,
     pub on_pointer_move: Option<OnDismissiblePointerMove>,
 }
@@ -602,7 +600,7 @@ impl CachedTooltipDecl {
             interactive: req.interactive,
             content_hit_testable: req.content_hit_testable,
             trigger: req.trigger,
-            open: req.open.clone(),
+            open: req.open,
             on_dismiss_request: req.on_dismiss_request.clone(),
             on_pointer_move: req.on_pointer_move.clone(),
         }
@@ -645,7 +643,7 @@ impl std::fmt::Debug for TooltipRequest {
 pub struct ToastLayerRequest {
     pub id: GlobalElementId,
     pub root_name: String,
-    pub store: Model<ToastStore>,
+    pub store: ModelId,
     pub position: ToastPosition,
     pub style: ToastLayerStyle,
     pub toaster_id: Option<Arc<str>>,
@@ -668,7 +666,7 @@ impl std::fmt::Debug for ToastLayerRequest {
         f.debug_struct("ToastLayerRequest")
             .field("id", &self.id)
             .field("root_name", &self.root_name)
-            .field("store", &"<model>")
+            .field("store", &"<model-id>")
             .field("position", &self.position)
             .field("style", &self.style)
             .field("toaster_id", &self.toaster_id)
@@ -689,7 +687,7 @@ impl std::fmt::Debug for ToastLayerRequest {
 }
 
 impl ToastLayerRequest {
-    pub fn new(id: GlobalElementId, store: Model<ToastStore>) -> Self {
+    pub fn new(id: GlobalElementId, store: ModelId) -> Self {
         Self {
             id,
             root_name: toast_layer_root_name(id),

@@ -9,7 +9,7 @@ use fret_ui_shadcn::{facade as shadcn, prelude::*};
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let url = cx.local_model(String::new);
 
-    let group = shadcn::InputGroup::new(url)
+    let group = shadcn::InputGroup::new(url.id())
         .a11y_label("URL")
         .control_test_id("ui-gallery-input-group-button-group-control")
         .trailing([icon::icon(cx, IconId::new_static("lucide.link-2"))])

@@ -985,7 +985,7 @@ impl WebPreviewUrl {
             host.request_redraw();
         });
 
-        let input = Input::new(&controller.url_draft)
+        let input = Input::new(controller.url_draft.id())
             .placeholder(self.placeholder)
             .size(Size::Small)
             .disabled(disabled)

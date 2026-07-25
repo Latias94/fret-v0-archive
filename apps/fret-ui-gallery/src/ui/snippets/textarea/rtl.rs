@@ -14,7 +14,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             out.push_ui(cx, shadcn::FieldLabel::new("التعليقات"));
             out.push_ui(
                 cx,
-                shadcn::Textarea::new(value)
+                shadcn::Textarea::new(value.id())
                     .placeholder("تعليقاتك تساعدنا على التحسين...")
                     .rows(4),
             );

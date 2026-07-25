@@ -81,7 +81,7 @@ impl View for TextInputBasicsView {
                     .numeric_range(0.0, 1024.0),
             );
 
-        let input = shadcn::Input::new(&text_state)
+        let input = shadcn::Input::new(text_state.id())
             .a11y_label("Message")
             .placeholder("Type something, then press Enter (Escape clears).")
             .submit_action(act::Submit)

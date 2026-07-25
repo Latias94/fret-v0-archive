@@ -285,7 +285,7 @@ fn owner_bound_task_reaches_zero_only_after_tokio_driver_exit() {
 
     runtime.block_on(spawner.begin_close().unwrap()).unwrap();
     assert_eq!(drops.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Cancelled);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);

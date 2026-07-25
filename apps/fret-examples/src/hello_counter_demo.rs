@@ -199,7 +199,7 @@ impl View for HelloCounterView {
             },
         );
 
-        let step_input = shadcn::Input::new(&step_state)
+        let step_input = shadcn::Input::new(step_state.model_id())
             .placeholder("Step (e.g. 1)")
             .submit_action(inc_cmd)
             .into_element_in(cx)

@@ -48,7 +48,7 @@ impl Material3TextFieldDefinitionV1 {
     }
 
     pub(crate) fn text_field(&self, model: Model<String>) -> TextField {
-        TextField::new(&model)
+        TextField::new(model.id())
             .variant(self.variant.to_text_field_variant())
             .label(self.label.clone())
             .placeholder(self.placeholder.clone())

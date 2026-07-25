@@ -127,7 +127,7 @@ fn diagnostics_tree_panel(
         .flatten()
         .unwrap_or(0);
 
-    let search_input = shadcn::Input::new(st.semantics_search.clone())
+    let search_input = shadcn::Input::new(st.semantics_search.id())
         .a11y_label(mode.search_label())
         .placeholder(mode.search_placeholder())
         .into_element(cx);

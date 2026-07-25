@@ -861,7 +861,7 @@ pub fn tooltip_request(
     children: impl IntoIterator<Item = AnyElement>,
 ) -> OverlayRequest {
     let children: Vec<AnyElement> = children.into_iter().collect();
-    let mut request = OverlayRequest::tooltip(id, open, presence, children);
+    let mut request = OverlayRequest::tooltip(id, open.id(), presence, children);
     request.root_name = Some(tooltip_root_name(id));
     request
 }

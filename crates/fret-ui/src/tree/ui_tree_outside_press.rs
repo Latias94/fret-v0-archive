@@ -382,12 +382,16 @@ impl UiTree {
         if let Some(window) = self.window
             && let Some(record) = crate::declarative::element_record_for_node(app, window, focus)
         {
-            return matches!(
-                &record.instance,
-                crate::declarative::ElementInstance::TextInput(_)
-                    | crate::declarative::ElementInstance::TextArea(_)
-                    | crate::declarative::ElementInstance::TextInputRegion(_)
-            );
+            return match &record.instance {
+                crate::declarative::ElementInstance::TextInput(props) => {
+                    app.models().revision_by_id(props.model_id()).is_some()
+                }
+                crate::declarative::ElementInstance::TextArea(props) => {
+                    app.models().revision_by_id(props.model_id()).is_some()
+                }
+                crate::declarative::ElementInstance::TextInputRegion(_) => true,
+                _ => false,
+            };
         }
 
         if self

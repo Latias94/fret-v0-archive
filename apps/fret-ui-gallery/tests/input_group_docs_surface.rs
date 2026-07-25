@@ -9,8 +9,8 @@ fn input_group_page_keeps_docs_order_and_fret_followups_explicit() {
     for needle in [
         "Preview follows shadcn Input Group docs order first: Demo, Usage, Parts Usage (Fret's typed translation of upstream Composition), Align, the example set through Custom Input, RTL, and API Reference. Tooltip, Label Association, and Button Group remain Fret follow-ups.",
         "The upstream `Composition` block maps to Fret's copyable `Parts Usage` section: it keeps `InputGroupInput`, `InputGroupTextarea`, `InputGroupAddon`, `InputGroupButton`, and `InputGroupText` visible without making that parts lane the default shorthand.",
-        "Prefer the high-level `InputGroup::new(model)` shorthand for first-party app code, then reach for the explicit parts lane when you want direct shadcn docs parity at the call site.",
-        "Both public surfaces stay intentional: the compact `InputGroup::new(model)` slot shorthand is the first-party ergonomic lane, while the part-based primitives remain the direct docs-parity lane.",
+        "Prefer the high-level `InputGroup::new(model.id())` shorthand for first-party app code, then reach for the explicit parts lane when you want direct shadcn docs parity at the call site.",
+        "Both public surfaces stay intentional: the compact `InputGroup::new(model.id())` slot shorthand is the first-party ergonomic lane, while the part-based primitives remain the direct docs-parity lane.",
         "The `Dropdown` example intentionally stays on `DropdownMenu::compose()`; swapping the trigger to `InputGroupButton` does not by itself require falling back to `build_parts(...)`.",
         "DocSection::build(cx, \"Demo\", demo)",
         "DocSection::build(cx, \"Usage\", usage)",
@@ -86,7 +86,7 @@ fn input_group_snippets_keep_shorthand_parts_and_dropdown_lanes_separate() {
     let text = include_str!("../src/ui/snippets/input_group/text.rs");
 
     for needle in [
-        "shadcn::InputGroup::new(query)",
+        "shadcn::InputGroup::new(query.id())",
         ".a11y_label(\"Search\")",
         ".placeholder(\"Search...\")",
         ".trailing([icon::icon(cx, IconId::new_static(\"lucide.search\"))])",
@@ -105,7 +105,7 @@ fn input_group_snippets_keep_shorthand_parts_and_dropdown_lanes_separate() {
     }
 
     for needle in [
-        "shadcn::InputGroup::new(query)",
+        "shadcn::InputGroup::new(query.id())",
         ".into_element_parts(cx, |cx|",
         "shadcn::InputGroupPart::input(",
         "shadcn::InputGroupInput::new()",
@@ -128,8 +128,8 @@ fn input_group_snippets_keep_shorthand_parts_and_dropdown_lanes_separate() {
         ".trigger(more_trigger)",
         ".trigger(search_trigger)",
         "shadcn::InputGroupButton::new(\"\")",
-        "shadcn::InputGroup::new(file_name)",
-        "shadcn::InputGroup::new(query)",
+        "shadcn::InputGroup::new(file_name.id())",
+        "shadcn::InputGroup::new(query.id())",
         ".control_test_id(\"ui-gallery-input-group-dropdown-control\")",
         ".trailing([more_dropdown])",
         ".trailing([search_dropdown])",
@@ -150,7 +150,7 @@ fn input_group_snippets_keep_shorthand_parts_and_dropdown_lanes_separate() {
 
     for needle in [
         "fn custom_textarea_control(cx: &mut AppComponentCx<'_>, value: Model<String>) -> AnyElement",
-        "shadcn::Textarea::new(value)",
+        "shadcn::Textarea::new(value.id())",
         ".test_id(\"ui-gallery-input-group-custom-input-control\")",
         ".custom_textarea(control)",
         ".test_id(\"ui-gallery-input-group-custom-input\")",
@@ -175,7 +175,7 @@ fn input_group_snippets_keep_shorthand_parts_and_dropdown_lanes_separate() {
     }
 
     for needle in [
-        "shadcn::InputGroup::new(username)",
+        "shadcn::InputGroup::new(username.id())",
         ".control_id(username_id.clone())",
         ".for_control(username_id.clone())",
         ".control_test_id(\"ui-gallery-input-group-label-email-control\")",
@@ -188,8 +188,8 @@ fn input_group_snippets_keep_shorthand_parts_and_dropdown_lanes_separate() {
     }
 
     for needle in [
-        "shadcn::InputGroup::new(amount)",
-        "shadcn::InputGroup::new(website)",
+        "shadcn::InputGroup::new(amount.id())",
+        "shadcn::InputGroup::new(website.id())",
         "ui-gallery-input-group-text-leading",
         "ui-gallery-input-group-text-trailing",
         ".test_id(\"ui-gallery-input-group-text\")",

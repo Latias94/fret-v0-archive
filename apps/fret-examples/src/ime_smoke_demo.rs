@@ -111,11 +111,11 @@ impl ImeSmokeDriver {
                                     cx.text("Type `nihao` while IME is active and verify inline preedit + candidate window positioning."),
                                     cx.text(last),
                                     cx.text("Single-line input"),
-                                    shadcn::Input::new(&input_single)
+                                    shadcn::Input::new(input_single.model_id())
                                         .a11y_label("IME single-line input")
                                         .into_element(cx),
                                     cx.text("Multiline textarea"),
-                                    shadcn::Textarea::new(&input_multi)
+                                    shadcn::Textarea::new(input_multi.model_id())
                                         .a11y_label("IME multiline textarea")
                                         .min_height(Px(160.0))
                                         .into_element(cx),

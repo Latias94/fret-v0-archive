@@ -50,7 +50,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 ])
                 .into_element(cx)
                 .test_id("ui-gallery-field-responsive-name-content"),
-                shadcn::Input::new(username)
+                shadcn::Input::new(username.id())
                     .control_id(name_id)
                     .placeholder("Evil Rabbit")
                     .a11y_label("Name")

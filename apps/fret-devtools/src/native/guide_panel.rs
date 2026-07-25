@@ -259,13 +259,13 @@ fn devtools_gate_profile_command_builder(
 }
 
 fn script_target_gate_inputs(cx: &mut ElementContext<'_>, st: &State) -> AnyElement {
-    let script_input = shadcn::Input::new(st.gate_profile_script_json.clone())
+    let script_input = shadcn::Input::new(st.gate_profile_script_json.id())
         .placeholder("tools/diag-scripts/<script>.json")
         .a11y_label("Gate script JSON")
         .test_id("devtools.gate.script_json")
         .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(320.0)))
         .into_element(cx);
-    let test_id_input = shadcn::Input::new(st.gate_profile_test_id.clone())
+    let test_id_input = shadcn::Input::new(st.gate_profile_test_id.id())
         .placeholder("test-id")
         .a11y_label("Gate test id")
         .test_id("devtools.gate.test_id")
@@ -491,7 +491,7 @@ fn gate_string_input(
     test_id: &'static str,
     width_px: f32,
 ) -> AnyElement {
-    shadcn::Input::new(model)
+    shadcn::Input::new(model.id())
         .placeholder(placeholder)
         .a11y_label(a11y_label)
         .test_id(test_id)
@@ -503,34 +503,34 @@ fn resource_footprint_threshold_gate_inputs(
     cx: &mut ElementContext<'_>,
     st: &State,
 ) -> AnyElement {
-    let target_input = shadcn::Input::new(st.gate_profile_resource_target.clone())
+    let target_input = shadcn::Input::new(st.gate_profile_resource_target.id())
         .placeholder("script-or-suite")
         .a11y_label("Resource footprint gate target")
         .test_id("devtools.gate.resource_target")
         .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(320.0)))
         .into_element(cx);
-    let launch_input = shadcn::Input::new(st.gate_profile_resource_launch_command.clone())
+    let launch_input = shadcn::Input::new(st.gate_profile_resource_launch_command.id())
         .placeholder("target/release/app.exe")
         .a11y_label("Resource footprint gate launch command")
         .test_id("devtools.gate.resource_launch_command")
         .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(320.0)))
         .into_element(cx);
     let max_working_input =
-        shadcn::Input::new(st.gate_profile_resource_max_working_set_bytes.clone())
+        shadcn::Input::new(st.gate_profile_resource_max_working_set_bytes.id())
             .placeholder("max working bytes")
             .a11y_label("Resource footprint max working set bytes")
             .test_id("devtools.gate.resource_max_working_set_bytes")
             .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(180.0)))
             .into_element(cx);
     let max_peak_input =
-        shadcn::Input::new(st.gate_profile_resource_max_peak_working_set_bytes.clone())
+        shadcn::Input::new(st.gate_profile_resource_max_peak_working_set_bytes.id())
             .placeholder("max peak bytes")
             .a11y_label("Resource footprint max peak working set bytes")
             .test_id("devtools.gate.resource_max_peak_working_set_bytes")
             .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(180.0)))
             .into_element(cx);
     let max_cpu_input =
-        shadcn::Input::new(st.gate_profile_resource_max_cpu_avg_percent_total_cores.clone())
+        shadcn::Input::new(st.gate_profile_resource_max_cpu_avg_percent_total_cores.id())
             .placeholder("max cpu %")
             .a11y_label("Resource footprint max CPU average percent total cores")
             .test_id("devtools.gate.resource_max_cpu_avg_percent_total_cores")

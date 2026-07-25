@@ -16,7 +16,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         Some(Px(16.0)),
         Some(ColorRef::Color(muted_fg)),
     );
-    let search = shadcn::InputGroup::new(query)
+    let search = shadcn::InputGroup::new(query.id())
         .a11y_label("Search pages")
         .placeholder("Try searching for pages...")
         .leading([search_icon])

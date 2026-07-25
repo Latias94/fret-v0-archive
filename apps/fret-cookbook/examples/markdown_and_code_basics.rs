@@ -150,7 +150,7 @@ impl View for MarkdownAndCodeBasicsView {
         })
         .gap(Space::N2);
 
-        let editor = shadcn::Textarea::new(&source_state)
+        let editor = shadcn::Textarea::new(source_state.model_id())
             .a11y_label("Markdown source")
             .placeholder("Markdown…")
             .min_height(Px(420.0))

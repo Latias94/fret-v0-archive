@@ -28,7 +28,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     shadcn::Field::new([
         label,
-        shadcn::Input::new(value)
+        shadcn::Input::new(value.id())
             .control_id(url_id)
             .placeholder("https://api.example.com/webhook")
             .into_element(cx),

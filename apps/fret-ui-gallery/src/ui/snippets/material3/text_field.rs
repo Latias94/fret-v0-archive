@@ -78,7 +78,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     .refine_layout(LayoutRefinement::default().w_full().min_w_0())
     .into_element(cx);
 
-    let filled_field = material3::TextField::new(value.clone())
+    let filled_field = material3::TextField::new(value.id())
         .variant(material3::TextFieldVariant::Filled)
         .label("Email")
         .placeholder("name@example.com")
@@ -122,7 +122,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             WidgetStateProperty::new(None)
                 .when(WidgetStates::HOVERED, Some(ColorRef::Color(hover_accent))),
         );
-    let override_field = material3::TextField::new(value)
+    let override_field = material3::TextField::new(value.id())
         .variant(material3::TextFieldVariant::Outlined)
         .label("Override")
         .placeholder("Hover/focus to see overrides")
@@ -173,7 +173,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         }),
                         shadcn::card_content(|cx| {
                             vec![
-                                material3::TextField::new(icons_value)
+                                material3::TextField::new(icons_value.id())
                                     .variant(material3::TextFieldVariant::Outlined)
                                     .label("Search")
                                     .placeholder("Query")

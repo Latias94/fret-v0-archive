@@ -12,7 +12,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .min_w_0()
         .max_w(Px(520.0));
 
-    shadcn::Input::new(text_input)
+    shadcn::Input::new(text_input.id())
         .a11y_label("Email")
         .placeholder("name@example.com")
         .refine_layout(max_w_md)

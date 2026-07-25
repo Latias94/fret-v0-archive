@@ -1816,10 +1816,13 @@ does not claim Model migration for those controls or for legacy ecosystem compon
 - `TextInputProps::new` and `BoundTextInput::new` borrow `Model<String>` and retain only its stable
   `ModelId`. Application or View state remains the strong owner; final owner release makes the
   binding stale instead of allowing retained UI to extend lifetime.
-- `BoundTextInput` records uninitialized, live, and stale binding states explicitly. Rebinding the
-  same retained host resets the old editor state before any event can write A's buffer into B.
-  Release of B's final owner clears text, selection, IME, asynchronous clipboard tokens, and
-  selection timers, then rejects keyboard, command, platform-text, and accessibility mutations.
+- `BoundTextInput` records uninitialized, live, temporarily unavailable, and stale binding states
+  explicitly. `AlreadyLeased` is a recoverable admission failure: it cancels registered blink and
+  autoscroll timers, disables ingress without declaring the model dead, and rehydrates on the next
+  successful observed read. Rebinding the same retained host resets the old editor state before any
+  event can write A's buffer into B. Release of B's final owner clears text, selection, IME,
+  asynchronous clipboard tokens, and selection timers, then rejects keyboard, command,
+  platform-text, and accessibility mutations.
 - Public single-line text recipes in `fret-ui-kit`, shadcn, Material 3, and UI AI borrow the
   application/View-owned model at entry. Frame-local recipe clones remain implementation details;
   the mounted product cannot become the model owner. `IntoTextValueModel` remains only for the
@@ -1830,14 +1833,12 @@ does not claim Model migration for those controls or for legacy ecosystem compon
 - All twenty-five `TextInputProps` fields are recursively classified. Exact `smol_str::SmolStr`
   trust requires the expected Cargo package and accepted registry version. Local modules, extern
   aliases, dependency aliases, and path/git/registry substitutions cannot inherit it.
-- `TextAreaProps` and `ResizablePanelGroupProps` are now field-inventory-bound retained owners. Their
-  strong `Model` fields are separate exact debts, and their pure style values are sealed DTOs. This
-  raises the honest strict-debt count while preventing those paths from remaining hidden under the
-  broader Node coverage debt.
-- The current ledger records 76 exact fields, 8 field debts, 16 owners, and 4 owner-coverage debts.
-  Strict mode rejects exactly 12 findings. U9 remains open for both named model paths, the four
-  partial owner graphs, remaining typed state, scans, interaction snapshots, and complete Window
-  products.
+- `TextAreaProps` and `ResizablePanelGroupProps` are field-inventory-bound retained owners. Their
+  pure style values are sealed DTOs; the later focused checkpoints remove their strong `Model`
+  fields rather than hiding them under the broader Node coverage debt.
+- The current ledger records 76 exact fields, 6 field debts, 16 owners, and 4 owner-coverage debts.
+  Strict mode rejects exactly 10 findings. U9 remains open for the four partial owner graphs,
+  remaining typed state, scans, interaction snapshots, and complete Window products.
 
 ### Observed verification
 
@@ -1847,6 +1848,7 @@ does not claim Model migration for those controls or for legacy ecosystem compon
 | `cargo nextest run -p fret-ui --lib model_binding_does_not_extend_model_lifetime --no-fail-fast` | Pass: 1/1 | The retained text-input binding does not increment model ownership |
 | `cargo nextest run -p fret-ui text_input_same_node_rebind_and_owner_release_fail_closed` | Pass: 1/1 | Same-node A-to-B rebind cannot leak the old editor buffer; final owner release disables all tested edit and submit paths |
 | `cargo nextest run -p fret-ui --lib text_input --no-fail-fast` | Pass: 84/84 | Text editing, IME, selection, same-node rebind, stale-owner rejection, and declarative input behavior remain intact |
+| `cargo nextest run -p fret-ui --lib leased_model --no-fail-fast` | Pass: 3/3 | A nested model lease keeps single-line, multiline, and panel bindings recoverable; text timer cancellation prevents stale timer targets from surviving the transient failure |
 | `cargo check -p fret-ui --tests` | Pass | Core test consumers compile against the borrowing constructor and hidden ID integration path |
 | `cargo check -p fret-ui-shadcn -p fret-ui-material3 -p fret-ui-ai -p fret-ui-editor -p fret-genui-shadcn --all-targets` | Pass | Default ecosystem consumers compile against borrowed single-line recipe APIs; app/gallery migration remains assigned to U22 |
 | `cargo nextest run -p fret-ui-shadcn -p fret-ui-material3 -E 'test(public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_raw_seam_is_required) \| test(material3_search_view_offers_uncontrolled_copyable_path_while_keeping_controlled_new) \| test(material3_autocomplete_offers_uncontrolled_copyable_query_path_while_keeping_controlled_new) \| test(material3_exposed_dropdown_offers_uncontrolled_copyable_selected_and_query_paths) \| test(material3_text_field_offers_uncontrolled_copyable_value_path_while_keeping_controlled_new) \| test(material3_search_bar_borrows_its_author_owned_text_model)' --no-fail-fast` | Pass: 6/6 | shadcn and Material 3 source contracts require borrowed single-line model entries and reject by-value regressions |
@@ -1855,3 +1857,141 @@ does not claim Model migration for those controls or for legacy ecosystem compon
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 12 violations | Eight exact fields and four incomplete owner graphs still block U9 closeout |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref d98dfe00be --verify-compiled-inventory --print-contract-digest` | Pass: 1,013 protected tests, 995 minimum, digest `694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285` | The same-node rebind/final-owner-release regression is compiled and oracle-bound as a strictly additive mechanism proof |
 | `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Expected fail: 32 legacy-checkpoint violations | Three ContextMenu ledger drifts predate this slice; the remaining 29 arise because the frozen U7 scanner sees the still-legacy `Model` spelling in the now-correct borrowed single-line signatures. Do not expand the allowance: U21 must remove public Model doctrine and U22 must migrate consumers to the final controlled-text contract. |
+
+## U9 TextArea non-owning model evidence (partial checkpoint 2026-07-23)
+
+U9 remains open. This follow-up removes the named multiline strong-model debt rather than retaining
+a compatibility bridge. It does not claim migration of every application and gallery call site;
+those consumers stay assigned to U22 and must establish durable model ownership before switching to
+the borrowed API.
+
+### Outcome and ownership
+
+- `TextAreaProps::new` and `BoundTextArea::new` borrow `Model<String>` and retain only `ModelId`.
+  The host resolves the typed ID at layout, paint, command, platform-text, event, and accessibility
+  ingress; a missing or wrong-typed model moves the binding to stale state and fails closed, while
+  `AlreadyLeased` pauses ingress and cancels registered timers until a subsequent observed read
+  restores the live binding.
+- Same-node rebinding clears text, selection, preedit/IME state, asynchronous clipboard tokens,
+  pointer-selection/autoscroll state, scroll geometry, and caret state before model B can receive
+  ingress. Final owner release applies the same reset, clears live window timer targets, emits
+  cancellation for active caret/autoscroll timers, and disables focusability and mutation. Focused
+  platform text queries recheck the declarative model ID before the next layout pass.
+- shadcn `Textarea<'a>` and the UI-kit, Material 3, editor, and GenUI lowering paths accept
+  borrowed models. The shadcn builder carries that explicit borrow through lowering, while the
+  mounted core product retains only the stable ID. The obsolete shadcn `IntoTextValueModel` bridge
+  and the matching `fret` local-state adapters are deleted.
+- The exact retention ledger now records 76 fields, 6 exact debts, 16 owners, and 4 coverage debts.
+  `ResizablePanelGroupProps` is covered by the subsequent panel binding checkpoint; strict mode
+  rejects exactly 10 findings.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib text_area --no-fail-fast` | Pass: 26/26 | Text editing, IME, selection, layout, semantics, same-node rebind, final-owner release, immediate stale platform-query rejection, and timer cancellation remain intact |
+| `cargo nextest run -p fret-ui --lib model_binding released_binding --no-fail-fast` | Pass: 4/4 | Both text controls retain no strong model handle; stale multiline binding fails closed and cleanly recovers on rebind |
+| `cargo nextest run -p fret-ui-shadcn --lib textarea --no-fail-fast` | Pass: 13/13 | Multiline recipe semantics, resize, focus motion, and lowered-element lifetime remain intact |
+| `cargo nextest run -p fret-ui-shadcn --lib public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_raw_seam_is_required --no-fail-fast` | Pass: 1/1 | The public shadcn API requires borrowed textarea models and rejects the old by-value bridge |
+| `cargo check -p fret-genui-shadcn -p fret-ui-kit -p fret-ui-material3 -p fret-ui-editor` | Pass | First-party multiline recipe/lowering paths compile against borrowed core props |
+| `cargo check -p fret` | Pass | The root app kit no longer references the deleted multiline conversion trait |
+| `cargo clippy -p fret-ui -p fret-ui-shadcn -p fret-ui-kit -p fret-ui-material3 -p fret-ui-editor -p fret-genui-shadcn -p fret --all-targets -- -D warnings` | Pass | Core, first-party recipe, root-app, and test call sites compile cleanly against the tightened borrowed API |
+| `python3 tools/check_code_retention_zones.py` | Historical checkpoint: 76 exact fields, 7 field debts, 16 owners, 4 coverage debts, 26 removed identifiers absent from 6,864 production Rust files | TextArea is no longer a temporary retained-owner debt; the later panel checkpoint reduces the field-debt count again |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Historical checkpoint: expected fail with exactly 11 violations | The later panel checkpoint removes the resizable-panel field debt; typed-state fields and four incomplete owner graphs remain |
+
+## U9 ResizablePanelGroup non-owning model evidence (partial checkpoint 2026-07-23)
+
+U9 remains open. This slice removes the last retained strong-model prop field. It does not claim
+that the remaining typed-state products, incomplete owner graphs, or Window-frame product are
+closed.
+
+### Outcome and ownership
+
+- `ResizablePanelGroupProps::new` and `BoundResizablePanelGroup::new` borrow
+  `Model<Vec<f32>>` and retain only `ModelId`. The retained host accesses the typed ID only while
+  the author-owned model remains live.
+- `BoundResizablePanelGroup` uses a sticky stale latch rather than retaining an unused model
+  revision. `AlreadyLeased` is transient and never sets that latch; a missing or wrong-typed model
+  does. A same-node A-to-B rebind or final owner release clears the old cached geometry, hover
+  state, and drag state. If a drag owned pointer capture, the next matching terminal or movement
+  event releases that exact capture before it can apply the old grab offset to B. Paint and
+  semantics validate liveness without cloning fractions; layout and interaction read current data.
+- shadcn `ResizablePanelGroup<'a>` and `resizable_panel_group(...)` explicitly borrow the fractions
+  model. The workspace split-pane lowering and gallery snippets do the same; the mounted runtime
+  product remains non-owning.
+- `IntoFloatVecModel` remains available only for components that intentionally preserve their own
+  value bridge. The resizable recipe no longer uses it as a hidden strong-model compatibility path.
+- The exact retention ledger records 76 fields, 6 exact debts, 16 owners, and 4 coverage debts.
+  Strict mode rejects exactly 10 findings, none of which is a retained model binding.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib resizable_panel_group --no-fail-fast` | Pass: 12/12 | Drag, keyboard resize, viewport roots, lifetime, same-node rebind, stale-owner capture release, disabled semantics, and transient lease recovery remain coherent |
+| `cargo nextest run -p fret-ui-shadcn --lib resizable --no-fail-fast` | Pass: 7/7 | Borrowed recipe construction preserves default chrome, splitter semantics, grip behavior, vertical orientation, and lowered-element lifetime |
+| `cargo nextest run -p fret-ui-shadcn --test resizable_panel_group_layout --no-fail-fast` | Pass: 1/1 | Borrowed shadcn recipe preserves caller height during frame lowering |
+| `cargo nextest run -p fret-ui-shadcn --lib public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_raw_seam_is_required --no-fail-fast` | Pass: 1/1 | The public recipe surface requires borrowed fractions models and rejects the former by-value conversion bridge |
+| `cargo check -p fret-ui -p fret-ui-shadcn -p fret-workspace --all-targets` | Pass | Core host, recipe facade, and workspace split panes compile against borrowed constructors |
+| `python3 tools/check_code_retention_zones.py` | Pass: 76 exact fields, 6 field debts, 16 owners, 4 coverage debts, 26 removed identifiers absent from 6,864 production Rust files | Panel fractions are no longer a temporary retained-owner debt |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 10 violations | The remaining typed-state fields and four incomplete owner graphs keep U9 open |
+
+## U9 component and overlay ID-retention evidence (partial checkpoint 2026-07-25; reviewed 2026-07-26)
+
+U9 remains open. This checkpoint supersedes the current-state interpretation of the three
+2026-07-23 model-binding sections above; those sections remain as chronological evidence of the
+earlier borrowed-constructor slice. It does not make `ModelId` the final user-facing state doctrine:
+U21 removes legacy `Model` APIs and U22 migrates consumers to the final controlled-state surface.
+
+### Outcome and ownership
+
+- Core `TextInputProps`, `TextAreaProps`, `ResizablePanelGroupProps`, and their retained bindings
+  accept and retain only `ModelId`. Application, View, or `LocalState` owns the strong model.
+- Migrated shadcn and Material component structs retain IDs. ID-backed shadcn `Textarea` and
+  `ResizablePanelGroup` constructors accept `ModelId` exactly, so passing the last strong handle by
+  value is a compile-time error rather than an immediately stale component. The remaining
+  `IntoTextValueModel`/`IntoFloatVecModel` entry points belong only to components that intentionally
+  retain their own strong model during the U21/U22 migration.
+- The raw identity seam remains migration-only. The review exposed its erased-type cost when unconstrained
+  resizable literals compiled as `Vec<f64>` while retained bindings expected `Vec<f32>`. Current
+  U9 callsites annotate the temporary model type; U21/U22 must replace public raw-ID controls with
+  typed Entity-derived inputs and prove wrong state types fail during compilation.
+- Resizable terminal pointer events release an active drag before reading the fractions model.
+  Pointer-up or cancellation therefore cannot strand capture when the model is temporarily leased;
+  post-lease interaction remains live.
+- `OverlayRequest`, typed Window overlay requests, cached declarations, active open-state records,
+  toast-layer specs, and retained toast action/timer paths keep only IDs. A released modal owner
+  hides the layer on the next frame; a released toast store makes retained work no-op. Neither cache
+  prolongs model lifetime.
+- The exact retention ledger currently records 76 fields, 6 exact debts, 16 owners, and 4 coverage
+  debts across 6,865 production Rust files. The ten remaining findings keep U9 open.
+- The legacy v3 checkpoint was reduced monotonically by 29 rows and 110 callsites, from 38,039 to
+  37,929. No allowance or fingerprint was added or replaced.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --all-features --no-fail-fast --status-level fail` | Pass: 1,341/1,341 | The complete retained UI mechanism suite covers leased pointer-up/cancel cleanup, post-cancel movement, rebind, final owner release, and borrowed placement reuse |
+| `cargo nextest run -p fret-ui-gallery --test resizable_docs_surface --no-fail-fast --status-level fail` | Pass: 2/2 | Copyable resizable examples teach an explicit temporary `Vec<f32>` model and the ID-only migration call shape |
+| `cargo nextest run -p fret-ui-material3 --lib -E 'test(material3_search_view_offers_uncontrolled_copyable_path_while_keeping_controlled_new) or test(material3_autocomplete_offers_uncontrolled_copyable_query_path_while_keeping_controlled_new) or test(material3_exposed_dropdown_offers_uncontrolled_copyable_selected_and_query_paths) or test(material3_text_field_offers_uncontrolled_copyable_value_path_while_keeping_controlled_new) or test(material3_search_bar_retains_only_its_author_owned_text_model_id)' --no-fail-fast` | Pass: 5/5 | Migrated Material text-bearing structs expose ID-backed controlled seams and retain no strong text model |
+| `cargo nextest run -p fret-ui-shadcn --lib public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_raw_seam_is_required --no-fail-fast` | Pass: 1/1 | Current shadcn constructor source contracts match the ID-retention migration surface |
+| `cargo nextest run -p fret-ui-kit --no-fail-fast` | Pass: 612/612 | Overlay behavior plus modal/toast cache lifetime regressions remain green |
+| `cargo nextest run -p fret-ui-material3 --no-fail-fast` | Pass: 484/484 | Material component behavior, accessibility, motion, and source contracts remain green |
+| `cargo nextest run -p fret-ui-shadcn --no-fail-fast` | Pass: 1,940/1,940; 1 skipped | shadcn recipes, snapshots, interaction behavior, and constructor contracts remain green |
+| `python3 tools/check_code_retention_zones.py` | Pass: 76 exact fields, 6 field debts, 16 owners, 4 coverage debts, 26 removed identifiers absent from 6,865 production Rust files | The component binding slice adds no retained strong-model debt |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py --write` | Pass: 29 rows and 110 callsites removed; 38,039 to 37,929 | The legacy checkpoint shrank without accepting replacement fingerprints |
+| `cargo check --workspace --all-targets` | Pass | Every workspace target compiles against the ID-only component and overlay products |
+| `cargo check -p fret-host-web --target wasm32-unknown-unknown --all-targets` | Pass | The new web host and its centralized workspace dependencies compile on the actual wasm target |
+| `cargo clippy --workspace --all-targets -- -D warnings` | Pass | The full workspace has no lint debt introduced by the migration |
+| `cargo nextest run -p fret-executor --features tokio --no-fail-fast` | Pass: 29/29 | Explicit async poll consumption remains correct on the Tokio-enabled executor path |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --verify-compiled-inventory --print-contract-digest` | Pass: 1,015 protected UI tests, 995 minimum, digest `f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6` | The accepted compatibility-test replacement remains ADR-bound across the branch; the three owner-release regressions are compiled additive proofs, and the resizable regression covers leased pointer-up, leased pointer-cancel, and post-cancel movement |
+| `python3 tools/test_vnext_authoring.py` | Pass: 8/8 downstream compile cases | The current runtime/UI authoring contract remains usable without a legacy prelude |
+| `python3 tools/test_vnext_facade_authoring.py` | Pass | A downstream fixture depending only on `fret` can reach the current vNext facade names |
+| `python3 tools/check_vnext_author_scorecard.py` | Pass: 3 paired authoring cases | The pinned Fret/GPUI authoring comparison remains internally coherent |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | ID access and component migration preserve declared package boundaries |
+| `python3 tools/check_workstream_catalog.py` | Pass: 544 dedicated workstream directories and 47 standalone documents | Workstream indexes remain coherent after deleting superseded plans |
+| `python3 tools/check_adr_supersession.py` | Pass | Replacement, amendment, and vNext domain-owner metadata remain coherent |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` | Pass: unchanged | The committed 37,929-callsite checkpoint exactly matches the current tree |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The branch introduces no unbound legacy-surface fingerprint or allowance expansion |
+| `git diff --check` | Pass | The checkpoint has no whitespace errors |

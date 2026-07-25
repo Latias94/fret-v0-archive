@@ -373,7 +373,7 @@ impl View for VirtualListBasicsView {
                     .test_id(TEST_ID_SCROLL_TARGET),
                 ui::h_flex(|cx| {
                     ui::children![cx;
-                        shadcn::Input::new(&jump_state)
+                        shadcn::Input::new(jump_state.id())
                             .a11y_label("Scroll to index")
                             .placeholder("Index…")
                             .test_id(TEST_ID_SCROLL_JUMP_INPUT),

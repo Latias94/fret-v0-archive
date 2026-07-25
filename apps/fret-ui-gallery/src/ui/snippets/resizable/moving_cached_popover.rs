@@ -224,7 +224,7 @@ fn parking_panel(
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let fractions = cx.local_model_keyed(
         "ui-gallery-resizable-view-cache-moving-popover-fractions",
-        || vec![0.5, 0.5],
+        || vec![0.5_f32, 0.5],
     );
     let place_right = cx.local_model_keyed(
         "ui-gallery-resizable-view-cache-moving-popover-place-right",
@@ -247,7 +247,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .unwrap_or(false);
     let controls = controls(cx, place_right.clone(), place_right_now);
 
-    let group = shadcn::resizable_panel_group(cx, fractions, move |cx| {
+    let group = shadcn::resizable_panel_group(cx, fractions.id(), move |cx| {
         let source = cached_popover_source(cx, open.clone());
         let (left, right) = if place_right_now {
             (

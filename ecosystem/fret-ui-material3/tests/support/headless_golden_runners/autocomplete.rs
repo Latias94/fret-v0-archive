@@ -68,7 +68,7 @@ pub(crate) fn run_material3_headless_autocomplete_suite_goldens_v1() {
                                 let mut column = FlexProps::default();
                                 column.direction = fret_core::Axis::Vertical;
                                 column.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                                let outlined = Autocomplete::new(&outlined_model)
+                                let outlined = Autocomplete::new(outlined_model.id())
                                     .variant(AutocompleteVariant::Outlined)
                                     .label("Outlined")
                                     .placeholder("Type to search")
@@ -85,7 +85,7 @@ pub(crate) fn run_material3_headless_autocomplete_suite_goldens_v1() {
                                     move |_cx| vec![outlined],
                                 );
 
-                                let filled = Autocomplete::new(&filled_model)
+                                let filled = Autocomplete::new(filled_model.id())
                                     .variant(AutocompleteVariant::Filled)
                                     .label("Filled")
                                     .placeholder("Type to search")
@@ -158,7 +158,7 @@ pub(crate) fn run_material3_headless_autocomplete_suite_goldens_v1() {
                                 let mut column = FlexProps::default();
                                 column.direction = fret_core::Axis::Vertical;
                                 column.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
-                                let outlined = Autocomplete::new(&outlined_model)
+                                let outlined = Autocomplete::new(outlined_model.id())
                                     .variant(AutocompleteVariant::Outlined)
                                     .label("Outlined")
                                     .placeholder("Type to search")
@@ -175,7 +175,7 @@ pub(crate) fn run_material3_headless_autocomplete_suite_goldens_v1() {
                                     move |_cx| vec![outlined],
                                 );
 
-                                let filled = Autocomplete::new(&filled_model)
+                                let filled = Autocomplete::new(filled_model.id())
                                     .variant(AutocompleteVariant::Filled)
                                     .label("Filled")
                                     .placeholder("Type to search")

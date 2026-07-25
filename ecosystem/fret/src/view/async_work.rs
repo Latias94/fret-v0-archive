@@ -28,7 +28,7 @@ impl<T> Clone for InboxLocal<T> {
 /// Convert app-local state into an inbox-drainer-safe handle.
 pub fn inbox_local<T>(local: &LocalState<T>) -> InboxLocal<T> {
     InboxLocal {
-        id: local.model.id(),
+        id: local.model_id(),
         _phantom: PhantomData,
     }
 }

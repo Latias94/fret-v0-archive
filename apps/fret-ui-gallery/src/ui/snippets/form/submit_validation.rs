@@ -44,7 +44,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let username_field = shadcn::FormField::new(
         form_state.clone(),
         "username",
-        [shadcn::Input::new(username.clone())
+        [shadcn::Input::new(username.id())
             .placeholder("Ada Lovelace")
             .test_id("ui-gallery-form-submit-validation-username-control")
             .refine_layout(LayoutRefinement::default().w_full().min_w_0())

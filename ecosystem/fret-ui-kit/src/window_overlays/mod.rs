@@ -16,7 +16,7 @@ mod toast;
 mod tests;
 
 use fret_core::{AppWindowId, NodeId, Rect};
-use fret_runtime::{Application, FrameId, Model};
+use fret_runtime::{Application, FrameId, ModelId};
 use fret_ui::elements::GlobalElementId;
 use fret_ui::tree::UiLayerId;
 use fret_ui::{Invalidation, UiTree};
@@ -92,7 +92,7 @@ pub fn try_handle_window_command(
 
     let before = ui.focus();
 
-    let mut candidates: Vec<(GlobalElementId, UiLayerId, Option<Model<ToastStore>>)> = app
+    let mut candidates: Vec<(GlobalElementId, UiLayerId, Option<ModelId>)> = app
         .with_global_mut_untracked(state::WindowOverlays::default, |overlays, _app| {
             overlays
                 .toast_layers
@@ -104,7 +104,7 @@ pub fn try_handle_window_command(
                     let store = overlays
                         .cached_toast_layer_requests
                         .get(&(*w, *id))
-                        .map(|req| req.request.store.clone());
+                        .map(|req| req.request.store);
                     Some((*id, active.layer, store))
                 })
                 .collect()
@@ -115,12 +115,7 @@ pub fn try_handle_window_command(
 
     // Prefer the toast layer that currently contains focus (restore), otherwise fall back to the
     // first visible toast layer.
-    let mut chosen: Option<(
-        GlobalElementId,
-        UiLayerId,
-        Option<Model<ToastStore>>,
-        NodeId,
-    )> = None;
+    let mut chosen: Option<(GlobalElementId, UiLayerId, Option<ModelId>, NodeId)> = None;
     for (id, layer, store) in candidates.drain(..) {
         if !ui.is_layer_visible(layer) {
             continue;
@@ -150,7 +145,7 @@ pub fn try_handle_window_command(
     }
 
     if let Some(store) = store {
-        let _ = app.models_mut().update(&store, |st| {
+        let _ = app.models_mut().update_by_id(store, |st: &mut ToastStore| {
             st.set_toaster_hotkey_expanded(window, toaster_key, cmd == TOAST_VIEWPORT_FOCUS_COMMAND)
         });
     }

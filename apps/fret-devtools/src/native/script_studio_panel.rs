@@ -141,17 +141,17 @@ pub(super) fn center_panel(
     let can_apply_pick = !pick_text.trim().is_empty() && !apply_pointer.trim().is_empty();
     let can_pack = last_bundle_dir_abs.is_some() || last_bundle_dump_bundle_json.is_some();
 
-    let pointer_input = shadcn::Input::new(st.script_apply_pointer.clone())
+    let pointer_input = shadcn::Input::new(st.script_apply_pointer.id())
         .a11y_label("JSON pointer")
         .placeholder("/steps/0/target")
         .into_element(cx);
 
-    let viewer_url_input = shadcn::Input::new(st.viewer_url.clone())
+    let viewer_url_input = shadcn::Input::new(st.viewer_url.id())
         .a11y_label("Bundle viewer URL")
         .placeholder("http://localhost:5173")
         .into_element(cx);
 
-    let textarea = shadcn::Textarea::new(st.script_text.clone())
+    let textarea = shadcn::Textarea::new(st.script_text.id())
         .a11y_label("Script JSON")
         .min_height(Px(360.0))
         .refine_layout(fret_ui_kit::LayoutRefinement::default().w_full().h_full())
@@ -440,7 +440,7 @@ pub(super) fn center_panel(
 
     let pointer_candidates = script_studio::collect_common_json_pointers(&script_text);
 
-    let step_index_input = shadcn::Input::new(st.script_step_insert_index.clone())
+    let step_index_input = shadcn::Input::new(st.script_step_insert_index.id())
         .a11y_label("Step insert index")
         .placeholder("(append)")
         .into_element(cx);
@@ -1390,27 +1390,27 @@ fn step_templates_for_schema(schema_version: u32) -> Vec<StepTemplate> {
 }
 
 fn selector_fields(cx: &mut ElementContext<'_>, st: &State, kind: &str) -> AnyElement {
-    let test_id = shadcn::Input::new(st.script_selector_test_id.clone())
+    let test_id = shadcn::Input::new(st.script_selector_test_id.id())
         .a11y_label("test_id")
         .placeholder("button.ok")
         .into_element(cx);
-    let role = shadcn::Input::new(st.script_selector_role.clone())
+    let role = shadcn::Input::new(st.script_selector_role.id())
         .a11y_label("role")
         .placeholder("button")
         .into_element(cx);
-    let name = shadcn::Input::new(st.script_selector_name.clone())
+    let name = shadcn::Input::new(st.script_selector_name.id())
         .a11y_label("name")
         .placeholder("OK")
         .into_element(cx);
-    let ancestors = shadcn::Textarea::new(st.script_selector_ancestors.clone())
+    let ancestors = shadcn::Textarea::new(st.script_selector_ancestors.id())
         .a11y_label("ancestors (role:name per line)")
         .min_height(Px(120.0))
         .into_element(cx);
-    let node_id = shadcn::Input::new(st.script_selector_node_id.clone())
+    let node_id = shadcn::Input::new(st.script_selector_node_id.id())
         .a11y_label("node_id")
         .placeholder("123")
         .into_element(cx);
-    let element_id = shadcn::Input::new(st.script_selector_element_id.clone())
+    let element_id = shadcn::Input::new(st.script_selector_element_id.id())
         .a11y_label("global_element_id")
         .placeholder("123")
         .into_element(cx);
@@ -1505,34 +1505,34 @@ fn selector_value_from_models(
 }
 
 fn predicate_fields(cx: &mut ElementContext<'_>, st: &State, kind: &str) -> AnyElement {
-    let role = shadcn::Input::new(st.script_predicate_role.clone())
+    let role = shadcn::Input::new(st.script_predicate_role.id())
         .a11y_label("role")
         .placeholder("button")
         .into_element(cx);
     let checked = shadcn::Checkbox::new(st.script_predicate_checked.clone())
         .a11y_label("checked")
         .into_element(cx);
-    let len_bytes = shadcn::Input::new(st.script_predicate_len_bytes.clone())
+    let len_bytes = shadcn::Input::new(st.script_predicate_len_bytes.id())
         .a11y_label("len_bytes")
         .placeholder("0")
         .into_element(cx);
-    let min_len_bytes = shadcn::Input::new(st.script_predicate_len_bytes.clone())
+    let min_len_bytes = shadcn::Input::new(st.script_predicate_len_bytes.id())
         .a11y_label("min_len_bytes")
         .placeholder("0")
         .into_element(cx);
-    let padding = shadcn::Input::new(st.script_predicate_padding_px.clone())
+    let padding = shadcn::Input::new(st.script_predicate_padding_px.id())
         .a11y_label("padding_px")
         .placeholder("0")
         .into_element(cx);
-    let eps = shadcn::Input::new(st.script_predicate_eps_px.clone())
+    let eps = shadcn::Input::new(st.script_predicate_eps_px.id())
         .a11y_label("eps_px")
         .placeholder("0")
         .into_element(cx);
-    let min_w = shadcn::Input::new(st.script_predicate_min_w_px.clone())
+    let min_w = shadcn::Input::new(st.script_predicate_min_w_px.id())
         .a11y_label("min_w_px")
         .placeholder("0")
         .into_element(cx);
-    let min_h = shadcn::Input::new(st.script_predicate_min_h_px.clone())
+    let min_h = shadcn::Input::new(st.script_predicate_min_h_px.id())
         .a11y_label("min_h_px")
         .placeholder("0")
         .into_element(cx);
@@ -1587,7 +1587,7 @@ fn predicate_fields(cx: &mut ElementContext<'_>, st: &State, kind: &str) -> AnyE
             .into_element(cx);
 
             let other_selector =
-                shadcn::Textarea::new(st.script_predicate_other_selector_json.clone())
+                shadcn::Textarea::new(st.script_predicate_other_selector_json.id())
                     .a11y_label("other selector (optional)")
                     .min_height(Px(96.0))
                     .into_element(cx);
@@ -1610,7 +1610,7 @@ fn predicate_fields(cx: &mut ElementContext<'_>, st: &State, kind: &str) -> AnyE
         | "bounds_overlapping_x"
         | "bounds_overlapping_y" => {
             let other_selector =
-                shadcn::Textarea::new(st.script_predicate_other_selector_json.clone())
+                shadcn::Textarea::new(st.script_predicate_other_selector_json.id())
                     .a11y_label("selector B (JSON)")
                     .min_height(Px(120.0))
                     .into_element(cx);

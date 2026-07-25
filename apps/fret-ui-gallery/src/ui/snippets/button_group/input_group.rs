@@ -45,7 +45,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .side(shadcn::TooltipSide::Top)
         .into_element(cx);
 
-    let group = shadcn::InputGroup::new(message_value)
+    let group = shadcn::InputGroup::new(message_value.id())
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .a11y_label("Message")
         .placeholder(placeholder)

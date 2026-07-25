@@ -866,7 +866,7 @@ fn render_workspace_shell(
         let mut req = OverlayRequest::modal(
             DIRTY_CLOSE_PROMPT_OVERLAY_ID,
             None,
-            dirty_close_prompt_open.clone(),
+            dirty_close_prompt_open.id(),
             OverlayPresence::instant(true),
             vec![overlay_root],
         );
@@ -1543,7 +1543,7 @@ mod tests {
         let mut request = OverlayRequest::modal(
             DIRTY_CLOSE_PROMPT_OVERLAY_ID,
             None,
-            open,
+            open.id(),
             OverlayPresence::instant(true),
             Vec::new(),
         );

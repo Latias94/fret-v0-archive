@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, CursorIcon, Edges, FontId, MouseButton, Px};
-use fret_runtime::Model;
+use fret_runtime::{Model, ModelId};
 use fret_ui::element::{
     AnyElement, ContainerProps, Length, PressableProps, SemanticsDecoration, SizeStyle,
     TextAreaProps,
@@ -21,8 +21,6 @@ use fret_ui_kit::typography;
 use fret_ui_kit::{ChromeRefinement, LayoutRefinement, Size as ComponentSize, Space};
 
 use crate::overlay_motion;
-use crate::text_value_model::IntoTextValueModel;
-
 fn alpha_mul(mut c: Color, mul: f32) -> Color {
     c.a = (c.a * mul).clamp(0.0, 1.0);
     c
@@ -71,7 +69,7 @@ fn textarea_resize_models(
 
 #[derive(Clone)]
 pub struct Textarea {
-    model: Model<String>,
+    model: ModelId,
     a11y_label: Option<Arc<str>>,
     labelled_by_element: Option<GlobalElementId>,
     control_id: Option<ControlId>,
@@ -110,9 +108,10 @@ impl std::fmt::Debug for Textarea {
 }
 
 impl Textarea {
-    pub fn new(model: impl IntoTextValueModel) -> Self {
+    /// Creates a textarea that observes a caller-owned text model by stable ID.
+    pub fn new(model: ModelId) -> Self {
         Self {
-            model: model.into_text_value_model(),
+            model,
             a11y_label: None,
             labelled_by_element: None,
             control_id: None,
@@ -218,36 +217,54 @@ impl Textarea {
 
     #[track_caller]
     pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
+        let Self {
+            model,
+            a11y_label,
+            labelled_by_element,
+            control_id,
+            test_id,
+            placeholder,
+            aria_invalid,
+            required,
+            disabled,
+            min_height,
+            rows,
+            resizable,
+            stable_line_boxes,
+            size,
+            chrome,
+            layout,
+        } = self;
         textarea_element(
             cx,
-            self.model,
-            self.a11y_label,
-            self.labelled_by_element,
-            self.control_id,
-            self.test_id,
-            self.placeholder,
-            self.aria_invalid,
-            self.required,
-            self.disabled,
-            self.min_height,
-            self.rows,
-            self.resizable,
-            self.stable_line_boxes,
-            self.size,
-            self.chrome,
-            self.layout,
+            model,
+            a11y_label,
+            labelled_by_element,
+            control_id,
+            test_id,
+            placeholder,
+            aria_invalid,
+            required,
+            disabled,
+            min_height,
+            rows,
+            resizable,
+            stable_line_boxes,
+            size,
+            chrome,
+            layout,
         )
     }
 }
 
 /// Builder-preserving helper for the common textarea authoring path.
-pub fn textarea(model: impl IntoTextValueModel) -> Textarea {
+pub fn textarea(model: ModelId) -> Textarea {
     Textarea::new(model)
 }
 
 fn textarea_element(
     cx: &mut ElementContext<'_>,
-    model: impl IntoTextValueModel,
+    model: ModelId,
     a11y_label: Option<Arc<str>>,
     labelled_by_element: Option<GlobalElementId>,
     control_id: Option<ControlId>,
@@ -264,7 +281,6 @@ fn textarea_element(
     chrome: ChromeRefinement,
     layout: LayoutRefinement,
 ) -> AnyElement {
-    let model = model.into_text_value_model();
     let show_resize_handle = resizable && !disabled;
 
     let theme_live = Theme::global(&*cx.app);
@@ -328,7 +344,7 @@ fn textarea_element(
     }
 
     let has_a11y_label = a11y_label.is_some();
-    let mut props = TextAreaProps::new(model);
+    let mut props = TextAreaProps::from_model_id(model);
     props.test_id = test_id.clone();
     props.enabled = !disabled;
     props.focusable = !disabled;
@@ -819,7 +835,7 @@ mod tests {
         let model = app.models_mut().insert(String::new());
         let el =
             elements::with_element_cx(&mut app, window, bounds, "textarea-shadow-wrapper", |cx| {
-                Textarea::new(model.clone())
+                Textarea::new(model.id())
                     .a11y_label("Textarea")
                     .resizable(false)
                     .into_element(cx)
@@ -845,6 +861,36 @@ mod tests {
             );
         };
         assert_eq!(props.layout.size.width, Length::Fill);
+    }
+
+    #[test]
+    fn lowered_textarea_element_does_not_extend_model_lifetime() {
+        let mut app = Application::new();
+        crate::shadcn_themes::apply_shadcn_new_york(
+            &mut app,
+            crate::shadcn_themes::ShadcnBaseColor::Slate,
+            crate::shadcn_themes::ShadcnColorScheme::Light,
+        );
+
+        let window = AppWindowId::default();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            CoreSize::new(Px(320.0), Px(180.0)),
+        );
+        let model = app.models_mut().insert(String::new());
+        let model_id = model.id();
+        let element = elements::with_element_cx(
+            &mut app,
+            window,
+            bounds,
+            "textarea-non-owning-authoring",
+            |cx| Textarea::new(model.id()).resizable(false).into_element(cx),
+        );
+
+        drop(element);
+        drop(model);
+
+        assert_eq!(app.models().revision_by_id(model_id), None);
     }
 
     #[test]
@@ -894,7 +940,7 @@ mod tests {
                 bounds,
                 "textarea-focus-ring-tween",
                 move |cx| {
-                    let el = Textarea::new(model)
+                    let el = Textarea::new(model.id())
                         .a11y_label("Textarea")
                         .resizable(false)
                         .into_element(cx);
@@ -1066,7 +1112,7 @@ mod tests {
             let label = crate::label::Label::new("Notes").into_element(cx);
             let label_id = label.id;
 
-            let textarea = Textarea::new(model.clone())
+            let textarea = Textarea::new(model.id())
                 .a11y_label("Textarea")
                 .labelled_by_element(label_id)
                 .resizable(false)
@@ -1121,7 +1167,7 @@ mod tests {
             "textarea-resize-handle-a11y",
             |cx| {
                 vec![
-                    Textarea::new(model.clone())
+                    Textarea::new(model.id())
                         .a11y_label("Notes")
                         .into_element(cx),
                 ]
@@ -1217,7 +1263,7 @@ mod tests {
 
         let model = app.models_mut().insert(String::new());
         let el = elements::with_element_cx(&mut app, window, bounds, "textarea-required", |cx| {
-            Textarea::new(model.clone())
+            Textarea::new(model.id())
                 .a11y_label("Notes")
                 .required(true)
                 .resizable(false)
@@ -1245,7 +1291,7 @@ mod tests {
 
         let model = app.models_mut().insert(String::new());
         let el = elements::with_element_cx(&mut app, window, bounds, "textarea-invalid", |cx| {
-            Textarea::new(model.clone())
+            Textarea::new(model.id())
                 .a11y_label("Notes")
                 .aria_invalid(true)
                 .resizable(false)
@@ -1293,7 +1339,7 @@ mod tests {
                 "textarea-resize-drag-height",
                 move |cx| {
                     vec![
-                        Textarea::new(model)
+                        Textarea::new(model.id())
                             .a11y_label("Notes")
                             .min_height(Px(64.0))
                             .into_element(cx),

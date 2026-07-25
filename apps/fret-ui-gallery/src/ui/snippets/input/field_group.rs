@@ -19,7 +19,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::FieldLabel::new("Name")
                     .for_control(name_id)
                     .into_element(cx),
-                shadcn::Input::new(name)
+                shadcn::Input::new(name.id())
                     .control_id(name_id)
                     .placeholder("Jordan Lee")
                     .into_element(cx),
@@ -28,7 +28,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::FieldLabel::new("Email")
                     .for_control(email_id)
                     .into_element(cx),
-                shadcn::Input::new(email)
+                shadcn::Input::new(email.id())
                     .control_id(email_id)
                     .placeholder("name@example.com")
                     .into_element(cx),

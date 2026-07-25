@@ -83,7 +83,7 @@ fn field_label_click_focuses_input_control() {
                         .for_control(control_id.clone())
                         .test_id("input.label")
                         .into_element(cx),
-                    shadcn::Input::new(&model)
+                    shadcn::Input::new(model.id())
                         .control_id(control_id.clone())
                         .test_id("input.control")
                         .into_element(cx),
@@ -141,7 +141,7 @@ fn input_pointer_focus_keeps_control_bounds_stable() {
         "input-focus-layout-stability",
         |cx: &mut ElementContext<'_>| {
             vec![
-                shadcn::Input::new(&model)
+                shadcn::Input::new(model.id())
                     .test_id("input.control")
                     .into_element(cx),
             ]

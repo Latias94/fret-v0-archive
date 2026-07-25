@@ -2530,7 +2530,7 @@ mod tests {
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
             let query = cx.app.models_mut().insert(String::new());
-            let input = CommandInput::new(&query).into_element(cx);
+            let input = CommandInput::new(query.id()).into_element(cx);
             let list = CommandList::new([
                 CommandItem::new("Backlog"),
                 CommandItem::new("Todo"),
@@ -2573,7 +2573,7 @@ mod tests {
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds, "test", |cx| {
             let query = cx.app.models_mut().insert(String::new());
-            let input = CommandInput::new(&query).into_element(cx);
+            let input = CommandInput::new(query.id()).into_element(cx);
             let list = CommandList::new([
                 CommandItem::new("Next.js"),
                 CommandItem::new("SvelteKit"),
@@ -3120,7 +3120,7 @@ mod tests {
                         cx,
                         |_cx| trigger,
                         move |cx| {
-                            let input = crate::command::CommandInput::new(&query_for_content)
+                            let input = crate::command::CommandInput::new(query_for_content.id())
                                 .input_test_id("popover-command-input")
                                 .into_element(cx);
                             let list = crate::command::CommandList::new(vec![

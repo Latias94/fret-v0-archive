@@ -846,7 +846,7 @@ impl Dialog {
                 let mut request = overlay_controller::OverlayRequest::modal(
                     overlay_id,
                     None,
-                    self.open.clone(),
+                    self.open.id(),
                     presence,
                     vec![overlay_root],
                 );

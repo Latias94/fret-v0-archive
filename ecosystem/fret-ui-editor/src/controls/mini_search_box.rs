@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::action::{ActivateReason, OnActivate};
 use fret_ui::element::{AnyElement, LayoutStyle, Length, SizeStyle, TextInputProps};
 use fret_ui::{ElementContext, Invalidation, Theme};
@@ -63,14 +63,14 @@ impl Default for MiniSearchBoxOptions {
 
 #[derive(Clone)]
 pub struct MiniSearchBox {
-    model: Model<String>,
+    model: ModelId,
     options: MiniSearchBoxOptions,
 }
 
 impl MiniSearchBox {
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             options: MiniSearchBoxOptions::default(),
         }
     }
@@ -84,8 +84,11 @@ impl MiniSearchBox {
     pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let MiniSearchBox { model, options } = self;
 
+        cx.observe_model_id(model, Invalidation::Layout);
         let has_value = cx
-            .read_model_ref(&model, Invalidation::Layout, |s| !s.is_empty())
+            .app
+            .models()
+            .read_by_id::<String, _>(model, |s| !s.is_empty())
             .unwrap_or(false);
         let enabled_for_paint = options.enabled;
         let selection_behavior = options.selection_behavior;
@@ -106,7 +109,7 @@ impl MiniSearchBox {
             (density, frame_chrome, chrome, text_style)
         };
 
-        let mut input_props = TextInputProps::new(&model);
+        let mut input_props = TextInputProps::new(model);
         input_props.layout = LayoutStyle {
             size: SizeStyle {
                 width: Length::Fill,
@@ -129,7 +132,7 @@ impl MiniSearchBox {
         input_props.chrome = joined_text_input_style(chrome);
         input_props.text_style = text_style;
 
-        let model_for_trailing = model.clone();
+        let model_for_trailing = model;
 
         editor_joined_input_frame(
             cx,
@@ -158,9 +161,11 @@ impl MiniSearchBox {
                     return Vec::new();
                 }
 
-                let model_for_clear = model_for_trailing.clone();
+                let model_for_clear = model_for_trailing;
                 let on_activate: OnActivate = Arc::new(move |host, _reason: ActivateReason| {
-                    let _ = host.update_model(&model_for_clear, |s| s.clear());
+                    let _ = host
+                        .model_context()
+                        .update_by_id(model_for_clear, |s: &mut String| s.clear());
                     host.request_redraw();
                 });
 

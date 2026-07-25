@@ -2263,8 +2263,8 @@ mod tests {
             model: host.models.insert(String::from("hello")),
         };
 
-        let _input = fret_ui_shadcn::facade::Input::new(&local);
-        let _textarea = fret_ui_shadcn::facade::Textarea::new(&local);
+        let _input = fret_ui_shadcn::facade::Input::new(local.model_id());
+        let _textarea = fret_ui_shadcn::facade::Textarea::new(local.model_id());
     }
 
     #[test]

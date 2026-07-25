@@ -13,7 +13,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldLabel::new("API Key")
             .for_control(api_key_id)
             .into_element(cx),
-        shadcn::Input::new(value)
+        shadcn::Input::new(value.id())
             .control_id(api_key_id)
             .password()
             .placeholder("sk-...")

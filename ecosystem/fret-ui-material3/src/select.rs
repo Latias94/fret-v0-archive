@@ -711,7 +711,7 @@ fn select_into_element(cx: &mut ElementContext<'_>, select: Select) -> AnyElemen
             let mut request = fret_ui_kit::overlay_controller::OverlayRequest::dismissible_menu(
                 anchor_id,
                 anchor_id,
-                open_model.clone(),
+                open_model.id(),
                 overlay_presence,
                 vec![overlay_root],
             );

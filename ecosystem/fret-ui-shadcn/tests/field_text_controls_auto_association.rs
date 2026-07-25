@@ -72,7 +72,7 @@ fn field_input_inherits_label_and_description_association() {
                     );
                     out.push_ui(
                         cx,
-                        shadcn::Input::new(&model)
+                        shadcn::Input::new(model.id())
                             .placeholder("name@example.com")
                             .test_id("field.input.control"),
                     );
@@ -155,7 +155,7 @@ fn field_textarea_inherits_label_and_description_association() {
                     );
                     out.push_ui(
                         cx,
-                        shadcn::Textarea::new(model.clone())
+                        shadcn::Textarea::new(model.id())
                             .placeholder("Tell us what happened")
                             .test_id("field.textarea.control"),
                     );

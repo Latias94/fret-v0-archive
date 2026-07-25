@@ -217,8 +217,8 @@ pub(crate) fn run_material3_headless_exposed_dropdown_suite_goldens_v1() {
         column.direction = fret_core::Axis::Vertical;
         column.gap = fret_ui::element::SpacingLength::Px(Px(16.0));
 
-        let outlined = ExposedDropdown::new(outlined_selected)
-            .query(&outlined_query)
+        let outlined = ExposedDropdown::new(outlined_selected.id())
+            .query(outlined_query.id())
             .variant(AutocompleteVariant::Outlined)
             .leading_icon(fret_icons::ids::ui::SEARCH)
             .label("Outlined")
@@ -237,8 +237,8 @@ pub(crate) fn run_material3_headless_exposed_dropdown_suite_goldens_v1() {
             move |_cx| vec![outlined],
         );
 
-        let filled = ExposedDropdown::new(filled_selected)
-            .query(&filled_query)
+        let filled = ExposedDropdown::new(filled_selected.id())
+            .query(filled_query.id())
             .variant(AutocompleteVariant::Filled)
             .label("Filled")
             .placeholder("Pick one")

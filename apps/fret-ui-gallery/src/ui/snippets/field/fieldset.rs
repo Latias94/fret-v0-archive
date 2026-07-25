@@ -19,7 +19,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             shadcn::Field::new(ui::children![
                 cx;
                 shadcn::FieldLabel::new("City").for_control(city_id),
-                shadcn::Input::new(city)
+                shadcn::Input::new(city.id())
                     .control_id(city_id)
                     .placeholder("New York")
                     .a11y_label("City"),
@@ -29,7 +29,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             shadcn::Field::new(ui::children![
                 cx;
                 shadcn::FieldLabel::new("Postal Code").for_control(zip_id),
-                shadcn::Input::new(zip)
+                shadcn::Input::new(zip.id())
                     .control_id(zip_id)
                     .placeholder("90502")
                     .a11y_label("Postal Code"),
@@ -53,7 +53,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::Field::new(ui::children![
                         cx;
                         shadcn::FieldLabel::new("Street Address").for_control(street_id),
-                        shadcn::Input::new(street)
+                        shadcn::Input::new(street.id())
                             .control_id(street_id)
                             .placeholder("123 Main St")
                             .a11y_label("Street Address"),

@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use fret_core::{Color, Corners, Edges, Px, SemanticsRole, SvgFit, TextStyle};
 use fret_icons::{IconId, IconRegistry, MISSING_ICON_SVG, ResolvedSvgOwned};
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::action::{PointerDownCx, PressablePointerDownResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow,
@@ -233,7 +233,7 @@ impl SearchBarStyle {
 
 #[derive(Debug, Clone)]
 pub struct SearchBar {
-    model: Model<String>,
+    model: ModelId,
     style: SearchBarStyle,
     placeholder: Option<Arc<str>>,
     a11y_label: Option<Arc<str>>,
@@ -243,14 +243,14 @@ pub struct SearchBar {
     test_id: Option<Arc<str>>,
     input_id_out: Option<Rc<Cell<Option<GlobalElementId>>>>,
     controls_element_id: Option<Rc<Cell<Option<GlobalElementId>>>>,
-    expanded_model: Option<Model<bool>>,
+    expanded_model: Option<ModelId>,
     header_tokens: SearchBarHeaderTokens,
 }
 
 impl SearchBar {
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             style: SearchBarStyle::default(),
             placeholder: None,
             a11y_label: None,
@@ -328,7 +328,7 @@ impl SearchBar {
         self
     }
 
-    pub fn expanded_model(mut self, model: Model<bool>) -> Self {
+    pub fn expanded_model(mut self, model: ModelId) -> Self {
         self.expanded_model = Some(model);
         self
     }
@@ -348,11 +348,14 @@ impl SearchBar {
             let pointer_down_state: Rc<Cell<Option<PointerDownCx>>> =
                 cx.slot_state(|| Rc::new(Cell::new(None)), |state| state.clone());
 
-            let expanded = self
-                .expanded_model
-                .as_ref()
-                .and_then(|m| cx.get_model_copied(m, fret_ui::Invalidation::Layout))
-                .unwrap_or(false);
+            let expanded = self.expanded_model.is_some_and(|model| {
+                cx.observe_model_id(model, fret_ui::Invalidation::Layout);
+                cx.app
+                    .models()
+                    .read_by_id::<bool, _>(model, |value| *value)
+                    .ok()
+                    .unwrap_or(false)
+            });
 
             cx.pressable_with_id_props(|cx, st, pressable_id| {
                 let enabled = !self.disabled;
@@ -550,7 +553,7 @@ impl SearchBar {
                 let input = cx.text_input_with_id_props(|_cx, id| {
                     input_id = id;
 
-                    let mut props = TextInputProps::new(&self.model);
+                    let mut props = TextInputProps::new(self.model);
                     props.enabled = enabled;
                     props.focusable = enabled;
                     props.a11y_role = Some(SemanticsRole::TextField);

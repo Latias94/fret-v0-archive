@@ -1411,7 +1411,7 @@ fn view(cx: &mut ElementContext<'_>, st: &mut GenUiState) -> ViewElements {
             );
         }
         editor_children.push(
-            shadcn::Textarea::new(&editor_model)
+            shadcn::Textarea::new(editor_model.model_id())
                 .a11y_label("Spec editor")
                 .min_height(Px(280.0))
                 .into_element(cx),
@@ -1480,7 +1480,7 @@ fn view(cx: &mut ElementContext<'_>, st: &mut GenUiState) -> ViewElements {
             ),
         ));
         stream_children.push(
-            shadcn::Textarea::new(&stream_model)
+            shadcn::Textarea::new(stream_model.model_id())
                 .a11y_label("Mixed stream input")
                 .min_height(Px(220.0))
                 .into_element(cx),

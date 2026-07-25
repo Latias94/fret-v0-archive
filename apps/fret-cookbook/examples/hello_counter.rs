@@ -169,7 +169,7 @@ impl View for HelloCounterView {
         .text_color(ColorRef::Color(theme.color_token("muted-foreground")))
         .text_align(TextAlign::Center);
 
-        let step_input = shadcn::Input::new(&step_state)
+        let step_input = shadcn::Input::new(step_state.model_id())
             .placeholder("Step (e.g. 1)")
             .submit_action(act::Inc)
             .a11y_role(SemanticsRole::TextField)

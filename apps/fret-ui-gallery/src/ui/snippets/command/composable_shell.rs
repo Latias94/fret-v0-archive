@@ -51,7 +51,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         ];
 
         let shell = shadcn::Command::new(vec![
-            shadcn::CommandInput::new(query.clone())
+            shadcn::CommandInput::new(query.id())
                 .a11y_label("Command shell input")
                 .placeholder("Type a command or search...")
                 .input_test_id("ui-gallery-command-composable-shell-input")

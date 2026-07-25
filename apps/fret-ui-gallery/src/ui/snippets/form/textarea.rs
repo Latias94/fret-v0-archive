@@ -12,7 +12,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .min_w_0()
         .max_w(Px(520.0));
 
-    shadcn::Textarea::new(text_area)
+    shadcn::Textarea::new(text_area.id())
         .a11y_label("Message")
         .refine_layout(max_w_md.merge(LayoutRefinement::default().h_px(Px(96.0))))
         .into_element(cx)

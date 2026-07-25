@@ -152,7 +152,7 @@ impl View for SimpleTodoView {
             .action(act::Add)
             .test_id(TEST_ID_ADD);
 
-        let input = shadcn::Input::new(&locals.draft)
+        let input = shadcn::Input::new(locals.draft.model_id())
             .a11y_label("New task")
             .placeholder("Add a task?")
             .submit_action(act::Add)

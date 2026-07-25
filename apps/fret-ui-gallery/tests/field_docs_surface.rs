@@ -79,7 +79,7 @@ fn field_snippets_keep_docs_path_examples_and_the_existing_wrapped_label_lane() 
     for needle in [
         "shadcn::FieldLabel::new(\"Password\")",
         "shadcn::FieldDescription::new(\"Must be at least 8 characters long.\")",
-        "shadcn::Input::new(password)",
+        "shadcn::Input::new(password.id())",
         ".password()",
         ".test_id(\"ui-gallery-field-input-password\")",
     ] {

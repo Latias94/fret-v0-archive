@@ -11,7 +11,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldLabel::new("Label")
             .for_control("ui-gallery-field-anatomy-input")
             .into_element(cx),
-        shadcn::Input::new(value)
+        shadcn::Input::new(value.id())
             .control_id("ui-gallery-field-anatomy-input")
             .placeholder("Input / Select / Switch / ...")
             .a11y_label("Label")

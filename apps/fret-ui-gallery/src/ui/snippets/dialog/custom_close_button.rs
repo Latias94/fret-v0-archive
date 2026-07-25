@@ -21,7 +21,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .test_id("ui-gallery-dialog-custom-close-trigger"),
             )),
             shadcn::DialogPart::content_with(move |cx| {
-                let input = shadcn::Input::new(link_model.clone())
+                let input = shadcn::Input::new(link_model.id())
                     .refine_layout(LayoutRefinement::default().w_full())
                     .into_element(cx);
                 shadcn::DialogContent::new([])

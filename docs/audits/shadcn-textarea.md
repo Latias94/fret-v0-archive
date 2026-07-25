@@ -30,7 +30,8 @@ Field examples, and the in-repo textarea web, Gallery, diagnostics, and packet g
 
 ### Authoring surface
 
-- Pass: `Textarea::new(model)` covers the documented upstream `<Textarea />` leaf-control path.
+- Pass: `Textarea::new(model.id())` covers the documented upstream `<Textarea />` leaf-control path
+  while making the caller-owned model lifetime explicit.
 - Pass: `placeholder(...)`, `disabled(...)`, `aria_invalid(...)`, `required(...)`, `min_height(...)`, `rows(...)`, and `control_id(...)` cover the practical control-level surface exposed by the current docs and examples.
 - Pass: `Label::for_control(...)` plus `Textarea::control_id(...)` maps the current upstream `htmlFor` / `id` examples without widening `Textarea` itself.
 - Pass: `Field::build(...)` remains the focused Fret/base-radix follow-up lane for label/description association; the base/radix example places `Message`, a six-row textarea, and description text after the control.

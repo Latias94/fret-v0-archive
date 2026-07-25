@@ -53,7 +53,7 @@ pub(super) fn inspector_panel_search_element(
         .into_element(cx);
     }
 
-    MiniSearchBox::new(&search)
+    MiniSearchBox::new(search.id())
         .options(MiniSearchBoxOptions {
             enabled,
             focusable: enabled,

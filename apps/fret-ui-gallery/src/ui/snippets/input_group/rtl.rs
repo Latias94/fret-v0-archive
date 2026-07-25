@@ -9,7 +9,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let value = cx.local_model(String::new);
 
     with_direction_provider(cx, LayoutDirection::Rtl, move |cx| {
-        shadcn::InputGroup::new(value.clone())
+        shadcn::InputGroup::new(value.id())
             .a11y_label("RTL input group")
             .control_test_id("ui-gallery-input-group-rtl-control")
             .leading([shadcn::InputGroupText::new("lock")

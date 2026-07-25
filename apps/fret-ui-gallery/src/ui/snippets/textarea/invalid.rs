@@ -13,7 +13,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldLabel::new("Message")
             .for_control(invalid_id)
             .into_element(cx),
-        shadcn::Textarea::new(value)
+        shadcn::Textarea::new(value.id())
             .control_id(invalid_id)
             .a11y_label("Message")
             .placeholder("Type your message here.")

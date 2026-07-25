@@ -2,7 +2,7 @@ use fret_core::{AppWindowId, CursorIcon, Point, PointerId, Rect};
 use fret_runtime::entity::{EntityError, WeakEntity};
 use fret_runtime::resource::{ResourceError, ScopeId};
 use fret_runtime::{
-    ActionId, Application, CommandId, DragKindId, DragSession, Effect, Entity, Model,
+    ActionId, Application, CommandId, DragKindId, DragSession, Effect, Entity, Model, ModelId,
     ModelUpdateError, Resource, TimerToken, UpdateCx, WeakModel,
 };
 use std::any::Any;
@@ -431,8 +431,30 @@ impl<'a> ActionModelCx<'a> {
         self.app.models_mut().update(model, update)
     }
 
+    /// Reads a live model without retaining a strong handle.
+    pub fn read_by_id<T: Any, R>(
+        &self,
+        model: ModelId,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, ModelUpdateError> {
+        self.app.models().read_by_id(model, read)
+    }
+
+    /// Updates a live model without retaining a strong handle.
+    pub fn update_by_id<T: Any, R>(
+        &mut self,
+        model: ModelId,
+        update: impl FnOnce(&mut T) -> R,
+    ) -> Result<R, ModelUpdateError> {
+        self.app.models_mut().update_by_id(model, update)
+    }
+
     pub fn revision<T: Any>(&self, model: &Model<T>) -> Option<u64> {
         self.app.models().revision(model)
+    }
+
+    pub fn revision_by_id(&self, model: ModelId) -> Option<u64> {
+        self.app.models().revision_by_id(model)
     }
 }
 

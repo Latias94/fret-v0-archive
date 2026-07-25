@@ -231,7 +231,7 @@ pub(crate) fn sidebar_view(
 
     let query_input = {
         let nav_query = nav_query.clone();
-        shadcn::Input::new(nav_query.clone())
+        shadcn::Input::new(nav_query.id())
             .a11y_label("Search components")
             .placeholder("Search (id / tag)")
             .test_id("ui-gallery-nav-search")

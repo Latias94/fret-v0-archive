@@ -277,18 +277,30 @@ point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance 
 removed file.
 
 The retention gate binds sixteen retained owners, analyzes seventy-six exact retained fields,
-scans 6,865 Rust files, and rejects resurrection of twenty-six removed identifiers. Eight exact
-field debts plus four owner-coverage debts remain, so zero-debt mode intentionally rejects twelve
-findings. `VirtualListPrepaintWindowOutput`, `SceneChunk`, and `TextInputProps` are fully classified
-as concrete code-free products. Text input props and retained bindings carry only non-owning
-`ModelId` values; the two remaining strong prop bindings for text area and resizable panel fractions
-are exact named debts. The single-line binding has explicit uninitialized/live/stale states,
-pre-ingress same-node rebind synchronization, and fail-closed release behavior. Public core and
-recipe constructors borrow the author-owned model, while Cargo-provenance checks prevent external
-value type impersonation. Production `Node::widget` is gone; incomplete Node coverage and the retained
-`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,013 tests above its
+scans 6,865 Rust files, and rejects resurrection of twenty-six removed identifiers. Six exact
+field debts plus four owner-coverage debts remain, so zero-debt mode intentionally rejects ten
+findings. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, `TextAreaProps`, and
+`ResizablePanelGroupProps` are fully classified as concrete code-free products. Retained
+single-line, multiline, and panel-fraction bindings carry only non-owning `ModelId` values. Their
+text-control revision states synchronize same-node rebinds before ingress and treat an
+`AlreadyLeased` read or write as recoverable temporary unavailability, while the panel binding
+uses a sticky stale latch only for final release or a type mismatch because it always reads current
+fractions for layout and interaction. Every binding fails closed after final owner release; the
+panel binding additionally clears stale drag geometry and releases the matching pointer capture.
+Terminal pointer events release an active panel drag before model access, so a transient model
+lease cannot strand capture after pointer-up or cancellation. Core retained constructors and
+migrated component structs accept or carry `ModelId`; application- or View-owned state owns the
+strong model. ID-backed shadcn `Textarea` and `ResizablePanelGroup` constructors require `ModelId`
+exactly, while conversion traits remain only for components that intentionally retain their own
+strong models during U21/U22. Overlay requests, caches, active open-state records, toast specs, and
+retained toast callbacks now follow the same non-owning rule. Cargo-provenance checks prevent
+external value type impersonation. The raw identity constructor is migration-only because it
+erases `T`; U21/U22 replace it with a typed Entity-derived public input and keep only an internal
+code-free ID after lowering, so a wrong controlled-state type fails at compile time. Production
+`Node::widget` is gone; incomplete Node coverage and the retained
+`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,015 tests above its
 unchanged 995-test minimum and now has contract digest
-`694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285`. The last
+`f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`. The last
 `compat-retained-widgets` feature and `FixedSplit` helper are deleted; the retained split probe and
 example now use the declarative `Flex` path.
 A follow-up proves that a Window rebind, active-input topology transition, handler panic, and

@@ -19,7 +19,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 cx;
                 shadcn::FieldLabel::new("Disabled profile field")
                     .test_id("ui-gallery-form-disabled-field-label"),
-                shadcn::Input::new(disabled_input.clone())
+                shadcn::Input::new(disabled_input.id())
                     .placeholder("Cannot edit")
                     .a11y_label("Disabled profile field")
                     .disabled(true)
@@ -32,7 +32,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 cx;
                 shadcn::FieldLabel::new("Editable profile field")
                     .test_id("ui-gallery-form-disabled-field-enabled-label"),
-                shadcn::Input::new(enabled_input.clone())
+                shadcn::Input::new(enabled_input.id())
                     .placeholder("Can edit")
                     .a11y_label("Editable profile field")
                     .test_id("ui-gallery-form-disabled-field-enabled-control"),

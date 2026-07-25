@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use fret_core::{AppWindowId, Rect};
-use fret_runtime::{Application, Model};
+use fret_runtime::{Application, Model, ModelId};
 use fret_ui::element::AnyElement;
 use fret_ui::elements::GlobalElementId;
 use fret_ui::{ElementContext, UiTree};
@@ -57,7 +57,7 @@ pub enum OverlayKind {
 
 #[derive(Debug, Clone)]
 pub struct ToastLayerSpec {
-    pub store: Model<window_overlays::ToastStore>,
+    pub store: ModelId,
     pub position: window_overlays::ToastPosition,
     pub style: window_overlays::ToastLayerStyle,
     pub toaster_id: Option<std::sync::Arc<str>>,
@@ -99,7 +99,8 @@ pub struct OverlayRequest {
     pub close_on_window_focus_lost: bool,
     /// Whether this overlay should close when the OS window is resized (or scale factor changes).
     pub close_on_window_resize: bool,
-    pub open: Option<Model<bool>>,
+    /// Stable, non-owning state identity. The author retains the corresponding `Model<bool>`.
+    pub open: Option<ModelId>,
     pub on_open_auto_focus: Option<OnOpenAutoFocus>,
     pub on_close_auto_focus: Option<OnCloseAutoFocus>,
     pub dismissible_on_dismiss_request: Option<OnDismissRequest>,
@@ -153,7 +154,7 @@ impl OverlayRequest {
     pub fn dismissible_popover(
         id: GlobalElementId,
         trigger: GlobalElementId,
-        open: Model<bool>,
+        open: ModelId,
         presence: OverlayPresence,
         children: Vec<AnyElement>,
     ) -> Self {
@@ -187,7 +188,7 @@ impl OverlayRequest {
     pub fn dismissible_menu(
         id: GlobalElementId,
         trigger: GlobalElementId,
-        open: Model<bool>,
+        open: ModelId,
         presence: OverlayPresence,
         children: Vec<AnyElement>,
     ) -> Self {
@@ -200,7 +201,7 @@ impl OverlayRequest {
     pub fn modal(
         id: GlobalElementId,
         trigger: Option<GlobalElementId>,
-        open: Model<bool>,
+        open: ModelId,
         presence: OverlayPresence,
         children: Vec<AnyElement>,
     ) -> Self {
@@ -229,7 +230,7 @@ impl OverlayRequest {
 
     pub fn tooltip(
         id: GlobalElementId,
-        open: Model<bool>,
+        open: ModelId,
         presence: OverlayPresence,
         children: Vec<AnyElement>,
     ) -> Self {
@@ -259,7 +260,7 @@ impl OverlayRequest {
     pub fn hover(
         id: GlobalElementId,
         trigger: GlobalElementId,
-        open: Model<bool>,
+        open: ModelId,
         presence: OverlayPresence,
         children: impl IntoIterator<Item = AnyElement>,
     ) -> Self {
@@ -286,7 +287,7 @@ impl OverlayRequest {
         }
     }
 
-    pub fn toast_layer(id: GlobalElementId, store: Model<window_overlays::ToastStore>) -> Self {
+    pub fn toast_layer(id: GlobalElementId, store: ModelId) -> Self {
         Self {
             kind: OverlayKind::ToastLayer,
             id,
@@ -1358,7 +1359,7 @@ mod tests {
             OverlayRequest::dismissible_menu(
                 popover_id,
                 trigger_id,
-                popover_open.clone(),
+                popover_open.id(),
                 OverlayPresence::instant(true),
                 Vec::new(),
             ),
@@ -1384,7 +1385,7 @@ mod tests {
             OverlayRequest::dismissible_menu(
                 popover_id,
                 trigger_id,
-                popover_open.clone(),
+                popover_open.id(),
                 OverlayPresence::instant(true),
                 Vec::new(),
             ),
@@ -1395,7 +1396,7 @@ mod tests {
             OverlayRequest::modal(
                 modal_id,
                 Some(trigger_id),
-                modal_open.clone(),
+                modal_open.id(),
                 OverlayPresence::instant(true),
                 Vec::new(),
             ),
@@ -1506,7 +1507,7 @@ mod tests {
         OverlayController::request_for_window(
             &mut app,
             window,
-            OverlayRequest::toast_layer(GlobalElementId(0xbeef), store)
+            OverlayRequest::toast_layer(GlobalElementId(0xbeef), store.id())
                 .toast_position(window_overlays::ToastPosition::BottomRight),
         );
         OverlayController::render(&mut ui, &mut app, &mut services, window, bounds);
@@ -1641,7 +1642,7 @@ mod tests {
         let mut req = OverlayRequest::modal(
             GlobalElementId(0x1234),
             None,
-            open,
+            open.id(),
             OverlayPresence::instant(true),
             modal_children,
         );
@@ -1747,7 +1748,7 @@ mod tests {
         let mut req = OverlayRequest::modal(
             GlobalElementId(0x1234),
             None,
-            open,
+            open.id(),
             OverlayPresence::instant(true),
             modal_children,
         );

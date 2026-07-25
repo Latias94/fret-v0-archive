@@ -922,7 +922,7 @@ mod tests {
                                     );
                                 });
 
-                                let mut props = TextInputProps::new(&text_for_render);
+                                let mut props = TextInputProps::new(text_for_render.id());
                                 props.test_id = Some(Arc::from("test.control"));
                                 props.layout.size = SizeStyle {
                                     width: Length::Px(Px(160.0)),

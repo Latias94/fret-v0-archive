@@ -21,7 +21,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         shadcn::FieldLabel::new("Full name")
                             .for_control("ui-gallery-field-usage-full-name")
                             .into_element(cx),
-                        shadcn::Input::new(full_name)
+                        shadcn::Input::new(full_name.id())
                             .control_id("ui-gallery-field-usage-full-name")
                             .placeholder("Evil Rabbit")
                             .a11y_label("Full name")
@@ -35,7 +35,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         shadcn::FieldLabel::new("Username")
                             .for_control("ui-gallery-field-usage-username")
                             .into_element(cx),
-                        shadcn::Input::new(username)
+                        shadcn::Input::new(username.id())
                             .control_id("ui-gallery-field-usage-username")
                             .a11y_label("Username")
                             .placeholder("evil-rabbit")

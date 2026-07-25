@@ -117,7 +117,7 @@ fn kbd_snippets_keep_textual_docs_lane_and_narrow_children_escape_hatch() {
     }
 
     for needle in [
-        "shadcn::InputGroup::new(value)",
+        "shadcn::InputGroup::new(value.id())",
         ".trailing([",
         "shadcn::Kbd::new(\"⌘\")",
         "shadcn::Kbd::new(\"K\")",

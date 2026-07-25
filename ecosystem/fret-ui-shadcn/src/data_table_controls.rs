@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use fret_core::Px;
 use fret_icons::IconId;
-use fret_runtime::{CommandId, Model};
+use fret_runtime::{CommandId, Model, ModelId};
 use fret_ui::ElementContext;
 use fret_ui::element::{AnyElement, LayoutStyle, SpacerProps};
 use fret_ui_headless::table::{ColumnDef, ColumnId, TableState};
@@ -455,14 +455,19 @@ impl DataTableViewOptions {
 
 #[derive(Debug, Clone)]
 pub struct DataTableGlobalFilterInput {
-    pub model: Model<String>,
+    pub model: ModelId,
     pub placeholder: Arc<str>,
 }
 
 impl DataTableGlobalFilterInput {
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates a global-filter input bound to an existing text model by stable identity.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             placeholder: Arc::from("Filter..."),
         }
     }
@@ -474,7 +479,7 @@ impl DataTableGlobalFilterInput {
 
     #[track_caller]
     pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
-        Input::new(&self.model)
+        Input::from_model_id(self.model)
             .placeholder(self.placeholder)
             .into_element(cx)
     }

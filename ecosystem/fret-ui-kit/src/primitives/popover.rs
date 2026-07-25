@@ -442,9 +442,11 @@ pub fn popover_request(
     let children: Vec<AnyElement> = children.into_iter().collect();
     let mut request = match options.variant {
         PopoverVariant::NonModal => {
-            OverlayRequest::dismissible_popover(id, trigger, open, presence, children)
+            OverlayRequest::dismissible_popover(id, trigger, open.id(), presence, children)
         }
-        PopoverVariant::Modal => OverlayRequest::modal(id, Some(trigger), open, presence, children),
+        PopoverVariant::Modal => {
+            OverlayRequest::modal(id, Some(trigger), open.id(), presence, children)
+        }
     };
 
     request.root_name = Some(match options.variant {

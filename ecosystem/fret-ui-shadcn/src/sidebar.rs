@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::{Color, CursorIcon, Edges, KeyCode, Point, Px, SemanticsRole, Transform2D};
 use fret_icons::IconId;
-use fret_runtime::{CommandId, Model};
+use fret_runtime::{CommandId, Model, ModelId};
 use fret_ui::action::{OnActivate, OnCommand, OnCommandAvailability, OnKeyDown};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, Elements, FlexProps, HoverRegionProps, LayoutStyle,
@@ -1817,7 +1817,7 @@ impl SidebarInset {
 
 #[derive(Debug, Clone)]
 pub struct SidebarInput {
-    model: Model<String>,
+    model: ModelId,
     a11y_label: Option<Arc<str>>,
     placeholder: Option<Arc<str>>,
     disabled: bool,
@@ -1828,9 +1828,14 @@ pub struct SidebarInput {
 }
 
 impl SidebarInput {
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates a sidebar input bound to an existing text model by stable identity.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             a11y_label: None,
             placeholder: None,
             disabled: false,
@@ -1896,7 +1901,7 @@ impl SidebarInput {
     pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         let background = Theme::global(&*cx.app).color_token("background");
 
-        let mut input = Input::new(&self.model)
+        let mut input = Input::from_model_id(self.model)
             .disabled(self.disabled)
             .style(ShadcnInputStyle::default().background(ColorRef::Color(background)))
             .refine_style(self.chrome)
@@ -5593,7 +5598,7 @@ mod tests {
             bounds,
             "shadcn-sidebar-input-separator",
             |cx| {
-                let input = SidebarInput::new(&model)
+                let input = SidebarInput::new(model.id())
                     .a11y_label("Sidebar Search")
                     .placeholder("Search")
                     .into_element(cx);

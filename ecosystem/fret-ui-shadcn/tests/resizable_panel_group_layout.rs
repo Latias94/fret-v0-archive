@@ -97,7 +97,7 @@ fn render_frame(
                 |_cx| [],
             );
 
-            let group = shadcn::ResizablePanelGroup::new(fractions)
+            let group = shadcn::ResizablePanelGroup::new(fractions.id())
                 .refine_layout(LayoutRefinement::default().w_full().h_px(Px(320.0)))
                 .entries([
                     shadcn::ResizablePanel::new([leaf]).into(),
@@ -141,7 +141,7 @@ fn resizable_panel_group_respects_caller_height() {
     ui.set_window(window);
     let mut services = FakeServices::default();
 
-    let fractions = app.models_mut().insert(vec![0.5, 0.5]);
+    let fractions = app.models_mut().insert(vec![0.5_f32, 0.5]);
     let bounds = Rect::new(
         Point::new(Px(0.0), Px(0.0)),
         CoreSize::new(Px(800.0), Px(600.0)),

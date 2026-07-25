@@ -125,8 +125,8 @@ pub(super) fn preview_resizable(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> 
         "ui-gallery-resizable-api-reference",
     ) {
         let api_reference = doc_layout::notes_block([
-            "`ResizablePanelGroup::new(model).entries([...])` and `shadcn::resizable_panel_group(cx, model, |cx| ..)` cover the documented authoring surface.",
-            "`resizable_panel_group(cx, model, |cx| ..)` is already the composable children-equivalent lane for Fret: it keeps `ResizablePanel` / `ResizableHandle` ordering explicit while preserving root-level `.axis(...)`, `.style(...)`, `.test_id_prefix(...)`, and layout refinements.",
+            "`ResizablePanelGroup::new(model.id()).entries([...])` and `shadcn::resizable_panel_group(cx, model.id(), |cx| ..)` cover the documented authoring surface while keeping model ownership explicit.",
+            "`resizable_panel_group(cx, model.id(), |cx| ..)` is already the composable children-equivalent lane for Fret: it keeps `ResizablePanel` / `ResizableHandle` ordering explicit while preserving root-level `.axis(...)`, `.style(...)`, `.test_id_prefix(...)`, and layout refinements.",
             "A generic composable children / `compose()` API is not warranted here: the typed `ResizableEntry` stream already carries the source-aligned `Panel / Handle / Panel` contract without hiding handle order or widening the public surface.",
             "`ResizablePanelGroup` owns the upstream `w-full h-full` fill behavior plus handle chrome, while surrounding `rounded-lg border`, `max-w-*`, and fixed preview heights remain caller-owned like the shadcn docs/examples.",
             "`ResizableHandle::with_handle(true)` maps the documented visible-grabber lane, while keyboard splitter semantics and focus order remain runtime-owned.",

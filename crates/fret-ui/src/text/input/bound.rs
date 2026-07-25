@@ -1,5 +1,5 @@
-use fret_core::{Event, KeyCode, Point, Rect, SemanticsRole, Size, TextStyle};
-use fret_runtime::{Application, CommandId, Model, ModelId};
+use fret_core::{AppWindowId, Event, KeyCode, Point, Rect, SemanticsRole, Size, TextStyle};
+use fret_runtime::{Application, CommandId, Effect, ModelId, ModelUpdateError};
 
 use super::TextInput;
 use crate::accessibility::{
@@ -16,6 +16,7 @@ use crate::{Invalidation, TextInputStyle};
 enum ModelBindingState {
     Uninitialized,
     Live(u64),
+    TemporarilyUnavailable,
     Stale,
 }
 
@@ -32,12 +33,9 @@ pub struct BoundTextInput {
 }
 
 impl BoundTextInput {
-    /// Creates a non-owning binding to `model`.
-    ///
-    /// The caller keeps the strong [`Model`] handle. Retained text-input state stores only the
-    /// stable model ID so model lifetime remains owned by application or view state.
-    pub fn new(model: &Model<String>) -> Self {
-        Self::from_model_id(model.id())
+    /// Creates a non-owning binding from a stable model identity.
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
     }
 
     pub(crate) fn from_model_id(model: ModelId) -> Self {
@@ -58,19 +56,19 @@ impl BoundTextInput {
         self.model
     }
 
-    /// Rebinds this input without transferring ownership of the model.
-    pub fn set_model(&mut self, model: &Model<String>) {
-        self.set_model_id(model.id());
-    }
-
-    pub(crate) fn set_model_id(&mut self, model: ModelId) {
+    pub(crate) fn set_model_id(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        model: ModelId,
+    ) {
         if self.model == model {
             return;
         }
         self.model = model;
         self.binding_state = ModelBindingState::Uninitialized;
         self.dirty_since_sync = false;
-        self.input.reset_model_binding_state();
+        self.reset_editor_state(app, window);
         self.apply_binding_interactivity();
     }
 
@@ -161,7 +159,7 @@ impl BoundTextInput {
 
     pub fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_>) {
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
-        self.sync_from_model(cx.app, force);
+        self.sync_from_model(cx.app, cx.window, force);
         self.input.semantics(cx);
     }
 
@@ -175,13 +173,18 @@ impl BoundTextInput {
             cx.observe_model_id(self.model, Invalidation::Paint);
         }
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
-        self.sync_from_model(cx.app, force);
+        self.sync_from_model(cx.app, cx.window, force);
         self.input.layout_with_fixed_height(cx, height)
     }
 
-    fn sync_from_model(&mut self, app: &Application, force: bool) -> bool {
+    fn sync_from_model(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        force: bool,
+    ) -> bool {
         let Some(revision) = app.models().revision_by_id(self.model) else {
-            self.mark_binding_stale();
+            self.mark_binding_stale(app, window);
             return false;
         };
         if self.binding_state == ModelBindingState::Live(revision) {
@@ -191,17 +194,21 @@ impl BoundTextInput {
         let text = match app.models().try_get_cloned_by_id::<String>(self.model) {
             Ok(Some(text)) => text,
             Ok(None) => {
-                self.mark_binding_stale();
+                self.mark_binding_stale(app, window);
                 return false;
             }
-            Err(_err) => {
+            Err(ModelUpdateError::AlreadyLeased) => {
+                self.mark_binding_temporarily_unavailable(app, window);
+                return false;
+            }
+            Err(err) => {
                 #[cfg(debug_assertions)]
                 tracing::warn!(
-                    err = ?_err,
+                    err = ?err,
                     model_id = ?self.model,
                     "text_input: failed to read bound model"
                 );
-                self.mark_binding_stale();
+                self.mark_binding_stale(app, window);
                 return false;
             }
         };
@@ -215,7 +222,7 @@ impl BoundTextInput {
         true
     }
 
-    fn maybe_update_model(&mut self, app: &mut Application) -> bool {
+    fn maybe_update_model(&mut self, app: &mut Application, window: Option<AppWindowId>) -> bool {
         let text = self.input.text().to_string();
         match app
             .models_mut()
@@ -223,21 +230,25 @@ impl BoundTextInput {
         {
             Ok(()) => {
                 let Some(revision) = app.models().revision_by_id(self.model) else {
-                    self.mark_binding_stale();
+                    self.mark_binding_stale(app, window);
                     return false;
                 };
                 self.dirty_since_sync = false;
                 self.binding_state = ModelBindingState::Live(revision);
                 true
             }
-            Err(_err) => {
+            Err(ModelUpdateError::AlreadyLeased) => {
+                self.mark_binding_temporarily_unavailable(app, window);
+                false
+            }
+            Err(err) => {
                 #[cfg(debug_assertions)]
                 tracing::warn!(
-                    err = ?_err,
+                    err = ?err,
                     model_id = ?self.model,
                     "text_input: failed to update bound model"
                 );
-                self.mark_binding_stale();
+                self.mark_binding_stale(app, window);
                 false
             }
         }
@@ -248,18 +259,50 @@ impl BoundTextInput {
     }
 
     fn apply_binding_interactivity(&mut self) {
-        let available = self.binding_state != ModelBindingState::Stale;
+        let available = !matches!(
+            self.binding_state,
+            ModelBindingState::TemporarilyUnavailable | ModelBindingState::Stale
+        );
         self.input.set_enabled(self.enabled && available);
         self.input.set_focusable(self.focusable && available);
     }
 
-    fn mark_binding_stale(&mut self) {
+    fn mark_binding_temporarily_unavailable(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+    ) {
+        self.cancel_model_binding_timers(app, window);
+        self.binding_state = ModelBindingState::TemporarilyUnavailable;
+        self.dirty_since_sync = false;
+        self.apply_binding_interactivity();
+    }
+
+    fn mark_binding_stale(&mut self, app: &mut Application, window: Option<AppWindowId>) {
         if self.binding_state != ModelBindingState::Stale {
-            self.input.reset_model_binding_state();
+            self.reset_editor_state(app, window);
         }
         self.binding_state = ModelBindingState::Stale;
         self.dirty_since_sync = false;
         self.apply_binding_interactivity();
+    }
+
+    fn reset_editor_state(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+        for token in self.input.reset_model_binding_state().into_iter().flatten() {
+            if let Some(window) = window {
+                crate::elements::clear_timer_target(app, window, token);
+            }
+            app.push_effect(Effect::CancelTimer { token });
+        }
+    }
+
+    fn cancel_model_binding_timers(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+        for token in self.input.take_model_binding_timers().into_iter().flatten() {
+            if let Some(window) = window {
+                crate::elements::clear_timer_target(app, window, token);
+            }
+            app.push_effect(Effect::CancelTimer { token });
+        }
     }
 
     fn invalidate_after_text_change<C: super::cx::TextInputUiCx>(&self, cx: &mut C) {
@@ -294,7 +337,10 @@ impl Widget for BoundTextInput {
         &self,
         action: &fret_core::SemanticsAction,
     ) -> Result<(), fret_core::SemanticsActionRejectReason> {
-        if self.binding_state == ModelBindingState::Stale {
+        if matches!(
+            self.binding_state,
+            ModelBindingState::TemporarilyUnavailable | ModelBindingState::Stale
+        ) {
             return Err(fret_core::SemanticsActionRejectReason::Disabled);
         }
         <TextInput as Widget>::validate_accessibility_action(&self.input, action)
@@ -305,14 +351,14 @@ impl Widget for BoundTextInput {
         cx: &mut AccessibilityActionCx<'_>,
         action: &fret_core::SemanticsAction,
     ) {
-        if !self.enabled || !self.sync_from_model(cx.app, false) {
+        if !self.enabled || !self.sync_from_model(cx.app, Some(cx.window), false) {
             return;
         }
         let before = self.input.text().to_string();
         <TextInput as Widget>::accessibility_action(&mut self.input, cx, action);
         if self.input.text() != before {
             self.dirty_since_sync = true;
-            self.maybe_update_model(cx.app);
+            self.maybe_update_model(cx.app, Some(cx.window));
         }
     }
 
@@ -352,7 +398,7 @@ impl Widget for BoundTextInput {
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
-        if !self.sync_from_model(cx.app, false) {
+        if !self.sync_from_model(cx.app, cx.window, false) {
             return None;
         }
         <TextInput as Widget>::platform_text_input_bounds_for_range_utf16(
@@ -367,7 +413,7 @@ impl Widget for BoundTextInput {
         cx: &mut PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
-        if !self.sync_from_model(cx.app, false) {
+        if !self.sync_from_model(cx.app, cx.window, false) {
             return None;
         }
         <TextInput as Widget>::platform_text_input_character_index_for_point_utf16(
@@ -383,7 +429,7 @@ impl Widget for BoundTextInput {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
-        if self.input.read_only || !self.sync_from_model(cx.app, false) {
+        if self.input.read_only || !self.sync_from_model(cx.app, cx.window, false) {
             return false;
         }
         let before = self.input.text().to_string();
@@ -395,7 +441,7 @@ impl Widget for BoundTextInput {
         );
         if changed && self.input.text() != before {
             self.dirty_since_sync = true;
-            return self.maybe_update_model(cx.app);
+            return self.maybe_update_model(cx.app, cx.window);
         }
         changed
     }
@@ -408,7 +454,7 @@ impl Widget for BoundTextInput {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
-        if self.input.read_only || !self.sync_from_model(cx.app, false) {
+        if self.input.read_only || !self.sync_from_model(cx.app, cx.window, false) {
             return false;
         }
         let before = self.input.text().to_string();
@@ -423,20 +469,20 @@ impl Widget for BoundTextInput {
             );
         if changed && self.input.text() != before {
             self.dirty_since_sync = true;
-            return self.maybe_update_model(cx.app);
+            return self.maybe_update_model(cx.app, cx.window);
         }
         changed
     }
 
     fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
-        if !self.enabled || !self.sync_from_model(cx.app, false) {
+        if !self.enabled || !self.sync_from_model(cx.app, cx.window, false) {
             return false;
         }
         let before = self.input.text().to_string();
         let handled = <TextInput as Widget>::command(&mut self.input, cx, command);
         if handled && self.input.text() != before {
             self.dirty_since_sync = true;
-            if !self.maybe_update_model(cx.app) {
+            if !self.maybe_update_model(cx.app, cx.window) {
                 return false;
             }
             self.invalidate_after_text_change(cx);
@@ -449,7 +495,13 @@ impl Widget for BoundTextInput {
         cx: &mut CommandAvailabilityCx<'_>,
         command: &CommandId,
     ) -> CommandAvailability {
-        if !self.enabled || cx.app.models().revision_by_id(self.model).is_none() {
+        if !self.enabled
+            || matches!(
+                self.binding_state,
+                ModelBindingState::TemporarilyUnavailable | ModelBindingState::Stale
+            )
+            || cx.app.models().revision_by_id(self.model).is_none()
+        {
             return CommandAvailability::NotHandled;
         }
         if cx.focus != Some(cx.node) {
@@ -504,7 +556,7 @@ impl Widget for BoundTextInput {
         }
     }
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
-        if !self.enabled || !self.sync_from_model(cx.app, cx.focus != Some(cx.node)) {
+        if !self.enabled || !self.sync_from_model(cx.app, cx.window, cx.focus != Some(cx.node)) {
             return;
         }
 
@@ -538,7 +590,7 @@ impl Widget for BoundTextInput {
         self.input.event(cx, event);
         if self.input.text() != before {
             self.dirty_since_sync = true;
-            if !self.maybe_update_model(cx.app) {
+            if !self.maybe_update_model(cx.app, cx.window) {
                 return;
             }
             self.invalidate_after_text_change(cx);
@@ -551,7 +603,7 @@ impl Widget for BoundTextInput {
             cx.observe_model_id(self.model, Invalidation::Paint);
         }
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
-        self.sync_from_model(cx.app, force);
+        self.sync_from_model(cx.app, cx.window, force);
         self.input.layout(cx)
     }
 
@@ -560,7 +612,7 @@ impl Widget for BoundTextInput {
             cx.observe_model_id(self.model, Invalidation::Paint);
         }
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
-        self.sync_from_model(cx.app, force);
+        self.sync_from_model(cx.app, cx.window, force);
         self.input.paint(cx);
     }
 }
@@ -573,9 +625,9 @@ mod tests {
     fn deferred_dirty_sync_does_not_consume_model_revision() {
         let mut host = Application::new();
         let model = host.models_mut().insert(String::from("initial"));
-        let mut input = BoundTextInput::new(&model);
+        let mut input = BoundTextInput::new(model.id());
 
-        input.sync_from_model(&host, true);
+        input.sync_from_model(&mut host, None, true);
         assert_eq!(input.input.text(), "initial");
 
         input.dirty_since_sync = true;
@@ -583,7 +635,7 @@ mod tests {
             .models_mut()
             .update(&model, |value| *value = String::from("external"));
 
-        input.sync_from_model(&host, false);
+        input.sync_from_model(&mut host, None, false);
         assert_eq!(input.input.text(), "initial");
         assert_ne!(
             input.binding_state,
@@ -591,7 +643,7 @@ mod tests {
         );
 
         input.dirty_since_sync = false;
-        input.sync_from_model(&host, true);
+        input.sync_from_model(&mut host, None, true);
         assert_eq!(input.input.text(), "external");
         assert_eq!(
             input.binding_state,
@@ -603,15 +655,15 @@ mod tests {
     fn forced_sync_applies_model_revision_even_when_dirty() {
         let mut host = Application::new();
         let model = host.models_mut().insert(String::from("initial"));
-        let mut input = BoundTextInput::new(&model);
+        let mut input = BoundTextInput::new(model.id());
 
-        input.sync_from_model(&host, true);
+        input.sync_from_model(&mut host, None, true);
         input.dirty_since_sync = true;
         let _ = host
             .models_mut()
             .update(&model, |value| *value = String::from("external"));
 
-        input.sync_from_model(&host, true);
+        input.sync_from_model(&mut host, None, true);
         assert_eq!(input.input.text(), "external");
         assert!(!input.dirty_since_sync);
         assert_eq!(
@@ -625,7 +677,7 @@ mod tests {
         let mut host = Application::new();
         let model = host.models_mut().insert(String::from("initial"));
         let model_id = model.id();
-        let input = BoundTextInput::new(&model);
+        let input = BoundTextInput::new(model.id());
 
         assert_eq!(input.model_id(), model_id);
         drop(model);
@@ -637,14 +689,14 @@ mod tests {
     fn released_binding_fails_closed_and_rebind_recovers_without_old_state() {
         let mut host = Application::new();
         let first = host.models_mut().insert(String::from("first"));
-        let mut input = BoundTextInput::new(&first);
+        let mut input = BoundTextInput::new(first.id());
 
-        assert!(input.sync_from_model(&host, true));
+        assert!(input.sync_from_model(&mut host, None, true));
         input.input.preedit = String::from("composition");
         input.input.preedit_cursor = Some((0, 11));
         drop(first);
 
-        assert!(!input.sync_from_model(&host, true));
+        assert!(!input.sync_from_model(&mut host, None, true));
         assert_eq!(input.binding_state, ModelBindingState::Stale);
         assert_eq!(input.input.text(), "");
         assert!(input.input.preedit.is_empty());
@@ -653,11 +705,74 @@ mod tests {
         assert_eq!(input.platform_text_input_snapshot(), None);
 
         let second = host.models_mut().insert(String::from("second"));
-        input.set_model(&second);
+        input.set_model_id(&mut host, None, second.id());
         assert_eq!(input.binding_state, ModelBindingState::Uninitialized);
         assert_eq!(input.input.text(), "");
-        assert!(input.sync_from_model(&host, true));
+        assert!(input.sync_from_model(&mut host, None, true));
         assert_eq!(input.input.text(), "second");
         assert!(input.is_focusable());
+    }
+
+    #[test]
+    fn leased_model_is_temporarily_unavailable_and_recovers() {
+        let mut host = Application::new();
+        let model = host.models_mut().insert(String::from("initial"));
+        let mut input = BoundTextInput::new(model.id());
+
+        assert!(input.sync_from_model(&mut host, None, true));
+        input.binding_state = ModelBindingState::Uninitialized;
+        let window = AppWindowId::default();
+        let blink = host.next_timer_token();
+        let autoscroll = host.next_timer_token();
+        input.input.caret_blink_timer = Some(blink);
+        input.input.selection_autoscroll_timer = Some(autoscroll);
+        crate::elements::record_timer_target_node(
+            &mut host,
+            window,
+            blink,
+            fret_core::NodeId::default(),
+        );
+        crate::elements::record_timer_target_node(
+            &mut host,
+            window,
+            autoscroll,
+            fret_core::NodeId::default(),
+        );
+
+        model
+            .update(&mut host, |_value, cx| {
+                assert!(!input.sync_from_model(cx.app(), Some(window), true));
+                assert_eq!(
+                    input.binding_state,
+                    ModelBindingState::TemporarilyUnavailable
+                );
+                assert!(!input.is_focusable());
+
+                input.input.set_text("uncommitted");
+                assert!(!input.maybe_update_model(cx.app(), Some(window)));
+                assert_eq!(
+                    input.binding_state,
+                    ModelBindingState::TemporarilyUnavailable
+                );
+            })
+            .expect("outer lease should complete");
+
+        let (effects, rejected) = host.take_effects().into_parts();
+        assert!(rejected.is_empty());
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == blink
+        )));
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == autoscroll
+        )));
+        assert!(crate::elements::timer_target(&mut host, window, blink).is_none());
+        assert!(crate::elements::timer_target(&mut host, window, autoscroll).is_none());
+
+        assert!(input.sync_from_model(&mut host, None, true));
+        assert_eq!(input.input.text(), "initial");
+        assert!(input.is_focusable());
+        assert!(matches!(input.binding_state, ModelBindingState::Live(_)));
     }
 }

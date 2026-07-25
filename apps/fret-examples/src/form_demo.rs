@@ -307,7 +307,7 @@ fn render(_driver: &mut FormDemoDriver, context: WinitRenderContext<'_, DemoWind
                     shadcn::FormField::new(
                         &form_state,
                         "name",
-                        vec![shadcn::Input::new(&name).into_element(cx)],
+                        vec![shadcn::Input::new(name.model_id()).into_element(cx)],
                     )
                     .label("Name")
                     .required(true)
@@ -315,7 +315,7 @@ fn render(_driver: &mut FormDemoDriver, context: WinitRenderContext<'_, DemoWind
                     shadcn::FormField::new(
                         &form_state,
                         "email",
-                        vec![shadcn::Input::new(&email).into_element(cx)],
+                        vec![shadcn::Input::new(email.model_id()).into_element(cx)],
                     )
                     .label("Email")
                     .required(true)

@@ -656,7 +656,7 @@ impl TimePickerDialog {
                 let mut request = overlay_controller::OverlayRequest::modal(
                     overlay_id,
                     None,
-                    open_model_for_request.clone(),
+                    open_model_for_request.id(),
                     presence,
                     vec![overlay_root],
                 );

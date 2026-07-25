@@ -667,7 +667,7 @@ impl VoiceSelectorInput {
             return visually_hidden(cx, |_| Vec::<AnyElement>::new());
         };
 
-        let mut input = CommandInput::new(&controller.query)
+        let mut input = CommandInput::new(controller.query.id())
             .placeholder(self.placeholder)
             .wrapper_height_auto()
             .input_height_auto()

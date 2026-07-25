@@ -12,7 +12,7 @@ fn field(
     a11y: &'static str,
     password: bool,
 ) -> impl IntoUiElement + use<> {
-    let mut input = shadcn::Input::new(model)
+    let mut input = shadcn::Input::new(model.id())
         .a11y_label(a11y)
         .refine_layout(LayoutRefinement::default().w_full().min_w_0());
     if password {

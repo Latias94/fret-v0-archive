@@ -52,7 +52,7 @@ fn build_shadcn_popover_demo_page(cx: &mut ElementContext<'_>, open: &Model<bool
 
                 let label_el = Label::new(label).into_element(cx);
                 let model = cx.app.models_mut().insert(value.to_string());
-                let input_el = Input::new(&model)
+                let input_el = Input::new(model.id())
                     .a11y_label(label)
                     .refine_layout(LayoutRefinement::default().h_px(Px(32.0)).flex_grow(1.0))
                     .into_element(cx);

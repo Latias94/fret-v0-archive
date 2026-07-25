@@ -326,7 +326,7 @@ impl Toaster {
             let theme = fret_ui::Theme::global(&*cx.app);
             style.container_radius = Some(theme.metric_token("metric.radius.lg"));
 
-            let mut request = OverlayRequest::toast_layer(id, store)
+            let mut request = OverlayRequest::toast_layer(id, store.id())
                 .toast_position(self.position)
                 .toast_style(style)
                 .toast_expand_by_default(self.expand_by_default)

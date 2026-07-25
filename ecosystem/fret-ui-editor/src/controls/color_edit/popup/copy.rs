@@ -86,7 +86,7 @@ pub(in crate::controls::color_edit) fn request_color_copy_menu_overlay(
     let mut request = OverlayRequest::dismissible_menu(
         overlay_id,
         swatch_id,
-        open,
+        open.id(),
         presence,
         vec![cx.pointer_region(
             PointerRegionProps {

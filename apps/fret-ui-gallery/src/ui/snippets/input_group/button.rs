@@ -13,7 +13,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let max_w = LayoutRefinement::default().w_full().max_w(Px(320.0));
 
-    let copy_group = shadcn::InputGroup::new(profile)
+    let copy_group = shadcn::InputGroup::new(profile.id())
         .a11y_label("Profile URL")
         .placeholder("https://x.com/shadcn")
         .control_test_id("ui-gallery-input-group-button-control")
@@ -50,7 +50,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .into_element(cx)
     };
 
-    let secure_group = shadcn::InputGroup::new(secure_site)
+    let secure_group = shadcn::InputGroup::new(secure_site.id())
         .a11y_label("Secure site")
         .placeholder("example.com")
         .leading([
@@ -67,7 +67,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
 
-    let search_group = shadcn::InputGroup::new(query)
+    let search_group = shadcn::InputGroup::new(query.id())
         .a11y_label("Search query")
         .placeholder("Type to search...")
         .trailing([shadcn::InputGroupButton::new("Search")

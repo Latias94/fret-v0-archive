@@ -1079,7 +1079,7 @@ mod tests {
             &mut app,
             window,
             ButtonGroup::new([
-                ButtonGroupItem::from(Input::new(&model)),
+                ButtonGroupItem::from(Input::new(model.id())),
                 ButtonGroupText::new("Search").into(),
             ]),
         );

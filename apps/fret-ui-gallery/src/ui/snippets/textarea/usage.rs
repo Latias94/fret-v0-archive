@@ -7,7 +7,7 @@ use fret_ui_shadcn::facade as shadcn;
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let value = cx.local_model(String::new);
 
-    shadcn::Textarea::new(value)
+    shadcn::Textarea::new(value.id())
         .a11y_label("Message")
         .placeholder("Type your message here.")
         .into_element(cx)

@@ -8,7 +8,7 @@ use fret_core::{
     TextOverflow, TextWrap,
 };
 use fret_icons::IconId;
-use fret_runtime::{CommandId, Model};
+use fret_runtime::{CommandId, Model, ModelId};
 use fret_ui::action::{OnKeyDown, PointerActionCx};
 use fret_ui::element::{
     AnyElement, ContainerProps, ElementKind, FlexProps, LayoutStyle, Length, Overflow,
@@ -49,7 +49,7 @@ pub enum InputGroupControlKind {
 }
 
 pub struct InputGroup {
-    model: Model<String>,
+    model: ModelId,
     control: InputGroupControlKind,
     custom_control: Option<AnyElement>,
     test_id: Option<Arc<str>>,
@@ -120,9 +120,14 @@ impl std::fmt::Debug for InputGroup {
 }
 
 impl InputGroup {
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates an input group bound to an existing text model by stable identity.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             control: InputGroupControlKind::Input,
             custom_control: None,
             test_id: None,
@@ -733,7 +738,7 @@ impl InputGroup {
                             chrome.preedit_color = chrome.text_color;
                             chrome.preedit_underline_color = chrome.text_color;
 
-                            let mut input = TextInputProps::new(&model);
+                            let mut input = TextInputProps::from_model_id(model);
                             input.a11y_label = a11y_label.clone();
                             input.a11y_required = required;
                             input.a11y_invalid = custom_control_invalid;
@@ -776,7 +781,7 @@ impl InputGroup {
                             chrome.preedit_underline_color = resolved.selection_color;
                             chrome.focus_ring = None;
 
-                            let mut props = TextAreaProps::new(model.clone());
+                            let mut props = TextAreaProps::from_model_id(model);
                             props.a11y_label = a11y_label.clone();
                             props.a11y_required = required;
                             props.a11y_invalid = custom_control_invalid;
@@ -1136,7 +1141,7 @@ impl InputGroup {
                     chrome.preedit_color = chrome.text_color;
                     chrome.preedit_underline_color = chrome.text_color;
 
-                    let mut input = TextInputProps::new(&model);
+                    let mut input = TextInputProps::from_model_id(model);
                     input.a11y_label = a11y_label.clone();
                     input.a11y_required = required;
                     input.a11y_invalid = custom_control_invalid;
@@ -2464,7 +2469,7 @@ mod tests {
 
         fret_ui::elements::with_element_cx(&mut app, window, bounds(), "input_group_parts", |cx| {
             let model: Model<String> = cx.app.models_mut().insert(String::new());
-            let el = InputGroup::new(&model).into_element_parts(cx, |cx| {
+            let el = InputGroup::new(model.id()).into_element_parts(cx, |cx| {
                 vec![
                     InputGroupPart::addon(
                         InputGroupAddon::new([cx.text("lead")])
@@ -2500,7 +2505,7 @@ mod tests {
             "input-group-required-semantics",
             |cx| {
                 vec![
-                    InputGroup::new(&model)
+                    InputGroup::new(model.id())
                         .required(true)
                         .a11y_label("Email")
                         .control_test_id("required-input-group-control")
@@ -2542,7 +2547,7 @@ mod tests {
             "input-group-invalid-semantics",
             |cx| {
                 vec![
-                    InputGroup::new(&model)
+                    InputGroup::new(model.id())
                         .aria_invalid(true)
                         .a11y_label("Email")
                         .control_test_id("invalid-input-group-control")
@@ -2576,7 +2581,7 @@ mod tests {
             "input_group_invalid_block_input",
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model)
+                let el = InputGroup::new(model.id())
                     .aria_invalid(true)
                     .block_start([cx.text("hint")])
                     .into_element(cx);
@@ -2600,7 +2605,7 @@ mod tests {
             "input_group_block_addon_row_fill",
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model)
+                let el = InputGroup::new(model.id())
                     .textarea()
                     .block_start([cx.text("script.js"), cx.text("Refresh")])
                     .block_end([cx.text("Line 1, Column 1"), cx.text("Run")])
@@ -2629,7 +2634,7 @@ mod tests {
             "input_group_parts_required_textarea",
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model).into_element_parts(cx, |_cx| {
+                let el = InputGroup::new(model.id()).into_element_parts(cx, |_cx| {
                     vec![InputGroupPart::textarea(
                         InputGroupTextarea::new().required(true).test_id("textarea"),
                     )]
@@ -2654,7 +2659,7 @@ mod tests {
             "input_group_parts_invalid_textarea",
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model).into_element_parts(cx, |_cx| {
+                let el = InputGroup::new(model.id()).into_element_parts(cx, |_cx| {
                     vec![InputGroupPart::textarea(
                         InputGroupTextarea::new()
                             .aria_invalid(true)
@@ -2682,10 +2687,10 @@ mod tests {
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
                 let custom = cx
-                    .text_area(TextAreaProps::new(model.clone()))
+                    .text_area(TextAreaProps::new(model.id()))
                     .a11y_role(SemanticsRole::TextField);
 
-                let el = InputGroup::new(&model)
+                let el = InputGroup::new(model.id())
                     .custom_textarea(custom)
                     .control_test_id("input-group.custom.control")
                     .required(true)
@@ -2761,10 +2766,10 @@ mod tests {
             "input-group-custom-invalid-semantics",
             |cx| {
                 let custom = cx
-                    .text_area(TextAreaProps::new(model.clone()))
+                    .text_area(TextAreaProps::new(model.id()))
                     .a11y_role(SemanticsRole::TextField);
                 vec![
-                    InputGroup::new(&model)
+                    InputGroup::new(model.id())
                         .custom_textarea(custom)
                         .aria_invalid(true)
                         .a11y_label("Custom control")
@@ -2799,7 +2804,7 @@ mod tests {
             "input_group_addons",
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model).into_element_parts(cx, |cx| {
+                let el = InputGroup::new(model.id()).into_element_parts(cx, |cx| {
                     vec![
                         InputGroupPart::addon(
                             InputGroupAddon::new([cx.text("lead")])
@@ -2838,7 +2843,7 @@ mod tests {
             "input_group_group_role",
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model).into_element(cx);
+                let el = InputGroup::new(model.id()).into_element(cx);
                 assert_eq!(
                     el.semantics_decoration.as_ref().and_then(|d| d.role),
                     Some(SemanticsRole::Group)
@@ -2860,7 +2865,7 @@ mod tests {
             "input_group_root_width_ownership",
             |cx| {
                 let intrinsic_model: Model<String> = cx.app.models_mut().insert(String::new());
-                let fill = InputGroup::new(&intrinsic_model)
+                let fill = InputGroup::new(intrinsic_model.id())
                     .test_id("input_group.fill")
                     .into_element(cx);
                 let fill_props = find_container_with_test_id(&fill, "input_group.fill")
@@ -2869,7 +2874,7 @@ mod tests {
                 assert_eq!(fill_props.layout.size.min_width, Some(Length::Px(Px(0.0))));
 
                 let fixed_model: Model<String> = cx.app.models_mut().insert(String::new());
-                let fixed = InputGroup::new(&fixed_model)
+                let fixed = InputGroup::new(fixed_model.id())
                     .test_id("input_group.fixed")
                     .refine_layout(LayoutRefinement::default().w_px(Px(240.0)))
                     .into_element(cx);
@@ -2903,7 +2908,7 @@ mod tests {
             "shadcn-input-group-addon-click-to-focus",
             |cx| {
                 vec![
-                    InputGroup::new(&model)
+                    InputGroup::new(model.id())
                         .leading([cx.text("lead")])
                         .into_element(cx),
                 ]
@@ -2964,7 +2969,7 @@ mod tests {
             "shadcn-input-group-chrome-hit-test",
             |cx| {
                 vec![
-                    InputGroup::new(&model)
+                    InputGroup::new(model.id())
                         .test_id("input_group")
                         .into_element(cx),
                 ]
@@ -3004,7 +3009,7 @@ mod tests {
             "input_group_disabled_addon_opacity",
             |cx| {
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model)
+                let el = InputGroup::new(model.id())
                     .disabled(true)
                     .leading([cx.text("lead")])
                     .trailing([cx.text("trail")])
@@ -3034,7 +3039,7 @@ mod tests {
                 let muted = theme.color_token("muted-foreground");
 
                 let model: Model<String> = cx.app.models_mut().insert(String::new());
-                let el = InputGroup::new(&model)
+                let el = InputGroup::new(model.id())
                     .leading([crate::spinner::Spinner::new().into_element(cx)])
                     .into_element(cx);
 
@@ -3178,7 +3183,7 @@ mod tests {
                 vec![cx.pointer_region(wrapper_props, move |cx| {
                     cx.pointer_region_on_pointer_down(on_down.clone());
                     vec![
-                        InputGroup::new(&model)
+                        InputGroup::new(model.id())
                             .control_test_id("control")
                             .leading([
                                 cx.text("lead"),
@@ -3365,7 +3370,7 @@ mod tests {
                 bounds,
                 "input-group-focus-ring-tween",
                 move |cx| {
-                    let el = InputGroup::new(&model)
+                    let el = InputGroup::new(model.id())
                         .test_id("input_group")
                         .into_element(cx);
 

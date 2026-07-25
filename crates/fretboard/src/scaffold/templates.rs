@@ -863,7 +863,7 @@ impl View for TodoView {
 
 __ADD_BTN_DEF__
 
-        let input = shadcn::Input::new(&locals.draft)
+        let input = shadcn::Input::new(locals.draft.id())
             .placeholder("Write a task and press Enter")
             .submit_action(act::Add)
             .ui()
@@ -1394,7 +1394,7 @@ fn content_panel(
     let rows_theme = theme.clone();
     let item_count = jobs.len();
 
-    let prompt_input = shadcn::Input::new(&locals.prompt)
+    let prompt_input = shadcn::Input::new(locals.prompt.id())
         .a11y_label("Workbench prompt")
         .placeholder("Describe the next job")
         .submit_action(act::SubmitJob)
@@ -1564,7 +1564,7 @@ fn settings_dialog(cx: &mut AppUi<'_, '_>, locals: &WorkbenchLocals) -> impl UiC
                         ui::children![
                             cx;
                             shadcn::Label::new("Project"),
-                            shadcn::Input::new(&draft_project_name)
+                            shadcn::Input::new(draft_project_name.id())
                                 .a11y_label("Project")
                                 .placeholder("Project name")
                                 .test_id(TEST_ID_PROJECT_INPUT),
@@ -1575,7 +1575,7 @@ fn settings_dialog(cx: &mut AppUi<'_, '_>, locals: &WorkbenchLocals) -> impl UiC
                         ui::children![
                             cx;
                             shadcn::Label::new("Owner"),
-                            shadcn::Input::new(&draft_owner_name)
+                            shadcn::Input::new(draft_owner_name.id())
                                 .a11y_label("Owner")
                                 .placeholder("Team or person")
                                 .submit_action(act::SaveSettings)
@@ -1937,7 +1937,7 @@ fn content_panel(
                 ui::children![
                     cx;
                     shadcn::Label::new("Preset name"),
-                    shadcn::Input::new(&locals.name)
+                    shadcn::Input::new(locals.name.id())
                         .a11y_label("Preset name")
                         .placeholder("Create issue")
                         .test_id(TEST_ID_NAME),
@@ -1948,7 +1948,7 @@ fn content_panel(
                 ui::children![
                     cx;
                     shadcn::Label::new("Endpoint"),
-                    shadcn::Input::new(&locals.endpoint)
+                    shadcn::Input::new(locals.endpoint.id())
                         .a11y_label("Endpoint")
                         .placeholder("/api/issues")
                         .submit_action(act::SavePreset)
@@ -2529,7 +2529,7 @@ impl View for TodoView {
 
 __ADD_BTN_DEF__
 
-        let input = shadcn::Input::new(&locals.draft)
+        let input = shadcn::Input::new(locals.draft.id())
             .placeholder("Write a task and press Enter")
             .submit_action(act::Add)
             .ui()
@@ -3351,8 +3351,8 @@ mod tests {
         assert!(src.contains("tx.set(&draft_owner_name, tx.value(&owner_name))"));
         assert!(src.contains("tx.value(&draft_project_name).trim().to_string()"));
         assert!(src.contains("tx.value(&draft_owner_name).trim().to_string()"));
-        assert!(src.contains("shadcn::Input::new(&draft_project_name)"));
-        assert!(src.contains("shadcn::Input::new(&draft_owner_name)"));
+        assert!(src.contains("shadcn::Input::new(draft_project_name.id())"));
+        assert!(src.contains("shadcn::Input::new(draft_owner_name.id())"));
         assert!(src.contains("test_id(TEST_ID_PROJECT_LABEL)"));
         assert!(src.contains("test_id(TEST_ID_OWNER_LABEL)"));
         assert!(src.contains(".locals_with((&self.prompt, &self.submitted, &self.jobs))"));
@@ -3572,7 +3572,7 @@ mod tests {
         assert!(!src.contains("fret_cookbook::scaffold::"));
         assert!(!src.contains("centered_page_muted("));
         assert!(!src.contains("centered_page_background("));
-        assert!(src.contains("shadcn::Input::new(&locals.draft)"));
+        assert!(src.contains("shadcn::Input::new(locals.draft.id())"));
         assert!(src.contains("shadcn::Checkbox::from_checked(row.done)"));
         assert!(!src.contains("TodoLocals::new(app)"));
         assert!(!src.contains("LocalState::from_model(app.models_mut().insert("));

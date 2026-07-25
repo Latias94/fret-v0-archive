@@ -11,7 +11,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let icon_id = |id: &'static str| fret_icons::IconId::new_static(id);
 
     shadcn::ButtonGroup::new([
-        shadcn::Input::new(search_value)
+        shadcn::Input::new(search_value.id())
             .a11y_label("Search")
             .placeholder("Search...")
             .into(),

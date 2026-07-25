@@ -78,7 +78,7 @@ fn textarea_snippets_keep_the_docs_path_examples_and_leaf_surface() {
         .find("shadcn::FieldDescription::new(\"Type your message and press enter to send.\")")
         .expect("field description");
     let textarea_ix = field
-        .find("shadcn::Textarea::new(value)")
+        .find("shadcn::Textarea::new(value.id())")
         .expect("field textarea");
     assert!(
         label_ix < textarea_ix && textarea_ix < description_ix,
@@ -108,7 +108,7 @@ fn textarea_snippets_keep_the_docs_path_examples_and_leaf_surface() {
     for needle in [
         "shadcn::Label::new(\"Your message\")",
         ".for_control(id.clone())",
-        "shadcn::Textarea::new(value)",
+        "shadcn::Textarea::new(value.id())",
         ".control_id(id)",
         ".test_id(\"ui-gallery-textarea-with-label\")",
     ] {
@@ -120,7 +120,7 @@ fn textarea_snippets_keep_the_docs_path_examples_and_leaf_surface() {
 
     for needle in [
         "use fret::{AppComponentCx, UiChild};",
-        "shadcn::Textarea::new(value)",
+        "shadcn::Textarea::new(value.id())",
         ".a11y_label(\"Message\")",
         ".placeholder(\"Type your message here.\")",
     ] {

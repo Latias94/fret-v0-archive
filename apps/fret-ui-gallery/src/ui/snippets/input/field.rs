@@ -14,7 +14,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldLabel::new("Username")
             .for_control(username_id)
             .into_element(cx),
-        shadcn::Input::new(value)
+        shadcn::Input::new(value.id())
             .control_id(username_id)
             .placeholder("Enter your username")
             .into_element(cx),

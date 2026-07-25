@@ -9,7 +9,7 @@ use fret_ui_kit::ColorRef;
 use fret_ui_shadcn::{facade as shadcn, prelude::*};
 
 fn custom_textarea_control(cx: &mut AppComponentCx<'_>, value: Model<String>) -> AnyElement {
-    shadcn::Textarea::new(value)
+    shadcn::Textarea::new(value.id())
         .a11y_label("Autoresize textarea")
         .placeholder("Autoresize textarea...")
         .test_id("ui-gallery-input-group-custom-input-control")
@@ -32,7 +32,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let value = cx.local_model(String::new);
     let control = custom_textarea_control(cx, value.clone());
 
-    shadcn::InputGroup::new(value)
+    shadcn::InputGroup::new(value.id())
         .custom_textarea(control)
         .block_end([shadcn::InputGroupButton::new("Submit")
             .variant(shadcn::ButtonVariant::Default)

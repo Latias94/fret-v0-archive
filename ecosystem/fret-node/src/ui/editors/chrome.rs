@@ -142,7 +142,7 @@ pub(super) fn portal_text_input_props(
     cancel_command: Option<CommandId>,
     height: Px,
 ) -> TextInputProps {
-    let mut props = TextInputProps::new(&model);
+    let mut props = TextInputProps::new(model.id());
     props.chrome = ui.chrome.clone();
     props.text_style = ui.text_style.clone();
     props.submit_command = submit_command;

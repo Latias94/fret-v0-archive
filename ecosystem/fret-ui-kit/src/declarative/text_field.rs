@@ -1,6 +1,6 @@
 use fret_core::{Axis, Edges, FontId, Px, TextStyle};
 use fret_icons::{IconId, ids};
-use fret_runtime::{CommandId, Model};
+use fret_runtime::{CommandId, ModelId};
 use fret_ui::Invalidation;
 use fret_ui::element::{ContainerProps, FlexProps, Length, SizeStyle, TextInputProps};
 use fret_ui::{ElementContext, Theme};
@@ -16,15 +16,18 @@ use crate::{Items, Justify, LayoutRefinement, Size, Space};
 #[track_caller]
 pub fn text_field_with_leading_icon_and_clear(
     cx: &mut ElementContext<'_>,
-    model: &Model<String>,
+    model: ModelId,
     size: Size,
     leading_icon: IconId,
     clear_command: CommandId,
     cancel_command: Option<CommandId>,
 ) -> fret_ui::element::AnyElement {
     cx.scope(|cx| {
+        cx.observe_model_id(model, Invalidation::Layout);
         let has_value = cx
-            .read_model_ref(model, Invalidation::Layout, |s| !s.is_empty())
+            .app
+            .models()
+            .read_by_id::<String, _>(model, |s| !s.is_empty())
             .unwrap_or(false);
 
         let (

@@ -68,7 +68,7 @@ pub(in crate::ui) fn preview_chrome_torture(
             let fields = ui::h_row(|cx| {
                 vec![
                     ui::v_stack(|cx| {
-                        let input = shadcn::Input::new(text_input.clone())
+                        let input = shadcn::Input::new(text_input.id())
                             .a11y_label("Chrome torture input")
                             .placeholder("Type")
                             .into_element(cx);
@@ -82,7 +82,7 @@ pub(in crate::ui) fn preview_chrome_torture(
                     .gap(Space::N1)
                     .into_element(cx),
                     ui::v_stack(|cx| {
-                        let textarea = shadcn::Textarea::new(text_area.clone())
+                        let textarea = shadcn::Textarea::new(text_area.id())
                             .a11y_label("Chrome torture textarea")
                             .into_element(cx);
                         let textarea = textarea.attach_semantics(

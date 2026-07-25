@@ -61,7 +61,7 @@ pub(crate) fn run_material3_headless_search_bar_suite_goldens_v1() {
                             bounds,
                             "root",
                             |cx| {
-                                let search_bar = SearchBar::new(&model_for_render)
+                                let search_bar = SearchBar::new(model_for_render.id())
                                     .placeholder("Search")
                                     .leading_icon(ui::SEARCH)
                                     .trailing_icon(ui::CLOSE)

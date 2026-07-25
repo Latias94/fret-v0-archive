@@ -2114,7 +2114,7 @@ fn button_group_text_follow_up_teaches_label_mapping_without_slot_api() {
             "shadcn::Label::new(\"https://\")",
             ".for_control(control_id)",
             ".into_element(cx)])",
-            "shadcn::Input::new(url_value).control_id(control_id)",
+            "shadcn::Input::new(url_value.id()).control_id(control_id)",
             ".a11y_label(\"Website URL\")",
         ],
     );
@@ -2228,8 +2228,8 @@ fn selected_input_group_snippets_prefer_compact_slot_shorthand() {
             ".compose()",
             ".trigger(more_trigger)",
             ".trigger(search_trigger)",
-            "shadcn::InputGroup::new(file_name)",
-            "shadcn::InputGroup::new(query)",
+            "shadcn::InputGroup::new(file_name.id())",
+            "shadcn::InputGroup::new(query.id())",
             ".placeholder(\"Enter file name\")",
             ".control_test_id(\"ui-gallery-input-group-dropdown-control\")",
             ".trailing([more_dropdown])",
@@ -2243,7 +2243,7 @@ fn selected_input_group_snippets_prefer_compact_slot_shorthand() {
     let page = read("src/ui/pages/input_group.rs");
     assert!(
         page.contains(
-            "Prefer the high-level `InputGroup::new(model)` shorthand for first-party app code, then reach for the explicit parts lane when you want direct shadcn docs parity at the call site."
+            "Prefer the high-level `InputGroup::new(model.id())` shorthand for first-party app code, then reach for the explicit parts lane when you want direct shadcn docs parity at the call site."
         ),
         "src/ui/pages/input_group.rs should keep the compact shorthand as the first-party usage lane"
     );
@@ -2257,7 +2257,7 @@ fn selected_input_group_snippets_prefer_compact_slot_shorthand() {
     );
     assert!(
         page.contains(
-            "Both public surfaces stay intentional: the compact `InputGroup::new(model)` slot shorthand is the first-party ergonomic lane, while the part-based primitives remain the direct docs-parity lane."
+            "Both public surfaces stay intentional: the compact `InputGroup::new(model.id())` slot shorthand is the first-party ergonomic lane, while the part-based primitives remain the direct docs-parity lane."
         ),
         "src/ui/pages/input_group.rs should keep the dual-lane narrative explicit"
     );
@@ -2376,7 +2376,7 @@ fn input_docs_path_snippets_prefer_explicit_label_binding_when_visible_labels_ex
         &[
             "let username_id = \"ui-gallery-input-field-username\";",
             "shadcn::FieldLabel::new(\"Username\").for_control(username_id)",
-            "shadcn::Input::new(value).control_id(username_id)",
+            "shadcn::Input::new(value.id()).control_id(username_id)",
             "shadcn::FieldDescription::new(\"Choose a unique username for your account.\").for_control(username_id)",
         ],
     );
@@ -2390,7 +2390,7 @@ fn input_docs_path_snippets_prefer_explicit_label_binding_when_visible_labels_ex
         &[
             "let picture_id = \"ui-gallery-input-file-picture\";",
             "shadcn::FieldLabel::new(\"Picture\").for_control(picture_id)",
-            "shadcn::Input::new(file_value).control_id(picture_id)",
+            "shadcn::Input::new(file_value.id()).control_id(picture_id)",
             "shadcn::FieldDescription::new(\"Select a picture to upload.\").for_control(picture_id)",
         ],
     );
@@ -2404,7 +2404,7 @@ fn input_docs_path_snippets_prefer_explicit_label_binding_when_visible_labels_ex
         &[
             "let website_url_id = \"ui-gallery-input-input-group-website-url\";",
             "shadcn::FieldLabel::new(\"Website URL\").for_control(website_url_id)",
-            "shadcn::InputGroup::new(value).control_id(website_url_id)",
+            "shadcn::InputGroup::new(value.id()).control_id(website_url_id)",
         ],
     );
     assert!(
@@ -3919,7 +3919,7 @@ fn checkbox_radio_input_and_textarea_docs_keep_required_ownership_on_the_control
         (
             "src/ui/snippets/input/required.rs",
             vec![
-                "shadcn::Input::new(value)",
+                "shadcn::Input::new(value.id())",
                 ".control_id(required_id)",
                 ".required(true)",
                 "shadcn::typography::muted(\"*\")",
@@ -3935,7 +3935,7 @@ fn checkbox_radio_input_and_textarea_docs_keep_required_ownership_on_the_control
         (
             "src/ui/snippets/textarea/required.rs",
             vec![
-                "shadcn::Textarea::new(value)",
+                "shadcn::Textarea::new(value.id())",
                 ".control_id(required_id)",
                 ".required(true)",
                 "shadcn::typography::muted(\"*\")",
@@ -4000,7 +4000,7 @@ fn checkbox_radio_input_and_textarea_docs_keep_invalid_ownership_on_the_control_
         (
             "src/ui/snippets/input/invalid.rs",
             vec![
-                "shadcn::Input::new(value)",
+                "shadcn::Input::new(value.id())",
                 ".aria_invalid(true)",
                 ".invalid(true)",
             ],
@@ -4014,7 +4014,7 @@ fn checkbox_radio_input_and_textarea_docs_keep_invalid_ownership_on_the_control_
         (
             "src/ui/snippets/textarea/invalid.rs",
             vec![
-                "shadcn::Textarea::new(value)",
+                "shadcn::Textarea::new(value.id())",
                 ".aria_invalid(true)",
                 ".invalid(true)",
             ],
@@ -4175,7 +4175,7 @@ fn label_input_group_and_slider_docs_keep_label_association_on_the_control_regis
             vec![
                 "let control_id = ControlId::from(\"ui-gallery-label-usage\");",
                 "shadcn::Label::new(\"Your email address\").for_control(control_id.clone())",
-                "shadcn::Input::new(email).placeholder(\"you@example.com\").control_id(control_id)",
+                "shadcn::Input::new(email.id()).placeholder(\"you@example.com\").control_id(control_id)",
             ],
         ),
         (
@@ -4241,7 +4241,7 @@ fn field_docs_keep_label_and_invalid_ownership_on_field_parts() {
             vec![
                 "let email_id = \"ui-gallery-field-validation-email\";",
                 "shadcn::FieldLabel::new(\"Email\").for_control(email_id)",
-                "shadcn::Input::new(email_invalid).control_id(email_id)",
+                "shadcn::Input::new(email_invalid.id()).control_id(email_id)",
                 ".aria_invalid(true)",
                 "shadcn::FieldError::new(\"Enteravalidemailaddress.\").for_control(email_id)",
                 ".invalid(true)",
@@ -5612,7 +5612,7 @@ fn command_composable_shell_snippet_keeps_manual_parts_lane_explicit() {
         "src/ui/snippets/command/composable_shell.rs",
         &[
             "shadcn::Command::new(vec![",
-            "shadcn::CommandInput::new(query.clone())",
+            "shadcn::CommandInput::new(query.id())",
             "shadcn::CommandList::new_entries(entries)",
             ".query_model(query.clone())",
             ".highlight_query_model(query.clone())",
@@ -9535,7 +9535,7 @@ fn selected_button_group_composition_snippets_follow_child_family_default_lanes(
     assert_selected_generic_helpers_prefer_into_ui_element(
         "src/ui/snippets/button_group/input_group.rs",
         &[
-            "shadcn::InputGroup::new(message_value)",
+            "shadcn::InputGroup::new(message_value.id())",
             ".control_test_id(\"ui-gallery-button-group-input-group-control\")",
             ".trailing([voice_tooltip])",
             ".trailing_has_button(true)",

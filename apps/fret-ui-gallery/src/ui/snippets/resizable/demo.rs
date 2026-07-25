@@ -45,13 +45,15 @@ fn panel(
 }
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
-    let h_fractions =
-        cx.local_model_keyed("ui-gallery-resizable-demo-h-fractions", || vec![0.5, 0.5]);
-    let v_fractions =
-        cx.local_model_keyed("ui-gallery-resizable-demo-v-fractions", || vec![0.25, 0.75]);
+    let h_fractions = cx.local_model_keyed("ui-gallery-resizable-demo-h-fractions", || {
+        vec![0.5_f32, 0.5]
+    });
+    let v_fractions = cx.local_model_keyed("ui-gallery-resizable-demo-v-fractions", || {
+        vec![0.25_f32, 0.75]
+    });
     let max_w_sm = LayoutRefinement::default().w_full().max_w(Px(384.0));
 
-    let nested_vertical = shadcn::resizable_panel_group(cx, v_fractions, |cx| {
+    let nested_vertical = shadcn::resizable_panel_group(cx, v_fractions.id(), |cx| {
         [
             shadcn::ResizablePanel::new([panel(cx, "Two", None).into_element(cx)]).into(),
             shadcn::ResizableHandle::new().into(),
@@ -62,7 +64,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     .test_id_prefix("ui-gallery-resizable-demo.nested-vertical")
     .into_element(cx);
 
-    let group = shadcn::resizable_panel_group(cx, h_fractions, |cx| {
+    let group = shadcn::resizable_panel_group(cx, h_fractions.id(), |cx| {
         [
             shadcn::ResizablePanel::new([panel(cx, "One", Some(Px(200.0))).into_element(cx)])
                 .into(),

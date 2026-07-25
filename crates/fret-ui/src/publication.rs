@@ -182,16 +182,18 @@ impl WindowUiRuntime {
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
         authority.validate(app)?;
         let window_scope = app.window_scope_for_platform_window(window)?;
+        let empty_placements = HashMap::new();
         let current_placements = match app.window_publication_head(window_scope)? {
-            Some(current) => self
-                .publications
-                .get(&current)
-                .ok_or(AuthoringError::MissingWindowPublication {
-                    publication: current,
-                })?
-                .placements
-                .clone(),
-            None => HashMap::new(),
+            Some(current) => {
+                &self
+                    .publications
+                    .get(&current)
+                    .ok_or(AuthoringError::MissingWindowPublication {
+                        publication: current,
+                    })?
+                    .placements
+            }
+            None => &empty_placements,
         };
 
         let draft = app.begin_window_publication(authority, window_scope)?;

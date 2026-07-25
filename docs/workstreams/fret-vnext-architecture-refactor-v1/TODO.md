@@ -211,24 +211,37 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds sixteen retained owners, analyzes seventy-six exact retained
-  fields, reports eight exact field debts plus four owner-coverage debts, and prevents resurrection
+  fields, reports six exact field debts plus four owner-coverage debts, and prevents resurrection
   of twenty-six removed production identifiers while scanning 6,865 Rust files. Its zero-debt mode
-  rejects all twelve remaining debts. `TextInputProps` and its retained binding now carry only a
-  non-owning `ModelId`; the author-owned `Model` determines lifetime, and typed ID access fails
-  closed after final release. Explicit uninitialized/live/stale binding state prevents same-node
-  A-to-B buffer leakage and rejects keyboard, command, platform-text, and accessibility mutations
-  after release. Public single-line UI-kit, shadcn, Material 3, and UI AI recipes borrow the
-  author-owned model; app/gallery call-site migration remains U22 work. Cargo-provenance-bound
-  external value trust rejects lexical `SmolStr` impersonation. The still-strong `TextAreaProps.model` and
-  `ResizablePanelGroupProps.model` paths are separate exact debts instead of hidden descendants.
-  The frozen U7 legacy-surface ledger currently rejects 32 entries: three inherited ContextMenu
-  drifts and 29 borrowed-`Model` signature fingerprints from this safety slice. This must not be
-  repaired by extending an allowance or by retaining a by-value compatibility API. U21 removes
-  the public Model doctrine and U22 migrates consumers to the final controlled-text contract.
+  rejects all ten remaining debts. `TextInputProps`, `BoundTextInput`, `TextAreaProps`,
+  `BoundTextArea`, `ResizablePanelGroupProps`, and `BoundResizablePanelGroup` now carry only
+  non-owning `ModelId` values; the author-owned `Model` determines lifetime, and typed ID access
+  fails closed after final release. Text controls retain explicit revision states and treat
+  `AlreadyLeased` as recoverable temporary unavailability rather than final release; the panel
+  uses a sticky stale latch only for final release or type mismatch because it always reads current
+  fractions for layout and interaction. These states prevent same-node A-to-B leakage, reject
+  keyboard, command, platform-text, and
+  accessibility mutations after release, cancel text timers during a transient lease, and clear
+  stale panel drag geometry before releasing the matching pointer capture. Terminal pointer events
+  release active panel capture before model access, so `AlreadyLeased` cannot strand an ended drag.
+  Core retained constructors and migrated component structs accept or carry `ModelId`; application,
+  View, or `LocalState` keeps the strong owner. ID-backed shadcn `Textarea` and
+  `ResizablePanelGroup` constructors require `ModelId` exactly; conversion traits remain only for
+  components that intentionally retain a strong model during U21/U22. Overlay requests, cached declarations, active open-state
+  records, toast specs, and retained toast callbacks likewise retain only IDs; stale identities
+  close or no-op without extending owner lifetime. Cargo-provenance-bound external value trust
+  rejects lexical `SmolStr` impersonation.
+  The raw identity seam is explicitly migration-only: it erases `T`, as demonstrated by unconstrained
+  panel-fraction literals compiling as `Vec<f64>` while the retained binding expects `Vec<f32>`.
+  U21/U22 must replace every public raw-ID control with a typed Entity-derived input, retain the
+  code-free ID only after lowering, and add compile fixtures that reject the wrong state type.
+  The frozen v3 legacy-surface checkpoint has been monotonically reduced by 29 rows and 110
+  callsites (38,039 to 37,929). No allowance was expanded or replaced. U21 removes the remaining
+  public Model doctrine and U22 migrates consumers to the final controlled-state contract.
   The production `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained
   `Widget` lifecycle remain visible debt. The mechanism
-  baseline protects 1,013 tests above its unchanged 995-test minimum and has contract digest
-  `694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285`. ADR 0342 binds the
+  baseline protects 1,015 tests above its unchanged 995-test minimum and has contract digest
+  `f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`. ADR 0342 binds the
   panic-restoration access rename and the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`; the layout-query, action-route, cache-hit,
   terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain

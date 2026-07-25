@@ -13,14 +13,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let max_w = LayoutRefinement::default().w_full().max_w(Px(320.0));
 
-    let currency_group = shadcn::InputGroup::new(amount)
+    let currency_group = shadcn::InputGroup::new(amount.id())
         .a11y_label("Amount")
         .placeholder("0.00")
         .leading([shadcn::InputGroupText::new("$").into_element(cx)])
         .trailing([shadcn::InputGroupText::new("USD").into_element(cx)])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let website_group = shadcn::InputGroup::new(website)
+    let website_group = shadcn::InputGroup::new(website.id())
         .a11y_label("Website")
         .placeholder("example.com")
         .control_test_id("ui-gallery-input-group-text-control")
@@ -32,13 +32,13 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .test_id("ui-gallery-input-group-text-trailing")])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let username_group = shadcn::InputGroup::new(username)
+    let username_group = shadcn::InputGroup::new(username.id())
         .a11y_label("Username")
         .placeholder("Enter your username")
         .trailing([shadcn::InputGroupText::new("@company.com").into_element(cx)])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let textarea_group = shadcn::InputGroup::new(message)
+    let textarea_group = shadcn::InputGroup::new(message.id())
         .textarea()
         .a11y_label("Message")
         .placeholder("Enter your message")

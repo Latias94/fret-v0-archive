@@ -18,7 +18,7 @@ pub(super) fn preview_textarea(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement> {
     let rtl = snippets::rtl::render(cx);
 
     let api_reference = doc_layout::notes_block([
-        "`Textarea::new(model)` is the Fret equivalent of the upstream `<Textarea />`; `placeholder(...)`, `disabled(...)`, `aria_invalid(...)`, `required(...)`, `min_height(...)`, and `rows(...)` cover the documented core surface.",
+        "`Textarea::new(model.id())` binds a caller-owned model into the upstream `<Textarea />` equivalent; `placeholder(...)`, `disabled(...)`, `aria_invalid(...)`, `required(...)`, `min_height(...)`, and `rows(...)` cover the documented core surface.",
         "`Textarea` keeps control chrome, root `w-full min-w-0`, minimum height, and resize-handle behavior recipe-owned; surrounding width caps and form layout stay caller-owned.",
         "`Label::for_control(...)` plus `Textarea::control_id(...)` is the Fret equivalent of upstream `htmlFor` / `id` wiring in the `With Label` and `With Text` examples.",
         "`Field::build(...)` stays as the focused Fret/base-radix follow-up lane for label/description association; explicit `control_id(...)` plus `FieldLabel::for_control(...)` remains the separate label-click-focus verification path.",

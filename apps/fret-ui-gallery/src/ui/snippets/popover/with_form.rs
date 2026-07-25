@@ -39,7 +39,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     cx;
                     shadcn::FieldLabel::new("Width")
                         .refine_layout(LayoutRefinement::default().w_px(Px(128.0))),
-                    shadcn::Input::new(width.clone())
+                    shadcn::Input::new(width.id())
                         .refine_layout(LayoutRefinement::default().flex_1().min_w_0())
                         .test_id("ui-gallery-popover-with-form-width-input")
                 ])
@@ -48,7 +48,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     cx;
                     shadcn::FieldLabel::new("Height")
                         .refine_layout(LayoutRefinement::default().w_px(Px(128.0))),
-                    shadcn::Input::new(height.clone())
+                    shadcn::Input::new(height.id())
                         .refine_layout(LayoutRefinement::default().flex_1().min_w_0())
                         .test_id("ui-gallery-popover-with-form-height-input")
                 ])

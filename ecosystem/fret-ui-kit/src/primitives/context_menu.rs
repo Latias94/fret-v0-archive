@@ -117,17 +117,21 @@ pub fn context_menu_opens_from_pointer_down(down: PointerDownCx) -> bool {
 ///
 /// Usage (typical):
 /// - wrap your trigger in a `PointerRegion`,
-/// - install this policy as the pointer-down handler.
+/// - install this policy with the open model's stable ID as the pointer-down handler.
 ///
 /// Callers that also own a cursor anchor must publish it before invoking this policy so observers
 /// of the open-model update cannot see stale placement state.
-pub fn context_menu_pointer_down_policy(open: Model<bool>) -> OnPointerDown {
+pub fn context_menu_pointer_down_policy(open: ModelId) -> OnPointerDown {
     Arc::new(move |host: &mut PointerActionCx<'_>, down: PointerDownCx| {
         if !context_menu_opens_from_pointer_down(down) {
             return false;
         }
 
-        if host.update_model(&open, |v| *v = true).is_none() {
+        if host
+            .model_context()
+            .update_by_id(open, |v: &mut bool| *v = true)
+            .is_err()
+        {
             return false;
         }
         host.request_redraw();

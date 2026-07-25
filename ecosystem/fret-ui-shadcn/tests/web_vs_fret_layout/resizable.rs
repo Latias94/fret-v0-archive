@@ -96,8 +96,12 @@ fn assert_resizable_demo_geometry_matches_web(web_name: &str) {
     let three_label: Arc<str> = Arc::from(format!("Golden:{web_name}:three"));
 
     let snap = run_fret_root(bounds, |cx| {
-        let model_outer: Model<Vec<f32>> = cx.app.models_mut().insert(vec![0.5, 0.5]);
-        let model_inner: Model<Vec<f32>> = cx.app.models_mut().insert(vec![0.25, 0.75]);
+        let model_outer = cx.local_model_keyed("layout-resizable-demo-outer-fractions", || {
+            vec![0.5_f32, 0.5]
+        });
+        let model_inner = cx.local_model_keyed("layout-resizable-demo-inner-fractions", || {
+            vec![0.25_f32, 0.75]
+        });
 
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
@@ -150,7 +154,7 @@ fn assert_resizable_demo_geometry_matches_web(web_name: &str) {
         let two = mk_center(cx, &theme, two_label.clone(), "Two", None);
         let three = mk_center(cx, &theme, three_label.clone(), "Three", None);
 
-        let inner = shadcn::ResizablePanelGroup::new(model_inner)
+        let inner = shadcn::ResizablePanelGroup::new(model_inner.id())
             .axis(fret_core::Axis::Vertical)
             .entries(vec![
                 shadcn::ResizablePanel::new(vec![two])
@@ -163,7 +167,7 @@ fn assert_resizable_demo_geometry_matches_web(web_name: &str) {
             ])
             .into_element(cx);
 
-        let outer = shadcn::ResizablePanelGroup::new(model_outer)
+        let outer = shadcn::ResizablePanelGroup::new(model_outer.id())
             .axis(fret_core::Axis::Horizontal)
             .entries(vec![
                 shadcn::ResizablePanel::new(vec![one])
@@ -242,8 +246,14 @@ fn assert_resizable_demo_with_handle_geometry_matches_web(web_name: &str) {
     let group_label: Arc<str> = Arc::from(format!("Golden:{web_name}:group"));
 
     let snap = run_fret_root(bounds, |cx| {
-        let model_outer: Model<Vec<f32>> = cx.app.models_mut().insert(vec![0.5, 0.5]);
-        let model_inner: Model<Vec<f32>> = cx.app.models_mut().insert(vec![0.25, 0.75]);
+        let model_outer = cx
+            .local_model_keyed("layout-resizable-demo-with-handle-outer-fractions", || {
+                vec![0.5_f32, 0.5]
+            });
+        let model_inner = cx
+            .local_model_keyed("layout-resizable-demo-with-handle-inner-fractions", || {
+                vec![0.25_f32, 0.75]
+            });
 
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
@@ -282,7 +292,7 @@ fn assert_resizable_demo_with_handle_geometry_matches_web(web_name: &str) {
             )
         }
 
-        let inner = shadcn::ResizablePanelGroup::new(model_inner)
+        let inner = shadcn::ResizablePanelGroup::new(model_inner.id())
             .axis(fret_core::Axis::Vertical)
             .entries(vec![
                 shadcn::ResizablePanel::new(vec![panel(cx, &theme, "Two", None)]).into(),
@@ -291,7 +301,7 @@ fn assert_resizable_demo_with_handle_geometry_matches_web(web_name: &str) {
             ])
             .into_element(cx);
 
-        let outer = shadcn::ResizablePanelGroup::new(model_outer)
+        let outer = shadcn::ResizablePanelGroup::new(model_outer.id())
             .axis(fret_core::Axis::Horizontal)
             .entries(vec![
                 shadcn::ResizablePanel::new(vec![panel(cx, &theme, "One", Some(Px(200.0)))]).into(),
@@ -366,7 +376,8 @@ fn assert_resizable_handle_geometry_matches_web(web_name: &str) {
     let right_label: Arc<str> = Arc::from(format!("Golden:{web_name}:right"));
 
     let snap = run_fret_root(bounds, |cx| {
-        let model: Model<Vec<f32>> = cx.app.models_mut().insert(vec![0.25, 0.75]);
+        let model =
+            cx.local_model_keyed("layout-resizable-handle-fractions", || vec![0.25_f32, 0.75]);
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
 
@@ -406,7 +417,7 @@ fn assert_resizable_handle_geometry_matches_web(web_name: &str) {
             move |_cx| vec![right_box],
         );
 
-        let group = shadcn::ResizablePanelGroup::new(model)
+        let group = shadcn::ResizablePanelGroup::new(model.id())
             .axis(fret_core::Axis::Horizontal)
             .entries(vec![
                 shadcn::ResizablePanel::new(vec![left])
@@ -503,7 +514,9 @@ fn assert_resizable_vertical_geometry_matches_web(web_name: &str) {
     let bottom_label: Arc<str> = Arc::from(format!("Golden:{web_name}:bottom"));
 
     let snap = run_fret_root(bounds, |cx| {
-        let model: Model<Vec<f32>> = cx.app.models_mut().insert(vec![0.25, 0.75]);
+        let model = cx.local_model_keyed("layout-resizable-vertical-fractions", || {
+            vec![0.25_f32, 0.75]
+        });
         let theme = Theme::global(&*cx.app).clone();
         let border = theme.color_token("border");
 
@@ -543,7 +556,7 @@ fn assert_resizable_vertical_geometry_matches_web(web_name: &str) {
             move |_cx| vec![bottom_box],
         );
 
-        let group = shadcn::ResizablePanelGroup::new(model)
+        let group = shadcn::ResizablePanelGroup::new(model.id())
             .axis(fret_core::Axis::Vertical)
             .entries(vec![
                 shadcn::ResizablePanel::new(vec![top])

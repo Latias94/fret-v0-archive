@@ -53,7 +53,7 @@ fn field_label_click_focuses_textarea_control() {
                         .for_control(control_id.clone())
                         .test_id("textarea.label")
                         .into_element(cx),
-                    shadcn::Textarea::new(model.clone())
+                    shadcn::Textarea::new(model.id())
                         .control_id(control_id.clone())
                         .into_element(cx),
                 ]

@@ -18,7 +18,7 @@ pub(in crate::imui::text_controls) fn input_text_props(
     options: &InputTextOptions,
     assistive_semantics: InputTextAssistiveSemantics,
 ) -> TextInputProps {
-    let mut props = TextInputProps::new(&model);
+    let mut props = TextInputProps::new(model.id());
     props.enabled = enabled;
     props.focusable = enabled && options.focusable;
     props.read_only = options.read_only;

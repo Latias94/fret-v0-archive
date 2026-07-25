@@ -12,7 +12,7 @@ fn radius_input(
     a11y: &'static str,
     value: Model<String>,
 ) -> impl IntoUiElement + use<> {
-    shadcn::Input::new(value)
+    shadcn::Input::new(value.id())
         .a11y_label(a11y)
         .placeholder("0")
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())

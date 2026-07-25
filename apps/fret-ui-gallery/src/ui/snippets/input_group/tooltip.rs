@@ -85,7 +85,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .into_element(cx)
             };
 
-            let password_group = shadcn::InputGroup::new(password)
+            let password_group = shadcn::InputGroup::new(password.id())
                 .a11y_label("Password")
                 .placeholder("Enter password")
                 .control_test_id("ui-gallery-input-group-tooltip-password-control")
@@ -94,7 +94,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .refine_layout(LayoutRefinement::default().w_full().min_w_0())
                 .into_element(cx);
 
-            let email_group = shadcn::InputGroup::new(email)
+            let email_group = shadcn::InputGroup::new(email.id())
                 .a11y_label("Email")
                 .placeholder("Your email address")
                 .control_test_id("ui-gallery-input-group-tooltip-email-control")
@@ -103,7 +103,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .refine_layout(LayoutRefinement::default().w_full().min_w_0())
                 .into_element(cx);
 
-            let api_key_group = shadcn::InputGroup::new(api_key)
+            let api_key_group = shadcn::InputGroup::new(api_key.id())
                 .a11y_label("API key")
                 .placeholder("Enter API key")
                 .control_test_id("ui-gallery-input-group-tooltip-api-key-control")

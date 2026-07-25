@@ -163,7 +163,7 @@ fn editor_imui_adapters_compile(
 
     imui::mini_search_box(
         ui,
-        MiniSearchBox::new(&search_model).options(MiniSearchBoxOptions {
+        MiniSearchBox::new(search_model.id()).options(MiniSearchBoxOptions {
             test_id: Some(Arc::from("tests.mini_search_box")),
             ..Default::default()
         }),

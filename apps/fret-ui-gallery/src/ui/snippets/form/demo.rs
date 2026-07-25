@@ -28,14 +28,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::Field::new(ui::children![
                         cx;
                         shadcn::FieldLabel::new("Email"),
-                        shadcn::Input::new(text_input.clone())
+                        shadcn::Input::new(text_input.id())
                             .a11y_label("Email")
                             .placeholder("name@example.com"),
                     ]),
                     shadcn::Field::new(ui::children![
                         cx;
                         shadcn::FieldLabel::new("Message"),
-                        shadcn::Textarea::new(text_area.clone())
+                        shadcn::Textarea::new(text_area.id())
                             .a11y_label("Message")
                             .refine_layout(LayoutRefinement::default().h_px(Px(96.0))),
                     ]),

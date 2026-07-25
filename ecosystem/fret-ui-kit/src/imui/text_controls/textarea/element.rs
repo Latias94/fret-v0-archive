@@ -1,4 +1,4 @@
-use fret_runtime::{CommandId, Effect, Model};
+use fret_runtime::{CommandId, Effect, ModelId};
 use fret_ui::ElementContext;
 use fret_ui::element::AnyElement;
 
@@ -13,15 +13,18 @@ use crate::imui::{
 
 pub(super) fn textarea_model_element_with_options(
     cx: &mut ElementContext<'_>,
-    model: Model<String>,
+    model: ModelId,
     options: TextAreaOptions,
     response: &mut ResponseExt,
 ) -> AnyElement {
     let enabled = options.enabled && !imui_is_disabled(cx);
     cx.scope(|cx| {
         let id = cx.root_id();
+        cx.observe_model_id(model, fret_ui::Invalidation::Paint);
         let current = cx
-            .read_model(&model, fret_ui::Invalidation::Paint, |_app, v| v.clone())
+            .app
+            .models()
+            .read_by_id::<String, _>(model, Clone::clone)
             .unwrap_or_default();
 
         response.set_id(Some(id));
@@ -47,7 +50,7 @@ pub(super) fn textarea_model_element_with_options(
             });
         }
 
-        let props = textarea_props(cx, model.clone(), enabled, &options);
+        let props = textarea_props(cx, model, enabled, &options);
         let mut element = cx.text_area(props);
         element.id = id;
         install_textarea_policy_commands(cx, id, &options);

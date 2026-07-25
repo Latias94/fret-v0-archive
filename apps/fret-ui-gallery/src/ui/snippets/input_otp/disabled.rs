@@ -9,7 +9,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let value = cx.local_model(|| String::from("123456"));
     let max_w_xs = LayoutRefinement::default().w_full().max_w(Px(320.0));
 
-    shadcn::InputOTP::new(value)
+    shadcn::InputOTP::new(value.id())
         .length(6)
         .disabled(true)
         .refine_layout(max_w_xs)

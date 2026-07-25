@@ -979,7 +979,7 @@ impl PromptInputRoot {
                     }
 
                     let mut group =
-                        InputGroup::new(&text_model)
+                        InputGroup::new(text_model.id())
                             .textarea()
                             .placeholder(self.placeholder.clone().unwrap_or_else(|| {
                                 Arc::<str>::from(DEFAULT_PROMPT_INPUT_PLACEHOLDER)
@@ -2009,7 +2009,7 @@ impl PromptInput {
                 )
             });
 
-            let mut group = InputGroup::new(&text_model)
+            let mut group = InputGroup::new(text_model.id())
                 .textarea()
                 .placeholder(
                     self.placeholder

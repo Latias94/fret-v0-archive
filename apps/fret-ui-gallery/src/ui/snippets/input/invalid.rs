@@ -14,7 +14,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldLabel::new("Invalid Input")
             .for_control(invalid_id)
             .into_element(cx),
-        shadcn::Input::new(value)
+        shadcn::Input::new(value.id())
             .control_id(invalid_id)
             .placeholder("Error")
             .aria_invalid(true)

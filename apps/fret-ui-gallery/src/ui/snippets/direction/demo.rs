@@ -42,7 +42,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                         vec![
                                             shadcn::Label::new("البريد الإلكتروني")
                                                 .into_element(cx),
-                                            shadcn::Input::new(email.clone())
+                                            shadcn::Input::new(email.id())
                                                 .a11y_label("البريد الإلكتروني")
                                                 .placeholder("m@example.com")
                                                 .into_element(cx),
@@ -67,7 +67,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                             .justify_between()
                                             .items_center()
                                             .into_element(cx),
-                                            shadcn::Input::new(password.clone())
+                                            shadcn::Input::new(password.id())
                                                 .a11y_label("كلمة المرور")
                                                 .placeholder("••••••••")
                                                 .into_element(cx),

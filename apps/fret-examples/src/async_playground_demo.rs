@@ -725,7 +725,7 @@ where
     let policy_editor = policy_editor(cx, st, selected);
 
     let ns_row = ui::h_flex(|cx| {
-        let input = shadcn::Input::new(&locals.namespace_input)
+        let input = shadcn::Input::new(locals.namespace_input.model_id())
             .placeholder("tip/search/stock/status")
             .refine_layout(LayoutRefinement::default().flex_grow(1.0))
             .into_element(cx);
@@ -775,10 +775,10 @@ where
 {
     let config = st.configs.get(&id).expect("missing config");
 
-    let stale = shadcn::Input::new(&config.stale_time_s)
+    let stale = shadcn::Input::new(config.stale_time_s.model_id())
         .placeholder("stale_time (s)")
         .into_element_in(cx);
-    let cache = shadcn::Input::new(&config.cache_time_s)
+    let cache = shadcn::Input::new(config.cache_time_s.model_id())
         .placeholder("cache_time (s)")
         .into_element_in(cx);
 
@@ -897,7 +897,7 @@ where
     match id {
         QueryId::Search => {
             children.push(
-                shadcn::Input::new(&locals.search_input)
+                shadcn::Input::new(locals.search_input.model_id())
                     .placeholder("Search query…")
                     .refine_layout(LayoutRefinement::default().w_full())
                     .into_element_in(cx),
@@ -905,7 +905,7 @@ where
         }
         QueryId::Stock => {
             children.push(
-                shadcn::Input::new(&locals.stock_symbol)
+                shadcn::Input::new(locals.stock_symbol.model_id())
                     .placeholder("Symbol…")
                     .refine_layout(LayoutRefinement::default().w_full())
                     .into_element_in(cx),

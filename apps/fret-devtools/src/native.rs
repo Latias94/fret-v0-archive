@@ -1455,7 +1455,7 @@ fn resizable_body(
     theme: fret_ui::ThemeSnapshot,
     st: &State,
 ) -> AnyElement {
-    let group = shadcn::ResizablePanelGroup::new(st.panel_fractions.clone())
+    let group = shadcn::ResizablePanelGroup::new(st.panel_fractions.id())
         .axis(fret_core::Axis::Horizontal)
         .entries([
             shadcn::ResizablePanel::new([left_panel(cx, theme.clone(), st)]).into(),

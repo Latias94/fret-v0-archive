@@ -2235,17 +2235,18 @@ pub struct TextInputProps {
 }
 
 impl TextInputProps {
-    /// Binds the input to a live model without retaining a strong model handle.
-    ///
-    /// Keep `model` owned by application or view state for as long as the input should remain
-    /// editable. A stale binding fails closed rather than extending the model's lifetime through
-    /// retained UI state.
-    pub fn new(model: &Model<String>) -> Self {
+    /// Creates a non-owning text-input binding from a stable model identity.
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates a non-owning text-input binding from a stable model identity.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
             layout: LayoutStyle::default(),
             enabled: true,
             focusable: true,
-            model: model.id(),
+            model,
             a11y_label: None,
             a11y_state_description: None,
             a11y_role: None,
@@ -2315,7 +2316,7 @@ pub struct TextAreaProps {
     pub layout: LayoutStyle,
     pub enabled: bool,
     pub focusable: bool,
-    pub model: Model<String>,
+    model: ModelId,
     pub placeholder: Option<std::sync::Arc<str>>,
     /// Keep the area focusable/selectable while blocking text mutations.
     pub read_only: bool,
@@ -2352,7 +2353,13 @@ pub struct TextAreaProps {
 }
 
 impl TextAreaProps {
-    pub fn new(model: Model<String>) -> Self {
+    /// Creates a non-owning text-area binding from a stable model identity.
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates a non-owning text-area binding from a stable model identity.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
             layout: LayoutStyle::default(),
             enabled: true,
@@ -2374,6 +2381,10 @@ impl TextAreaProps {
             min_height: Px(80.0),
             max_height: None,
         }
+    }
+
+    pub(crate) fn model_id(&self) -> ModelId {
+        self.model
     }
 }
 
@@ -2411,14 +2422,20 @@ impl std::fmt::Debug for TextAreaProps {
 pub struct ResizablePanelGroupProps {
     pub layout: LayoutStyle,
     pub axis: fret_core::Axis,
-    pub model: Model<Vec<f32>>,
+    model: ModelId,
     pub min_px: Vec<Px>,
     pub enabled: bool,
     pub chrome: ResizablePanelGroupStyle,
 }
 
 impl ResizablePanelGroupProps {
-    pub fn new(axis: fret_core::Axis, model: Model<Vec<f32>>) -> Self {
+    /// Creates a non-owning panel-group binding from a stable model identity.
+    pub fn new(axis: fret_core::Axis, model: ModelId) -> Self {
+        Self::from_model_id(axis, model)
+    }
+
+    /// Creates a non-owning panel-group binding from a stable model identity.
+    pub fn from_model_id(axis: fret_core::Axis, model: ModelId) -> Self {
         let mut layout = LayoutStyle::default();
         layout.size.width = Length::Fill;
         layout.size.height = Length::Fill;
@@ -2431,6 +2448,10 @@ impl ResizablePanelGroupProps {
             enabled: true,
             chrome: ResizablePanelGroupStyle::default(),
         }
+    }
+
+    pub(crate) fn model_id(&self) -> ModelId {
+        self.model
     }
 }
 

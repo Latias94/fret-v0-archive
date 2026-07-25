@@ -2,6 +2,7 @@
 
 use std::any::Any;
 
+use fret_runtime::ModelId;
 use fret_runtime::{Application, Model, ModelStore, ModelUpdateError};
 use fret_ui::action::{ActionCx, ActionModelCx, ActionModelReadCx};
 use fret_ui::{ElementContext, Invalidation};
@@ -185,6 +186,14 @@ impl<T> LocalState<T> {
         self.paint(cx)
             .read_ref(f)
             .expect("LocalState-first app code should always read initialized locals")
+    }
+
+    /// Returns the stable ID for binding this local state into ID-backed component properties.
+    ///
+    /// The local state retains ownership of the underlying model; this ID does not create another
+    /// strong model handle.
+    pub fn model_id(&self) -> ModelId {
+        self.model.id()
     }
 
     pub fn watch<'watch, 'a, Cx>(

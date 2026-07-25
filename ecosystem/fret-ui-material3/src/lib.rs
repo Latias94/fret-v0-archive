@@ -505,18 +505,18 @@ mod tests {
     fn material3_search_view_offers_uncontrolled_copyable_path_while_keeping_controlled_new() {
         let normalized = normalize_ws(include_str!("search_view.rs"));
         let required_markers = [
-            "pub fn new(open: Model<bool>, query: &Model<String>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<Model<bool>>, default_open: bool, query: Option<&Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn new(open: ModelId, query: ModelId) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, open: Option<ModelId>, default_open: bool, query: Option<ModelId>, default_query: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
-            "pub fn open_model(&self) -> Model<bool> {",
-            "pub fn query_model(&self) -> Model<String> {",
+            "pub fn open_model_id(&self) -> ModelId {",
+            "pub fn query_model_id(&self) -> ModelId {",
         ];
 
         for marker in required_markers {
             let marker = normalize_ws(marker);
             assert!(
                 normalized.contains(&marker),
-                "search_view.rs should keep `new(open, query)` as the explicit controlled seam and expose `new_controllable(...)`, `uncontrolled(cx)`, `open_model()`, and `query_model()` for copyable teaching surfaces"
+                "search_view.rs should keep ID-backed controlled seams and expose controllable/uncontrolled construction without retaining strong Models"
             );
         }
     }
@@ -526,17 +526,17 @@ mod tests {
     {
         let normalized = normalize_ws(include_str!("autocomplete.rs"));
         let required_markers = [
-            "pub fn new(query: &Model<String>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, query: Option<&Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn new(query: ModelId) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, query: Option<ModelId>, default_query: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
-            "pub fn query_model(&self) -> Model<String> {",
+            "pub fn query_model_id(&self) -> ModelId {",
         ];
 
         for marker in required_markers {
             let marker = normalize_ws(marker);
             assert!(
                 normalized.contains(&marker),
-                "autocomplete.rs should keep `new(query)` as the explicit controlled seam and expose `new_controllable(...)`, `uncontrolled(cx)`, and `query_model()` for copyable teaching surfaces"
+                "autocomplete.rs should keep an ID-backed controlled seam and expose controllable/uncontrolled construction without retaining a strong Model"
             );
         }
     }
@@ -545,19 +545,19 @@ mod tests {
     fn material3_exposed_dropdown_offers_uncontrolled_copyable_selected_and_query_paths() {
         let normalized = normalize_ws(include_str!("exposed_dropdown.rs"));
         let required_markers = [
-            "pub fn new(selected_value: Model<Option<Arc<str>>>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected_value: Option<Model<Option<Arc<str>>>>, default_selected_value: Option<Arc<str>>, query: Option<&Model<String>>, default_query: impl Into<String>, ) -> Self {",
+            "pub fn new(selected_value: ModelId) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, selected_value: Option<ModelId>, default_selected_value: Option<Arc<str>>, query: Option<ModelId>, default_query: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
-            "pub fn selected_value_model(&self) -> Model<Option<Arc<str>>> {",
-            "pub fn query_model(&self) -> Model<String> {",
-            "pub fn query(mut self, query: &Model<String>) -> Self {",
+            "pub fn selected_value_model_id(&self) -> ModelId {",
+            "pub fn query_model_id(&self) -> ModelId {",
+            "pub fn query(mut self, query: ModelId) -> Self {",
         ];
 
         for marker in required_markers {
             let marker = normalize_ws(marker);
             assert!(
                 normalized.contains(&marker),
-                "exposed_dropdown.rs should keep `new(selected_value)` + `.query(...)` as the explicit controlled seams and expose `new_controllable(...)`, `uncontrolled(cx)`, `selected_value_model()`, and `query_model()` for copyable teaching surfaces"
+                "exposed_dropdown.rs should keep ID-backed selection/query seams without retaining strong Models"
             );
         }
     }
@@ -616,31 +616,31 @@ mod tests {
     fn material3_text_field_offers_uncontrolled_copyable_value_path_while_keeping_controlled_new() {
         let normalized = normalize_ws(include_str!("text_field.rs"));
         let required_markers = [
-            "pub fn new(model: &Model<String>) -> Self {",
-            "pub fn new_controllable( cx: &mut ElementContext<'_>, value: Option<&Model<String>>, default_value: impl Into<String>, ) -> Self {",
+            "pub fn new(model: ModelId) -> Self {",
+            "pub fn new_controllable( cx: &mut ElementContext<'_>, value: Option<ModelId>, default_value: impl Into<String>, ) -> Self {",
             "pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {",
-            "pub fn value_model(&self) -> Model<String> {",
+            "pub fn value_model_id(&self) -> ModelId {",
         ];
 
         for marker in required_markers {
             let marker = normalize_ws(marker);
             assert!(
                 normalized.contains(&marker),
-                "text_field.rs should keep `new(model)` as the explicit controlled seam and expose `new_controllable(...)`, `uncontrolled(cx)`, and `value_model()` for copyable teaching surfaces"
+                "text_field.rs should keep an ID-backed controlled seam and expose controllable/uncontrolled construction without retaining a strong Model"
             );
         }
     }
 
     #[test]
-    fn material3_search_bar_borrows_its_author_owned_text_model() {
+    fn material3_search_bar_retains_only_its_author_owned_text_model_id() {
         let normalized = normalize_ws(include_str!("search_bar.rs"));
         assert!(
-            normalized.contains(&normalize_ws("pub fn new(model: &Model<String>) -> Self {")),
-            "search_bar.rs should borrow the controlled model at its public recipe boundary"
+            normalized.contains(&normalize_ws("pub fn new(model: ModelId) -> Self {")),
+            "search_bar.rs should retain only the controlled model ID"
         );
         assert!(
-            !normalized.contains(&normalize_ws("pub fn new(model: Model<String>) -> Self {")),
-            "search_bar.rs must not accept ownership of the caller's only strong model handle"
+            !normalized.contains(&normalize_ws("model: Model<String>")),
+            "search_bar.rs must not retain a strong model handle"
         );
     }
 

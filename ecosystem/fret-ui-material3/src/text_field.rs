@@ -13,7 +13,7 @@ use fret_core::{
     TextStrutStyle, TextStyle, Transform2D,
 };
 use fret_icons::IconId;
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::action::{OnPressablePointerDown, PointerDownCx, PressablePointerDownResult};
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, HoverRegionProps, Length, MainAlign,
@@ -237,7 +237,7 @@ fn text_area_style_from_text_input_style(input: fret_ui::TextInputStyle) -> Text
 
 #[derive(Clone)]
 pub struct TextField {
-    model: Model<String>,
+    model: ModelId,
     variant: TextFieldVariant,
     label: Option<Arc<str>>,
     placeholder: Option<Arc<str>>,
@@ -296,9 +296,9 @@ impl std::fmt::Debug for TextField {
 }
 
 impl TextField {
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             variant: TextFieldVariant::default(),
             label: None,
             placeholder: None,
@@ -335,21 +335,23 @@ impl TextField {
 
     pub fn new_controllable(
         cx: &mut ElementContext<'_>,
-        value: Option<&Model<String>>,
+        value: Option<ModelId>,
         default_value: impl Into<String>,
     ) -> Self {
-        let value =
-            controllable_state::use_controllable_model(cx, value.cloned(), || default_value.into())
-                .model();
-        Self::new(&value)
+        let value = value.unwrap_or_else(|| {
+            controllable_state::use_controllable_model(cx, None, || default_value.into())
+                .model()
+                .id()
+        });
+        Self::new(value)
     }
 
     pub fn uncontrolled(cx: &mut ElementContext<'_>) -> Self {
         Self::new_controllable(cx, None, String::new())
     }
 
-    pub fn value_model(&self) -> Model<String> {
-        self.model.clone()
+    pub fn value_model_id(&self) -> ModelId {
+        self.model
     }
 
     pub fn variant(mut self, variant: TextFieldVariant) -> Self {
@@ -589,11 +591,11 @@ impl TextField {
             let multiline_max_lines =
                 multiline_max_lines.map(|lines| lines.max(multiline_min_lines));
             let multiline_content_lines = if multiline {
-                cx.read_model_ref(&model, Invalidation::Layout, |value| {
-                    value.split('\n').count().max(1)
-                })
-                .ok()
-                .unwrap_or(1)
+                cx.observe_model_id(model, Invalidation::Layout);
+                cx.app
+                    .models()
+                    .read_by_id::<String, _>(model, |value| value.split('\n').count().max(1))
+                    .unwrap_or(1)
             } else {
                 1
             };
@@ -692,9 +694,11 @@ impl TextField {
                         }
 
                         let input = cx.named("text_input", |cx| {
+                            cx.observe_model_id(model, Invalidation::Layout);
                             let populated = cx
-                                .read_model_ref(&model, Invalidation::Layout, |v| !v.is_empty())
-                                .ok()
+                                .app
+                                .models()
+                                .read_by_id::<String, _>(model, |v| !v.is_empty())
                                 .unwrap_or(false);
                             let input_text_style = input_text_style.clone();
 
@@ -887,7 +891,7 @@ impl TextField {
                                         motion.placeholder_opacity.clamp(0.0, 1.0),
                                     );
 
-                                    let mut props = TextAreaProps::new(model.clone());
+                                    let mut props = TextAreaProps::new(model);
                                     props.layout.size.width = Length::Fill;
                                     props.layout.size.height = Length::Fill;
                                     props.a11y_label = a11y_label.clone();
@@ -1058,7 +1062,7 @@ impl TextField {
                                         motion.placeholder_opacity.clamp(0.0, 1.0),
                                     );
 
-                                    let mut props = TextInputProps::new(&model);
+                                    let mut props = TextInputProps::new(model);
                                     props.layout.size.width = Length::Fill;
                                     props.layout.size.height = Length::Fill;
                                     props.a11y_label = a11y_label.clone();
@@ -1668,7 +1672,6 @@ mod controllable_state_tests {
     use fret_core::{AppWindowId, Point, Rect, Size};
     use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
-    use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 
     fn bounds() -> Rect {
         Rect::new(
@@ -1689,8 +1692,8 @@ mod controllable_state_tests {
             bounds(),
             "m3-text-field-controlled",
             |cx| {
-                let field = TextField::new_controllable(cx, Some(&controlled), "default");
-                assert_eq!(field.value_model(), controlled);
+                let field = TextField::new_controllable(cx, Some(controlled.id()), "default");
+                assert_eq!(field.value_model_id(), controlled.id());
             },
         );
     }
@@ -1703,9 +1706,11 @@ mod controllable_state_tests {
         with_element_cx(&mut app, window, bounds(), "m3-text-field-default", |cx| {
             let field = TextField::new_controllable(cx, None, "hello");
             let value = cx
-                .watch_model(&field.value_model())
-                .layout()
-                .cloned()
+                .app
+                .models()
+                .try_get_cloned_by_id::<String>(field.value_model_id())
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             assert_eq!(value, "hello");
         });
@@ -1724,7 +1729,7 @@ mod controllable_state_tests {
             |cx| {
                 let a = TextField::uncontrolled(cx);
                 let b = TextField::uncontrolled(cx);
-                assert_ne!(a.value_model(), b.value_model());
+                assert_ne!(a.value_model_id(), b.value_model_id());
             },
         );
     }

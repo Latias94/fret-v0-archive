@@ -46,13 +46,15 @@ fn panel(
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let max_w_sm = LayoutRefinement::default().w_full().max_w(Px(384.0));
 
-    let h_fractions =
-        cx.local_model_keyed("ui-gallery-resizable-rtl-h-fractions", || vec![0.5, 0.5]);
-    let v_fractions =
-        cx.local_model_keyed("ui-gallery-resizable-rtl-v-fractions", || vec![0.25, 0.75]);
+    let h_fractions = cx.local_model_keyed("ui-gallery-resizable-rtl-h-fractions", || {
+        vec![0.5_f32, 0.5]
+    });
+    let v_fractions = cx.local_model_keyed("ui-gallery-resizable-rtl-v-fractions", || {
+        vec![0.25_f32, 0.75]
+    });
 
     let group = with_direction_provider(cx, LayoutDirection::Rtl, |cx| {
-        let nested_vertical = shadcn::resizable_panel_group(cx, v_fractions.clone(), |cx| {
+        let nested_vertical = shadcn::resizable_panel_group(cx, v_fractions.id(), |cx| {
             [
                 shadcn::ResizablePanel::new([panel(cx, "اثنان", None).into_element(cx)]).into(),
                 shadcn::ResizableHandle::new().with_handle(true).into(),
@@ -63,7 +65,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .test_id_prefix("ui-gallery-resizable-rtl.nested-vertical")
         .into_element(cx);
 
-        shadcn::resizable_panel_group(cx, h_fractions.clone(), |cx| {
+        shadcn::resizable_panel_group(cx, h_fractions.id(), |cx| {
             [
                 shadcn::ResizablePanel::new([panel(cx, "واحد", Some(Px(200.0))).into_element(cx)])
                     .into(),

@@ -84,7 +84,7 @@ fn queued_owner_task_cancels_without_running_and_acknowledges() {
 
     drop(entity);
     dispatcher.drain_background();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(ran.load(Ordering::SeqCst), 0);
     assert_eq!(task.status(), TaskStatus::Cancelled);
@@ -111,8 +111,8 @@ fn discarded_scheduler_job_acknowledges_aborted() {
         }
     });
     dispatcher.discard_background();
-    app.poll_async_work();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Aborted);
     assert_eq!(drops.load(Ordering::SeqCst), 1);
@@ -201,7 +201,7 @@ fn pending_future_is_woken_and_dropped_before_terminal_acknowledgement() {
     drop(entity);
     spawner.join();
     assert_eq!(dropped.load(Ordering::SeqCst), 1);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Cancelled);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
@@ -238,7 +238,7 @@ fn rejected_future_spawn_acknowledges_aborted() {
             .spawn_task_future(&RejectSpawner, None, ticket, |_| async {})
             .is_err()
     );
-    app.poll_async_work();
+    let _ = app.poll_async_work();
 
     assert_eq!(task.status(), TaskStatus::Aborted);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
@@ -275,8 +275,8 @@ fn rejected_future_spawn_never_invokes_the_factory() {
     assert_eq!(drops.load(Ordering::SeqCst), 1);
     assert_eq!(dispatcher.wakes.load(Ordering::SeqCst), 1);
 
-    app.poll_async_work();
-    app.poll_async_work();
+    let _ = app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(task.status(), TaskStatus::Aborted);
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
     drop(entity);
@@ -349,7 +349,7 @@ fn terminal_acknowledgement_is_published_before_the_wake_notifier_runs() {
 
     assert_eq!(task.status(), TaskStatus::Completed);
     drop(entity);
-    app.poll_async_work();
+    let _ = app.poll_async_work();
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
 
     release_tx.send(()).unwrap();

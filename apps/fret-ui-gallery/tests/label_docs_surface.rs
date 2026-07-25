@@ -60,7 +60,7 @@ fn label_snippets_keep_curated_facade_and_association_surface() {
         "let control_id = ControlId::from(\"ui-gallery-label-usage\")",
         "shadcn::Label::new(\"Your email address\")",
         ".for_control(control_id.clone())",
-        "shadcn::Input::new(email)",
+        "shadcn::Input::new(email.id())",
         ".control_id(control_id)",
         ".test_id(\"ui-gallery-label-usage\")",
     ] {
@@ -76,7 +76,7 @@ fn label_snippets_keep_curated_facade_and_association_surface() {
         "shadcn::Field::new([",
         "shadcn::FieldLabel::new(\"Work email\")",
         ".for_control(control_id)",
-        "shadcn::Input::new(email)",
+        "shadcn::Input::new(email.id())",
         ".control_id(control_id)",
         "shadcn::FieldDescription::new(\"We use this email for notifications.\")",
         ".test_id(\"ui-gallery-label-field\")",
@@ -95,7 +95,7 @@ fn label_snippets_keep_curated_facade_and_association_surface() {
         "with_direction_provider(cx, LayoutDirection::Rtl",
         "shadcn::Label::new(\"الاسم الكامل\")",
         ".for_control(control_id)",
-        "shadcn::Input::new(name)",
+        "shadcn::Input::new(name.id())",
         ".control_id(control_id)",
         ".test_id(\"ui-gallery-label-rtl\")",
     ] {

@@ -10,8 +10,8 @@ use fret_core::{
 };
 use fret_icons::{IconId, ids};
 use fret_runtime::CommandId;
-use fret_runtime::Model;
 use fret_runtime::WindowCommandGatingSnapshot;
+use fret_runtime::{Model, ModelId};
 use fret_ui::action::ActivateReason;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, LayoutStyle, Length, MainAlign, Overflow,
@@ -21,7 +21,7 @@ use fret_ui::element::{
 };
 use fret_ui::elements::GlobalElementId;
 use fret_ui::scroll::{ScrollHandle, ScrollStrategy, VirtualListScrollHandle};
-use fret_ui::{ElementContext, TextInputStyle, Theme, ThemeSnapshot};
+use fret_ui::{ElementContext, Invalidation, TextInputStyle, Theme, ThemeSnapshot};
 use fret_ui_headless::cmdk_score;
 use fret_ui_headless::cmdk_selection;
 use fret_ui_kit::command::{
@@ -233,7 +233,7 @@ fn sanitize_test_id_segment(raw: &str) -> String {
 
 fn command_text_input(
     cx: &mut ElementContext<'_>,
-    model: Model<String>,
+    model: ModelId,
     a11y_label: Arc<str>,
     placeholder: Option<Arc<str>>,
     a11y_role: Option<SemanticsRole>,
@@ -272,7 +272,7 @@ fn command_text_input(
     chrome.preedit_color = chrome.text_color;
     chrome.preedit_underline_color = chrome.text_color;
 
-    let mut props = TextInputProps::new(&model);
+    let mut props = TextInputProps::from_model_id(model);
     props.a11y_label = Some(a11y_label);
     props.a11y_role = a11y_role;
     props.a11y_required = a11y_required;
@@ -630,7 +630,7 @@ enum CommandInputHeightMode {
 
 #[derive(Clone)]
 pub struct CommandInput {
-    model: fret_runtime::Model<String>,
+    model: ModelId,
     a11y_label: Option<Arc<str>>,
     placeholder: Option<Arc<str>>,
     input_test_id: Option<Arc<str>>,
@@ -654,9 +654,14 @@ impl std::fmt::Debug for CommandInput {
 }
 
 impl CommandInput {
-    pub fn new(model: &fret_runtime::Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates a command input bound to an existing text model by stable identity.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             a11y_label: None,
             placeholder: None,
             input_test_id: None,
@@ -726,7 +731,7 @@ impl CommandInput {
     #[track_caller]
     pub fn into_element(self, cx: &mut ElementContext<'_>) -> AnyElement {
         cx.scope(|cx| {
-            cx.watch_model(&self.model).observe();
+            cx.observe_model_id(self.model, Invalidation::Paint);
             let theme = Theme::global(&*cx.app).snapshot();
             let theme = &theme;
 
@@ -821,7 +826,7 @@ impl CommandInput {
 
                 let input = command_text_input(
                     cx,
-                    self.model.clone(),
+                    self.model,
                     a11y_label,
                     placeholder,
                     Some(SemanticsRole::ComboBox),
@@ -3397,7 +3402,7 @@ impl CommandPalette {
             let effective_input_test_id = input_test_id.clone().or_else(|| test_id_input.clone());
             let mut input = command_text_input(
                 cx,
-                self.model.clone(),
+                self.model.id(),
                 a11y_label,
                 self.placeholder.clone(),
                 self.input_role,

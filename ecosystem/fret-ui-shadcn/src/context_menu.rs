@@ -640,12 +640,12 @@ fn context_menu_cancel_open_stop_without_close(
 
 fn context_menu_trigger_pointer_down(
     disabled: bool,
-    open: Model<bool>,
-    anchor_store_model: Model<HashMap<ModelId, Point>>,
+    open: ModelId,
+    anchor_store_model: ModelId,
     touch_long_press: menu::ContextMenuTouchLongPress,
     cancel_open: ContextMenuCancelOpenShared,
 ) -> fret_ui::action::OnPointerDown {
-    let open_model_id = open.id();
+    let open_model_id = open;
     let open_on_pointer_down = menu::context_menu_pointer_down_policy(open);
 
     Arc::new(
@@ -662,21 +662,27 @@ fn context_menu_trigger_pointer_down(
                 );
             }
 
-            let Some(previous_anchor) = host.update_model(&anchor_store_model, |anchors| {
-                anchors.insert(open_model_id, down.position_window.unwrap_or(down.position))
-            }) else {
+            let Ok(previous_anchor) = host.model_context().update_by_id(
+                anchor_store_model,
+                |anchors: &mut HashMap<ModelId, Point>| {
+                    anchors.insert(open_model_id, down.position_window.unwrap_or(down.position))
+                },
+            ) else {
                 return false;
             };
 
             if !open_on_pointer_down(host, down) {
-                let _ = host.update_model(&anchor_store_model, |anchors| match previous_anchor {
-                    Some(anchor) => {
-                        anchors.insert(open_model_id, anchor);
-                    }
-                    None => {
-                        anchors.remove(&open_model_id);
-                    }
-                });
+                let _ = host.model_context().update_by_id(
+                    anchor_store_model,
+                    |anchors: &mut HashMap<ModelId, Point>| match previous_anchor {
+                        Some(anchor) => {
+                            anchors.insert(open_model_id, anchor);
+                        }
+                        None => {
+                            anchors.remove(&open_model_id);
+                        }
+                    },
+                );
                 return false;
             }
 
@@ -3469,8 +3475,8 @@ impl ContextMenu {
                 menu::context_menu_touch_long_press_for_open_model(cx.app, &open);
             let pointer_policy = context_menu_trigger_pointer_down(
                 disabled,
-                open.clone(),
-                anchor_store_model.clone(),
+                open.id(),
+                anchor_store_model.id(),
                 touch_long_press.clone(),
                 cancel_open.clone(),
             );
@@ -5229,8 +5235,8 @@ mod tests {
                 let touch_long_press = menu::context_menu_touch_long_press();
                 let pointer_policy = context_menu_trigger_pointer_down(
                     false,
-                    open.clone(),
-                    anchor_store_model.clone(),
+                    open.id(),
+                    anchor_store_model.id(),
                     touch_long_press.clone(),
                     shared.clone(),
                 );

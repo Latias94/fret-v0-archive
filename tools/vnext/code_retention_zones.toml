@@ -512,7 +512,7 @@ fully_analyzed_fields = [
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
 item = "TextAreaProps"
-field_inventory_sha256 = "f61bf3d26532eaf09dc99985f1cd9d77edc2828a71497a15555814cf21362e97"
+field_inventory_sha256 = "e8d909ec4e08584e4d38412e628c18f071f2e86626c7a86d3aa758ab6522d78f"
 fully_analyzed_fields = [
     "layout",
     "enabled",
@@ -538,7 +538,7 @@ fully_analyzed_fields = [
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
 item = "ResizablePanelGroupProps"
-field_inventory_sha256 = "1323837a9397bd8c9ad092840a05dbe450e84bf421ca8ccb7d0940c6c259247c"
+field_inventory_sha256 = "3c114b32e696114067986855ef83a2e1b80a5877b5102b7103c88874d2457d53"
 fully_analyzed_fields = [
     "layout",
     "axis",
@@ -1049,19 +1049,3 @@ field = "observed_globals_next"
 type_signature = "HashMap < GlobalElementId , Vec < ( TypeId , Invalidation ) > >"
 hazards = ["type-id"]
 reason = "U9 must keep candidate observation products code-free before publication"
-
-[[temporary_debt]]
-path = "crates/fret-ui/src/element.rs"
-item = "TextAreaProps"
-field = "model"
-type_signature = "Model < String >"
-hazards = ["unknown-type"]
-reason = "U9 must replace the retained strong text-area model with a non-owning stable identity"
-
-[[temporary_debt]]
-path = "crates/fret-ui/src/element.rs"
-item = "ResizablePanelGroupProps"
-field = "model"
-type_signature = "Model < Vec < f32 > >"
-hazards = ["unknown-type"]
-reason = "U9 must replace the retained strong panel-fraction model with a non-owning stable identity"

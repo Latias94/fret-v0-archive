@@ -27,7 +27,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     "State-sensitive cached fixture content must make render inputs explicit in `CachedSubtreeProps`: the moving cached Combobox uses `cache_key_bool(review_disabled_now)` so disabled/action-state metadata cannot be replayed stale after the source moves roots.",
                 ).into_element(cx),
                 shadcn::typography::muted(
-                    "No extra generic children API is planned unless a real authoring cliff appears: `resizable_panel_group(cx, model, |cx| ..)` plus typed `ResizableEntry` ordering already preserve the source-aligned composition lane without hiding handle/panel structure.",
+                    "No extra generic children API is planned unless a real authoring cliff appears: `resizable_panel_group(cx, model.id(), |cx| ..)` plus typed `ResizableEntry` ordering already preserve the source-aligned composition lane without hiding handle/panel structure.",
                 ).into_element(cx),
             ]
         })

@@ -377,7 +377,7 @@ fn ui_builder_smoke_applies_supported_patches() {
         .build();
     let _ = Toaster::new().ui().build();
 
-    let _ = DataTableGlobalFilterInput::new(&data_table_filter)
+    let _ = DataTableGlobalFilterInput::new(data_table_filter.id())
         .ui()
         .build();
     let _ = DataTableViewOptions::new(
@@ -420,7 +420,7 @@ fn ui_builder_smoke_applies_supported_patches() {
         .build();
 
     let _ = Command::new(Vec::new()).ui().p_4().build();
-    let _ = CommandInput::new(&command_input_model)
+    let _ = CommandInput::new(command_input_model.id())
         .ui()
         .px_2()
         .w_full()

@@ -190,7 +190,7 @@ mod tests {
                         let active_descendant =
                             active_descendant_for_index(cx, &option_elements, active_index);
 
-                        let mut input_props = TextInputProps::new(&input_model);
+                        let mut input_props = TextInputProps::new(input_model.id());
                         input_props.active_descendant = active_descendant;
                         input_props.layout.size.width = Length::Fill;
                         let input = cx.text_input(input_props);
@@ -586,7 +586,7 @@ mod tests {
 
                 let active_descendant =
                     active_descendant_for_index(cx, &option_elements, active_index);
-                let mut input_props = TextInputProps::new(&input_model);
+                let mut input_props = TextInputProps::new(input_model.id());
                 input_props.active_descendant = active_descendant;
                 input_props.layout.size.width = Length::Fill;
                 let input = cx.text_input(input_props);

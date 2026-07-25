@@ -515,7 +515,7 @@ impl ModalBottomSheet {
                 let mut request = overlay_controller::OverlayRequest::modal(
                     overlay_id,
                     None,
-                    open.clone(),
+                    open.id(),
                     presence,
                     vec![overlay_root],
                 );

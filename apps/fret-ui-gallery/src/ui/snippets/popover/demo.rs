@@ -25,6 +25,7 @@ fn row(
         .justify_end()
         .items_center();
 
+    let model = model.id();
     let input = shadcn::Input::new(model)
         .size(fret_ui_kit::Size::Small)
         .refine_layout(LayoutRefinement::default().flex_1().min_w_0())

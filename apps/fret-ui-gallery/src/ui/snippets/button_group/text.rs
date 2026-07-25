@@ -16,7 +16,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .into_element(cx)])
         .test_id("ui-gallery-button-group-text-prefix")
         .into(),
-        shadcn::Input::new(url_value)
+        shadcn::Input::new(url_value.id())
             .control_id(control_id)
             .placeholder("my-app")
             .test_id("ui-gallery-button-group-text-control")

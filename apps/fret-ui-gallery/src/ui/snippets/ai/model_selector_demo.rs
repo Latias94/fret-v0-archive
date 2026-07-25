@@ -207,7 +207,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             ui_ai::ModelSelectorChild::Content(
                 ui_ai::ModelSelectorContent::new([])
                     .input(
-                        ui_ai::ModelSelectorInput::new(query.clone())
+                        ui_ai::ModelSelectorInput::new(query.id())
                             .placeholder("Search models...")
                             .input_test_id("ui-ai-model-selector-input"),
                     )

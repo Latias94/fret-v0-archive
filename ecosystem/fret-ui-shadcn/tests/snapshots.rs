@@ -784,9 +784,9 @@ fn snapshot_input_required_invalid_semantics() {
         CoreSize::new(Px(420.0), Px(180.0)),
     );
     snapshot_for_root("input_required_invalid_semantics", bounds, |cx| {
-        let model = cx.app.models_mut().insert("Hello".to_string());
+        let model = cx.local_model_keyed("snapshot-input-required-invalid", || "Hello".to_string());
         vec![
-            shadcn::Input::new(&model)
+            shadcn::Input::new(model.id())
                 .a11y_label("Email")
                 .required(true)
                 .aria_invalid(true)
@@ -862,7 +862,7 @@ fn snapshot_command_palette_multiselectable_semantics() {
         CoreSize::new(Px(420.0), Px(240.0)),
     );
     snapshot_for_root("command_palette_multiselectable_semantics", bounds, |cx| {
-        let query = cx.app.models_mut().insert("".to_string());
+        let query = cx.local_model_keyed("snapshot-command-palette-query", String::new);
         let items = vec![
             fret_ui_shadcn::raw::command::CommandItem::new("Alpha")
                 .value("alpha")
@@ -872,7 +872,7 @@ fn snapshot_command_palette_multiselectable_semantics() {
                 .into(),
         ];
         vec![
-            fret_ui_shadcn::raw::command::CommandPalette::new(query, [])
+            fret_ui_shadcn::raw::command::CommandPalette::new(query.clone(), [])
                 .entries(items)
                 .a11y_label("Multi-select listbox")
                 .list_multiselectable(true)
@@ -1038,10 +1038,12 @@ fn snapshot_resizable_splitter_semantics() {
         CoreSize::new(Px(420.0), Px(180.0)),
     );
     snapshot_for_root("resizable_splitter_semantics", bounds, |cx| {
-        let model = cx.app.models_mut().insert(vec![0.5f32, 0.5f32]);
+        let model = cx.local_model_keyed("snapshot-resizable-splitter-fractions", || {
+            vec![0.5f32, 0.5f32]
+        });
 
         vec![
-            shadcn::ResizablePanelGroup::new(model)
+            shadcn::ResizablePanelGroup::new(model.id())
                 .entries([
                     shadcn::ResizablePanel::new([cx.text("Left")]).into(),
                     shadcn::ResizableHandle::new().into(),

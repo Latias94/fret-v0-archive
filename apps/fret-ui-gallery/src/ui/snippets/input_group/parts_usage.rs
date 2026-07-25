@@ -9,7 +9,7 @@ use fret_ui_shadcn::{facade as shadcn, prelude::*};
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let query = cx.local_model_keyed("parts_usage", String::new);
 
-    shadcn::InputGroup::new(query)
+    shadcn::InputGroup::new(query.id())
         .refine_layout(LayoutRefinement::default().w_full().max_w(Px(320.0)))
         .into_element_parts(cx, |cx| {
             vec![

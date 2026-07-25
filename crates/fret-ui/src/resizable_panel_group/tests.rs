@@ -95,6 +95,18 @@ fn resizable_panel_group_style_defaults_keep_handles_visible() {
 }
 
 #[test]
+fn model_binding_does_not_extend_model_lifetime() {
+    let mut app = Application::new();
+    let fractions = app.models_mut().insert(vec![0.5_f32, 0.5_f32]);
+    let model_id = fractions.id();
+    let _group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.id());
+
+    drop(fractions);
+
+    assert_eq!(app.models().revision_by_id(model_id), None);
+}
+
+#[test]
 fn resizable_panel_group_keyboard_arrow_keys_nudge_when_handle_child_is_focused() {
     let window = AppWindowId::default();
 
@@ -104,8 +116,8 @@ fn resizable_panel_group_keyboard_arrow_keys_nudge_when_handle_child_is_focused(
     let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
-    let fractions = app.models_mut().insert(vec![0.5, 0.5]);
-    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.clone());
+    let fractions = app.models_mut().insert(vec![0.5_f32, 0.5_f32]);
+    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.id());
     group.set_style(ResizablePanelGroupStyle {
         gap: Px(0.0),
         hit_thickness: Px(10.0),
@@ -155,8 +167,8 @@ fn resizable_panel_group_drag_updates_fractions_model() {
     let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
-    let fractions = app.models_mut().insert(vec![0.33, 0.34, 0.33]);
-    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.clone());
+    let fractions = app.models_mut().insert(vec![0.33_f32, 0.34, 0.33]);
+    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.id());
     group.set_style(ResizablePanelGroupStyle {
         gap: Px(0.0),
         hit_thickness: Px(10.0),
@@ -251,8 +263,8 @@ fn resizable_panel_group_pushes_growth_through_following_panels() {
     let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
-    let fractions = app.models_mut().insert(vec![0.33, 0.34, 0.33]);
-    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.clone());
+    let fractions = app.models_mut().insert(vec![0.33_f32, 0.34, 0.33]);
+    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.id());
     group.set_style(ResizablePanelGroupStyle {
         gap: Px(0.0),
         hit_thickness: Px(10.0),
@@ -361,8 +373,8 @@ fn resizable_panel_group_shrink_clamps_to_min_px() {
     let mut app = Application::new();
     app.set_global(PlatformCapabilities::default());
 
-    let fractions = app.models_mut().insert(vec![0.5, 0.25, 0.25]);
-    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.clone());
+    let fractions = app.models_mut().insert(vec![0.5_f32, 0.25, 0.25]);
+    let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.id());
     group.set_style(ResizablePanelGroupStyle {
         gap: Px(0.0),
         hit_thickness: Px(10.0),

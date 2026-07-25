@@ -36,7 +36,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::FieldLabel::new("Phone")
                     .for_control(phone_id)
                     .into_element(cx),
-                shadcn::Input::new(phone)
+                shadcn::Input::new(phone.id())
                     .control_id(phone_id)
                     .placeholder("+1 (555) 123-4567")
                     .into_element(cx),
@@ -65,7 +65,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::FieldLabel::new("Name")
                     .for_control(name_id)
                     .into_element(cx),
-                shadcn::Input::new(name)
+                shadcn::Input::new(name.id())
                     .control_id(name_id)
                     .placeholder("Evil Rabbit")
                     .into_element(cx),
@@ -74,7 +74,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::FieldLabel::new("Email")
                     .for_control(email_id)
                     .into_element(cx),
-                shadcn::Input::new(email)
+                shadcn::Input::new(email.id())
                     .control_id(email_id)
                     .placeholder("john@example.com")
                     .into_element(cx),
@@ -87,7 +87,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::FieldLabel::new("Address")
                     .for_control(address_id)
                     .into_element(cx),
-                shadcn::Input::new(address)
+                shadcn::Input::new(address.id())
                     .control_id(address_id)
                     .placeholder("123 Main St")
                     .into_element(cx),

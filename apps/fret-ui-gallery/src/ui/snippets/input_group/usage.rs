@@ -8,7 +8,7 @@ use fret_ui_shadcn::{facade as shadcn, prelude::*};
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let query = cx.local_model_keyed("query", String::new);
 
-    shadcn::InputGroup::new(query)
+    shadcn::InputGroup::new(query.id())
         .a11y_label("Search")
         .placeholder("Search...")
         .trailing([icon::icon(cx, IconId::new_static("lucide.search"))])

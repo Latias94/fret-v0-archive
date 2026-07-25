@@ -210,12 +210,43 @@ impl ElementHostWidget {
         }
     }
 
-    fn text_input_for_model(&mut self, model: fret_runtime::ModelId) -> &mut BoundTextInput {
+    fn text_input_for_model(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        window: Option<fret_core::AppWindowId>,
+        model: fret_runtime::ModelId,
+    ) -> &mut BoundTextInput {
         let input = self
             .text_input
             .get_or_insert_with(|| BoundTextInput::from_model_id(model));
-        input.set_model_id(model);
+        input.set_model_id(app, window, model);
         input
+    }
+
+    fn text_area_for_model(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        window: Option<fret_core::AppWindowId>,
+        model: fret_runtime::ModelId,
+    ) -> &mut crate::text_area::BoundTextArea {
+        let area = self
+            .text_area
+            .get_or_insert_with(|| crate::text_area::BoundTextArea::from_model_id(model));
+        area.set_model_id(app, window, model);
+        area
+    }
+
+    fn resizable_panel_group_for_model(
+        &mut self,
+        axis: fret_core::Axis,
+        model: fret_runtime::ModelId,
+    ) -> &mut crate::resizable_panel_group::BoundResizablePanelGroup {
+        let group = self.resizable_panel_group.get_or_insert_with(|| {
+            crate::resizable_panel_group::BoundResizablePanelGroup::from_model_id(axis, model)
+        });
+        group.set_model_id(model);
+        group.set_axis(axis);
+        group
     }
 
     fn resolve_svg_for_icon(
@@ -437,7 +468,7 @@ impl Widget for ElementHostWidget {
                 true
             }
             ElementInstance::TextInput(props) => {
-                let input = self.text_input_for_model(props.model_id());
+                let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
                 let text_change_invalidation = text_input_text_change_invalidation(&props);
                 input.set_enabled(props.enabled);
                 input.set_focusable(props.focusable);
@@ -453,22 +484,7 @@ impl Widget for ElementHostWidget {
                 <crate::text_input::BoundTextInput as Widget>::command(input, cx, command)
             }
             ElementInstance::TextArea(props) => {
-                let model = props.model.clone();
-                let model_id = model.id();
-                match self.text_area.as_mut() {
-                    None => {
-                        self.text_area = Some(crate::text_area::BoundTextArea::new(model));
-                    }
-                    Some(area) => {
-                        if area.model_id() != model_id {
-                            area.set_model(model);
-                        }
-                    }
-                }
-                let Some(area) = self.text_area.as_mut() else {
-                    debug_assert!(false, "text area must be initialized");
-                    return false;
-                };
+                let area = self.text_area_for_model(cx.app, cx.window, props.model_id());
                 area.set_enabled(props.enabled);
                 area.set_focusable(props.focusable);
                 area.set_read_only(props.read_only);

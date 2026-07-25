@@ -14,7 +14,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let max_w_xs = LayoutRefinement::default().w_full().max_w(Px(320.0));
 
     ui::v_flex(|cx| {
-        let otp = shadcn::InputOTP::new(value)
+        let otp = shadcn::InputOTP::new(value.id())
             .length(6)
             .refine_layout(max_w_xs.clone())
             .test_id_prefix("ui-gallery-input-otp-controlled")

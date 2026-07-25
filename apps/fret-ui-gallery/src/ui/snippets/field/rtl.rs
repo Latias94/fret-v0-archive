@@ -77,7 +77,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::FieldLabel::new("CVV")
                         .for_control(cvv_id)
                         .into_element(cx),
-                    shadcn::Input::new(rtl_cvv)
+                    shadcn::Input::new(rtl_cvv.id())
                         .control_id(cvv_id)
                         .placeholder("123")
                         .a11y_label("CVV")
@@ -101,7 +101,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         shadcn::FieldLabel::new("الاسم على البطاقة")
                             .for_control(name_id)
                             .into_element(cx),
-                        shadcn::Input::new(rtl_name)
+                        shadcn::Input::new(rtl_name.id())
                             .control_id(name_id)
                             .a11y_label("الاسم على البطاقة")
                             .placeholder("Evil Rabbit")
@@ -112,7 +112,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         shadcn::FieldLabel::new("رقم البطاقة")
                             .for_control(number_id)
                             .into_element(cx),
-                        shadcn::Input::new(rtl_number)
+                        shadcn::Input::new(rtl_number.id())
                             .control_id(number_id)
                             .a11y_label("رقم البطاقة")
                             .placeholder("1234 5678 9012 3456")
@@ -150,7 +150,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::FieldLabel::new("تعليقات")
                     .for_control(comments_id)
                     .into_element(cx),
-                shadcn::Textarea::new(rtl_comments)
+                shadcn::Textarea::new(rtl_comments.id())
                     .control_id(comments_id)
                     .placeholder("أضف أي تعليقات إضافية")
                     .a11y_label("تعليقات")

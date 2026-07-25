@@ -15,7 +15,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             shadcn::Label::new("Your Message")
                 .for_control(id.clone())
                 .into_element(cx),
-            shadcn::Textarea::new(value)
+            shadcn::Textarea::new(value.id())
                 .a11y_label("Your Message")
                 .placeholder("Type your message here.")
                 .control_id(id)

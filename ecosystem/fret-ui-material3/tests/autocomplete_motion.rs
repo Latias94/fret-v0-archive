@@ -121,7 +121,7 @@ fn autocomplete_popup_and_chevron_animate_on_open_close_frames() {
         let items = items.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             vec![
-                Autocomplete::new(&query_model)
+                Autocomplete::new(query_model.id())
                     .items(items)
                     .trailing_dropdown_icon(true)
                     .a11y_label("Autocomplete")
@@ -234,7 +234,7 @@ fn exposed_dropdown_popup_and_chevron_animate_on_open_close_frames() {
         let items = items.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
             vec![
-                ExposedDropdown::new(selected_model)
+                ExposedDropdown::new(selected_model.id())
                     .items(items)
                     .a11y_label("Exposed dropdown")
                     .placeholder("Pick")

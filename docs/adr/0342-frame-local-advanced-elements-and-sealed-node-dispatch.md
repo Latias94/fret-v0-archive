@@ -652,13 +652,28 @@ uses a vertical declarative `Flex`. The manifest binds this reviewed surface red
 Accepted ADR rather than treating a renamed test or deleted compatibility island as an unreviewed
 baseline relaxation.
 
-The non-owning single-line text-input lifetime regression raises the protected inventory from
-1,012 to 1,013 tests and moves the mechanism contract digest from
+The non-owning text-input, text-area, and resizable-panel lifetime regressions raise the protected
+inventory from 1,012 to 1,015 tests and move the mechanism contract digest from
 `41b4eec5fa740f5979174d2c9556f82c72e320b384071bb8abdf6ee5c11f9db0` to
-`694a7a77c74e0b46b03987a6ece93ad17cd500f54a72613e6ee1625ce5d8d285`. It proves that a retained
-node rebinding from model A to model B cannot expose A's editor buffer and that releasing B's final
-strong owner rejects keyboard, command, platform-text, and accessibility mutations. This is a
-strictly additive regression and removes no prior test name or oracle fingerprint.
+`f91104a347be9533e28676f25c025d6c5103b3bab083ffe6ec7c1583ccdaf8d8`. They prove that a retained
+node rebinding from model A to model B cannot expose or mutate A's state, that releasing B's final
+strong owner rejects subsequent interaction, and that active drag capture is cleared at both
+boundaries. These are strictly additive regressions and remove no prior test name or oracle
+fingerprint.
+
+The leased-model terminal-event regression strengthens the existing resizable-panel oracle without
+changing the 1,015-test inventory. It proves that both pointer-up and pointer-cancel end capture
+before model access and that a post-cancel move cannot resume the old drag. The mechanism contract
+digest therefore advances from
+`f91104a347be9533e28676f25c025d6c5103b3bab083ffe6ec7c1583ccdaf8d8` to
+`f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`; no protected test name or
+prior assertion fingerprint is removed.
+
+The branch-level mechanism baseline control remains bound from the U9 comparison point
+`72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to
+`f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`. That binding carries the
+Accepted `FixedSplit` compatibility removal across later additive commits instead of dropping its
+review trail when an individual follow-up commit does not itself relax the baseline.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crate::primitives::dismissable_layer::OnDismissiblePointerMove;
 use fret_core::{AppWindowId, NodeId, Rect};
-use fret_runtime::{FrameId, Model};
+use fret_runtime::{FrameId, ModelId};
 use fret_ui::UiTree;
 use fret_ui::tree::{PointerOcclusion, UiLayerId};
 
@@ -62,7 +62,7 @@ pub(super) struct ActiveModal {
 pub(super) struct ActiveTooltip {
     pub(super) layer: UiLayerId,
     pub(super) root_name: String,
-    pub(super) open: Model<bool>,
+    pub(super) open: ModelId,
     pub(super) last_seen_frame: FrameId,
 }
 
@@ -75,7 +75,7 @@ pub(super) struct ActiveHoverOverlay {
     pub(super) layer: UiLayerId,
     pub(super) root_name: String,
     pub(super) trigger: GlobalElementId,
-    pub(super) open: Model<bool>,
+    pub(super) open: ModelId,
     pub(super) last_seen_frame: FrameId,
 }
 

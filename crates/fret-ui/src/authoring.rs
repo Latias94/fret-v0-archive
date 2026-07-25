@@ -83,7 +83,7 @@ pub(crate) struct WindowLoweringProduct {
 
 struct ViewBuildState<'draft> {
     draft: &'draft WindowPublicationDraft,
-    current_placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+    current_placements: &'draft HashMap<GlobalElementId, ViewPlacementBinding>,
     candidate_placements: HashMap<GlobalElementId, ViewPlacementBinding>,
     attempts: Vec<SealedViewRenderAttempt>,
     active_cores: Vec<ViewRenderCore>,
@@ -97,7 +97,7 @@ struct ViewBuildState<'draft> {
 impl<'draft> ViewBuildState<'draft> {
     fn new(
         draft: &'draft WindowPublicationDraft,
-        current_placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+        current_placements: &'draft HashMap<GlobalElementId, ViewPlacementBinding>,
     ) -> Self {
         Self {
             draft,
@@ -734,7 +734,7 @@ pub(crate) fn lower_window_root_at<T>(
     value: T,
     elements: &mut ElementContext<'_>,
     draft: &WindowPublicationDraft,
-    current_placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+    current_placements: &HashMap<GlobalElementId, ViewPlacementBinding>,
 ) -> Result<WindowLoweringProduct, AuthoringError>
 where
     T: IntoElement,

@@ -362,7 +362,7 @@ pub(in crate::ui) fn preview_virtual_list_torture(
         .flatten();
 
     let controls = (!minimal_harness).then(|| {
-        let jump_input = shadcn::Input::new(virtual_list_torture_jump.clone())
+        let jump_input = shadcn::Input::new(virtual_list_torture_jump.id())
             .a11y_label("Jump to row")
             .test_id("ui-gallery-virtual-list-jump-input")
             .placeholder("Row index (e.g. 9000)")
@@ -643,7 +643,7 @@ pub(in crate::ui) fn preview_virtual_list_torture(
                                     format!("ui-gallery-virtual-list-row-{index}-label"),
                                     on_select_row.clone(),
                                 ),
-                                shadcn::Input::new(edit_text.clone())
+                                shadcn::Input::new(edit_text.id())
                                     .a11y_label("Inline edit")
                                     .test_id("ui-gallery-virtual-list-edit-input")
                                     .placeholder("Type to edit…")
@@ -790,7 +790,7 @@ pub(in crate::ui) fn preview_virtual_list_torture(
                                         format!("ui-gallery-virtual-list-row-{index}-label"),
                                         on_select_row.clone(),
                                     ),
-                                    shadcn::Input::new(virtual_list_torture_edit_text.clone())
+                                    shadcn::Input::new(virtual_list_torture_edit_text.id())
                                         .a11y_label("Inline edit")
                                         .test_id("ui-gallery-virtual-list-edit-input")
                                         .placeholder("Type to edit…")

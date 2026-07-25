@@ -49,7 +49,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                                 cx,
                                 "Task Description",
                             ),
-                            shadcn::Textarea::new(text)
+                            shadcn::Textarea::new(text.id())
                                 .a11y_label("Task Description")
                                 .placeholder("I need to...")
                                 .resizable(false)

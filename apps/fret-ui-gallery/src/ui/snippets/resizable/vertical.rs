@@ -39,10 +39,10 @@ fn panel(cx: &mut ElementContext<'_>, label: &'static str) -> impl IntoUiElement
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let fractions = cx.local_model_keyed("ui-gallery-resizable-vertical-fractions", || {
-        vec![0.25, 0.75]
+        vec![0.25_f32, 0.75]
     });
 
-    let group = shadcn::resizable_panel_group(cx, fractions, |cx| {
+    let group = shadcn::resizable_panel_group(cx, fractions.id(), |cx| {
         [
             shadcn::ResizablePanel::new([panel(cx, "Header").into_element(cx)]).into(),
             shadcn::ResizableHandle::new().into(),

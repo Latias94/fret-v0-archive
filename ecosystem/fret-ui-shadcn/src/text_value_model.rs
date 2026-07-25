@@ -1,10 +1,9 @@
 use fret_runtime::Model;
 
-/// Narrow interop bridge for multiline widgets that still own a `Model<String>` recipe field.
+/// Converts an authoring-time value into a temporary text model handle.
 ///
-/// Single-line text recipes borrow their application- or View-owned model at public entry points.
-/// `Textarea` remains on this bridge until `TextAreaProps` is converted to the same non-owning
-/// retained binding contract.
+/// Recipes immediately reduce the returned handle to `ModelId`; they never retain the strong
+/// handle in declarative state.
 pub trait IntoTextValueModel {
     fn into_text_value_model(self) -> Model<String>;
 }

@@ -381,7 +381,7 @@ pub fn modal_dialog_request_with_options(
     children: impl IntoIterator<Item = AnyElement>,
 ) -> OverlayRequest {
     let children: Vec<AnyElement> = children.into_iter().collect();
-    let mut request = OverlayRequest::modal(id, Some(trigger), open, presence, children);
+    let mut request = OverlayRequest::modal(id, Some(trigger), open.id(), presence, children);
     request.root_name = Some(dialog_root_name(id));
     request.initial_focus = options.initial_focus;
     request.on_open_auto_focus = options.on_open_auto_focus.clone();

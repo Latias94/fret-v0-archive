@@ -254,6 +254,52 @@ impl TextArea {
         self.preferred_x = None;
     }
 
+    pub(super) fn take_model_binding_timers(&mut self) -> [Option<fret_runtime::TimerToken>; 2] {
+        self.caret_blink_visible = true;
+        [
+            self.caret_blink_timer.take(),
+            self.selection_autoscroll_timer.take(),
+        ]
+    }
+
+    pub(super) fn reset_model_binding_state(&mut self) -> [Option<fret_runtime::TimerToken>; 2] {
+        let timers = self.take_model_binding_timers();
+        if self.text.is_empty() {
+            self.base_text_revision = self.base_text_revision.wrapping_add(1);
+        } else {
+            self.set_text(String::new());
+        }
+        self.caret = 0;
+        self.selection_anchor = 0;
+        self.affinity = CaretAffinity::Downstream;
+        self.preferred_x = None;
+        self.ensure_caret_visible = true;
+        self.preedit.clear();
+        self.preedit_cursor = None;
+        self.preedit_rects.clear();
+        self.ime_replace_range = None;
+        self.ime_deduper = crate::text_edit::ime::Deduper::default();
+        self.ime_surrounding_text_cache = std::cell::RefCell::default();
+        self.caret_blink_visible = true;
+        self.offset_x = Px(0.0);
+        self.offset_y = Px(0.0);
+        self.dragging_thumb = false;
+        self.drag_pointer_start_y = Px(0.0);
+        self.drag_offset_start_y = Px(0.0);
+        self.last_content_height = Px(0.0);
+        self.last_content_width = Px(0.0);
+        self.last_viewport_height = Px(0.0);
+        self.selection_rects.clear();
+        self.last_bounds = Rect::default();
+        self.last_sent_cursor = None;
+        self.pending_clipboard_token = None;
+        self.pending_primary_selection_token = None;
+        self.selection_dragging = false;
+        self.last_pointer_pos = None;
+        self.text_dirty = true;
+        timers
+    }
+
     pub fn with_text(mut self, text: impl Into<String>) -> Self {
         self.set_text(text);
         self

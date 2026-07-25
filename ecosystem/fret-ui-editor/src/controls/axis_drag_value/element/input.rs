@@ -46,7 +46,7 @@ pub(super) fn axis_drag_value_typing_input(
         has_error,
     } = args;
 
-    let mut props = TextInputProps::new(&draft);
+    let mut props = TextInputProps::new(draft.id());
     props.layout = if typing {
         LayoutStyle {
             size: SizeStyle {

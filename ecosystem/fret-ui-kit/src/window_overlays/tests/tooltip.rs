@@ -64,7 +64,7 @@ fn run_tooltip_observer_fixture(name: &str) {
             interactive: fx.interactive,
             content_hit_testable: fx.content_hit_testable,
             trigger: fx.trigger.then_some(trigger),
-            open,
+            open: open.id(),
             present: true,
             on_dismiss_request,
             on_pointer_move,

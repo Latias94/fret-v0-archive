@@ -25,7 +25,7 @@ pub(super) fn color_numeric_input_field(
     has_error: bool,
     test_id: Option<Arc<str>>,
 ) -> AnyElement {
-    let mut props = TextInputProps::new(&draft);
+    let mut props = TextInputProps::new(draft.id());
     props.layout = LayoutStyle {
         size: SizeStyle {
             width: Length::Fill,

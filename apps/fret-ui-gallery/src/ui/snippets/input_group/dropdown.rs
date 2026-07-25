@@ -68,7 +68,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .into()])
         .into_element(cx);
 
-    let file_name_group = shadcn::InputGroup::new(file_name)
+    let file_name_group = shadcn::InputGroup::new(file_name.id())
         .refine_layout(LayoutRefinement::default().w_full().max_w(Px(320.0)))
         .placeholder("Enter file name")
         .a11y_label("File name")
@@ -76,7 +76,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .trailing([more_dropdown])
         .trailing_has_button(true)
         .into_element(cx);
-    let query_group = shadcn::InputGroup::new(query)
+    let query_group = shadcn::InputGroup::new(query.id())
         .corner_radii_override(Corners::all(Px(16.0)))
         .placeholder("Enter search query")
         .a11y_label("Search query")

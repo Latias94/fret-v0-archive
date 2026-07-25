@@ -16,7 +16,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 shadcn::Label::new("الاسم الكامل")
                     .for_control(control_id)
                     .into_element(cx),
-                shadcn::Input::new(name)
+                shadcn::Input::new(name.id())
                     .placeholder("اكتب هنا")
                     .control_id(control_id)
                     .into_element(cx),

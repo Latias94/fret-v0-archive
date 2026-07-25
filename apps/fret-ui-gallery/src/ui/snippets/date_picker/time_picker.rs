@@ -20,7 +20,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .into_element(cx)
         .test_id("ui-gallery-date-picker-time-date");
 
-    let time = shadcn::InputGroup::new(time_value)
+    let time = shadcn::InputGroup::new(time_value.id())
         .a11y_label("Time")
         .control_test_id("ui-gallery-date-picker-time-control")
         .refine_layout(LayoutRefinement::default().w_px(Px(180.0)))

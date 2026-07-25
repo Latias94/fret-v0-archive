@@ -18,7 +18,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldDescription::new("Example showing the invalid error state.")
             .for_control(CONTROL_ID)
             .into_element(cx),
-        shadcn::InputOTP::new(value)
+        shadcn::InputOTP::new(value.id())
             .control_id(CONTROL_ID)
             .length(6)
             .test_id_prefix("ui-gallery-input-otp-invalid")

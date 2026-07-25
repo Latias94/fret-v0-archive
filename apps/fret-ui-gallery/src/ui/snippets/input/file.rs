@@ -29,7 +29,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     );
     children.push(
         shadcn::ButtonGroup::new([
-            shadcn::Input::new(file_value)
+            shadcn::Input::new(file_value.id())
                 .control_id(picture_id)
                 .placeholder("Choose a file")
                 .test_id("ui-gallery-input-file-control")

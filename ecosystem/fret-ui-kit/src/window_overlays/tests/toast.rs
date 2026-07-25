@@ -75,7 +75,7 @@ fn toast_viewport_focus_command_focuses_active_toast_layer() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone())
+        ToastLayerRequest::new(viewport_id, store.id())
             .position(ToastPosition::BottomCenter)
             .style({
                 let mut style = ToastLayerStyle::default();
@@ -139,7 +139,7 @@ fn toast_layer_container_aria_label_is_exposed_in_semantics_snapshot() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone()).container_aria_label("Notifications"),
+        ToastLayerRequest::new(viewport_id, store.id()).container_aria_label("Notifications"),
     );
     render(&mut ui, &mut app, &mut services, window, bounds);
 
@@ -189,7 +189,7 @@ fn toast_layer_custom_aria_label_overrides_container_label() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone())
+        ToastLayerRequest::new(viewport_id, store.id())
             .container_aria_label("Notifications")
             .custom_aria_label_opt(Some(Arc::from("Custom notifications label"))),
     );
@@ -241,7 +241,7 @@ fn toast_layer_close_button_has_a11y_label() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone()).style({
+        ToastLayerRequest::new(viewport_id, store.id()).style({
             let mut style = ToastLayerStyle::default();
             style.open_ticks = 0;
             style.close_ticks = 0;
@@ -304,7 +304,7 @@ fn toast_action_and_cancel_labels_are_exposed_in_semantics_snapshot() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone()).style({
+        ToastLayerRequest::new(viewport_id, store.id()).style({
             let mut style = ToastLayerStyle::default();
             style.open_ticks = 0;
             style.close_ticks = 0;
@@ -404,7 +404,7 @@ fn toast_layer_style_direct_colors_are_painted() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(GlobalElementId(0xbeef), store.clone())
+        ToastLayerRequest::new(GlobalElementId(0xbeef), store.id())
             .position(ToastPosition::BottomCenter)
             .style({
                 let mut style = ToastLayerStyle::default();
@@ -491,7 +491,7 @@ fn toast_action_cancel_and_close_test_ids_derive_from_root_test_id() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone()).style({
+        ToastLayerRequest::new(viewport_id, store.id()).style({
             let mut style = ToastLayerStyle::default();
             style.open_ticks = 0;
             style.close_ticks = 0;
@@ -570,14 +570,14 @@ fn toast_layers_scope_named_toasts_to_matching_toaster_id() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(GlobalElementId(0x100), store.clone())
+        ToastLayerRequest::new(GlobalElementId(0x100), store.id())
             .position(ToastPosition::TopCenter)
             .style(style.clone()),
     );
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(GlobalElementId(0x200), store.clone())
+        ToastLayerRequest::new(GlobalElementId(0x200), store.id())
             .position(ToastPosition::TopCenter)
             .toaster_id_opt(Some(Arc::from("local")))
             .style(style),
@@ -636,7 +636,7 @@ fn toast_request_can_disable_close_button() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone()).style({
+        ToastLayerRequest::new(viewport_id, store.id()).style({
             let mut style = ToastLayerStyle::default();
             style.open_ticks = 0;
             style.close_ticks = 0;
@@ -696,7 +696,7 @@ fn toast_layer_mobile_offset_defaults_to_16px_at_600px_breakpoint() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone()),
+        ToastLayerRequest::new(viewport_id, store.id()),
     );
     render(&mut ui, &mut app, &mut services, window, bounds);
 
@@ -761,7 +761,7 @@ fn toast_layer_mobile_offset_can_override_left_and_right() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone())
+        ToastLayerRequest::new(viewport_id, store.id())
             .position(ToastPosition::BottomCenter)
             .style({
                 let mut style = ToastLayerStyle::default();
@@ -878,7 +878,7 @@ fn toast_hit_testing_tracks_render_transform() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(viewport_id, store.clone())
+        ToastLayerRequest::new(viewport_id, store.id())
             .position(ToastPosition::TopLeft)
             .margin(Px(0.0))
             .gap(Px(0.0)),
@@ -1010,7 +1010,7 @@ fn toast_layer_stays_above_modal_even_when_installed_first() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(toaster_id, store.clone())
+        ToastLayerRequest::new(toaster_id, store.id())
             .position(ToastPosition::TopLeft)
             .margin(Px(0.0))
             .gap(Px(0.0)),
@@ -1024,7 +1024,7 @@ fn toast_layer_stays_above_modal_even_when_installed_first() {
     request_toast_layer_for_window(
         &mut app,
         window,
-        ToastLayerRequest::new(toaster_id, store.clone())
+        ToastLayerRequest::new(toaster_id, store.id())
             .position(ToastPosition::TopLeft)
             .margin(Px(0.0))
             .gap(Px(0.0)),
@@ -1038,7 +1038,7 @@ fn toast_layer_stays_above_modal_even_when_installed_first() {
             trigger: None,
             close_on_window_focus_lost: false,
             close_on_window_resize: false,
-            open: modal_open.clone(),
+            open: modal_open.id(),
             present: true,
             initial_focus: None,
             on_open_auto_focus: None,

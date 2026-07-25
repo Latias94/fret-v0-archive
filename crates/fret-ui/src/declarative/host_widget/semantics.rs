@@ -224,7 +224,7 @@ impl ElementHostWidget {
                 cx.set_role(props.role);
             }
             ElementInstance::TextInput(props) => {
-                let input = self.text_input_for_model(props.model_id());
+                let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
                 input.set_enabled(props.enabled);
                 input.set_focusable(props.focusable);
                 input.set_read_only(props.read_only);
@@ -275,18 +275,7 @@ impl ElementHostWidget {
                 input.semantics(cx);
             }
             ElementInstance::TextArea(props) => {
-                let model = props.model.clone();
-                let model_id = model.id();
-                if self.text_area.is_none() {
-                    self.text_area = Some(crate::text_area::BoundTextArea::new(model.clone()));
-                }
-                let Some(area) = self.text_area.as_mut() else {
-                    debug_assert!(false, "text area must be initialized");
-                    return;
-                };
-                if area.model_id() != model_id {
-                    area.set_model(model);
-                }
+                let area = self.text_area_for_model(cx.app, cx.window, props.model_id());
                 area.set_enabled(props.enabled);
                 area.set_focusable(props.focusable);
                 area.set_read_only(props.read_only);
@@ -319,23 +308,7 @@ impl ElementHostWidget {
                 area.semantics(cx);
             }
             ElementInstance::ResizablePanelGroup(props) => {
-                let model = props.model.clone();
-                let model_id = model.id();
-                if self.resizable_panel_group.is_none() {
-                    self.resizable_panel_group =
-                        Some(crate::resizable_panel_group::BoundResizablePanelGroup::new(
-                            props.axis,
-                            model.clone(),
-                        ));
-                }
-                let Some(group) = self.resizable_panel_group.as_mut() else {
-                    debug_assert!(false, "resizable panel group must be initialized");
-                    return;
-                };
-                if group.model_id() != model_id {
-                    group.set_model(model);
-                }
-                group.set_axis(props.axis);
+                let group = self.resizable_panel_group_for_model(props.axis, props.model_id());
                 group.set_enabled(props.enabled);
                 group.set_min_px(props.min_px.clone());
                 group.set_style(props.chrome.clone());

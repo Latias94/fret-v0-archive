@@ -731,7 +731,7 @@ pub fn navigation_menu_request_viewport_overlay(
     let mut request = OverlayRequest::dismissible_popover(
         root_id,
         root_id,
-        open_model_for_request,
+        open_model_for_request.id(),
         presence,
         overlay_children,
     );

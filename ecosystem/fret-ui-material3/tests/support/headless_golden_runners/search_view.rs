@@ -76,7 +76,7 @@ pub(crate) fn run_material3_headless_search_view_suite_goldens_v1() {
                                     })
                                 });
 
-                                let search_view = SearchView::new(open_model.clone(), &query)
+                                let search_view = SearchView::new(open_model.id(), query.id())
                                     .placeholder("Search")
                                     .a11y_label("Search")
                                     .test_id("sv")

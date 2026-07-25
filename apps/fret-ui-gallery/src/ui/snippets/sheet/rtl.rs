@@ -17,7 +17,7 @@ fn profile_fields(
         shadcn::Field::new(ui::children![
             cx;
             shadcn::FieldLabel::new(label),
-            shadcn::Input::new(model)
+            shadcn::Input::new(model.id())
                 .test_id(input_test_id)
                 .refine_layout(LayoutRefinement::default().w_full())
         ])

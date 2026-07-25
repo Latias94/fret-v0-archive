@@ -4214,7 +4214,7 @@ mod tests {
                 bounds,
                 "diag-inspect-snapshot-base",
                 |cx| {
-                    let input = cx.text_input(fret_ui::element::TextInputProps::new(&value));
+                    let input = cx.text_input(fret_ui::element::TextInputProps::new(value.id()));
                     input_element = Some(input.id);
                     let root = cx
                         .container(fret_ui::element::ContainerProps::default(), |_cx| {

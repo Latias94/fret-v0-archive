@@ -169,7 +169,7 @@ fn base_menu_overlay_request(
     // open:
     // - modal: outside pointer events are blocked and outside presses are not click-through.
     // - non-modal: outside presses are click-through (the underlay can receive the click).
-    let mut req = OverlayRequest::dismissible_popover(id, trigger, open, presence, children);
+    let mut req = OverlayRequest::dismissible_popover(id, trigger, open.id(), presence, children);
     req.consume_outside_pointer_events = modal;
     req.disable_outside_pointer_events = modal;
     req

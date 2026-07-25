@@ -19,7 +19,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .delay(Duration::ZERO)
         .timeout_duration(Duration::from_millis(400))
         .with(cx, |cx| {
-            let search_group = shadcn::InputGroup::new(search)
+            let search_group = shadcn::InputGroup::new(search.id())
                 .a11y_label("Search")
                 .placeholder("Search...")
                 .leading([icon::icon(cx, IconId::new_static("lucide.search"))])
@@ -46,7 +46,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .into_element(cx)
             };
 
-            let website_group = shadcn::InputGroup::new(website)
+            let website_group = shadcn::InputGroup::new(website.id())
                 .a11y_label("Website")
                 .placeholder("example.com")
                 .leading([shadcn::InputGroupText::new("https://").into_element(cx)])
@@ -79,7 +79,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .into_element(cx)
             };
 
-            let compose_group = shadcn::InputGroup::new(ask)
+            let compose_group = shadcn::InputGroup::new(ask.id())
                 .textarea()
                 .a11y_label("Ask, Search or Chat")
                 .placeholder("Ask, Search or Chat...")
@@ -111,7 +111,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .refine_layout(LayoutRefinement::default().w_full().min_w_0())
                 .into_element(cx);
 
-            let verified_group = shadcn::InputGroup::new(handle)
+            let verified_group = shadcn::InputGroup::new(handle.id())
                 .a11y_label("Handle")
                 .placeholder("@shadcn")
                 .trailing([icon::icon(cx, IconId::new_static("lucide.check"))])

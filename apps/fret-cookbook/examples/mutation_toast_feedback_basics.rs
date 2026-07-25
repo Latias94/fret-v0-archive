@@ -170,7 +170,7 @@ impl View for MutationToastFeedbackBasicsView {
                     ui::children![
                         cx;
                         shadcn::Label::new("Preset name"),
-                        shadcn::Input::new(&locals.name)
+                        shadcn::Input::new(locals.name.model_id())
                             .a11y_label("Preset name")
                             .placeholder("Create issue")
                             .test_id(TEST_ID_NAME),
@@ -181,7 +181,7 @@ impl View for MutationToastFeedbackBasicsView {
                     ui::children![
                         cx;
                         shadcn::Label::new("Endpoint template"),
-                        shadcn::Input::new(&locals.endpoint)
+                        shadcn::Input::new(locals.endpoint.model_id())
                             .a11y_label("Endpoint template")
                             .placeholder("{{base_url}}/issues")
                             .test_id(TEST_ID_ENDPOINT),

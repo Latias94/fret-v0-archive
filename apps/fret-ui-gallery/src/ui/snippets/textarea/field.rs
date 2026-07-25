@@ -13,7 +13,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         out.push_ui(cx, shadcn::FieldLabel::new("Message"));
         out.push_ui(
             cx,
-            shadcn::Textarea::new(value)
+            shadcn::Textarea::new(value.id())
                 .placeholder("Type your message here.")
                 .rows(6),
         );

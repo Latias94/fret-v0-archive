@@ -481,7 +481,7 @@ pub mod imui {
 
             impl MiniSearchBoxLocalStateExt for MiniSearchBox {
                 fn new_local(local: &LocalState<String>) -> Self {
-                    Self::new(local.clone_model())
+                    Self::new(local.model_id())
                 }
             }
 

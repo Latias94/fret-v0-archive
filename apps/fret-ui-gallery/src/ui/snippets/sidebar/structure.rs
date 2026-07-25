@@ -220,7 +220,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
             let sidebar = shadcn::Sidebar::new([
                 shadcn::SidebarHeader::new([
-                    shadcn::SidebarInput::new(search.clone())
+                    shadcn::SidebarInput::new(search.id())
                         .a11y_label("Search sidebar")
                         .placeholder("Search")
                         .into_element(cx),

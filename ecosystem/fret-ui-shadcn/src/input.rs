@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use fret_core::{Color, Corners, FontId, KeyCode, NodeId, Px, SemanticsRole};
-use fret_runtime::{CommandId, Model};
+use fret_runtime::{CommandId, ModelId};
 use fret_ui::action::{ActivateReason, FocusActionCx};
 use fret_ui::element::{
     AnyElement, Length, Overflow, SemanticsDecoration, SizeStyle, TextInputProps,
@@ -85,7 +85,7 @@ impl InputStyle {
 
 #[derive(Clone)]
 pub struct Input {
-    model: Model<String>,
+    model: ModelId,
     a11y_label: Option<Arc<str>>,
     a11y_role: Option<SemanticsRole>,
     labelled_by_element: Option<GlobalElementId>,
@@ -115,9 +115,16 @@ impl Input {
     ///
     /// The returned input does not become the model owner after lowering. Keep `model` in stable
     /// application or View state for the mounted lifetime of the input.
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates an input bound to an existing text model by stable identity.
+    ///
+    /// The caller retains ownership of the model for the mounted lifetime of the input.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             a11y_label: None,
             a11y_role: None,
             labelled_by_element: None,
@@ -353,7 +360,7 @@ impl Input {
 }
 
 /// Builder-preserving helper for the common text-input authoring path.
-pub fn input(model: &Model<String>) -> Input {
+pub fn input(model: ModelId) -> Input {
     Input::new(model)
 }
 
@@ -361,7 +368,7 @@ pub type OnInputSubmit = Arc<dyn for<'a> Fn(&mut FocusActionCx<'a>) + 'static>;
 
 fn input_element(
     cx: &mut ElementContext<'_>,
-    model: Model<String>,
+    model: ModelId,
     a11y_label: Option<Arc<str>>,
     a11y_role: Option<SemanticsRole>,
     test_id: Option<Arc<str>>,
@@ -479,7 +486,7 @@ fn input_element(
         Length::Auto | Length::Fill | Length::Fraction(_) => Length::Fill,
     };
 
-    let mut props = TextInputProps::new(&model);
+    let mut props = TextInputProps::from_model_id(model);
     props.enabled = !disabled;
     props.focusable = !disabled;
     props.a11y_label = a11y_label;
@@ -676,7 +683,7 @@ mod tests {
         TextService,
     };
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
-    use fret_runtime::Application;
+    use fret_runtime::{Application, Model};
     use fret_runtime::{Effect, FrameId, TextInteractionSettings};
     use fret_ui::element::{ElementKind, Length, TextInputProps};
     use fret_ui::elements;
@@ -844,7 +851,7 @@ mod tests {
         let model = app.models_mut().insert(String::new());
         let el =
             elements::with_element_cx(&mut app, window, bounds, "input-shadow-wrapper", |cx| {
-                Input::new(&model).a11y_label("Input").into_element(cx)
+                Input::new(model.id()).a11y_label("Input").into_element(cx)
             });
 
         let ElementKind::Container(root) = &el.kind else {
@@ -896,7 +903,7 @@ mod tests {
             bounds,
             "input-overridden-height-wrapper",
             |cx| {
-                Input::new(&model)
+                Input::new(model.id())
                     .a11y_label("Input")
                     .refine_layout(LayoutRefinement::default().h_px(Px(48.0)))
                     .into_element(cx)
@@ -943,7 +950,7 @@ mod tests {
             bounds,
             "input-fill-height-wrapper",
             |cx| {
-                Input::new(&model)
+                Input::new(model.id())
                     .a11y_label("Input")
                     .refine_layout(LayoutRefinement::default().h_full())
                     .into_element(cx)
@@ -1015,7 +1022,7 @@ mod tests {
                 bounds,
                 "input-focus-ring-tween",
                 move |cx| {
-                    let el = Input::new(&model).a11y_label("Input").into_element(cx);
+                    let el = Input::new(model.id()).a11y_label("Input").into_element(cx);
 
                     let ElementKind::Container(_) = &el.kind else {
                         panic!("expected Input to wrap in a Container");
@@ -1210,7 +1217,7 @@ mod tests {
                 bounds,
                 "input-chrome-motion-disabled",
                 move |cx| {
-                    let el = Input::new(&model)
+                    let el = Input::new(model.id())
                         .a11y_label("Input")
                         .chrome_motion(false)
                         .into_element(cx);
@@ -1348,7 +1355,8 @@ mod tests {
             CoreSize::new(Px(320.0), Px(120.0)),
         );
         let mut services = BlinkTextServices;
-        let model = app.models_mut().insert(String::new());
+        let model_owner = app.models_mut().insert(String::new());
+        let model = model_owner.id();
         let caret_color_out: Rc<Cell<Option<fret_core::Color>>> = Rc::new(Cell::new(None));
         let caret_color_out_render = caret_color_out.clone();
 
@@ -1360,7 +1368,7 @@ mod tests {
             bounds,
             "input-caret-blink",
             move |cx| {
-                let el = Input::new(&model).a11y_label("Input").into_element(cx);
+                let el = Input::new(model).a11y_label("Input").into_element(cx);
                 let ElementKind::Container(_) = &el.kind else {
                     panic!("expected Input root to be a Container");
                 };
@@ -1442,7 +1450,7 @@ mod tests {
             let label = crate::label::Label::new("Email").into_element(cx);
             let label_id = label.id;
 
-            let input = Input::new(&model)
+            let input = Input::new(model.id())
                 .labelled_by_element(label_id)
                 .into_element(cx);
 
@@ -1503,7 +1511,7 @@ mod tests {
                     crate::field::FieldDescription::new("We will never share it.")
                         .for_control(id.clone())
                         .into_element(cx),
-                    Input::new(&model).control_id(id).into_element(cx),
+                    Input::new(model.id()).control_id(id).into_element(cx),
                 ]
             })
         });
@@ -1558,7 +1566,7 @@ mod tests {
                         crate::label::Label::new("Email")
                             .for_control(id.clone())
                             .into_element(cx),
-                        Input::new(&model).control_id(id).into_element(cx),
+                        Input::new(model.id()).control_id(id).into_element(cx),
                     ]
                 })
             });
@@ -1614,7 +1622,7 @@ mod tests {
 
         let model = app.models_mut().insert(String::new());
         let el = elements::with_element_cx(&mut app, window, bounds, "input-required", |cx| {
-            Input::new(&model)
+            Input::new(model.id())
                 .a11y_label("Email")
                 .required(true)
                 .into_element(cx)

@@ -12,7 +12,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let username_field = shadcn::FormField::new(
         form_state,
         "username",
-        [shadcn::Input::new(username)
+        [shadcn::Input::new(username.id())
             .placeholder("shadcn")
             .refine_layout(LayoutRefinement::default().w_full().min_w_0())
             .into_element(cx)],

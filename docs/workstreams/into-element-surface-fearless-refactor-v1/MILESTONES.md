@@ -674,7 +674,7 @@ Exit criteria:
   `navigation_menu` / `resizable` lane:
   `navigation_menu/{usage,demo,docs_demo,link_component,rtl}.rs`,
   `resizable/{usage,demo,vertical,handle,rtl}.rs`, and the corresponding page copy now teach
-  `navigation_menu(cx, model, |cx| ..)` and `resizable_panel_group(cx, model, |cx| ..)` as the
+  `navigation_menu(cx, model, |cx| ..)` and `resizable_panel_group(cx, &model, |cx| ..)` as the
   default first-party root helper family, while the raw `NavigationMenu::new(...)` /
   `ResizablePanelGroup::new(...)` roots remain available as explicit builder seams.
 - the same UI Gallery default-app top-level snippet cleanup now also records the

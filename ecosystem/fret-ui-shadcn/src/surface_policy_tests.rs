@@ -1094,23 +1094,25 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             COMMAND_RS,
             &[
                 "pub fn command<I, F, T>(f: F) -> CommandBuild<F> where F: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = T>, T: IntoUiElement,",
-                "pub fn new(model: &fret_runtime::Model<String>) -> Self {",
+                "pub fn new(model: ModelId) -> Self {",
             ][..],
             &[
                 "pub fn command<H, I, F>(cx: &mut ElementContext<'_>, f: F) -> AnyElement where F: FnOnce(&mut ElementContext<'_>) -> I, I: IntoIterator<Item = AnyElement>,",
                 "pub fn new(model: fret_runtime::Model<String>) -> Self {",
+                "pub fn new(model: &fret_runtime::Model<String>) -> Self {",
             ][..],
         ),
         (
             "input_group.rs",
             INPUT_GROUP_RS,
             &[
-                "impl InputGroup { pub fn new(model: &Model<String>) -> Self {",
+                "impl InputGroup { pub fn new(model: ModelId) -> Self {",
                 "pub fn input_group(group: InputGroup) -> impl IntoUiElement {",
                 "pub fn toggle_model(mut self, model: impl IntoBoolModel) -> Self {",
             ][..],
             &[
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: &Model<String>) -> Self {",
                 "pub fn new(model: impl IntoTextValueModel) -> Self {",
                 "pub fn input_group<H>(cx: &mut ElementContext<'_>, group: InputGroup) -> AnyElement",
                 "pub fn toggle_model(mut self, model: Model<bool>) -> Self {",
@@ -1120,11 +1122,12 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "input.rs",
             INPUT_RS,
             &[
-                "pub fn new(model: &Model<String>) -> Self {",
-                "pub fn input(model: &Model<String>) -> Input {",
+                "pub fn new(model: ModelId) -> Self {",
+                "pub fn input(model: ModelId) -> Input {",
             ][..],
             &[
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: &Model<String>) -> Self {",
                 "pub fn new(model: impl IntoTextValueModel) -> Self {",
                 "pub fn input(model: impl IntoTextValueModel) -> Input {",
                 "pub fn input<H>( cx: &mut ElementContext<'_>, model: impl IntoTextValueModel, a11y_label: Option<Arc<str>>, a11y_role: Option<SemanticsRole>, placeholder: Option<Arc<str>>, active_descendant: Option<NodeId>, expanded: Option<bool>, submit_command: Option<CommandId>, cancel_command: Option<CommandId>, ) -> AnyElement",
@@ -1134,12 +1137,13 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "input_otp.rs",
             INPUT_OTP_RS,
             &[
-                "impl InputOtp { pub fn new(model: &Model<String>) -> Self {",
+                "impl InputOtp { pub fn new(model: ModelId) -> Self {",
                 "pub fn input_otp(otp: InputOtp) -> impl IntoUiElement {",
             ][..],
             &[
                 "pub fn input_otp<H>(cx: &mut ElementContext<'_>, otp: InputOtp) -> AnyElement",
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: &Model<String>) -> Self {",
                 "pub fn new(model: impl IntoTextValueModel) -> Self {",
             ][..],
         ),
@@ -1278,12 +1282,13 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             &[
                 "pub fn new(checked: impl IntoBoolModel, label: impl Into<Arc<str>>) -> Self {",
                 "pub fn new( open: impl IntoBoolModel, items: impl IntoIterator<Item = DataTableViewOptionItem>, ) -> Self {",
-                "pub fn new(model: &Model<String>) -> Self {",
+                "pub fn new(model: ModelId) -> Self {",
             ][..],
             &[
                 "pub fn new(checked: Model<bool>, label: impl Into<Arc<str>>) -> Self {",
                 "pub fn new( open: Model<bool>, items: impl IntoIterator<Item = DataTableViewOptionItem>, ) -> Self {",
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: &Model<String>) -> Self {",
                 "pub fn new(model: impl IntoTextValueModel) -> Self {",
             ][..],
         ),
@@ -1373,12 +1378,14 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
             "resizable.rs",
             RESIZABLE_RS,
             &[
-                "pub fn new(model: impl IntoFloatVecModel) -> Self {",
-                "pub fn resizable_panel_group<I>( cx: &mut ElementContext<'_>, model: impl IntoFloatVecModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ResizablePanelGroup where I: IntoIterator<Item = ResizableEntry>,",
+                "pub fn new(model: ModelId) -> Self {",
+                "pub fn resizable_panel_group<I>( cx: &mut ElementContext<'_>, model: ModelId, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ResizablePanelGroup where I: IntoIterator<Item = ResizableEntry>,",
             ][..],
             &[
                 "pub fn resizable_panel_group<H, I>( cx: &mut ElementContext<'_>, model: Model<Vec<f32>>, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> AnyElement where I: IntoIterator<Item = ResizableEntry>,",
                 "pub fn new(model: Model<Vec<f32>>) -> Self {",
+                "pub fn new(model: impl IntoFloatVecModel) -> Self {",
+                "pub fn resizable_panel_group<I>( cx: &mut ElementContext<'_>, model: impl IntoFloatVecModel, f: impl FnOnce(&mut ElementContext<'_>) -> I, ) -> ResizablePanelGroup where I: IntoIterator<Item = ResizableEntry>,",
             ][..],
         ),
         (
@@ -1460,9 +1467,14 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
         (
             "textarea.rs",
             TEXTAREA_RS,
-            &["pub fn textarea(model: impl IntoTextValueModel) -> Textarea {"][..],
+            &[
+                "pub fn new(model: ModelId) -> Self {",
+                "pub fn textarea(model: ModelId) -> Textarea {",
+            ][..],
             &[
                 "pub fn textarea<H>( cx: &mut ElementContext<'_>, model: impl IntoTextValueModel, a11y_label: Option<Arc<str>>, labelled_by_element: Option<GlobalElementId>, control_id: Option<ControlId>, test_id: Option<Arc<str>>, placeholder: Option<Arc<str>>, aria_invalid: bool, aria_required: bool, disabled: bool, min_height: Px, resizable: bool, stable_line_boxes: bool, size: ComponentSize, chrome: ChromeRefinement, layout: LayoutRefinement, ) -> AnyElement",
+                "pub fn new(model: impl IntoTextValueModel) -> Self {",
+                "pub fn textarea(model: impl IntoTextValueModel) -> Textarea {",
             ][..],
         ),
         (
@@ -1481,9 +1493,10 @@ fn public_thin_constructors_or_wrappers_prefer_typed_conversion_outputs_when_no_
         (
             "sidebar.rs",
             SIDEBAR_RS,
-            &["impl SidebarInput { pub fn new(model: &Model<String>) -> Self {"][..],
+            &["impl SidebarInput { pub fn new(model: ModelId) -> Self {"][..],
             &[
                 "pub fn new(model: Model<String>) -> Self {",
+                "pub fn new(model: &Model<String>) -> Self {",
                 "pub fn new(model: impl IntoTextValueModel) -> Self {",
             ][..],
         ),
@@ -2339,7 +2352,6 @@ fn selected_public_model_backed_seams_stay_on_audited_allowlist() {
             "command.rs",
             COMMAND_RS,
             &[
-                "pub fn new(model: fret_runtime::Model<String>) -> Self",
                 "pub fn query_model(mut self, model: Model<String>) -> Self",
                 "pub fn highlight_query_model(mut self, model: Model<String>) -> Self",
                 "pub fn new(model: Model<String>, items: impl IntoIterator<Item = CommandItem>) -> Self",

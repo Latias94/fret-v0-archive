@@ -73,7 +73,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     .for_control("ui-gallery-field-demo-cvv")
                     .test_id("ui-gallery-field-demo-cvv-label")
                     .into_element(cx),
-                shadcn::Input::new(cvv)
+                shadcn::Input::new(cvv.id())
                     .control_id("ui-gallery-field-demo-cvv")
                     .test_id("ui-gallery-field-demo-cvv")
                     .placeholder("123")
@@ -99,7 +99,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         .for_control("ui-gallery-field-demo-card-name")
                         .test_id("ui-gallery-field-demo-card-name-label")
                         .into_element(cx),
-                    shadcn::Input::new(card_name)
+                    shadcn::Input::new(card_name.id())
                         .control_id("ui-gallery-field-demo-card-name")
                         .test_id("ui-gallery-field-demo-card-name")
                         .placeholder("Evil Rabbit")
@@ -111,7 +111,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         .for_control("ui-gallery-field-demo-card-number")
                         .test_id("ui-gallery-field-demo-card-number-label")
                         .into_element(cx),
-                    shadcn::Input::new(card_number)
+                    shadcn::Input::new(card_number.id())
                         .control_id("ui-gallery-field-demo-card-number")
                         .test_id("ui-gallery-field-demo-card-number")
                         .placeholder("1234 5678 9012 3456")
@@ -153,7 +153,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .for_control("ui-gallery-field-demo-comments")
                 .test_id("ui-gallery-field-demo-comments-label")
                 .into_element(cx),
-            shadcn::Textarea::new(comments)
+            shadcn::Textarea::new(comments.id())
                 .control_id("ui-gallery-field-demo-comments")
                 .test_id("ui-gallery-field-demo-comments")
                 .placeholder("Add any additional comments")

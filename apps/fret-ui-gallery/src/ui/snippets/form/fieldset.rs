@@ -24,14 +24,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::Field::new(ui::children![
                         cx;
                         shadcn::FieldLabel::new("Display name"),
-                        shadcn::Input::new(text_input.clone())
+                        shadcn::Input::new(text_input.id())
                             .placeholder("Evil Rabbit")
                             .a11y_label("Display name"),
                     ]),
                     shadcn::Field::new(ui::children![
                         cx;
                         shadcn::FieldLabel::new("Bio"),
-                        shadcn::Textarea::new(text_area.clone())
+                        shadcn::Textarea::new(text_area.id())
                             .a11y_label("Bio")
                             .refine_layout(LayoutRefinement::default().h_px(Px(88.0))),
                     ]),

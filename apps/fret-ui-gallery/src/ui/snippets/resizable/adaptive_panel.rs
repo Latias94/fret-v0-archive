@@ -195,7 +195,7 @@ fn request_panel(
                             .into_element(cx),
                         ])
                         .into_element(cx),
-                        shadcn::Input::new(endpoint.clone())
+                        shadcn::Input::new(endpoint.id())
                             .control_id(endpoint_id)
                             .a11y_label("Request endpoint")
                             .placeholder("https://api.example.dev/v1/messages")
@@ -215,7 +215,7 @@ fn request_panel(
                             .into_element(cx),
                         ])
                         .into_element(cx),
-                        shadcn::Input::new(token.clone())
+                        shadcn::Input::new(token.id())
                             .control_id(token_id)
                             .a11y_label("Auth token")
                             .placeholder("Bearer sk_demo_123")
@@ -288,7 +288,7 @@ fn request_panel(
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let fractions = cx.local_model_keyed("ui-gallery-resizable-adaptive-panel-fractions", || {
-        vec![0.18, 0.82]
+        vec![0.18_f32, 0.82]
     });
     let endpoint = cx
         .local_model_keyed("ui-gallery-resizable-adaptive-panel-endpoint-value", || {
@@ -298,7 +298,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         "Bearer sk_demo_panel".to_owned()
     });
 
-    let group = shadcn::resizable_panel_group(cx, fractions, move |cx| {
+    let group = shadcn::resizable_panel_group(cx, fractions.id(), move |cx| {
         [
             shadcn::ResizablePanel::new([instruction_panel(cx)])
                 .min_px(Px(196.0))

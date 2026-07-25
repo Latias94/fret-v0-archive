@@ -25,7 +25,7 @@ fn text_area_select_all_is_blocked_when_empty() {
         window,
         bounds,
         "text-area-select-all-empty",
-        |cx| vec![cx.text_area(crate::element::TextAreaProps::new(model.clone()))],
+        |cx| vec![cx.text_area(crate::element::TextAreaProps::new(model.id()))],
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
@@ -62,6 +62,133 @@ fn text_area_select_all_is_blocked_when_empty() {
 }
 
 #[test]
+fn text_area_same_node_rebind_and_owner_release_fail_closed() {
+    fn build_area(cx: &mut ElementContext<'_>, model: fret_runtime::ModelId) -> AnyElement {
+        let mut props = crate::element::TextAreaProps::from_model_id(model);
+        props.test_id = Some(Arc::from("rebound-text-area"));
+        cx.text_area(props)
+    }
+
+    let mut app = TestHost::new();
+    let first = app.models_mut().insert(String::from("first"));
+    let second = app.models_mut().insert(String::from("second"));
+    let second_id = second.id();
+
+    let mut ui = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(240.0), Px(120.0)),
+    );
+    let mut services = FakeTextService::default();
+
+    let first_root = render_root_for_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "text-area-model-rebind",
+        |cx| vec![build_area(cx, first.id())],
+    );
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    let area_node = ui.children(first_root)[0];
+    ui.set_focus(Some(area_node));
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::TextInput("!".to_string()),
+    );
+    assert_eq!(app.models().get_cloned(&first).as_deref(), Some("first!"));
+
+    app.advance_frame();
+    let second_root = render_root_for_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "text-area-model-rebind",
+        |cx| vec![build_area(cx, second.id())],
+    );
+    let rebound_node = ui.children(second_root)[0];
+    assert_eq!(rebound_node, area_node, "the retained host must be reused");
+    ui.set_focus(Some(rebound_node));
+
+    // Dispatch before another layout pass. The event must synchronize B rather than editing A's
+    // retained buffer and writing it into B.
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::TextInput("?".to_string()),
+    );
+    assert_eq!(app.models().get_cloned(&first).as_deref(), Some("first!"));
+    assert_eq!(app.models().get_cloned(&second).as_deref(), Some("second?"));
+
+    assert!(ui.platform_text_input_replace_text_in_range_utf16(
+        &mut app,
+        &mut services,
+        1.0,
+        fret_runtime::Utf16Range::new(0, 6),
+        "B",
+    ));
+    assert_eq!(app.models().get_cloned(&second).as_deref(), Some("B?"));
+
+    drop(second);
+    let _ = app.take_effects();
+    assert_eq!(app.models().revision_by_id(second_id), None);
+    assert_eq!(
+        ui.platform_text_input_query(
+            &mut app,
+            &mut services,
+            1.0,
+            &fret_runtime::PlatformTextInputQuery::SelectedTextRange,
+        ),
+        fret_runtime::PlatformTextInputQueryResult::Range(None),
+        "owner release must invalidate platform selection queries before another layout pass",
+    );
+    assert_eq!(
+        ui.platform_text_input_query(
+            &mut app,
+            &mut services,
+            1.0,
+            &fret_runtime::PlatformTextInputQuery::TextForRange {
+                range: fret_runtime::Utf16Range::new(0, 2),
+            },
+        ),
+        fret_runtime::PlatformTextInputQueryResult::Text(None),
+        "owner release must not expose stale platform text before another layout pass",
+    );
+    assert!(!ui.platform_text_input_replace_text_in_range_utf16(
+        &mut app,
+        &mut services,
+        1.0,
+        fret_runtime::Utf16Range::new(0, 0),
+        "lost",
+    ));
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::TextInput("lost".to_string()),
+    );
+    assert_eq!(app.models().revision_by_id(second_id), None);
+
+    ui.request_semantics_snapshot();
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    let snapshot = ui.semantics_snapshot().expect("semantics snapshot");
+    let area = snapshot
+        .nodes
+        .iter()
+        .find(|node| node.test_id.as_deref() == Some("rebound-text-area"))
+        .expect("rebound text area semantics");
+    assert!(area.flags.disabled);
+    assert_eq!(area.value.as_deref(), Some(""));
+    assert!(!area.actions.set_value);
+    assert!(!area.actions.replace_selected_text);
+}
+
+#[test]
 fn text_area_read_only_blocks_mutation_but_allows_selection_copy() {
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());
@@ -87,7 +214,7 @@ fn text_area_read_only_blocks_mutation_but_allows_selection_copy() {
         bounds,
         "text-area-read-only",
         |cx| {
-            let mut props = crate::element::TextAreaProps::new(model.clone());
+            let mut props = crate::element::TextAreaProps::new(model.id());
             props.read_only = true;
             vec![cx.text_area(props)]
         },
@@ -175,10 +302,10 @@ fn text_area_tab_key_respects_allow_tab_input_policy() {
         bounds,
         "text-area-tab-input-policy",
         |cx| {
-            let mut blocked = crate::element::TextAreaProps::new(blocked_model.clone());
+            let mut blocked = crate::element::TextAreaProps::new(blocked_model.id());
             blocked.allow_tab_input = false;
             blocked.layout.size.height = Length::Px(Px(72.0));
-            let mut allowed = crate::element::TextAreaProps::new(allowed_model.clone());
+            let mut allowed = crate::element::TextAreaProps::new(allowed_model.id());
             allowed.allow_tab_input = true;
             allowed.layout.size.height = Length::Px(Px(72.0));
             vec![cx.column(Default::default(), |cx| {
@@ -261,7 +388,7 @@ fn text_area_double_click_respects_window_text_boundary_mode_under_render_transf
             "text-area-double-click-boundary-mode-transform",
             |cx| {
                 vec![cx.render_transform(transform, |cx| {
-                    let mut props = crate::element::TextAreaProps::new(model.clone());
+                    let mut props = crate::element::TextAreaProps::new(model.id());
                     props.layout.size.width = Length::Px(Px(160.0));
                     props.layout.size.height = Length::Px(Px(80.0));
                     vec![cx.text_area(props)]
@@ -366,7 +493,7 @@ fn text_area_triple_click_selects_logical_line_including_newline_under_render_tr
         "text-area-triple-click-select-line-transform",
         |cx| {
             vec![cx.render_transform(transform, |cx| {
-                let mut props = crate::element::TextAreaProps::new(model.clone());
+                let mut props = crate::element::TextAreaProps::new(model.id());
                 props.layout.size.width = Length::Px(Px(160.0));
                 props.layout.size.height = Length::Px(Px(80.0));
                 vec![cx.text_area(props)]
@@ -462,7 +589,7 @@ fn text_area_double_click_cancels_ime_preedit() {
         bounds,
         "text-area-double-click-cancels-ime-preedit",
         |cx| {
-            let mut props = crate::element::TextAreaProps::new(model.clone());
+            let mut props = crate::element::TextAreaProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             props.layout.size.height = Length::Px(Px(80.0));
             vec![cx.text_area(props)]
@@ -573,7 +700,7 @@ fn text_area_triple_click_cancels_ime_preedit() {
         bounds,
         "text-area-triple-click-cancels-ime-preedit",
         |cx| {
-            let mut props = crate::element::TextAreaProps::new(model.clone());
+            let mut props = crate::element::TextAreaProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             props.layout.size.height = Length::Px(Px(80.0));
             vec![cx.text_area(props)]
@@ -725,7 +852,7 @@ fn text_area_double_click_respects_window_text_boundary_mode_under_scroll_offset
                                 ));
                             }
 
-                            let mut props = crate::element::TextAreaProps::new(model.clone());
+                            let mut props = crate::element::TextAreaProps::new(model.id());
                             props.layout.size.width = Length::Px(Px(160.0));
                             props.layout.size.height = Length::Px(Px(80.0));
                             out.push(cx.text_area(props));
@@ -847,7 +974,7 @@ fn text_area_word_navigation_respects_window_text_boundary_mode() {
             bounds,
             "text-area-word-nav-boundary-mode",
             |cx| {
-                let mut props = crate::element::TextAreaProps::new(model.clone());
+                let mut props = crate::element::TextAreaProps::new(model.id());
                 props.layout.size.width = Length::Px(Px(200.0));
                 props.layout.size.height = Length::Px(Px(80.0));
                 vec![cx.text_area(props)]
@@ -972,7 +1099,7 @@ fn text_area_delete_word_respects_window_text_boundary_mode() {
             bounds,
             "text-area-delete-word-boundary-mode",
             |cx| {
-                let mut props = crate::element::TextAreaProps::new(model.clone());
+                let mut props = crate::element::TextAreaProps::new(model.id());
                 props.layout.size.width = Length::Px(Px(200.0));
                 props.layout.size.height = Length::Px(Px(80.0));
                 vec![cx.text_area(props)]
@@ -1108,7 +1235,7 @@ fn text_area_triple_click_selects_logical_line_including_newline_under_scroll_of
                                 ));
                             }
 
-                            let mut props = crate::element::TextAreaProps::new(model.clone());
+                            let mut props = crate::element::TextAreaProps::new(model.id());
                             props.layout.size.width = Length::Px(Px(160.0));
                             props.layout.size.height = Length::Px(Px(80.0));
                             out.push(cx.text_area(props));

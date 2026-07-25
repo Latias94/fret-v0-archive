@@ -7,7 +7,7 @@ pub(super) fn handle_text_input(
     props: crate::element::TextInputProps,
     event: &Event,
 ) {
-    let input = this.text_input_for_model(props.model_id());
+    let input = this.text_input_for_model(cx.app, cx.window, props.model_id());
     let text_change_invalidation = super::super::text_input_text_change_invalidation(&props);
     input.set_enabled(props.enabled);
     input.set_focusable(props.focusable);
@@ -29,22 +29,7 @@ pub(super) fn handle_text_area(
     props: crate::element::TextAreaProps,
     event: &Event,
 ) {
-    let model = props.model.clone();
-    let model_id = model.id();
-    match this.text_area.as_mut() {
-        None => {
-            this.text_area = Some(crate::text_area::BoundTextArea::new(model.clone()));
-        }
-        Some(area) => {
-            if area.model_id() != model_id {
-                area.set_model(model);
-            }
-        }
-    }
-    let Some(area) = this.text_area.as_mut() else {
-        debug_assert!(false, "text area must be initialized");
-        return;
-    };
+    let area = this.text_area_for_model(cx.app, cx.window, props.model_id());
     area.set_enabled(props.enabled);
     area.set_focusable(props.focusable);
     area.set_read_only(props.read_only);
@@ -63,27 +48,7 @@ pub(super) fn handle_resizable_panel_group(
     props: crate::element::ResizablePanelGroupProps,
     event: &Event,
 ) {
-    let model = props.model.clone();
-    let model_id = model.id();
-    match this.resizable_panel_group.as_mut() {
-        None => {
-            this.resizable_panel_group =
-                Some(crate::resizable_panel_group::BoundResizablePanelGroup::new(
-                    props.axis,
-                    model.clone(),
-                ));
-        }
-        Some(group) => {
-            if group.model_id() != model_id {
-                group.set_model(model);
-            }
-        }
-    }
-    let Some(group) = this.resizable_panel_group.as_mut() else {
-        debug_assert!(false, "resizable panel group must be initialized");
-        return;
-    };
-    group.set_axis(props.axis);
+    let group = this.resizable_panel_group_for_model(props.axis, props.model_id());
     group.set_enabled(props.enabled);
     group.set_min_px(props.min_px.clone());
     group.set_style(props.chrome.clone());

@@ -1415,10 +1415,11 @@ fn drive_preferences_overlay(cx: &mut ElementContext<'_>) {
         },
     );
 
-    let open = models.open.clone();
+    let open_model = models.open.clone();
+    let open = open_model.id();
     let children = dialog_prim::modal_dialog_layer_elements::<_, _>(
         cx,
-        open.clone(),
+        open_model.clone(),
         dialog_prim::DialogOptions::default(),
         [barrier_bg],
         content,

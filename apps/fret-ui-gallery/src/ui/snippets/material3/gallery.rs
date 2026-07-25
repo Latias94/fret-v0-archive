@@ -269,14 +269,14 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
             vec![
                 cx.text("Text Field"),
-                material3::TextField::new(material3_text_field_value.clone())
+                material3::TextField::new(material3_text_field_value.id())
                     .label("Label")
                     .placeholder("Placeholder")
                     .disabled(disabled)
                     .error(error)
                     .into_element(cx),
                 cx.text("Text Field Override"),
-                material3::TextField::new(material3_text_field_value)
+                material3::TextField::new(material3_text_field_value.id())
                     .label("Label")
                     .placeholder("Placeholder")
                     .style(hover_style)

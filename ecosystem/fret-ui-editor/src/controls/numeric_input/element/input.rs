@@ -73,7 +73,7 @@ where
         layout,
     } = args;
 
-    let mut props = TextInputProps::new(&draft);
+    let mut props = TextInputProps::new(draft.id());
     props.layout = layout;
     props.enabled = enabled;
     props.focusable = focusable;

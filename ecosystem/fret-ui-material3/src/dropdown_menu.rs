@@ -493,7 +493,7 @@ impl DropdownMenu {
                 let mut request = overlay_controller::OverlayRequest::dismissible_menu(
                     trigger_id,
                     trigger_id,
-                    self.open.clone(),
+                    self.open.id(),
                     overlay_presence,
                     overlay_children,
                 );

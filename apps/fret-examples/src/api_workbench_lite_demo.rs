@@ -351,7 +351,7 @@ impl View for ApiWorkbenchLiteView {
                                 ui::children![
                                     cx;
                                     shadcn::Label::new("Base URL"),
-                                    shadcn::Input::new(&locals.base_url)
+                                    shadcn::Input::new(locals.base_url.model_id())
                                         .a11y_label("Base URL")
                                         .placeholder("http://httpbin.org")
                                         .test_id(TEST_ID_SETTINGS_BASE_URL),
@@ -362,7 +362,7 @@ impl View for ApiWorkbenchLiteView {
                                 ui::children![
                                     cx;
                                     shadcn::Label::new("Authorization"),
-                                    shadcn::Input::new(&locals.auth_token)
+                                    shadcn::Input::new(locals.auth_token.model_id())
                                         .a11y_label("Authorization token")
                                         .placeholder("Bearer ...")
                                         .test_id(TEST_ID_SETTINGS_AUTH_TOKEN),
@@ -821,7 +821,7 @@ where
         ])
         .test_id(TEST_ID_METHOD);
 
-    let url = shadcn::Input::new(&locals.url)
+    let url = shadcn::Input::new(locals.url.model_id())
         .a11y_label("Request URL")
         .placeholder("{{base_url}}/anything")
         .test_id(TEST_ID_URL)
@@ -835,7 +835,7 @@ where
             shadcn::TabsItem::new(
                 "body",
                 "Body",
-                [shadcn::Textarea::new(&locals.body)
+                [shadcn::Textarea::new(locals.body.model_id())
                     .a11y_label("Request body")
                     .placeholder("{ ... }")
                     .min_height(Px(260.0))
@@ -845,7 +845,7 @@ where
             shadcn::TabsItem::new(
                 "headers",
                 "Headers",
-                [shadcn::Textarea::new(&locals.headers)
+                [shadcn::Textarea::new(locals.headers.model_id())
                     .a11y_label("Request headers")
                     .placeholder("Content-Type: application/json")
                     .min_height(Px(260.0))
@@ -900,7 +900,7 @@ where
             shadcn::TabsItem::new(
                 "pretty",
                 "Pretty",
-                [shadcn::Textarea::new(&locals.response_pretty)
+                [shadcn::Textarea::new(locals.response_pretty.model_id())
                     .a11y_label("Pretty response")
                     .disabled(true)
                     .min_height(Px(260.0))
@@ -910,7 +910,7 @@ where
             shadcn::TabsItem::new(
                 "raw",
                 "Raw",
-                [shadcn::Textarea::new(&locals.response_raw)
+                [shadcn::Textarea::new(locals.response_raw.model_id())
                     .a11y_label("Raw response")
                     .disabled(true)
                     .min_height(Px(260.0))
@@ -920,7 +920,7 @@ where
             shadcn::TabsItem::new(
                 "headers",
                 "Headers",
-                [shadcn::Textarea::new(&locals.response_headers)
+                [shadcn::Textarea::new(locals.response_headers.model_id())
                     .a11y_label("Response headers")
                     .disabled(true)
                     .min_height(Px(260.0))

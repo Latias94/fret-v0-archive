@@ -26,7 +26,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .items_center()
                 .into_element(cx);
 
-            let input = shadcn::Input::new(model)
+            let input = shadcn::Input::new(model.id())
                 .refine_layout(LayoutRefinement::default().flex_1().min_w_0())
                 .test_id(input_test_id)
                 .into_element(cx);

@@ -9,7 +9,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let input_value = cx.local_model_keyed("input_value", String::new);
     let textarea_value = cx.local_model_keyed("textarea_value", String::new);
 
-    let input = shadcn::InputGroup::new(input_value)
+    let input = shadcn::InputGroup::new(input_value.id())
         .placeholder("Send a message...")
         .disabled(true)
         .a11y_label("Send a message")
@@ -41,7 +41,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .into_element(cx)
         .test_id("ui-gallery-spinner-extras-textarea-actions");
 
-    let textarea = shadcn::InputGroup::new(textarea_value)
+    let textarea = shadcn::InputGroup::new(textarea_value.id())
         .textarea()
         .placeholder("Send a message...")
         .disabled(true)

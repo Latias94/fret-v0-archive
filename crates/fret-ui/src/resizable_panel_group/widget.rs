@@ -1,7 +1,7 @@
 use fret_core::{
-    Axis, Color, Corners, DrawOrder, Event, KeyCode, MouseButton, Point, Px, Rect, Size,
+    Axis, Color, Corners, DrawOrder, Event, KeyCode, MouseButton, Point, PointerId, Px, Rect, Size,
 };
-use fret_runtime::{Application, Model, ModelId};
+use fret_runtime::{Application, ModelId, ModelUpdateError};
 
 use super::{
     ResizablePanelGroupStyle, apply_handle_delta, compute_resizable_panel_group_layout,
@@ -21,17 +21,20 @@ fn alpha_mul(mut c: Color, mul: f32) -> Color {
 
 #[derive(Debug, Clone, Copy)]
 struct DragState {
+    pointer_id: PointerId,
     handle_ix: usize,
     grab_offset: f32,
 }
 
 pub struct BoundResizablePanelGroup {
     axis: Axis,
-    model: Model<Vec<f32>>,
+    model: ModelId,
+    binding_stale: bool,
     enabled: bool,
     min_px: Vec<Px>,
     style: ResizablePanelGroupStyle,
     dragging: Option<DragState>,
+    pending_capture_release: Option<PointerId>,
     hovered_handle_ix: Option<usize>,
     last_bounds: Rect,
     last_panel_count: usize,
@@ -42,14 +45,21 @@ pub struct BoundResizablePanelGroup {
 }
 
 impl BoundResizablePanelGroup {
-    pub fn new(axis: Axis, model: Model<Vec<f32>>) -> Self {
+    /// Creates a non-owning binding from a stable model identity.
+    pub fn new(axis: Axis, model: ModelId) -> Self {
+        Self::from_model_id(axis, model)
+    }
+
+    pub(crate) fn from_model_id(axis: Axis, model: ModelId) -> Self {
         Self {
             axis,
             model,
+            binding_stale: false,
             enabled: true,
             min_px: Vec::new(),
             style: ResizablePanelGroupStyle::default(),
             dragging: None,
+            pending_capture_release: None,
             hovered_handle_ix: None,
             last_bounds: Rect::default(),
             last_panel_count: 0,
@@ -60,27 +70,31 @@ impl BoundResizablePanelGroup {
         }
     }
 
-    pub fn model_id(&self) -> ModelId {
-        self.model.id()
-    }
-
-    pub fn set_model(&mut self, model: Model<Vec<f32>>) {
-        if self.model.id() == model.id() {
+    pub(crate) fn set_model_id(&mut self, model: ModelId) {
+        if self.model == model {
             return;
         }
         self.model = model;
-        self.dragging = None;
+        self.binding_stale = false;
+        self.reset_binding_state();
+    }
+
+    pub fn model_id(&self) -> ModelId {
+        self.model
     }
 
     pub fn set_axis(&mut self, axis: Axis) {
+        if self.axis == axis {
+            return;
+        }
         self.axis = axis;
+        self.reset_binding_state();
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
         if !enabled {
-            self.dragging = None;
-            self.hovered_handle_ix = None;
+            self.reset_interaction_state();
         }
     }
 
@@ -98,35 +112,31 @@ impl BoundResizablePanelGroup {
         layout::effective_min_px_static(count, avail, &self.min_px)
     }
 
-    fn compute_layout(
-        &mut self,
-        app: &Application,
-        bounds: Rect,
-        children_len: usize,
-    ) -> LayoutResult {
-        let raw = match app.models().try_get_cloned(&self.model) {
-            Ok(Some(v)) => v,
+    fn read_model(&mut self, app: &Application) -> Option<Vec<f32>> {
+        if self.binding_stale {
+            return None;
+        }
+        match app.models().try_get_cloned_by_id::<Vec<f32>>(self.model) {
+            Ok(Some(fractions)) => Some(fractions),
             Ok(None) => {
-                #[cfg(debug_assertions)]
-                tracing::warn!(
-                    model_id = ?self.model.id(),
-                    children_len,
-                    "resizable_panel_group: fractions model not found"
-                );
-                Vec::new()
+                self.mark_binding_stale();
+                None
             }
-            Err(_err) => {
+            Err(ModelUpdateError::AlreadyLeased) => None,
+            Err(err) => {
                 #[cfg(debug_assertions)]
                 tracing::warn!(
-                    err = ?_err,
-                    model_id = ?self.model.id(),
-                    children_len,
+                    err = ?err,
+                    model_id = ?self.model,
                     "resizable_panel_group: failed to read fractions model"
                 );
-                Vec::new()
+                self.mark_binding_stale();
+                None
             }
-        };
+        }
+    }
 
+    fn compute_layout(&self, bounds: Rect, children_len: usize, raw: Vec<f32>) -> LayoutResult {
         // `ResizablePanelGroup` can optionally include per-handle children (for semantics or
         // additional decorations) in the pattern:
         // `[panel0, handle0, panel1, handle1, ..., panelN]`.
@@ -163,18 +173,129 @@ impl BoundResizablePanelGroup {
         )
     }
 
-    fn update_model_sizes(&self, app: &mut Application, sizes: &[f32], avail: f32) {
+    fn update_model_sizes(&mut self, app: &mut Application, sizes: &[f32], avail: f32) -> bool {
         let next = fractions_from_sizes(sizes, avail);
-        let _ = app.models_mut().update(&self.model, |v| *v = next);
+        match app
+            .models_mut()
+            .update_by_id::<Vec<f32>, _>(self.model, move |value| *value = next)
+        {
+            Ok(()) => true,
+            Err(ModelUpdateError::AlreadyLeased) => false,
+            Err(err) => {
+                #[cfg(debug_assertions)]
+                tracing::warn!(
+                    err = ?err,
+                    model_id = ?self.model,
+                    "resizable_panel_group: failed to update fractions model"
+                );
+                self.mark_binding_stale();
+                false
+            }
+        }
+    }
+
+    fn ensure_model_live(&mut self, app: &Application) -> bool {
+        if self.binding_stale {
+            return false;
+        }
+        if app.models().revision_by_id(self.model).is_some() {
+            return true;
+        }
+        self.mark_binding_stale();
+        false
+    }
+
+    fn mark_binding_stale(&mut self) {
+        if !self.binding_stale {
+            self.binding_stale = true;
+            self.reset_binding_state();
+        }
+    }
+
+    fn reset_binding_state(&mut self) {
+        self.reset_interaction_state();
+        self.last_bounds = Rect::default();
+        self.last_panel_count = 0;
+        self.last_has_handle_children = false;
+        self.last_sizes.clear();
+        self.last_handle_rects.clear();
+        self.last_handle_centers.clear();
+    }
+
+    fn reset_interaction_state(&mut self) {
+        if let Some(drag) = self.dragging.take() {
+            self.pending_capture_release = Some(drag.pointer_id);
+        }
+        self.hovered_handle_ix = None;
+    }
+
+    fn release_pending_capture(&mut self, cx: &mut EventCx<'_>) -> bool {
+        let Some(pointer_id) = self.pending_capture_release else {
+            return false;
+        };
+        if cx.pointer_id != Some(pointer_id) {
+            return false;
+        }
+        if cx.captured == Some(cx.node) {
+            cx.release_pointer_capture();
+        }
+        self.pending_capture_release = None;
+        true
+    }
+
+    fn finish_drag(&mut self, cx: &mut EventCx<'_>, clear_hover: bool) {
+        if cx.captured == Some(cx.node) {
+            cx.release_pointer_capture();
+        }
+        self.dragging = None;
+        if clear_hover {
+            self.hovered_handle_ix = None;
+        }
+        cx.invalidate_self(Invalidation::Paint);
+        cx.request_redraw();
     }
 }
 
 impl Widget for BoundResizablePanelGroup {
     fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
-        cx.set_disabled(!self.enabled);
+        let live = self.ensure_model_live(cx.app);
+        cx.set_disabled(!self.enabled || !live);
     }
 
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+        if self.release_pending_capture(cx) {
+            return;
+        }
+
+        match event {
+            Event::Pointer(fret_core::PointerEvent::Up {
+                pointer_id,
+                button: MouseButton::Left,
+                ..
+            }) if self
+                .dragging
+                .is_some_and(|drag| drag.pointer_id == *pointer_id) =>
+            {
+                self.finish_drag(cx, false);
+                cx.stop_propagation();
+                return;
+            }
+            Event::PointerCancel(cancel)
+                if self
+                    .dragging
+                    .is_some_and(|drag| drag.pointer_id == cancel.pointer_id) =>
+            {
+                self.finish_drag(cx, true);
+                return;
+            }
+            _ => {}
+        }
+
+        let Some(raw) = self.read_model(cx.app) else {
+            self.release_pending_capture(cx);
+            return;
+        };
+
         match event {
             Event::KeyDown { key, modifiers, .. } => {
                 if !self.enabled {
@@ -214,7 +335,7 @@ impl Widget for BoundResizablePanelGroup {
                     handle_centers,
                     sizes,
                     avail,
-                ) = self.compute_layout(cx.app, cx.bounds, children_len);
+                ) = self.compute_layout(cx.bounds, children_len, raw);
                 self.last_panel_count = panel_count;
                 self.last_has_handle_children = has_handle_children;
                 self.last_handle_rects = handle_rects;
@@ -245,7 +366,10 @@ impl Widget for BoundResizablePanelGroup {
                 let mut sizes = self.last_sizes.clone();
                 let actual = apply_handle_delta(handle_ix, desired_delta, &mut sizes, &mins);
                 if actual.abs() > 1.0e-6 {
-                    self.update_model_sizes(cx.app, &sizes, avail);
+                    if !self.update_model_sizes(cx.app, &sizes, avail) {
+                        self.release_pending_capture(cx);
+                        return;
+                    }
                     cx.invalidate_self(Invalidation::Layout);
                     cx.invalidate_self(Invalidation::Paint);
                     cx.request_redraw();
@@ -257,6 +381,9 @@ impl Widget for BoundResizablePanelGroup {
                 cx.stop_propagation();
             }
             Event::Pointer(pe) => {
+                if self.pending_capture_release.is_some() {
+                    return;
+                }
                 self.last_bounds = cx.bounds;
                 let children_len = cx.children.len();
                 if children_len < 2 || self.style.hit_thickness.0 <= 0.0 {
@@ -271,7 +398,7 @@ impl Widget for BoundResizablePanelGroup {
                     handle_centers,
                     sizes,
                     avail,
-                ) = self.compute_layout(cx.app, cx.bounds, children_len);
+                ) = self.compute_layout(cx.bounds, children_len, raw);
                 self.last_panel_count = panel_count;
                 self.last_has_handle_children = has_handle_children;
                 self.last_handle_rects = handle_rects;
@@ -285,8 +412,15 @@ impl Widget for BoundResizablePanelGroup {
                 let mins = self.effective_min_px(panel_count, avail);
 
                 match pe {
-                    fret_core::PointerEvent::Move { position, .. } => {
+                    fret_core::PointerEvent::Move {
+                        position,
+                        pointer_id,
+                        ..
+                    } => {
                         if let Some(drag) = self.dragging {
+                            if drag.pointer_id != *pointer_id {
+                                return;
+                            }
                             let Some(&old_center) = self.last_handle_centers.get(drag.handle_ix)
                             else {
                                 return;
@@ -303,7 +437,10 @@ impl Widget for BoundResizablePanelGroup {
                                 &mins,
                             );
                             if actual.abs() > 1.0e-6 {
-                                self.update_model_sizes(cx.app, &sizes, avail);
+                                if !self.update_model_sizes(cx.app, &sizes, avail) {
+                                    self.release_pending_capture(cx);
+                                    return;
+                                }
                                 cx.invalidate_self(Invalidation::Layout);
                                 cx.invalidate_self(Invalidation::Paint);
                                 cx.request_redraw();
@@ -351,6 +488,7 @@ impl Widget for BoundResizablePanelGroup {
                     }
                     fret_core::PointerEvent::Down {
                         position,
+                        pointer_id,
                         button: MouseButton::Left,
                         ..
                     } => {
@@ -380,23 +518,11 @@ impl Widget for BoundResizablePanelGroup {
 
                         cx.capture_pointer(cx.node);
                         self.dragging = Some(DragState {
+                            pointer_id: *pointer_id,
                             handle_ix,
                             grab_offset: layout::axis_pos(*position, self.axis) - center,
                         });
                         self.hovered_handle_ix = Some(handle_ix);
-                        cx.invalidate_self(Invalidation::Paint);
-                        cx.request_redraw();
-                        cx.stop_propagation();
-                    }
-                    fret_core::PointerEvent::Up {
-                        button: MouseButton::Left,
-                        ..
-                    } => {
-                        if self.dragging.is_none() {
-                            return;
-                        }
-                        cx.release_pointer_capture();
-                        self.dragging = None;
                         cx.invalidate_self(Invalidation::Paint);
                         cx.request_redraw();
                         cx.stop_propagation();
@@ -409,10 +535,11 @@ impl Widget for BoundResizablePanelGroup {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
-        cx.observe_model(&self.model, Invalidation::Layout);
+        cx.observe_model_id(self.model, Invalidation::Layout);
 
         self.last_bounds = cx.bounds;
         let children_len = cx.children.len();
+        let raw = self.read_model(cx.app).unwrap_or_default();
         let (
             panel_count,
             has_handle_children,
@@ -421,7 +548,7 @@ impl Widget for BoundResizablePanelGroup {
             handle_centers,
             sizes,
             _avail,
-        ) = self.compute_layout(cx.app, cx.bounds, children_len);
+        ) = self.compute_layout(cx.bounds, children_len, raw);
         self.last_panel_count = panel_count;
         self.last_has_handle_children = has_handle_children;
         self.last_handle_rects = handle_rects;
@@ -485,6 +612,10 @@ impl Widget for BoundResizablePanelGroup {
     }
 
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        if !self.ensure_model_live(cx.app) {
+            return;
+        }
+
         if self.last_has_handle_children {
             for panel_ix in 0..self.last_panel_count {
                 let child_ix = panel_ix.saturating_mul(2);
@@ -602,5 +733,30 @@ impl Widget for BoundResizablePanelGroup {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leased_model_does_not_make_panel_binding_stale() {
+        let mut app = Application::new();
+        let fractions = app.models_mut().insert(vec![0.5_f32, 0.5_f32]);
+        let mut group = BoundResizablePanelGroup::new(Axis::Horizontal, fractions.id());
+
+        fractions
+            .update(&mut app, |_value, cx| {
+                assert_eq!(group.read_model(cx.app()), None);
+                assert!(!group.binding_stale);
+
+                assert!(!group.update_model_sizes(cx.app(), &[60.0, 40.0], 100.0));
+                assert!(!group.binding_stale);
+            })
+            .expect("outer lease should complete");
+
+        assert_eq!(group.read_model(&app), Some(vec![0.5, 0.5]));
+        assert!(!group.binding_stale);
     }
 }

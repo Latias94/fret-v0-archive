@@ -26,12 +26,12 @@ This audit compares Fret's shadcn-aligned `Resizable` recipe against the upstrea
 
 ### Authoring surface
 
-- Pass: `ResizablePanelGroup::new(model)` plus `.entries([...])` already cover the common panel-group
-  authoring model.
+- Pass: `ResizablePanelGroup::new(model.id())` plus `.entries([...])` already cover the common
+  panel-group authoring model while keeping the fractions owner explicit.
 - Pass: `ResizablePanel`, `ResizableHandle`, and `ResizablePanelGroup::axis(...)` match the upstream
   parts surface closely enough for copyable shadcn-style examples.
 - Pass: `ResizableHandle::with_handle(true)` and layout refinement hooks cover the important recipe outcomes.
-- Pass: `resizable_panel_group(cx, model, |cx| ..)` is already the first-party composable root lane for
+- Pass: `resizable_panel_group(cx, model.id(), |cx| ..)` is already the first-party composable root lane for
   UI Gallery snippets; it preserves ordered panel/handle composition while keeping root-level builder knobs.
 - Note: Because this component is already expressed as explicit parts, Fret does not need an additional
   generic `compose()` or broader children API here.

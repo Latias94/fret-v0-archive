@@ -207,11 +207,11 @@ pub(in crate::ui) fn preview_view_cache(
             .into()
         };
 
-        let input = shadcn::Input::new(text_input.clone())
+        let input = shadcn::Input::new(text_input.id())
             .a11y_label("Cached input")
             .placeholder("Type to invalidate the cache root")
             .into_element(cx);
-        let textarea = shadcn::Textarea::new(text_area.clone())
+        let textarea = shadcn::Textarea::new(text_area.id())
             .a11y_label("Cached textarea")
             .into_element(cx);
 

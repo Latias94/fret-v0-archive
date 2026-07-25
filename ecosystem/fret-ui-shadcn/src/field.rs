@@ -2599,7 +2599,7 @@ mod tests {
                     FieldError::new("Required.")
                         .for_control(id.clone())
                         .into_element(cx),
-                    crate::input::Input::new(&model)
+                    crate::input::Input::new(model.id())
                         .control_id(id.clone())
                         .into_element(cx),
                 ]
@@ -2618,7 +2618,7 @@ mod tests {
                         FieldError::new("Required.")
                             .for_control(id.clone())
                             .into_element(cx),
-                        crate::input::Input::new(&model)
+                        crate::input::Input::new(model.id())
                             .control_id(id.clone())
                             .into_element(cx),
                     ]
@@ -2749,7 +2749,7 @@ mod tests {
                             .wrap([label_contents])
                             .test_id("field.label")
                             .into_element(cx),
-                        crate::input::Input::new(&model)
+                        crate::input::Input::new(model.id())
                             .control_id(control_id.clone())
                             .into_element(cx),
                     ]
@@ -2908,7 +2908,7 @@ mod tests {
                                         .for_control(control_id_for_render.clone())
                                         .test_id("field.label.ancestor_pressable")
                                         .into_element(cx),
-                                    crate::input::Input::new(&model)
+                                    crate::input::Input::new(model.id())
                                         .control_id(control_id_for_render.clone())
                                         .into_element(cx),
                                 ]

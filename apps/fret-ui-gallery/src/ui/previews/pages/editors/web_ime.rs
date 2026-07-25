@@ -105,11 +105,11 @@ pub(in crate::ui) fn preview_web_ime_harness(
             let body = ui::v_flex(|cx: &mut AppComponentCx<'_>| {
                 vec![
                     doc_layout::control_readout_text(cx, "Editable widgets (sanity check):"),
-                    shadcn::Input::new(text_input)
+                    shadcn::Input::new(text_input.id())
                         .a11y_label("Web IME input")
                         .placeholder("Type here (IME should work on web)")
                         .into_element(cx),
-                    shadcn::Textarea::new(text_area)
+                    shadcn::Textarea::new(text_area.id())
                         .a11y_label("Web IME textarea")
                         .into_element(cx),
                 ]

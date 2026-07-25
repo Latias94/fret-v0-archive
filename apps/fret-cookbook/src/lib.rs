@@ -510,7 +510,7 @@ mod authoring_surface_policy_tests {
         assert!(ASYNC_INBOX_EXAMPLE.contains("self.st.running.layout_value(cx)"));
         assert!(ASYNC_INBOX_EXAMPLE.contains("self.st.progress.layout_value(cx)"));
         assert!(ASYNC_INBOX_EXAMPLE.contains("shadcn::Progress::new(&self.st.progress)"));
-        assert!(ASYNC_INBOX_EXAMPLE.contains("shadcn::Textarea::new(&self.st.log)"));
+        assert!(ASYNC_INBOX_EXAMPLE.contains("shadcn::Textarea::new(self.st.log.model_id())"));
         assert!(!async_inbox_normalized.contains("self.st.status.watch(cx).layout()"));
         assert!(!ASYNC_INBOX_EXAMPLE.contains("self.st.running.watch(cx).layout()"));
         assert!(!ASYNC_INBOX_EXAMPLE.contains("self.st.progress.watch(cx).layout()"));

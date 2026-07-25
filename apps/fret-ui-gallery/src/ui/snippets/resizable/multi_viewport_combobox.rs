@@ -123,7 +123,7 @@ fn combobox_panel(
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let fractions = cx.local_model_keyed(
         "ui-gallery-resizable-multi-viewport-combobox-fractions",
-        || vec![0.42, 0.58],
+        || vec![0.42_f32, 0.58],
     );
     let value = cx.local_model_keyed("ui-gallery-resizable-multi-viewport-combobox-value", || {
         None::<Arc<str>>
@@ -136,7 +136,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         String::new,
     );
 
-    let group = shadcn::resizable_panel_group(cx, fractions, move |cx| {
+    let group = shadcn::resizable_panel_group(cx, fractions.id(), move |cx| {
         [
             shadcn::ResizablePanel::new([overview_panel(cx)])
                 .min_px(Px(220.0))

@@ -1324,7 +1324,7 @@ fn material3_text_field_exposes_stable_part_test_ids() {
     let value = app.models_mut().insert(String::new());
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let field = TextField::new(&value)
+            let field = TextField::new(value.id())
                 .variant(TextFieldVariant::Filled)
                 .label("Email")
                 .placeholder("name@example.com")
@@ -1419,7 +1419,7 @@ fn material3_autocomplete_exposes_stable_part_test_ids() {
         let items = items.clone();
         let selected_model = selected_model.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let autocomplete = Autocomplete::new(&query)
+            let autocomplete = Autocomplete::new(query.id())
                 .selected_value(selected_model)
                 .a11y_label("Material autocomplete")
                 .label("Search")
@@ -1565,8 +1565,8 @@ fn material3_exposed_dropdown_popup_matches_field_chrome_bounds() {
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let items = items.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let exposed = ExposedDropdown::new(selected_value.clone())
-                .query(&query)
+            let exposed = ExposedDropdown::new(selected_value.id())
+                .query(query.id())
                 .a11y_label("Material exposed dropdown")
                 .label("Assignee")
                 .placeholder("Choose")
@@ -1701,7 +1701,7 @@ fn material3_autocomplete_filled_exposes_active_indicator_part_test_id() {
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         let items = items.clone();
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let autocomplete = Autocomplete::new(&query)
+            let autocomplete = Autocomplete::new(query.id())
                 .variant(AutocompleteVariant::Filled)
                 .a11y_label("Material autocomplete")
                 .label("Search")
@@ -1924,7 +1924,7 @@ fn material3_search_bar_exposes_stable_part_test_ids() {
     let query = app.models_mut().insert(String::new());
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let bar = SearchBar::new(&query)
+            let bar = SearchBar::new(query.id())
                 .a11y_label("Material search")
                 .placeholder("Search")
                 .leading_icon(ids::ui::SEARCH)
@@ -1997,7 +1997,7 @@ fn material3_search_view_exposes_stable_part_test_ids() {
     let full_screen_query = app.models_mut().insert(String::new());
     let render = move |ui: &mut UiTree, app: &mut Application, services: &mut dyn UiServices| {
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let view = SearchView::new(open.clone(), &query)
+            let view = SearchView::new(open.id(), query.id())
                 .a11y_label("Material search view")
                 .placeholder("Search")
                 .leading_icon(ids::ui::SEARCH)
@@ -2008,7 +2008,7 @@ fn material3_search_view_exposes_stable_part_test_ids() {
                         cx.text_props(fret_ui::element::TextProps::new(Arc::<str>::from("Result"))),
                     ]
                 });
-            let full_screen_view = SearchView::new(full_screen_open.clone(), &full_screen_query)
+            let full_screen_view = SearchView::new(full_screen_open.id(), full_screen_query.id())
                 .a11y_label("Material full-screen search view")
                 .placeholder("Search full screen")
                 .leading_icon(ids::ui::SEARCH)

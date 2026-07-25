@@ -16,26 +16,26 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         |cx: &mut AppComponentCx<'_>, id: &'static str| icon::icon(cx, IconId::new_static(id));
     let max_w = LayoutRefinement::default().w_full().max_w(Px(320.0));
 
-    let search_group = shadcn::InputGroup::new(search)
+    let search_group = shadcn::InputGroup::new(search.id())
         .a11y_label("Search")
         .placeholder("Search...")
         .leading([icon(cx, "lucide.search")])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let email_group = shadcn::InputGroup::new(email)
+    let email_group = shadcn::InputGroup::new(email.id())
         .a11y_label("Email")
         .placeholder("Enter your email")
         .leading([icon(cx, "lucide.mail")])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let card_group = shadcn::InputGroup::new(card)
+    let card_group = shadcn::InputGroup::new(card.id())
         .a11y_label("Card number")
         .placeholder("Card number")
         .leading([icon(cx, "lucide.credit-card")])
         .trailing([icon(cx, "lucide.check")])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let favorite_group = shadcn::InputGroup::new(favorite)
+    let favorite_group = shadcn::InputGroup::new(favorite.id())
         .a11y_label("Card number")
         .placeholder("Card number")
         .trailing([icon(cx, "lucide.star"), icon(cx, "lucide.info")])

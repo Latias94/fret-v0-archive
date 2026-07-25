@@ -48,7 +48,7 @@ pub(super) fn request_popup_modal_overlay(
     let mut req = OverlayRequest::modal(
         target.overlay_id,
         trigger,
-        open,
+        open.id(),
         OverlayPresence::instant(true),
         vec![layer],
     );

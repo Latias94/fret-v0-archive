@@ -53,7 +53,7 @@ fn email_field(cx: &mut AppComponentCx<'_>, email: Model<String>) -> impl IntoUi
         |cx| {
             vec![
                 shadcn::Label::new("البريد الإلكتروني").into_element(cx),
-                shadcn::Input::new(email)
+                shadcn::Input::new(email.id())
                     .a11y_label("البريد الإلكتروني")
                     .placeholder("m@example.com")
                     .test_id("ui-gallery-card-rtl-email-input")
@@ -95,7 +95,7 @@ fn password_field(
                 .items_center()
                 .layout(LayoutRefinement::default().w_full().min_w_0())
                 .into_element(cx),
-                shadcn::Input::new(password)
+                shadcn::Input::new(password.id())
                     .a11y_label("كلمة المرور")
                     .test_id("ui-gallery-card-rtl-password-input")
                     .into_element(cx),

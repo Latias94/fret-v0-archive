@@ -36,7 +36,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let otp_field = shadcn::Field::new([
         label_row,
-        shadcn::InputOTP::new(otp)
+        shadcn::InputOTP::new(otp.id())
             .control_id(CONTROL_ID)
             .required(true)
             .test_id_prefix("ui-gallery-input-otp-form")

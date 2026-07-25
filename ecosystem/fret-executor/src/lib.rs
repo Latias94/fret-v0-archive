@@ -2156,7 +2156,7 @@ mod tests {
         assert!(matches!(drain.as_mut().poll(&mut cx), Poll::Pending));
         permit.submit(driver);
         assert!(runtime.block_on(drain).is_ok());
-        app.poll_async_work();
+        let _ = app.poll_async_work();
         assert_eq!(task.status(), fret_runtime::task::TaskStatus::Aborted);
         assert_eq!(spawner.retained_driver_count(), 0);
         drop(entity);

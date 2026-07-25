@@ -341,7 +341,7 @@ impl SnackbarHost {
                 )
             });
 
-            let mut request = OverlayRequest::toast_layer(id, self.store.clone())
+            let mut request = OverlayRequest::toast_layer(id, self.store.id())
                 .toast_position(self.position)
                 .toast_style(style)
                 .toast_margin(self.margin.unwrap_or(default_margin))

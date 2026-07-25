@@ -48,7 +48,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .into_element(cx)
     };
 
-    let amount = shadcn::Input::new(amount_value)
+    let amount = shadcn::Input::new(amount_value.id())
         .a11y_label("Amount")
         .placeholder("10.00")
         .test_id("ui-gallery-button-group-select-amount");

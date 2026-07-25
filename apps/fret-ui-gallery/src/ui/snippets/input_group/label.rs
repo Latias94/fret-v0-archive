@@ -20,7 +20,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         .delay(Duration::ZERO)
         .timeout_duration(Duration::from_millis(400))
         .with(cx, |cx| {
-            let at_group = shadcn::InputGroup::new(username)
+            let at_group = shadcn::InputGroup::new(username.id())
                 .placeholder("shadcn")
                 .control_id(username_id.clone())
                 .control_test_id("ui-gallery-input-group-label-at-control")
@@ -64,7 +64,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .items_center()
             .into_element(cx);
 
-            let email_group = shadcn::InputGroup::new(email)
+            let email_group = shadcn::InputGroup::new(email.id())
                 .placeholder("shadcn@vercel.com")
                 .control_test_id("ui-gallery-input-group-label-email-control")
                 .control_id(email_id.clone())

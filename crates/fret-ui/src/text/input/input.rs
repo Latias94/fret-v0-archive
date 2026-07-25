@@ -342,15 +342,22 @@ impl TextInput {
         self.last_sent_cursor = None;
     }
 
-    pub(super) fn reset_model_binding_state(&mut self) {
+    pub(super) fn take_model_binding_timers(&mut self) -> [Option<fret_runtime::TimerToken>; 2] {
+        self.caret_blink_visible = true;
+        [
+            self.caret_blink_timer.take(),
+            self.selection_autoscroll_timer.take(),
+        ]
+    }
+
+    pub(super) fn reset_model_binding_state(&mut self) -> [Option<fret_runtime::TimerToken>; 2] {
+        let timers = self.take_model_binding_timers();
         self.set_text(String::new());
         self.ime_surrounding_text_cache = std::cell::RefCell::default();
-        self.caret_blink_timer = None;
-        self.caret_blink_visible = true;
-        self.selection_autoscroll_timer = None;
         self.last_visual_snapshot = None;
         self.pending_clipboard_token = None;
         self.pending_primary_selection_token = None;
+        timers
     }
 
     pub(super) fn bump_base_text_revision(&mut self) {

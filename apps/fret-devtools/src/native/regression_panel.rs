@@ -1187,12 +1187,12 @@ pub(super) fn regression_panel(cx: &mut ElementContext<'_>, st: &State) -> AnyEl
             &selected_followup_commands,
             followup_in_flight,
         );
-    let baseline_bundle_input = shadcn::Input::new(st.followup_baseline_bundle_or_dir.clone())
+    let baseline_bundle_input = shadcn::Input::new(st.followup_baseline_bundle_or_dir.id())
         .a11y_label("Baseline bundle or directory")
         .placeholder("baseline bundle or dir")
         .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(320.0)))
         .into_element(cx);
-    let baseline_session_input = shadcn::Input::new(st.followup_baseline_session.clone())
+    let baseline_session_input = shadcn::Input::new(st.followup_baseline_session.id())
         .a11y_label("Baseline footprint session")
         .placeholder("baseline session")
         .refine_layout(fret_ui_kit::LayoutRefinement::default().w_px(Px(260.0)))

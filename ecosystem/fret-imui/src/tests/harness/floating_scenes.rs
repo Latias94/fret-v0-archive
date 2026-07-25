@@ -127,7 +127,7 @@ pub(crate) fn render_floating_layer_with_overlay(
                             FloatingLayerOverlayVariant::Menu => OverlayRequest::dismissible_menu(
                                 overlay_id,
                                 trigger_id,
-                                open_for_request.clone(),
+                                open_for_request.id(),
                                 OverlayPresence::instant(true),
                                 vec![content],
                             ),
@@ -135,7 +135,7 @@ pub(crate) fn render_floating_layer_with_overlay(
                                 OverlayRequest::dismissible_popover(
                                     overlay_id,
                                     trigger_id,
-                                    open_for_request.clone(),
+                                    open_for_request.id(),
                                     OverlayPresence::instant(true),
                                     vec![content],
                                 )

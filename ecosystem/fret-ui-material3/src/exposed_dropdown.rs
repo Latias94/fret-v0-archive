@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use fret_icons::IconId;
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::Invalidation;
 use fret_ui::action::OnPressablePointerDown;
 use fret_ui::element::AnyElement;
@@ -21,8 +21,8 @@ use crate::{Autocomplete, AutocompleteItem, AutocompleteVariant, OnAutocompleteS
 
 #[derive(Clone)]
 pub struct ExposedDropdown {
-    selected_value: Model<Option<Arc<str>>>,
-    query: Option<Model<String>>,
+    selected_value: ModelId,
+    query: Option<ModelId>,
     items: Arc<[AutocompleteItem]>,
     variant: AutocompleteVariant,
     open_on_focus: bool,
@@ -66,7 +66,7 @@ impl std::fmt::Debug for ExposedDropdown {
 }
 
 impl ExposedDropdown {
-    pub fn new(selected_value: Model<Option<Arc<str>>>) -> Self {
+    pub fn new(selected_value: ModelId) -> Self {
         Self {
             selected_value,
             query: None,
@@ -96,21 +96,24 @@ impl ExposedDropdown {
     /// corresponding default value.
     pub fn new_controllable(
         cx: &mut ElementContext<'_>,
-        selected_value: Option<Model<Option<Arc<str>>>>,
+        selected_value: Option<ModelId>,
         default_selected_value: Option<Arc<str>>,
-        query: Option<&Model<String>>,
+        query: Option<ModelId>,
         default_query: impl Into<String>,
     ) -> Self {
-        let selected_value = controllable_state::use_controllable_model(cx, selected_value, || {
-            default_selected_value.clone()
-        })
-        .model();
+        let selected_value = selected_value.unwrap_or_else(|| {
+            controllable_state::use_controllable_model(cx, None, || default_selected_value.clone())
+                .model()
+                .id()
+        });
         let default_query = default_query.into();
-        let query =
-            controllable_state::use_controllable_model(cx, query.cloned(), || default_query)
-                .model();
+        let query = query.unwrap_or_else(|| {
+            controllable_state::use_controllable_model(cx, None, || default_query)
+                .model()
+                .id()
+        });
 
-        Self::new(selected_value).query(&query)
+        Self::new(selected_value).query(query)
     }
 
     /// Default teaching-surface constructor for an exposed dropdown that owns its selection and
@@ -121,22 +124,21 @@ impl ExposedDropdown {
 
     /// Returns the committed selection model, including the internally owned model for
     /// uncontrolled use.
-    pub fn selected_value_model(&self) -> Model<Option<Arc<str>>> {
-        self.selected_value.clone()
+    pub fn selected_value_model_id(&self) -> ModelId {
+        self.selected_value
     }
 
     /// Returns the query model.
     ///
     /// This is always available for `new_controllable(...)`, `uncontrolled(cx)`, or when the
     /// caller provided `.query(...)` explicitly.
-    pub fn query_model(&self) -> Model<String> {
+    pub fn query_model_id(&self) -> ModelId {
         self.query
-            .clone()
             .expect("ExposedDropdown query model is only available after `.query(...)`, `new_controllable(...)`, or `uncontrolled(cx)`")
     }
 
-    pub fn query(mut self, query: &Model<String>) -> Self {
-        self.query = Some(query.clone());
+    pub fn query(mut self, query: ModelId) -> Self {
+        self.query = Some(query);
         self
     }
 
@@ -238,9 +240,9 @@ fn exposed_dropdown_into_element(
     exposed: ExposedDropdown,
 ) -> AnyElement {
     cx.scope(|cx| {
-        let query = match exposed.query.clone() {
+        let query = match exposed.query {
             Some(v) => v,
-            None => cx.local_model(String::new),
+            None => cx.local_model(String::new).id(),
         };
 
         let input_id_out = cx.slot_state(
@@ -248,8 +250,13 @@ fn exposed_dropdown_into_element(
             |id| id.clone(),
         );
 
+        cx.observe_model_id(exposed.selected_value, Invalidation::Layout);
         let selected_value = cx
-            .get_model_cloned(&exposed.selected_value, Invalidation::Layout)
+            .app
+            .models()
+            .try_get_cloned_by_id::<Option<Arc<str>>>(exposed.selected_value)
+            .ok()
+            .flatten()
             .unwrap_or(None);
 
         let focused_input = input_id_out
@@ -264,16 +271,24 @@ fn exposed_dropdown_into_element(
                     .unwrap_or_else(|| v.as_ref().to_string()),
             };
 
+            cx.observe_model_id(query, Invalidation::Layout);
             let current = cx
-                .get_model_cloned(&query, Invalidation::Layout)
+                .app
+                .models()
+                .try_get_cloned_by_id::<String>(query)
+                .ok()
+                .flatten()
                 .unwrap_or_default();
             if current != desired {
-                let _ = cx.app.models_mut().update(&query, |v| *v = desired);
+                let _ = cx
+                    .app
+                    .models_mut()
+                    .update_by_id(query, |v: &mut String| *v = desired);
                 cx.app.request_redraw(cx.window);
             }
         }
 
-        let mut ac = Autocomplete::new(&query)
+        let mut ac = Autocomplete::new(query)
             .selected_value(exposed.selected_value)
             .items(exposed.items)
             .variant(exposed.variant)
@@ -322,12 +337,10 @@ fn exposed_dropdown_into_element(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
     use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
-    use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
-
-    use super::*;
 
     fn bounds() -> Rect {
         Rect::new(
@@ -351,13 +364,13 @@ mod tests {
             |cx| {
                 let exposed = ExposedDropdown::new_controllable(
                     cx,
-                    Some(controlled_selected.clone()),
+                    Some(controlled_selected.id()),
                     None,
-                    Some(&controlled_query),
+                    Some(controlled_query.id()),
                     "",
                 );
-                assert_eq!(exposed.selected_value_model(), controlled_selected);
-                assert_eq!(exposed.query_model(), controlled_query);
+                assert_eq!(exposed.selected_value_model_id(), controlled_selected.id());
+                assert_eq!(exposed.query_model_id(), controlled_query.id());
             },
         );
     }
@@ -381,14 +394,17 @@ mod tests {
                     String::from("Beta"),
                 );
                 let selected = cx
-                    .watch_model(&exposed.selected_value_model())
-                    .layout()
-                    .cloned()
+                    .app
+                    .models()
+                    .read_by_id::<Option<Arc<str>>, _>(
+                        exposed.selected_value_model_id(),
+                        Clone::clone,
+                    )
                     .unwrap_or(None);
                 let query = cx
-                    .watch_model(&exposed.query_model())
-                    .layout()
-                    .cloned()
+                    .app
+                    .models()
+                    .read_by_id::<String, _>(exposed.query_model_id(), Clone::clone)
                     .unwrap_or_default();
                 assert_eq!(selected.as_deref(), Some("beta"));
                 assert_eq!(query, "Beta");
@@ -409,8 +425,8 @@ mod tests {
             |cx| {
                 let a = ExposedDropdown::uncontrolled(cx);
                 let b = ExposedDropdown::uncontrolled(cx);
-                assert_ne!(a.selected_value_model(), b.selected_value_model());
-                assert_ne!(a.query_model(), b.query_model());
+                assert_ne!(a.selected_value_model_id(), b.selected_value_model_id());
+                assert_ne!(a.query_model_id(), b.query_model_id());
             },
         );
     }

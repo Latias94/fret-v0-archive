@@ -845,7 +845,7 @@ pub fn render(cx: &mut AppComponentCx<'_>, last_action: Model<Arc<str>>) -> impl
         .items_center()
         .into_element(cx);
 
-        let field = material3::TextField::new(material3_text_field_value)
+        let field = material3::TextField::new(material3_text_field_value.id())
             .variant(material3::TextFieldVariant::Outlined)
             .label("Name")
             .placeholder("Type here")

@@ -27,7 +27,7 @@ pub(super) fn preview_input_group(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement
 
     let usage_notes = doc_layout::muted_full_width(
         cx,
-        "Prefer the high-level `InputGroup::new(model)` shorthand for first-party app code, then reach for the explicit parts lane when you want direct shadcn docs parity at the call site.",
+        "Prefer the high-level `InputGroup::new(model.id())` shorthand for first-party app code, then reach for the explicit parts lane when you want direct shadcn docs parity at the call site.",
     );
     let align = doc_layout::notes_block([
         "The upstream `Composition` block maps to Fret's copyable `Parts Usage` section: it keeps `InputGroupInput`, `InputGroupTextarea`, `InputGroupAddon`, `InputGroupButton`, and `InputGroupText` visible without making that parts lane the default shorthand.",
@@ -37,7 +37,7 @@ pub(super) fn preview_input_group(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement
     ]);
     let api_reference = doc_layout::notes_block([
         "Part-based API matches the upstream docs: `InputGroup`, `InputGroupAddon`, `InputGroupButton`, `InputGroupInput`, `InputGroupTextarea`, and `InputGroupText`.",
-        "Fret also keeps the high-level `InputGroup::new(model)` shorthand for common input / textarea groups with `leading`, `trailing`, `block_start`, and `block_end` slots.",
+        "Fret also keeps the high-level `InputGroup::new(model.id())` shorthand for common input / textarea groups with `leading`, `trailing`, `block_start`, and `block_end` slots.",
         "Use `InputGroup::into_element_parts(...)` when you want direct docs-parity composition with authored-order `InputGroupInput` / `InputGroupTextarea` plus `InputGroupAddon` parts.",
         "`required(...)` is available on the root shorthand and the `InputGroupInput` / `InputGroupTextarea` parts, and the recipe preserves that semantics for caller-owned custom controls too.",
         "`InputGroupAddon::align(...)` covers the documented addon positioning surface, while `InputGroupButton::size(...)` covers `xs`, `sm`, `icon-xs`, and `icon-sm`.",
@@ -47,7 +47,7 @@ pub(super) fn preview_input_group(cx: &mut AppComponentCx<'_>) -> Vec<AnyElement
     let notes = doc_layout::notes_block([
         "API reference: `ecosystem/fret-ui-shadcn/src/input_group.rs` (InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupTextarea, InputGroupText).",
         "The current parity work here is page/public-surface alignment, not a mechanism bug.",
-        "Both public surfaces stay intentional: the compact `InputGroup::new(model)` slot shorthand is the first-party ergonomic lane, while the part-based primitives remain the direct docs-parity lane.",
+        "Both public surfaces stay intentional: the compact `InputGroup::new(model.id())` slot shorthand is the first-party ergonomic lane, while the part-based primitives remain the direct docs-parity lane.",
         "Use `into_element_parts(...)` for direct docs-parity composition; `custom_input(...)` / `custom_textarea(...)` stay the narrow caller-owned control seam, so a generic root `children(...)` API is still intentionally absent.",
         "The `Dropdown` example intentionally stays on `DropdownMenu::compose()`; swapping the trigger to `InputGroupButton` does not by itself require falling back to `build_parts(...)`.",
         "Keep `ui-gallery-input-group-text-*` test IDs stable for non-overlap regression scripts.",

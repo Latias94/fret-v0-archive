@@ -20,7 +20,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::InputOTPSlot::new(5),
     ]);
 
-    shadcn::InputOTP::new(value)
+    shadcn::InputOTP::new(value.id())
         .length(6)
         .refine_layout(max_w_xs)
         .test_id_prefix("ui-gallery-input-otp-usage-example")

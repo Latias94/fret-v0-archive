@@ -231,7 +231,7 @@ impl View for AsyncInboxBasicsView {
             .gap(Space::N3)
             .items_center();
 
-        let log = shadcn::Textarea::new(&self.st.log)
+        let log = shadcn::Textarea::new(self.st.log.model_id())
             .a11y_label("Inbox log")
             .placeholder("Log…")
             .disabled(true)

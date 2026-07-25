@@ -51,7 +51,7 @@ pub fn button_group_with_text(cx: &mut ElementContext<'_>) -> impl IntoUiElement
             .for_control(control_id)
             .into_element(cx)])
         .into(),
-        shadcn::Input::new(site_name)
+        shadcn::Input::new(site_name.id())
             .control_id(control_id)
             .a11y_label("Site name")
             .placeholder("my-app")

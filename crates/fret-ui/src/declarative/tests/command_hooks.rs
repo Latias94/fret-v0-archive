@@ -544,7 +544,7 @@ fn owner_scoped_action_availability_for_command_coexists_with_text_input_interes
                         }
                     }),
                 );
-                TextInputProps::new(&text)
+                TextInputProps::new(text.id())
             })]
         },
     );

@@ -98,7 +98,7 @@ impl ShadcnResolver {
             let _ = cx.app.models_mut().update(&model, |v| *v = desired.clone());
         }
 
-        let mut input = shadcn::Input::new(&model);
+        let mut input = shadcn::Input::new(model.id());
         if let Some(placeholder) = placeholder {
             input = input.placeholder(placeholder);
         }
@@ -241,7 +241,7 @@ impl ShadcnResolver {
             layout = layout.min_w_0();
         }
 
-        let textarea = shadcn::Textarea::new(model)
+        let textarea = shadcn::Textarea::new(model.id())
             .disabled(disabled)
             .aria_invalid(aria_invalid)
             .min_height(fret_core::Px(min_height_px))

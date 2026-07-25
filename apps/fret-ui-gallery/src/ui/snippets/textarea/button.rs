@@ -10,7 +10,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     ui::v_flex(|cx| {
         vec![
-            shadcn::Textarea::new(value)
+            shadcn::Textarea::new(value.id())
                 .a11y_label("Send message")
                 .placeholder("Type your message here.")
                 .refine_layout(LayoutRefinement::default().w_full())

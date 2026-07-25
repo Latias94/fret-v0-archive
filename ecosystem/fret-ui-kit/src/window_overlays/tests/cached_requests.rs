@@ -42,7 +42,7 @@ fn cached_modal_request_is_synthesized_when_open_without_rerender() {
             trigger: None,
             close_on_window_focus_lost: false,
             close_on_window_resize: false,
-            open: open.clone(),
+            open: open.id(),
             present: false,
             initial_focus: None,
             on_open_auto_focus: None,
@@ -103,7 +103,7 @@ fn cached_popover_request_is_synthesized_when_open_without_rerender() {
             disable_outside_pointer_events: false,
             close_on_window_focus_lost: false,
             close_on_window_resize: false,
-            open: open.clone(),
+            open: open.id(),
             present: false,
             initial_focus: None,
             on_open_auto_focus: None,
@@ -128,6 +128,115 @@ fn cached_popover_request_is_synthesized_when_open_without_rerender() {
     });
     let layer = layer.expect("popover layer");
     assert!(ui.is_layer_visible(layer));
+}
+
+#[test]
+fn cached_modal_request_does_not_retain_its_open_model() {
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
+    let mut services = FakeServices::default();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let open = app.models_mut().insert(true);
+    let weak_open = open.downgrade();
+    let modal_id = GlobalElementId(0x3);
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        fret_core::Size::new(Px(200.0), Px(120.0)),
+    );
+
+    app.set_frame_id(FrameId(1));
+    request_modal_for_window(
+        &mut app,
+        window,
+        ModalRequest {
+            id: modal_id,
+            root_name: "non-owning-modal".into(),
+            trigger: None,
+            close_on_window_focus_lost: false,
+            close_on_window_resize: false,
+            open: open.id(),
+            present: true,
+            initial_focus: None,
+            on_open_auto_focus: None,
+            on_close_auto_focus: None,
+            on_dismiss_request: None,
+            children: Vec::new(),
+        },
+    );
+    render(&mut ui, &mut app, &mut services, window, bounds);
+
+    let layer = app
+        .with_global_mut_untracked(WindowOverlays::default, |overlays, _app| {
+            assert!(
+                overlays
+                    .cached_modal_requests
+                    .contains_key(&(window, modal_id))
+            );
+            overlays
+                .modals
+                .get(&(window, modal_id))
+                .map(|entry| entry.layer)
+        })
+        .expect("modal layer");
+    assert!(ui.is_layer_visible(layer));
+
+    drop(open);
+    assert!(
+        weak_open.upgrade().is_none(),
+        "the cached declaration and active layer must not retain the open model"
+    );
+
+    app.set_frame_id(FrameId(2));
+    begin_frame(&mut app, window);
+    render(&mut ui, &mut app, &mut services, window, bounds);
+    assert!(
+        !ui.is_layer_visible(layer),
+        "a stale open model ID must fail closed on the next frame"
+    );
+}
+
+#[test]
+fn cached_toast_request_does_not_retain_its_store() {
+    let mut app = Application::new();
+    let mut ui = UiTree::new();
+    let mut services = FakeServices::default();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let store = app.models_mut().insert(ToastStore::default());
+    let weak_store = store.downgrade();
+    let toast_layer_id = GlobalElementId(0x4);
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        fret_core::Size::new(Px(200.0), Px(120.0)),
+    );
+
+    app.set_frame_id(FrameId(1));
+    request_toast_layer_for_window(
+        &mut app,
+        window,
+        ToastLayerRequest::new(toast_layer_id, store.id()),
+    );
+    render(&mut ui, &mut app, &mut services, window, bounds);
+    app.with_global_mut_untracked(WindowOverlays::default, |overlays, _app| {
+        assert!(
+            overlays
+                .cached_toast_layer_requests
+                .contains_key(&(window, toast_layer_id))
+        );
+    });
+
+    drop(store);
+    assert!(
+        weak_store.upgrade().is_none(),
+        "the cached declaration and rendered timer hooks must not retain the toast store"
+    );
+
+    app.set_frame_id(FrameId(2));
+    begin_frame(&mut app, window);
+    render(&mut ui, &mut app, &mut services, window, bounds);
 }
 
 #[test]
@@ -238,7 +347,7 @@ fn hidden_popover_finalizer_does_not_restore_focus_over_same_frame_overlay_hando
             disable_outside_pointer_events: true,
             close_on_window_focus_lost: false,
             close_on_window_resize: false,
-            open: open_a.clone(),
+            open: open_a.id(),
             present: true,
             initial_focus: popover_a_focus,
             on_open_auto_focus: None,
@@ -350,7 +459,7 @@ fn hidden_popover_finalizer_does_not_restore_focus_over_same_frame_overlay_hando
             disable_outside_pointer_events: true,
             close_on_window_focus_lost: false,
             close_on_window_resize: false,
-            open: open_b.clone(),
+            open: open_b.id(),
             present: true,
             initial_focus: popover_b_focus,
             on_open_auto_focus: None,
@@ -399,7 +508,7 @@ fn cached_hover_overlay_request_is_synthesized_for_short_ttl_when_open_without_r
             root_name: hover_overlay_root_name(GlobalElementId(0x3)),
             interactive: true,
             trigger,
-            open: open.clone(),
+            open: open.id(),
             present: true,
             on_pointer_move: None,
             children: Vec::new(),
@@ -461,7 +570,7 @@ fn cached_tooltip_request_is_synthesized_for_short_ttl_when_open_without_rerende
             interactive: true,
             content_hit_testable: false,
             trigger: Some(trigger),
-            open: open.clone(),
+            open: open.id(),
             present: true,
             on_dismiss_request: None,
             on_pointer_move: None,
@@ -533,7 +642,7 @@ fn owned_cached_modal_request_is_pruned_when_request_owner_is_removed() {
                             crate::OverlayRequest::modal(
                                 modal_id,
                                 None,
-                                open.clone(),
+                                open.id(),
                                 crate::OverlayPresence::instant(true),
                                 Vec::new(),
                             ),
@@ -677,7 +786,7 @@ fn owned_cached_modal_prune_runs_close_auto_focus_before_teardown() {
                 let mut req = crate::OverlayRequest::modal(
                     modal_id,
                     Some(trigger),
-                    open.clone(),
+                    open.id(),
                     crate::OverlayPresence::instant(true),
                     vec![focusable],
                 );
@@ -816,7 +925,7 @@ fn owned_cached_hover_request_is_pruned_immediately_when_request_owner_is_remove
                             crate::OverlayRequest::hover(
                                 hover_id,
                                 trigger,
-                                open.clone(),
+                                open.id(),
                                 crate::OverlayPresence::instant(true),
                                 Vec::new(),
                             ),
@@ -911,7 +1020,7 @@ fn owned_cached_modal_request_stays_visible_during_view_cache_reuse() {
                                 crate::OverlayRequest::modal(
                                     modal_id,
                                     None,
-                                    open_for_render.clone(),
+                                    open_for_render.id(),
                                     crate::OverlayPresence::instant(true),
                                     Vec::new(),
                                 ),
@@ -1000,7 +1109,7 @@ fn owned_cached_popover_request_is_pruned_when_request_owner_is_removed() {
                             crate::OverlayRequest::dismissible_popover(
                                 popover_id,
                                 trigger,
-                                open.clone(),
+                                open.id(),
                                 crate::OverlayPresence::instant(true),
                                 Vec::new(),
                             ),
@@ -1106,7 +1215,7 @@ fn owned_cached_popover_request_stays_visible_during_view_cache_reuse() {
                                 crate::OverlayRequest::dismissible_popover(
                                     popover_id,
                                     trigger,
-                                    open_for_render.clone(),
+                                    open_for_render.id(),
                                     crate::OverlayPresence::instant(true),
                                     Vec::new(),
                                 ),
@@ -1193,7 +1302,7 @@ fn owned_cached_tooltip_request_is_pruned_immediately_when_request_owner_is_remo
                     out.push(cx.keyed("owner", |cx| {
                         let mut request = crate::OverlayRequest::tooltip(
                             tooltip_id,
-                            open.clone(),
+                            open.id(),
                             crate::OverlayPresence::instant(true),
                             Vec::new(),
                         );
@@ -1297,7 +1406,7 @@ fn owned_cached_tooltip_request_stays_visible_during_view_cache_reuse() {
                         out.push(cx.keyed("owner", |cx| {
                             let mut request = crate::OverlayRequest::tooltip(
                                 tooltip_id,
-                                open_for_render.clone(),
+                                open_for_render.id(),
                                 crate::OverlayPresence::instant(true),
                                 Vec::new(),
                             );
@@ -1375,7 +1484,7 @@ fn owned_cached_toast_layer_request_is_pruned_when_request_owner_is_removed() {
                     out.push(cx.keyed("owner", |cx| {
                         crate::OverlayController::request(
                             cx,
-                            crate::OverlayRequest::toast_layer(toast_layer_id, store.clone())
+                            crate::OverlayRequest::toast_layer(toast_layer_id, store.id())
                                 .toast_style(zero_motion_toast_style()),
                         );
                         cx.text("owner")
@@ -1469,7 +1578,7 @@ fn owned_cached_toast_layer_request_stays_visible_during_view_cache_reuse() {
                                 cx,
                                 crate::OverlayRequest::toast_layer(
                                     toast_layer_id,
-                                    store_for_render.clone(),
+                                    store_for_render.id(),
                                 )
                                 .toast_style(zero_motion_toast_style()),
                             );

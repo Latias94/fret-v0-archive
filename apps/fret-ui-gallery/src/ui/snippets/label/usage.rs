@@ -14,7 +14,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             shadcn::Label::new("Your email address")
                 .for_control(control_id.clone())
                 .into_element(cx),
-            shadcn::Input::new(email)
+            shadcn::Input::new(email.id())
                 .placeholder("you@example.com")
                 .control_id(control_id)
                 .into_element(cx),

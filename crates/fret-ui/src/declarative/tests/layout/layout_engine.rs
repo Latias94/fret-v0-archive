@@ -469,7 +469,7 @@ fn layout_engine_solve_stats_are_per_call_and_bounded_for_two_viewport_roots() {
     );
     let mut text = FakeTextService::default();
 
-    let model = app.models_mut().insert(vec![0.5, 0.5]);
+    let model = app.models_mut().insert(vec![0.5_f32, 0.5_f32]);
     let root = render_root(
         &mut ui,
         &mut app,
@@ -480,7 +480,7 @@ fn layout_engine_solve_stats_are_per_call_and_bounded_for_two_viewport_roots() {
         |cx| {
             let props = crate::element::ResizablePanelGroupProps::new(
                 fret_core::Axis::Horizontal,
-                model.clone(),
+                model.id(),
             );
             vec![cx.resizable_panel_group(props, |cx| {
                 vec![
@@ -1692,7 +1692,7 @@ fn clean_geometry_small_resize_runs_text_input_layout_as_side_effect_boundary() 
             };
             let model = model.clone();
             vec![cx.stack_props(stack, move |cx| {
-                let mut input = TextInputProps::new(&model);
+                let mut input = TextInputProps::new(model.id());
                 input.layout.size.width = Length::Fill;
                 input.layout.size.height = Length::Fill;
                 vec![cx.text_input(input)]

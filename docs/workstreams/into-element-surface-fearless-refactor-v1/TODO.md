@@ -862,7 +862,7 @@ Implementation note on 2026-03-13:
   teaching sweep now also closes the default root-helper drift on `navigation_menu` /
   `resizable`: `navigation_menu/{usage,demo,docs_demo,link_component,rtl}.rs`,
   `resizable/{usage,demo,vertical,handle,rtl}.rs`, and the corresponding pages now teach
-  `navigation_menu(cx, model, |cx| ..)` and `resizable_panel_group(cx, model, |cx| ..)` on the
+  `navigation_menu(cx, model, |cx| ..)` and `resizable_panel_group(cx, &model, |cx| ..)` on the
   default lane instead of leading with raw `::new(...)` root constructors. The same first-party
   teaching sweep now also closes the remaining default-root drift on `tabs` / `toggle` /
   `accordion`: `tabs/{usage,demo,disabled,extras,icons,line,list,rtl,vertical,vertical_line}.rs`,

@@ -12,8 +12,8 @@ fn profile_field(
     model: Model<String>,
     input_test_id: Option<&'static str>,
 ) -> impl IntoUiElement + use<> {
-    let input =
-        shadcn::Input::new(model).refine_layout(LayoutRefinement::default().w_full().min_w_0());
+    let input = shadcn::Input::new(model.id())
+        .refine_layout(LayoutRefinement::default().w_full().min_w_0());
     let input = match input_test_id {
         Some(test_id) => input.test_id(test_id),
         None => input,

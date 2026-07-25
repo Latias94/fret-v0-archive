@@ -27,7 +27,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     shadcn::Field::new([
         label,
-        shadcn::Input::new(value)
+        shadcn::Input::new(value.id())
             .control_id(required_id)
             .required(true)
             .placeholder("This field is required")

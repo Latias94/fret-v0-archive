@@ -1028,7 +1028,7 @@ impl Sheet {
                     radix_dialog::request_modal_dialog(cx, request);
                 } else {
                     let mut request =
-                        OverlayRequest::dismissible_popover(id, id, open, overlay_presence, {
+                        OverlayRequest::dismissible_popover(id, id, open.id(), overlay_presence, {
                             overlay_children.into_iter().collect::<Vec<_>>()
                         });
                     request.root_name = Some(overlay_root_name);

@@ -173,7 +173,7 @@ fn text_input_cut_updates_model_and_availability() {
         window,
         bounds,
         "text-input-cut-updates-model",
-        |cx| vec![cx.text_input(crate::element::TextInputProps::new(&model))],
+        |cx| vec![cx.text_input(crate::element::TextInputProps::new(model.id()))],
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
@@ -250,7 +250,7 @@ fn text_input_paste_requests_clipboard_text_when_editable() {
         window,
         bounds,
         "text-input-paste-clipboard-get",
-        |cx| vec![cx.text_input(crate::element::TextInputProps::new(&model))],
+        |cx| vec![cx.text_input(crate::element::TextInputProps::new(model.id()))],
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
@@ -299,7 +299,7 @@ fn text_input_text_input_event_updates_model() {
         bounds,
         "text-input-text-input-event-updates-model",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             props.layout.size.height = Length::Px(Px(40.0));
             props.a11y_label = Some(Arc::<str>::from("input"));
@@ -330,18 +330,16 @@ fn text_input_text_input_event_updates_model() {
 fn text_input_same_node_rebind_and_owner_release_fail_closed() {
     fn build_input(
         cx: &mut ElementContext<'_>,
-        model: &fret_runtime::Model<String>,
+        model: fret_runtime::ModelId,
         submit: &CommandId,
     ) -> AnyElement {
-        let mut props = crate::element::TextInputProps::new(model);
+        let mut props = crate::element::TextInputProps::from_model_id(model);
         props.test_id = Some(Arc::from("rebound-input"));
         props.submit_command = Some(submit.clone());
         cx.text_input(props)
     }
 
     let mut app = TestHost::new();
-    app.set_global(fret_runtime::PlatformCapabilities::default());
-
     let first = app.models_mut().insert(String::from("first"));
     let second = app.models_mut().insert(String::from("second"));
     let second_id = second.id();
@@ -360,7 +358,7 @@ fn text_input_same_node_rebind_and_owner_release_fail_closed() {
         window,
         bounds,
         "text-input-model-rebind",
-        |cx| vec![build_input(cx, &first, &submit)],
+        |cx| vec![build_input(cx, first.id(), &submit)],
     );
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
     let input_node = ui.children(first_root)[0];
@@ -380,7 +378,7 @@ fn text_input_same_node_rebind_and_owner_release_fail_closed() {
         window,
         bounds,
         "text-input-model-rebind",
-        |cx| vec![build_input(cx, &second, &submit)],
+        |cx| vec![build_input(cx, second.id(), &submit)],
     );
     let rebound_node = ui.children(second_root)[0];
     assert_eq!(rebound_node, input_node, "the retained host must be reused");
@@ -471,7 +469,7 @@ fn fixed_height_text_input_model_change_invalidates_paint_only() {
         bounds,
         "fixed-height-text-input-model-change-paint-only",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             props.layout.size.height = Length::Px(Px(40.0));
             vec![cx.text_input(props)]
@@ -520,7 +518,7 @@ fn fixed_height_text_input_measure_skips_text_service() {
         bounds,
         "fixed-height-text-input-measure-skips-text-service",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             props.layout.size.height = Length::Px(Px(40.0));
             vec![cx.text_input(props)]
@@ -555,7 +553,7 @@ fn auto_height_text_input_measure_keeps_text_service_probe() {
         bounds,
         "auto-height-text-input-measure-keeps-text-service-probe",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             vec![cx.text_input(props)]
         },
@@ -589,7 +587,7 @@ fn fill_height_text_input_measure_keeps_text_service_probe() {
         bounds,
         "fill-height-text-input-measure-keeps-text-service-probe",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             props.layout.size.height = Length::Fill;
             vec![cx.text_input(props)]
@@ -624,7 +622,7 @@ fn auto_height_text_input_model_change_keeps_layout_invalidation() {
         bounds,
         "auto-height-text-input-model-change-layout",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(200.0));
             vec![cx.text_input(props)]
         },
@@ -675,7 +673,7 @@ fn text_input_read_only_blocks_mutation_but_allows_selection_copy() {
         bounds,
         "text-input-read-only",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.read_only = true;
             vec![cx.text_input(props)]
         },
@@ -1002,7 +1000,7 @@ fn text_input_key_hooks_can_intercept_navigation_keys() {
                         true
                     }),
                 );
-                crate::element::TextInputProps::new(&model)
+                crate::element::TextInputProps::new(model.id())
             })]
         },
     );
@@ -1058,7 +1056,7 @@ fn text_input_middle_click_pastes_primary_selection_when_enabled() {
         window,
         bounds,
         "text-input-primary-selection-middle-click",
-        |cx| vec![cx.text_input(crate::element::TextInputProps::new(&model))],
+        |cx| vec![cx.text_input(crate::element::TextInputProps::new(model.id()))],
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
@@ -1134,7 +1132,7 @@ fn text_input_select_all_is_blocked_when_empty() {
         window,
         bounds,
         "text-input-select-all-empty",
-        |cx| vec![cx.text_input(crate::element::TextInputProps::new(&model))],
+        |cx| vec![cx.text_input(crate::element::TextInputProps::new(model.id()))],
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
@@ -1195,7 +1193,7 @@ fn text_input_supports_edit_select_all_and_copy() {
         window,
         bounds,
         "text-input-edit-select-all-copy",
-        |cx| vec![cx.text_input(crate::element::TextInputProps::new(&model))],
+        |cx| vec![cx.text_input(crate::element::TextInputProps::new(model.id()))],
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
@@ -1258,7 +1256,7 @@ fn text_input_double_click_respects_window_text_boundary_mode_under_render_trans
             "text-input-double-click-boundary-mode-transform",
             |cx| {
                 vec![cx.render_transform(transform, |cx| {
-                    let mut props = crate::element::TextInputProps::new(&model);
+                    let mut props = crate::element::TextInputProps::new(model.id());
                     props.layout.size.width = Length::Px(Px(120.0));
                     props.layout.size.height = Length::Px(Px(32.0));
                     vec![cx.text_input(props)]
@@ -1402,7 +1400,7 @@ fn text_input_double_click_respects_window_text_boundary_mode_under_scroll_offse
                                 ));
                             }
 
-                            let mut props = crate::element::TextInputProps::new(&model);
+                            let mut props = crate::element::TextInputProps::new(model.id());
                             props.layout.size.width = Length::Px(Px(120.0));
                             props.layout.size.height = Length::Px(Px(32.0));
                             out.push(cx.text_input(props));
@@ -1521,7 +1519,7 @@ fn text_input_ctrl_arrow_word_navigation_respects_window_text_boundary_mode() {
             bounds,
             "text-input-ctrl-arrow-boundary-mode",
             |cx| {
-                let mut props = crate::element::TextInputProps::new(&model);
+                let mut props = crate::element::TextInputProps::new(model.id());
                 props.layout.size.width = Length::Px(Px(160.0));
                 props.layout.size.height = Length::Px(Px(32.0));
                 vec![cx.text_input(props)]
@@ -1653,7 +1651,7 @@ fn text_input_ctrl_backspace_delete_word_respects_window_text_boundary_mode() {
             bounds,
             "text-input-ctrl-word-delete-boundary-mode",
             |cx| {
-                let mut props = crate::element::TextInputProps::new(&model);
+                let mut props = crate::element::TextInputProps::new(model.id());
                 props.layout.size.width = Length::Px(Px(160.0));
                 props.layout.size.height = Length::Px(Px(32.0));
                 vec![cx.text_input(props)]
@@ -1753,7 +1751,7 @@ fn text_input_double_click_cancels_ime_preedit() {
         bounds,
         "text-input-double-click-cancels-ime-preedit",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(160.0));
             props.layout.size.height = Length::Px(Px(32.0));
             vec![cx.text_input(props)]
@@ -1865,7 +1863,7 @@ fn text_input_triple_click_selects_logical_line_under_render_transform() {
         "text-input-triple-click-select-line-transform",
         |cx| {
             vec![cx.render_transform(transform, |cx| {
-                let mut props = crate::element::TextInputProps::new(&model);
+                let mut props = crate::element::TextInputProps::new(model.id());
                 props.layout.size.width = Length::Px(Px(160.0));
                 props.layout.size.height = Length::Px(Px(32.0));
                 vec![cx.text_input(props)]
@@ -1994,7 +1992,7 @@ fn text_input_triple_click_selects_logical_line_under_scroll_offset() {
                                 ));
                             }
 
-                            let mut props = crate::element::TextInputProps::new(&model);
+                            let mut props = crate::element::TextInputProps::new(model.id());
                             props.layout.size.width = Length::Px(Px(120.0));
                             props.layout.size.height = Length::Px(Px(32.0));
                             out.push(cx.text_input(props));
@@ -2105,7 +2103,7 @@ fn text_input_triple_click_cancels_ime_preedit() {
         bounds,
         "text-input-triple-click-cancels-ime-preedit",
         |cx| {
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(160.0));
             props.layout.size.height = Length::Px(Px(32.0));
             vec![cx.text_input(props)]
@@ -2226,7 +2224,7 @@ fn text_input_semantics_controls_element_is_exposed() {
                 },
             );
 
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             props.test_id = Some(Arc::from("combo"));
@@ -2282,7 +2280,7 @@ fn text_input_semantics_labelled_and_described_elements_are_exposed() {
             let label = cx.text("Label").test_id("label");
             let description = cx.text("Description").test_id("description");
 
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Px(Px(180.0));
             props.layout.size.height = Length::Px(Px(32.0));
             props.test_id = Some(Arc::from("input"));
@@ -2350,7 +2348,7 @@ fn text_area_semantics_labelled_and_described_elements_are_exposed() {
             let label = cx.text("Label").test_id("label");
             let description = cx.text("Description").test_id("description");
 
-            let mut props = crate::element::TextAreaProps::new(model.clone());
+            let mut props = crate::element::TextAreaProps::new(model.id());
             props.layout.size.width = Length::Px(Px(180.0));
             props.layout.size.height = Length::Px(Px(64.0));
             props.test_id = Some(Arc::from("area"));
@@ -2437,7 +2435,7 @@ fn text_input_semantics_active_descendant_element_is_exposed() {
                 },
             );
 
-            let mut props = crate::element::TextInputProps::new(&model);
+            let mut props = crate::element::TextInputProps::new(model.id());
             props.layout.size.width = Length::Fill;
             props.layout.size.height = Length::Fill;
             props.test_id = Some(Arc::from("combo"));
@@ -2522,7 +2520,7 @@ fn text_input_active_descendant_element_change_marks_semantics_dirty() {
                     },
                 );
 
-                let mut props = crate::element::TextInputProps::new(&model);
+                let mut props = crate::element::TextInputProps::new(model.id());
                 props.layout.size.width = Length::Fill;
                 props.layout.size.height = Length::Fill;
                 props.test_id = Some(Arc::from("combo"));

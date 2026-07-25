@@ -46,7 +46,7 @@ fn web_vs_fret_layout_textarea_geometry_matches_web_fixtures() {
                 let snap = run_fret_root(bounds, |cx| {
                     let model: Model<String> = cx.app.models_mut().insert(String::new());
                     vec![
-                        shadcn::Textarea::new(model)
+                        shadcn::Textarea::new(model.id())
                             .a11y_label("Textarea")
                             .into_element(cx),
                     ]
@@ -75,7 +75,7 @@ fn web_vs_fret_layout_textarea_geometry_matches_web_fixtures() {
                 let snap = run_fret_root(bounds, |cx| {
                     let model: Model<String> = cx.app.models_mut().insert(String::new());
                     vec![
-                        shadcn::Textarea::new(model)
+                        shadcn::Textarea::new(model.id())
                             .a11y_label("Textarea")
                             .disabled(true)
                             .into_element(cx),
@@ -120,7 +120,7 @@ fn web_vs_fret_layout_textarea_geometry_matches_web_fixtures() {
 
                 let snap = run_fret_root(bounds, |cx| {
                     let model: Model<String> = cx.app.models_mut().insert(String::new());
-                    let textarea = shadcn::Textarea::new(model)
+                    let textarea = shadcn::Textarea::new(model.id())
                         .a11y_label("Textarea")
                         .into_element(cx);
                     let button = shadcn::Button::new("Send message")
@@ -213,7 +213,7 @@ fn web_vs_fret_layout_textarea_geometry_matches_web_fixtures() {
                 let snap = run_fret_root(bounds, |cx| {
                     let model: Model<String> = cx.app.models_mut().insert(String::new());
                     let label = shadcn::Label::new("Your message").into_element(cx);
-                    let textarea = shadcn::Textarea::new(model)
+                    let textarea = shadcn::Textarea::new(model.id())
                         .a11y_label("Textarea")
                         .into_element(cx);
 
@@ -276,7 +276,7 @@ fn web_vs_fret_layout_textarea_geometry_matches_web_fixtures() {
                     let theme = Theme::global(&*cx.app).clone();
                     let model: Model<String> = cx.app.models_mut().insert(String::new());
                     let label = shadcn::Label::new("Your Message").into_element(cx);
-                    let textarea = shadcn::Textarea::new(model)
+                    let textarea = shadcn::Textarea::new(model.id())
                         .a11y_label("Textarea")
                         .into_element(cx);
                     let helper = ui::text("Your message will be copied to the support team.")

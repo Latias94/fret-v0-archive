@@ -102,7 +102,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let time_column = ui::v_stack(|cx| {
         vec![
             shadcn::FieldLabel::new("Time").into_element(cx),
-            shadcn::InputGroup::new(time_value)
+            shadcn::InputGroup::new(time_value.id())
                 .a11y_label("Time")
                 .into_element(cx)
                 .test_id("ui-gallery.calendar.time.time-input"),

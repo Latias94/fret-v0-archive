@@ -711,38 +711,34 @@ where
                     state.last_window_fraction = Some(next_window_fraction);
                 });
 
-                cx.resizable_panel_group(
-                    ResizablePanelGroupProps {
-                        layout: split_container_layout(),
-                        axis,
-                        model: fractions_model,
-                        min_px: vec![Px(120.0), Px(120.0)],
-                        enabled: true,
-                        chrome,
-                    },
-                    |cx| {
-                        vec![
-                            render_node_with_resize(
-                                cx,
-                                &window,
-                                a.as_ref(),
-                                &path_a,
-                                active_pane,
-                                &tab_drag,
-                                render_pane,
-                            ),
-                            render_node_with_resize(
-                                cx,
-                                &window,
-                                b.as_ref(),
-                                &path_b,
-                                active_pane,
-                                &tab_drag,
-                                render_pane,
-                            ),
-                        ]
-                    },
-                )
+                let mut props = ResizablePanelGroupProps::new(axis, fractions_model.id());
+                props.layout = split_container_layout();
+                props.min_px = vec![Px(120.0), Px(120.0)];
+                props.enabled = true;
+                props.chrome = chrome;
+
+                cx.resizable_panel_group(props, |cx| {
+                    vec![
+                        render_node_with_resize(
+                            cx,
+                            &window,
+                            a.as_ref(),
+                            &path_a,
+                            active_pane,
+                            &tab_drag,
+                            render_pane,
+                        ),
+                        render_node_with_resize(
+                            cx,
+                            &window,
+                            b.as_ref(),
+                            &path_b,
+                            active_pane,
+                            &tab_drag,
+                            render_pane,
+                        ),
+                    ]
+                })
             })
         }
     }

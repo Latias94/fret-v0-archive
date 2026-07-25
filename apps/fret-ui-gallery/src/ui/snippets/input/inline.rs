@@ -10,7 +10,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let max_w_xs = LayoutRefinement::default().w_full().max_w(Px(320.0));
 
     shadcn::Field::new([
-        shadcn::Input::new(value)
+        shadcn::Input::new(value.id())
             .a11y_label("Search")
             .placeholder("Search...")
             .into_element(cx),

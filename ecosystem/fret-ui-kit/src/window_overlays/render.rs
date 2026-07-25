@@ -5,7 +5,7 @@ use std::sync::Arc;
 use fret_core::{
     AppWindowId, Color, NodeId, Point, Px, Rect, SemanticsRole, Transform2D, WindowMetricsService,
 };
-use fret_runtime::{Application, DRAG_KIND_DOCK_PANEL};
+use fret_runtime::{Application, DRAG_KIND_DOCK_PANEL, ModelId};
 use fret_ui::action::ActionCx;
 use fret_ui::declarative;
 use fret_ui::element::AnyElement;
@@ -34,11 +34,23 @@ use super::state::{
     NonModalDismissibleLayerPolicy, OVERLAY_CACHE_TTL_FRAMES, OverlayLayer, WindowOverlays,
     apply_hover_layer, apply_modal_layer, apply_non_modal_dismissible_layer, apply_tooltip_layer,
 };
-use super::toast::{ToastEntry, ToastTimerOutcome, dismiss_toast_action};
+use super::toast::{ToastEntry, ToastTimerOutcome, dismiss_toast_action_by_id};
 use super::{
     DismissiblePopoverRequest, HoverOverlayRequest, ModalRequest, ToastLayerRequest, ToastPosition,
     ToastVariant, TooltipRequest,
 };
+
+fn overlay_is_open(app: &Application, model: ModelId) -> bool {
+    app.models()
+        .read_by_id::<bool, _>(model, |open| *open)
+        .unwrap_or(false)
+}
+
+fn set_overlay_open(app: &mut Application, model: ModelId, open: bool) {
+    let _ = app
+        .models_mut()
+        .update_by_id::<bool, _>(model, |value| *value = open);
+}
 
 fn capture_conflicts_with_layer(
     arbitration: fret_ui::tree::UiInputArbitrationSnapshot,
@@ -642,7 +654,7 @@ pub fn render(
                 if *w != window || modal_request_ids.contains(id) {
                     continue;
                 }
-                let open_now = app.models().get_copied(&req.open).unwrap_or(false);
+                let open_now = overlay_is_open(app, req.open);
                 if !open_now {
                     continue;
                 }
@@ -653,7 +665,7 @@ pub fn render(
                         trigger: req.trigger,
                         close_on_window_focus_lost: req.close_on_window_focus_lost,
                         close_on_window_resize: req.close_on_window_resize,
-                        open: req.open.clone(),
+                        open: req.open,
                         present: true,
                         initial_focus: req.initial_focus,
                         on_open_auto_focus: req.on_open_auto_focus.clone(),
@@ -669,7 +681,7 @@ pub fn render(
                 if *w != window || popover_request_ids.contains(id) {
                     continue;
                 }
-                let open_now = app.models().get_copied(&req.open).unwrap_or(false);
+                let open_now = overlay_is_open(app, req.open);
                 if !open_now {
                     continue;
                 }
@@ -683,7 +695,7 @@ pub fn render(
                         disable_outside_pointer_events: req.disable_outside_pointer_events,
                         close_on_window_focus_lost: req.close_on_window_focus_lost,
                         close_on_window_resize: req.close_on_window_resize,
-                        open: req.open.clone(),
+                        open: req.open,
                         present: true,
                         initial_focus: req.initial_focus,
                         on_open_auto_focus: req.on_open_auto_focus.clone(),
@@ -708,7 +720,7 @@ pub fn render(
                 if frame_id.0.saturating_sub(active.last_seen_frame.0) > OVERLAY_CACHE_TTL_FRAMES {
                     continue;
                 }
-                let open_now = app.models().get_copied(&req.open).unwrap_or(false);
+                let open_now = overlay_is_open(app, req.open);
                 if !open_now {
                     continue;
                 }
@@ -723,7 +735,7 @@ pub fn render(
                         root_name: req.root_name.clone(),
                         interactive: req.interactive,
                         trigger: req.trigger,
-                        open: req.open.clone(),
+                        open: req.open,
                         present: true,
                         on_pointer_move,
                         children: Vec::new(),
@@ -742,7 +754,7 @@ pub fn render(
                 if frame_id.0.saturating_sub(active.last_seen_frame.0) > OVERLAY_CACHE_TTL_FRAMES {
                     continue;
                 }
-                let open_now = app.models().get_copied(&req.open).unwrap_or(false);
+                let open_now = overlay_is_open(app, req.open);
                 if !open_now {
                     continue;
                 }
@@ -753,7 +765,7 @@ pub fn render(
                         interactive: req.interactive,
                         content_hit_testable: req.content_hit_testable,
                         trigger: req.trigger,
-                        open: req.open.clone(),
+                        open: req.open,
                         present: true,
                         on_dismiss_request: req.on_dismiss_request.clone(),
                         on_pointer_move: req.on_pointer_move.clone(),
@@ -793,12 +805,12 @@ pub fn render(
         }
         seen_modals.insert(req.id);
 
-        let mut open_now = app.models().get_copied(&req.open).unwrap_or(false);
+        let mut open_now = overlay_is_open(app, req.open);
         if open_now
             && ((focus_lost && req.close_on_window_focus_lost)
                 || (resized && req.close_on_window_resize))
         {
-            let _ = app.models_mut().update(&req.open, |v| *v = false);
+            set_overlay_open(app, req.open, false);
             open_now = false;
         }
 
@@ -833,7 +845,9 @@ pub fn render(
                     cx.layer_interaction_on_request(on_dismiss_request.unwrap_or_else(|| {
                         Arc::new(
                             move |host: &mut ActionCx<'_>, _req: &mut DismissRequestCx| {
-                                host.update_model(&open, |v| *v = false);
+                                let _ = host
+                                    .model_context()
+                                    .update_by_id(open, |v: &mut bool| *v = false);
                             },
                         )
                     }));
@@ -1019,7 +1033,7 @@ pub fn render(
         let req = req.req;
         if dock_drag_affects_window {
             if req.present {
-                let _ = app.models_mut().update(&req.open, |v| *v = false);
+                set_overlay_open(app, req.open, false);
             }
             continue;
         }
@@ -1054,12 +1068,12 @@ pub fn render(
         };
         dismissable_branch_nodes.extend(modal_branch_nodes.iter().copied());
 
-        let mut open_now = app.models().get_copied(&req.open).unwrap_or(false);
+        let mut open_now = overlay_is_open(app, req.open);
         if open_now
             && ((focus_lost && req.close_on_window_focus_lost)
                 || (resized && req.close_on_window_resize))
         {
-            let _ = app.models_mut().update(&req.open, |v| *v = false);
+            set_overlay_open(app, req.open, false);
             open_now = false;
         }
 
@@ -1070,7 +1084,7 @@ pub fn render(
         let consume_outside_pointer_events = req.consume_outside_pointer_events;
         let open = req.open;
         let on_open_auto_focus = req.on_open_auto_focus.clone();
-        let open_for_dismiss = open.clone();
+        let open_for_dismiss = open;
         let on_pointer_move = req.on_pointer_move.clone();
         let on_dismiss_request = req.on_dismiss_request.clone();
         let on_close_auto_focus = req.on_close_auto_focus.clone();
@@ -1097,7 +1111,9 @@ pub fn render(
                     cx.layer_interaction_on_request(on_dismiss_request.unwrap_or_else(|| {
                         Arc::new(
                             move |host: &mut ActionCx<'_>, _req: &mut DismissRequestCx| {
-                                host.update_model(&open_for_dismiss, |v| *v = false);
+                                let _ = host
+                                    .model_context()
+                                    .update_by_id(open_for_dismiss, |v: &mut bool| *v = false);
                             },
                         )
                     }));
@@ -1182,17 +1198,11 @@ pub fn render(
                     });
 
                     if !req_cx.default_prevented() {
-                        let _ = app.models_mut().update(&open, |v| *v = false);
-                        open_now = false;
+                        set_overlay_open(app, open, false);
                     }
-                    open_now = app
-                        .models_mut()
-                        .read(&open, |v| *v)
-                        .ok()
-                        .unwrap_or(open_now);
+                    open_now = overlay_is_open(app, open);
                 } else {
-                    let _ = app.models_mut().update(&open, |v| *v = false);
-                    open_now = false;
+                    set_overlay_open(app, open, false);
                 }
             }
 
@@ -1557,7 +1567,7 @@ pub fn render(
         // Hover overlays (e.g. HoverCard) can remain mounted during close transitions. During
         // those transitions (`open=false`, `present=true`), they must become pointer-transparent
         // to avoid blocking underlay interactions while they animate out.
-        let open_now = app.models().get_copied(&req.open).unwrap_or(false);
+        let open_now = overlay_is_open(app, req.open);
         let interactive = req.interactive && open_now;
         let on_pointer_move = req.on_pointer_move.clone();
         let children = req.children;
@@ -1590,7 +1600,7 @@ pub fn render(
                     layer: ui.push_overlay_root(root, false),
                     root_name: req.root_name.clone(),
                     trigger: req.trigger,
-                    open: req.open.clone(),
+                    open: req.open,
                     last_seen_frame: frame_id,
                 });
             entry.root_name = req.root_name.clone();
@@ -1648,7 +1658,7 @@ pub fn render(
         let from_producer = tooltip_request_ids.contains(&req.id);
         seen_tooltips.insert(req.id);
 
-        let open_now = app.models().get_copied(&req.open).unwrap_or(false);
+        let open_now = overlay_is_open(app, req.open);
         let interactive = req.interactive && open_now;
         let content_hit_testable = req.content_hit_testable;
         let on_dismiss_request = req.on_dismiss_request.clone();
@@ -1691,7 +1701,7 @@ pub fn render(
                         },
                     ),
                     root_name: req.root_name.clone(),
-                    open: req.open.clone(),
+                    open: req.open,
                     last_seen_frame: frame_id,
                 });
             entry.root_name = req.root_name.clone();
@@ -1751,7 +1761,7 @@ pub fn render(
         seen_toast_layers.insert(req.id);
 
         let store = req.store;
-        let store_for_render = store.clone();
+        let store_for_render = store;
         let position = req.position;
         let toast_style = req.style.clone();
         let show_close_button = toast_style.show_close_button;
@@ -1777,23 +1787,30 @@ pub fn render(
             bounds,
             &req.root_name,
             move |cx| {
-                cx.observe_model(&store_for_render, Invalidation::Paint);
+                cx.observe_model_id(store_for_render, Invalidation::Paint);
 
-                let hook_store = store_for_render.downgrade();
+                let hook_store = store_for_render;
                 cx.timer_on_timer_for(
                     cx.root_id(),
                     Arc::new(move |host, token| {
                         let window = host.window();
-                        let Some(remove_after) = host.read_weak_model(&hook_store, |st| {
-                            st.close_duration_for_window(window)
-                        }) else {
+                        let Some(remove_after) = host
+                            .model_context()
+                            .read_by_id::<super::ToastStore, _>(hook_store, |st| {
+                                st.close_duration_for_window(window)
+                            })
+                            .ok()
+                        else {
                             return false;
                         };
                         let remove_token = host.set_timer(remove_after, None);
-                        let outcome = host
-                            .update_weak_model(&hook_store, |st| st.on_timer(token, remove_token));
-
-                        let Some(outcome) = outcome else {
+                        let Some(outcome) = host
+                            .model_context()
+                            .update_by_id::<super::ToastStore, _>(hook_store, |st| {
+                                st.on_timer(token, remove_token)
+                            })
+                            .ok()
+                        else {
                             host.cancel_timer(remove_token);
                             return false;
                         };
@@ -1814,9 +1831,11 @@ pub fn render(
                                 }
                                 let next_token = host.set_timer(after, None);
                                 let replaced = host
-                                    .update_weak_model(&hook_store, |st| {
+                                    .model_context()
+                                    .update_by_id::<super::ToastStore, _>(hook_store, |st| {
                                         st.replace_auto_close_timer(token, next_token)
                                     })
+                                    .ok()
                                     .unwrap_or(false);
                                 if !replaced {
                                     host.cancel_timer(next_token);
@@ -1853,7 +1872,7 @@ pub fn render(
                 let toasts: Vec<ToastEntry> = cx
                     .app
                     .models()
-                    .read(&store_for_render, |st| {
+                    .read_by_id::<super::ToastStore, _>(store_for_render, |st| {
                         st.toasts_for_window(window).to_vec()
                     })
                     .unwrap_or_default();
@@ -1990,7 +2009,7 @@ pub fn render(
                 let toaster_state = cx
                     .app
                     .models()
-                    .read(&store_for_render, |st| {
+                    .read_by_id::<super::ToastStore, _>(store_for_render, |st| {
                         st.toaster_state(window, toaster_key)
                     })
                     .unwrap_or_default();
@@ -2007,8 +2026,8 @@ pub fn render(
                     }
                 }
 
-                let store_for_hover = store_for_render.clone();
-                let store_for_render_state = store_for_render.clone();
+                let store_for_hover = store_for_render;
+                let store_for_render_state = store_for_render;
                 let toasts_for_render = toasts.clone();
                 let mut root = cx.hover_region(
                     fret_ui::element::HoverRegionProps::default(),
@@ -2024,7 +2043,7 @@ pub fn render(
                         let _ = cx
                             .app
                             .models_mut()
-                            .update(&store_for_hover, |st| {
+                            .update_by_id::<super::ToastStore, _>(store_for_hover, |st| {
                                 st.set_toaster_hovered(cx.window, toaster_key, hovered)
                             });
 
@@ -2038,7 +2057,7 @@ pub fn render(
                                 if let Ok(Some(token)) = cx
                                     .app
                                     .models_mut()
-                                    .update(&store_for_hover, |st| {
+                                    .update_by_id::<super::ToastStore, _>(store_for_hover, |st| {
                                         st.pause_auto_close(cx.window, toast.id)
                                     })
                                 {
@@ -2052,7 +2071,7 @@ pub fn render(
                                 if let Ok(Some(after)) = cx
                                     .app
                                     .models_mut()
-                                    .update(&store_for_hover, |st| {
+                                    .update_by_id::<super::ToastStore, _>(store_for_hover, |st| {
                                         st.resume_auto_close(cx.window, toast.id, token)
                                     })
                                 {
@@ -2073,15 +2092,18 @@ pub fn render(
                         let expanded = expand_by_default
                             || (total_toasts > 1 && (hotkey_expanded || hovered));
                         if total_toasts <= 1 && hotkey_expanded {
-                            let _ = cx.app.models_mut().update(&store_for_hover, |st| {
-                                st.set_toaster_hotkey_expanded(cx.window, toaster_key, false)
-                            });
+                            let _ = cx
+                                .app
+                                .models_mut()
+                                .update_by_id::<super::ToastStore, _>(store_for_hover, |st| {
+                                    st.set_toaster_hotkey_expanded(cx.window, toaster_key, false)
+                                });
                         }
 
                         let focus_trap = cx
                             .app
                             .models()
-                            .read(&store_for_render_state, |st| {
+                            .read_by_id::<super::ToastStore, _>(store_for_render_state, |st| {
                                 st.toaster_state(cx.window, toaster_key).hotkey_expanded
                             })
                             .unwrap_or(false);
@@ -2212,7 +2234,7 @@ pub fn render(
                                         wrapper_layout.inset.bottom = Some(offset_bottom).into();
                                     }
 
-                                    let store_for_toasts = store_for_render_state.clone();
+                            let store_for_toasts = store_for_render_state;
                                     let shadow = shadow;
                                     let close_button_aria_label = close_button_aria_label.clone();
                                     let icons = toast_icons.clone();
@@ -2291,7 +2313,7 @@ pub fn render(
                                                 let stack_offset_y = stack_shift.stack_offset_y[idx];
                                                 let stack_scale = stack_shift.stack_scale[idx];
 
-                                                let store = store_for_toasts.clone();
+                                        let store = store_for_toasts;
                                                 let open = toast.open;
                                                 let drag_offset = toast.drag_offset;
                                                 let settle_from = toast.settle_from;
@@ -2427,7 +2449,7 @@ pub fn render(
                                                     && toast_content_visible
                                                     && toast.variant != ToastVariant::Loading)
                                                 .then(|| {
-                                                    let close_store = store.clone();
+                                                let close_store = store;
                                                     let close_button_style =
                                                         close_button_style.clone();
                                                     cx.pressable(
@@ -2451,9 +2473,9 @@ pub fn render(
                                                         move |cx, st| {
                                                             cx.pressable_add_on_activate(Arc::new(
                                                                 move |host, _reason| {
-                                                                    let _ = dismiss_toast_action(
+                                                                    let _ = dismiss_toast_action_by_id(
                                                                         host,
-                                                                        close_store.clone(),
+                                                                        close_store,
                                                                         toast_id,
                                                                     );
                                                                 },
@@ -2573,7 +2595,7 @@ pub fn render(
                                                     .then(|| toast.action.clone())
                                                     .flatten()
                                                     .map(|action| {
-                                                        let action_store = store.clone();
+                                                let action_store = store;
                                                         let action_button_style =
                                                             action_button_style.clone();
                                                         let cmd = action.command;
@@ -2604,9 +2626,9 @@ pub fn render(
                                                                 if dismiss_toast {
                                                                     cx.pressable_add_on_activate(crate::on_activate(
                                                                         move |host, _reason| {
-                                                                            let _ = dismiss_toast_action(
+                                                                            let _ = dismiss_toast_action_by_id(
                                                                                 host,
-                                                                                action_store.clone(),
+                                                                                action_store,
                                                                                 toast_id,
                                                                             );
                                                                         },
@@ -2729,7 +2751,7 @@ pub fn render(
                                                     .then(|| toast.cancel.clone())
                                                     .flatten()
                                                     .map(|cancel| {
-                                                        let cancel_store = store.clone();
+                                                let cancel_store = store;
                                                         let cancel_button_style =
                                                             cancel_button_style.clone();
                                                         let cmd = cancel.command;
@@ -2758,9 +2780,9 @@ pub fn render(
                                                                 ));
                                                                 cx.pressable_add_on_activate(crate::on_activate(
                                                                     move |host, _reason| {
-                                                                        let _ = dismiss_toast_action(
+                                                                        let _ = dismiss_toast_action_by_id(
                                                                             host,
-                                                                            cancel_store.clone(),
+                                                                            cancel_store,
                                                                             toast_id,
                                                                         );
                                                                     },
@@ -3115,7 +3137,9 @@ pub fn render(
                                                         let _ = cx
                                                             .app
                                                             .models_mut()
-                                                            .update(&store, |st| st.clear_settle(window, toast_id));
+                                                            .update_by_id::<super::ToastStore, _>(store, |st| {
+                                                                st.clear_settle(window, toast_id)
+                                                            });
                                                     }
 
                                                     let settle_offset = settle_from
@@ -3217,7 +3241,7 @@ pub fn render(
                                                         pressable_layout.size.height = fret_ui::element::Length::Fill;
                                                     }
 
-                                                    let store_for_measure = store.clone();
+                                                let store_for_measure = store;
                                                     let toast_pressable = cx.pressable_with_id(
                                                         fret_ui::element::PressableProps {
                                                             layout: pressable_layout,
@@ -3238,7 +3262,7 @@ pub fn render(
                                                                 let h = b.size.height;
                                                                 if cx.app
                                                                     .models_mut()
-                                                                    .update(&store_for_measure, |st| {
+                                                                    .update_by_id::<super::ToastStore, _>(store_for_measure, |st| {
                                                                         st.set_toast_measured_height(cx.window, toast_id, h)
                                                                     })
                                                                     .ok()
@@ -3303,12 +3327,12 @@ pub fn render(
                                                             let _hovered = hovered || drag_active;
                                                             let toast_pressable = toast_pressable;
 
-                                                            let store_for_down = store.clone();
-                                                            let toaster_store_for_down = store.clone();
-                                                            let store_for_move = store.clone();
-                                                            let store_for_up = store.clone();
-                                                            let toaster_store_for_up = store.clone();
-                                                            let toaster_store_for_cancel = store.clone();
+                                                let store_for_down = store;
+                                                let toaster_store_for_down = store;
+                                                let store_for_move = store;
+                                                let store_for_up = store;
+                                                let toaster_store_for_up = store;
+                                                let toaster_store_for_cancel = store;
 
                                                             vec![cx.pointer_region(
                                                                 fret_ui::element::PointerRegionProps::default(),
@@ -3318,12 +3342,16 @@ pub fn render(
                                                                     cx.pointer_region_on_pointer_down(Arc::new(
                                                                         move |host, down| {
                                                                             let window = host.window();
-                                                                            host.update_model(&toaster_store_for_down, |st| {
-                                                                                st.set_toaster_interacting(window, toaster_key, true)
-                                                                            });
-                                                                            host.update_model(&store_for_down, |st| {
-                                                                                st.begin_drag(window, toaster_key, toast_id, down.position, toast_swipe_position)
-                                                                            });
+                                                                            let _ = host
+                                                                                .model_context()
+                                                                                .update_by_id::<super::ToastStore, _>(toaster_store_for_down, |st| {
+                                                                                    st.set_toaster_interacting(window, toaster_key, true)
+                                                                                });
+                                                                            let _ = host
+                                                                                .model_context()
+                                                                                .update_by_id::<super::ToastStore, _>(store_for_down, |st| {
+                                                                                    st.begin_drag(window, toaster_key, toast_id, down.position, toast_swipe_position)
+                                                                                });
                                                                             false
                                                                         },
                                                                     ));
@@ -3332,7 +3360,9 @@ pub fn render(
                                                                         move |host, mv| {
                                                                             let window = host.window();
                                                                             let update = host
-                                                                                .update_model(&store_for_move, |st| st.drag_move(window, toast_id, mv.position))
+                                                                                .model_context()
+                                                                                .update_by_id::<super::ToastStore, _>(store_for_move, |st| st.drag_move(window, toast_id, mv.position))
+                                                                                .ok()
                                                                                 .flatten();
 
                                                                             let Some(update) = update else { return false; };
@@ -3350,19 +3380,23 @@ pub fn render(
                                                                     cx.pointer_region_on_pointer_up(Arc::new(
                                                                         move |host, _up| {
                                                                             let window = host.window();
-                                                                            host.update_model(&toaster_store_for_up, |st| {
-                                                                                st.set_toaster_interacting(window, toaster_key, false)
-                                                                            });
+                                                                            let _ = host
+                                                                                .model_context()
+                                                                                .update_by_id::<super::ToastStore, _>(toaster_store_for_up, |st| {
+                                                                                    st.set_toaster_interacting(window, toaster_key, false)
+                                                                                });
 
                                                                             let end = host
-                                                                                .update_model(&store_for_up, |st| st.end_drag(window, toast_id))
+                                                                                .model_context()
+                                                                                .update_by_id::<super::ToastStore, _>(store_for_up, |st| st.end_drag(window, toast_id))
+                                                                                .ok()
                                                                                 .flatten();
 
                                                                             let Some(end) = end else { return false; };
                                                                             if end.dragging {
                                                                                 host.release_pointer_capture();
                                                                                 if end.dismiss {
-                                                                                    let _ = dismiss_toast_action(host.as_action(), store_for_up.clone(), toast_id);
+                                                                                    let _ = dismiss_toast_action_by_id(host.as_action(), store_for_up, toast_id);
                                                                                 }
                                                                                 host.request_redraw();
                                                                                 return true;
@@ -3374,9 +3408,11 @@ pub fn render(
                                                                     cx.pointer_region_on_pointer_cancel(Arc::new(
                                                                         move |host, _cancel| {
                                                                             let window = host.window();
-                                                                            host.update_model(&toaster_store_for_cancel, |st| {
-                                                                                st.set_toaster_interacting(window, toaster_key, false)
-                                                                            });
+                                                                            let _ = host
+                                                                                .model_context()
+                                                                                .update_by_id::<super::ToastStore, _>(toaster_store_for_cancel, |st| {
+                                                                                    st.set_toaster_interacting(window, toaster_key, false)
+                                                                                });
                                                                             host.release_pointer_capture();
                                                                             true
                                                                         },
@@ -3436,7 +3472,9 @@ pub fn render(
 
         let has_toasts = app
             .models()
-            .read(&store, |st| !st.toasts_for_window(window).is_empty())
+            .read_by_id::<super::ToastStore, _>(store, |st| {
+                !st.toasts_for_window(window).is_empty()
+            })
             .unwrap_or(false);
 
         let key = (window, req.id);

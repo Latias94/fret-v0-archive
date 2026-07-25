@@ -16,7 +16,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldLabel::new("Website URL")
             .for_control(website_url_id)
             .into_element(cx),
-        shadcn::InputGroup::new(value)
+        shadcn::InputGroup::new(value.id())
             .control_id(website_url_id)
             .placeholder("example.com")
             .leading([shadcn::InputGroupText::new("https://").into_element(cx)])

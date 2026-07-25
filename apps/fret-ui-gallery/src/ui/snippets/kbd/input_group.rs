@@ -18,7 +18,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         Some(ColorRef::Color(muted_fg)),
     );
 
-    shadcn::InputGroup::new(value)
+    shadcn::InputGroup::new(value.id())
         .a11y_label("Search")
         .leading([search_icon])
         .trailing([

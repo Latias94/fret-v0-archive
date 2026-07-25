@@ -20,7 +20,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                 .into_element(cx),
             shadcn::Field::new([
                 shadcn::FieldLabel::new("البريد الإلكتروني").into_element(cx),
-                shadcn::Input::new(text_input.clone())
+                shadcn::Input::new(text_input.id())
                     .a11y_label("البريد الإلكتروني")
                     .placeholder("name@example.com")
                     .into_element(cx),

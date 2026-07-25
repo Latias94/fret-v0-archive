@@ -14,7 +14,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         shadcn::FieldLabel::new("Feedback")
             .for_control(feedback_id)
             .into_element(cx),
-        shadcn::Textarea::new(feedback)
+        shadcn::Textarea::new(feedback.id())
             .control_id(feedback_id)
             .a11y_label("Feedback")
             .placeholder("Your feedback helps us improve...")

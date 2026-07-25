@@ -76,7 +76,7 @@ pub(super) fn request_text_assist_overlay(
     let mut request = OverlayRequest::dismissible_popover(
         overlay_id,
         input_id,
-        open,
+        open.id(),
         presence,
         vec![overlay_panel],
     );

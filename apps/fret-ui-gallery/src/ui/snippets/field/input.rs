@@ -21,7 +21,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                     shadcn::Field::new(ui::children![
                         cx;
                         shadcn::FieldLabel::new("Username").for_control(username_id),
-                        shadcn::Input::new(username)
+                        shadcn::Input::new(username.id())
                             .control_id(username_id)
                             .placeholder("Max Leiter")
                             .test_id("ui-gallery-field-input-username"),
@@ -35,7 +35,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
                         shadcn::FieldLabel::new("Password").for_control(password_id),
                         shadcn::FieldDescription::new("Must be at least 8 characters long.")
                             .for_control(password_id),
-                        shadcn::Input::new(password)
+                        shadcn::Input::new(password.id())
                             .control_id(password_id)
                             .password()
                             .placeholder("••••••••")

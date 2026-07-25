@@ -468,7 +468,7 @@ impl View for TodoDemoView {
             .children([icon::icon(cx, IconId::new("lucide.plus"))])
             .test_id(TEST_ID_ADD);
 
-        let input = shadcn::Input::new(&locals.draft)
+        let input = shadcn::Input::new(locals.draft.model_id())
             .a11y_label("New task")
             .placeholder("Add a new task...")
             .submit_action(act::Add)

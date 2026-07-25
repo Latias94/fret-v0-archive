@@ -55,7 +55,7 @@ pub fn text_selection_context_menu_entries() -> Vec<ContextMenuEntry> {
 /// # use fret_ui_shadcn::text_edit_context_menu_controllable;
 /// # fn demo(cx: &mut ElementContext<'_>, model: Model<String>) {
 /// let trigger =
-///     |cx: &mut ElementContext<'_>| shadcn::Input::new(&model).into_element(cx);
+///     |cx: &mut ElementContext<'_>| shadcn::Input::new(model.id()).into_element(cx);
 /// let _menu = text_edit_context_menu_controllable(cx, None, false, trigger);
 /// # }
 /// ```

@@ -248,7 +248,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let username_field = shadcn::FormField::new(
         form_state.clone(),
         "username",
-        [shadcn::Input::new(username.clone())
+        [shadcn::Input::new(username.id())
             .placeholder("shadcn")
             .refine_layout(LayoutRefinement::default().w_full().min_w_0())
             .into_element(cx)],
@@ -279,7 +279,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let bio_field = shadcn::FormField::new(
         form_state.clone(),
         "bio",
-        [shadcn::Textarea::new(bio.clone())
+        [shadcn::Textarea::new(bio.id())
             .placeholder("Tell us a little bit about yourself")
             .refine_layout(
                 LayoutRefinement::default()

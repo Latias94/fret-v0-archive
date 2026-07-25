@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-22
+Last amended: 2026-07-25
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -716,21 +716,43 @@ cache has already finalized for the frame. Detached-period dependency freshness 
 ADR 0343.
 
 At this checkpoint the checker validates seventy-six exact retained fields, binds sixteen retained
-owners to field-inventory digests, records eight exact temporary field debts plus four
+owners to field-inventory digests, records six exact temporary field debts plus four
 incomplete-owner coverage debts, and rejects drift across twenty-six removed production identifiers
-while scanning 6,865 Rust files. Normal mode accepts those twelve explicitly named migration debts;
-`--require-zero-debt` rejects all twelve. The sealed scene product and its nested `SceneChunk` graph
-are fully recursively classified. `TextInputProps` and `BoundTextInput` retain only a stable
-`ModelId`; their borrowing constructors leave the strong `Model` in application/View state, and
-typed kernel access neither increments the strong count nor resolves after final release. The
-binding distinguishes uninitialized, live, and stale states: same-node rebind clears the prior
-editor buffer before ingress, while final owner release clears exposed text state and rejects
-keyboard, command, platform-text, and accessibility mutations. Public single-line text recipes in
-the UI kit, shadcn, Material 3, and UI AI borrow the author-owned model at construction and clone it
-only into frame-local recipe state. Exact external `smol_str::SmolStr` trust additionally requires
-the expected registry package and version from Cargo metadata; local modules, extern aliases,
-dependency aliases, and path/git/registry substitutions fail closed. The remaining strong
-`TextAreaProps.model` and `ResizablePanelGroupProps.model` bindings are exact temporary debts.
+while scanning 6,865 Rust files. Normal mode accepts those ten explicitly named migration debts;
+`--require-zero-debt` rejects all ten. The sealed scene product and its nested `SceneChunk` graph
+are fully recursively classified. `TextInputProps`, `BoundTextInput`, `TextAreaProps`,
+`BoundTextArea`, `ResizablePanelGroupProps`, and `BoundResizablePanelGroup` retain only stable
+`ModelId` values. Their core constructors accept that identity explicitly; application- or
+View-owned state remains responsible for the strong owner, and typed kernel access neither increments
+the strong count nor resolves after final release. Text
+bindings distinguish uninitialized, live, temporarily unavailable, and stale states: an
+`AlreadyLeased` access failure disables ingress and cancels registered text timers without
+treating a still-live model as released, then recovers on the next successful observed read.
+Same-node rebind clears the prior editor buffer before ingress, while final owner release clears
+exposed text, selection, IME, asynchronous clipboard, and pointer-selection state and rejects
+keyboard, command, platform-text, and accessibility mutations. The resizable binding applies the
+same ownership rule to drag state: rebind or final owner release clears cached geometry and hover
+state, then releases the matching pointer capture before it can apply an old grab offset to a
+replacement model. A terminal pointer event also releases capture before attempting a model read,
+so transient `AlreadyLeased` access cannot strand an ended drag. Migrated recipe and component
+structs retain only the ID. ID-backed `Textarea` and `ResizablePanelGroup` constructors accept
+`ModelId` exactly; passing a last strong `Model` owner by value is ill-typed instead of compiling
+into an immediately stale component. Legacy conversion traits remain only on components that
+intentionally retain their own strong model during the U21/U22 migration.
+This exact-ID constructor is a migration surface, not the final authoring doctrine. It intentionally
+solves retained ownership before the legacy-state-to-Entity consumer wave, but that raw identity erases `T`:
+an otherwise unconstrained floating-point model can compile as `Vec<f64>` and fail only when the
+retained binding expects `Vec<f32>`. U21/U22 therefore replace public raw-ID controls with typed
+Entity-derived inputs that preserve `T` through lowering; only the internal retained product keeps
+the code-free ID. Wrong state types must fail at compile time rather than becoming stale runtime
+bindings.
+Window overlay requests, cached declarations, active open-state records, toast-layer specs, and
+retained toast callbacks likewise carry only `ModelId`. Stale modal identities close on the next
+frame, while stale toast identities no-op; lifetime regressions prove that either cache can outlive
+the author handle without extending its lifetime. Exact external
+`smol_str::SmolStr` trust additionally requires the expected registry package and version from
+Cargo metadata; local modules, extern aliases, dependency aliases, and path/git/registry
+substitutions fail closed.
 Production `Node` no longer owns a `Box<dyn Widget>`: it carries
 the sealed `NodeKernel::Element` variant, while the trait-object probe branch is compiled only for
 tests. Full Node coverage and decomposition of the retained `Widget` lifecycle remain open. This is

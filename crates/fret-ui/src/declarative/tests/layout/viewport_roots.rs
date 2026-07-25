@@ -136,7 +136,7 @@ fn resizable_panel_group_does_not_register_viewport_roots_during_probe_layout() 
     );
     let mut text = FakeTextService::default();
 
-    let model = app.models_mut().insert(vec![0.5, 0.5]);
+    let model = app.models_mut().insert(vec![0.5_f32, 0.5_f32]);
     let root = render_root(
         &mut ui,
         &mut app,
@@ -147,7 +147,7 @@ fn resizable_panel_group_does_not_register_viewport_roots_during_probe_layout() 
         |cx| {
             let props = crate::element::ResizablePanelGroupProps::new(
                 fret_core::Axis::Horizontal,
-                model.clone(),
+                model.id(),
             );
             vec![cx.resizable_panel_group(props, |cx| vec![cx.text("left"), cx.text("right")])]
         },
@@ -310,7 +310,7 @@ fn resizable_panel_group_viewport_roots_match_panel_bounds() {
     );
     let mut text = FakeTextService::default();
 
-    let model = app.models_mut().insert(vec![0.5, 0.5]);
+    let model = app.models_mut().insert(vec![0.5_f32, 0.5_f32]);
     let root = render_root(
         &mut ui,
         &mut app,
@@ -321,7 +321,7 @@ fn resizable_panel_group_viewport_roots_match_panel_bounds() {
         |cx| {
             let props = crate::element::ResizablePanelGroupProps::new(
                 fret_core::Axis::Horizontal,
-                model.clone(),
+                model.id(),
             );
             vec![cx.resizable_panel_group(props, |cx| vec![cx.text("left"), cx.text("right")])]
         },
@@ -363,7 +363,7 @@ fn viewport_root_bounds_for_descendant_elements_track_the_panel_bounds() {
     );
     let mut services = FakeTextService::default();
 
-    let model = app.models_mut().insert(vec![0.42, 0.58]);
+    let model = app.models_mut().insert(vec![0.42_f32, 0.58]);
     let anchor_cell: Rc<Cell<Option<GlobalElementId>>> = Rc::new(Cell::new(None));
     let anchor_cell_for_render = anchor_cell.clone();
     let root = render_root(
@@ -373,11 +373,11 @@ fn viewport_root_bounds_for_descendant_elements_track_the_panel_bounds() {
         window,
         bounds,
         "viewport-root-bounds-for-descendant-elements",
-        move |cx| {
+        |cx| {
             let anchor_cell = anchor_cell_for_render.clone();
             let props = crate::element::ResizablePanelGroupProps::new(
                 fret_core::Axis::Horizontal,
-                model.clone(),
+                model.id(),
             );
             vec![cx.resizable_panel_group(props, move |cx| {
                 let anchor = cx.text("anchor");

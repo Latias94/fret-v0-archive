@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::{AppWindowId, Point, Px, TimerToken};
 use fret_runtime::Application;
-use fret_runtime::{CommandId, Effect, Model};
+use fret_runtime::{CommandId, Effect, Model, ModelId};
 use fret_ui::elements::GlobalElementId;
 
 use super::requests::ToastIconOverride;
@@ -1606,15 +1606,28 @@ pub(crate) fn dismiss_toast_action(
     store: Model<ToastStore>,
     id: ToastId,
 ) -> bool {
+    dismiss_toast_action_by_id(action_cx, store.id(), id)
+}
+
+/// Dismisses a toast from a retained overlay callback without retaining its store.
+pub(crate) fn dismiss_toast_action_by_id(
+    action_cx: &mut fret_ui::action::ActionCx<'_>,
+    store: ModelId,
+    id: ToastId,
+) -> bool {
     let window = action_cx.window();
-    let Some(remove_after) =
-        action_cx.read_model(&store, |st| st.close_duration_for_window(window))
+    let Some(remove_after) = action_cx
+        .model_context()
+        .read_by_id::<ToastStore, _>(store, |st| st.close_duration_for_window(window))
+        .ok()
     else {
         return false;
     };
     let remove_token = action_cx.set_timer(remove_after, None);
     let plan = action_cx
-        .update_model(&store, |st| st.begin_close(window, id, remove_token))
+        .model_context()
+        .update_by_id::<ToastStore, _>(store, |st| st.begin_close(window, id, remove_token))
+        .ok()
         .flatten();
     let Some(plan) = plan else {
         action_cx.cancel_timer(remove_token);

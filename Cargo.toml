@@ -53,6 +53,11 @@ tracing-tracy = { version = "0.11.4", default-features = false, features = ["ena
 ureq = "2"
 notify = "8"
 web-time = "1"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+wasm-bindgen-test = "0.3"
+web-sys = "0.3"
+js-sys = "0.3"
 zbus = { version = "5.14.0", default-features = false, features = ["async-io", "blocking-api"] }
 rustc-hash = "2"
 fluent-bundle = "0.16.0"

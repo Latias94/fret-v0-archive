@@ -104,7 +104,7 @@ impl View for FormBasicsView {
         let name_input = ui::v_flex(|cx| {
             ui::children![cx;
                 shadcn::Label::new("Name"),
-                shadcn::Input::new(&locals.name)
+                shadcn::Input::new(locals.name.model_id())
                     .a11y_label("Name")
                     .placeholder("Jane Doe")
                     .test_id(TEST_ID_NAME),
@@ -115,7 +115,7 @@ impl View for FormBasicsView {
         let email_input = ui::v_flex(|cx| {
             ui::children![cx;
                 shadcn::Label::new("Email"),
-                shadcn::Input::new(&locals.email)
+                shadcn::Input::new(locals.email.model_id())
                     .a11y_label("Email")
                     .placeholder("jane@example.com")
                     .submit_action(act::Submit)

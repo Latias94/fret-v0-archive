@@ -1,5 +1,5 @@
-use fret_core::{Event, Point, Px, Rect, Size, TextStyle};
-use fret_runtime::{Application, Model};
+use fret_core::{AppWindowId, Event, Point, Px, Rect, Size, TextStyle};
+use fret_runtime::{Application, Effect, ModelId, ModelUpdateError};
 use std::sync::Arc;
 
 use crate::Invalidation;
@@ -13,9 +13,17 @@ use crate::widget::{
 
 use super::{TextArea, TextAreaStyle};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ModelBindingState {
+    Uninitialized,
+    Live(u64),
+    TemporarilyUnavailable,
+    Stale,
+}
+
 pub struct BoundTextArea {
-    model: Model<String>,
-    last_revision: Option<u64>,
+    model: ModelId,
+    binding_state: ModelBindingState,
     dirty_since_sync: bool,
     enabled: bool,
     focusable: bool,
@@ -23,10 +31,15 @@ pub struct BoundTextArea {
 }
 
 impl BoundTextArea {
-    pub fn new(model: Model<String>) -> Self {
+    /// Creates a non-owning binding from a stable model identity.
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    pub(crate) fn from_model_id(model: ModelId) -> Self {
         Self {
             model,
-            last_revision: None,
+            binding_state: ModelBindingState::Uninitialized,
             dirty_since_sync: false,
             enabled: true,
             focusable: true,
@@ -89,12 +102,12 @@ impl BoundTextArea {
 
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
-        self.area.set_enabled(enabled);
+        self.apply_binding_interactivity();
     }
 
     pub fn set_focusable(&mut self, focusable: bool) {
         self.focusable = focusable;
-        self.area.set_focusable(focusable);
+        self.apply_binding_interactivity();
     }
 
     pub fn set_read_only(&mut self, read_only: bool) {
@@ -109,62 +122,158 @@ impl BoundTextArea {
         self.area.set_focus_ring_always_paint(always_paint);
     }
 
-    pub fn model_id(&self) -> fret_runtime::ModelId {
-        self.model.id()
+    pub fn model_id(&self) -> ModelId {
+        self.model
     }
 
-    pub fn set_model(&mut self, model: Model<String>) {
-        if self.model.id() == model.id() {
+    pub(crate) fn set_model_id(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        model: ModelId,
+    ) {
+        if self.model == model {
             return;
         }
         self.model = model;
-        self.last_revision = None;
+        self.binding_state = ModelBindingState::Uninitialized;
         self.dirty_since_sync = false;
+        self.reset_editor_state(app, window);
+        self.apply_binding_interactivity();
     }
 
-    fn sync_from_model(&mut self, app: &Application, force: bool) {
-        let revision = app.models().revision(&self.model);
-        if revision == self.last_revision {
-            return;
+    fn sync_from_model(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        force: bool,
+    ) -> bool {
+        let Some(revision) = app.models().revision_by_id(self.model) else {
+            self.mark_binding_stale(app, window);
+            return false;
+        };
+        if self.binding_state == ModelBindingState::Live(revision) {
+            return true;
         }
 
-        let text = match app.models().try_get_cloned(&self.model) {
+        let text = match app.models().try_get_cloned_by_id::<String>(self.model) {
             Ok(Some(text)) => text,
-            Ok(None) => return,
-            Err(_err) => {
+            Ok(None) => {
+                self.mark_binding_stale(app, window);
+                return false;
+            }
+            Err(ModelUpdateError::AlreadyLeased) => {
+                self.mark_binding_temporarily_unavailable(app, window);
+                return false;
+            }
+            Err(err) => {
                 #[cfg(debug_assertions)]
                 tracing::warn!(
-                    err = ?_err,
-                    model_id = ?self.model.id(),
+                    err = ?err,
+                    model_id = ?self.model,
                     "text_area: failed to read bound model"
                 );
-                return;
+                self.mark_binding_stale(app, window);
+                return false;
             }
         };
 
         if force || !self.dirty_since_sync {
-            self.area.set_text(text.clone());
+            self.area.set_text(text);
             self.dirty_since_sync = false;
-            self.last_revision = revision;
+            self.binding_state = ModelBindingState::Live(revision);
+            self.apply_binding_interactivity();
+        }
+        true
+    }
+
+    fn maybe_update_model(&mut self, app: &mut Application, window: Option<AppWindowId>) -> bool {
+        let text = self.area.text.clone();
+        match app
+            .models_mut()
+            .update_by_id::<String, _>(self.model, move |v| *v = text)
+        {
+            Ok(()) => {
+                let Some(revision) = app.models().revision_by_id(self.model) else {
+                    self.mark_binding_stale(app, window);
+                    return false;
+                };
+                self.dirty_since_sync = false;
+                self.binding_state = ModelBindingState::Live(revision);
+                true
+            }
+            Err(ModelUpdateError::AlreadyLeased) => {
+                self.mark_binding_temporarily_unavailable(app, window);
+                false
+            }
+            Err(err) => {
+                #[cfg(debug_assertions)]
+                tracing::warn!(
+                    err = ?err,
+                    model_id = ?self.model,
+                    "text_area: failed to update bound model"
+                );
+                self.mark_binding_stale(app, window);
+                false
+            }
         }
     }
 
-    fn maybe_update_model(&mut self, app: &mut Application) {
-        let text = self.area.text.clone();
-        if app
-            .models_mut()
-            .update(&self.model, move |v| *v = text)
-            .is_ok()
-        {
-            self.dirty_since_sync = false;
-            self.last_revision = app.models().revision(&self.model);
+    fn has_live_binding(&self) -> bool {
+        matches!(self.binding_state, ModelBindingState::Live(_))
+    }
+
+    fn apply_binding_interactivity(&mut self) {
+        let available = !matches!(
+            self.binding_state,
+            ModelBindingState::TemporarilyUnavailable | ModelBindingState::Stale
+        );
+        self.area.set_enabled(self.enabled && available);
+        self.area.set_focusable(self.focusable && available);
+    }
+
+    fn mark_binding_temporarily_unavailable(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+    ) {
+        self.cancel_model_binding_timers(app, window);
+        self.binding_state = ModelBindingState::TemporarilyUnavailable;
+        self.dirty_since_sync = false;
+        self.apply_binding_interactivity();
+    }
+
+    fn mark_binding_stale(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+        if self.binding_state != ModelBindingState::Stale {
+            self.reset_editor_state(app, window);
+        }
+        self.binding_state = ModelBindingState::Stale;
+        self.dirty_since_sync = false;
+        self.apply_binding_interactivity();
+    }
+
+    fn reset_editor_state(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+        for token in self.area.reset_model_binding_state().into_iter().flatten() {
+            if let Some(window) = window {
+                crate::elements::clear_timer_target(app, window, token);
+            }
+            app.push_effect(Effect::CancelTimer { token });
+        }
+    }
+
+    fn cancel_model_binding_timers(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+        for token in self.area.take_model_binding_timers().into_iter().flatten() {
+            if let Some(window) = window {
+                crate::elements::clear_timer_target(app, window, token);
+            }
+            app.push_effect(Effect::CancelTimer { token });
         }
     }
 }
 
 impl Widget for BoundTextArea {
     fn is_focusable(&self) -> bool {
-        self.enabled && self.focusable
+        <TextArea as Widget>::is_focusable(&self.area)
     }
 
     fn is_text_input(&self) -> bool {
@@ -175,6 +284,9 @@ impl Widget for BoundTextArea {
         &self,
         cx: &mut AccessibilityActionQueryCx<'_>,
     ) -> AccessibilityActionCapabilities {
+        if cx.app.models().revision_by_id(self.model).is_none() {
+            return AccessibilityActionCapabilities::default();
+        }
         <TextArea as Widget>::accessibility_action_capabilities(&self.area, cx)
     }
 
@@ -182,6 +294,12 @@ impl Widget for BoundTextArea {
         &self,
         action: &fret_core::SemanticsAction,
     ) -> Result<(), fret_core::SemanticsActionRejectReason> {
+        if matches!(
+            self.binding_state,
+            ModelBindingState::TemporarilyUnavailable | ModelBindingState::Stale
+        ) {
+            return Err(fret_core::SemanticsActionRejectReason::Disabled);
+        }
         <TextArea as Widget>::validate_accessibility_action(&self.area, action)
     }
 
@@ -190,23 +308,35 @@ impl Widget for BoundTextArea {
         cx: &mut AccessibilityActionCx<'_>,
         action: &fret_core::SemanticsAction,
     ) {
+        if !self.enabled || !self.sync_from_model(cx.app, Some(cx.window), false) {
+            return;
+        }
         let before = self.area.text.clone();
         <TextArea as Widget>::accessibility_action(&mut self.area, cx, action);
         if self.area.text != before {
             self.dirty_since_sync = true;
-            self.maybe_update_model(cx.app);
+            self.maybe_update_model(cx.app, Some(cx.window));
         }
     }
 
     fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
+        if !self.has_live_binding() {
+            return None;
+        }
         <TextArea as Widget>::platform_text_input_snapshot(&self.area)
     }
 
     fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+        if !self.has_live_binding() {
+            return None;
+        }
         <TextArea as Widget>::platform_text_input_selected_range_utf16(&self.area)
     }
 
     fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+        if !self.has_live_binding() {
+            return None;
+        }
         <TextArea as Widget>::platform_text_input_marked_range_utf16(&self.area)
     }
 
@@ -214,6 +344,9 @@ impl Widget for BoundTextArea {
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
+        if !self.has_live_binding() {
+            return None;
+        }
         <TextArea as Widget>::platform_text_input_text_for_range_utf16(&self.area, range)
     }
 
@@ -222,6 +355,9 @@ impl Widget for BoundTextArea {
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
+        if !self.sync_from_model(cx.app, cx.window, false) {
+            return None;
+        }
         <TextArea as Widget>::platform_text_input_bounds_for_range_utf16(&mut self.area, cx, range)
     }
 
@@ -230,6 +366,9 @@ impl Widget for BoundTextArea {
         cx: &mut PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
+        if !self.sync_from_model(cx.app, cx.window, false) {
+            return None;
+        }
         <TextArea as Widget>::platform_text_input_character_index_for_point_utf16(
             &mut self.area,
             cx,
@@ -243,7 +382,7 @@ impl Widget for BoundTextArea {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
-        if self.area.read_only {
+        if self.area.read_only || !self.sync_from_model(cx.app, cx.window, false) {
             return false;
         }
         let before = self.area.text.clone();
@@ -255,7 +394,7 @@ impl Widget for BoundTextArea {
         );
         if changed && self.area.text != before {
             self.dirty_since_sync = true;
-            self.maybe_update_model(cx.app);
+            return self.maybe_update_model(cx.app, cx.window);
         }
         changed
     }
@@ -268,7 +407,7 @@ impl Widget for BoundTextArea {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
-        if self.area.read_only {
+        if self.area.read_only || !self.sync_from_model(cx.app, cx.window, false) {
             return false;
         }
         let before = self.area.text.clone();
@@ -283,20 +422,22 @@ impl Widget for BoundTextArea {
             );
         if changed && self.area.text != before {
             self.dirty_since_sync = true;
-            self.maybe_update_model(cx.app);
+            return self.maybe_update_model(cx.app, cx.window);
         }
         changed
     }
 
     fn command(&mut self, cx: &mut CommandCx<'_>, command: &fret_runtime::CommandId) -> bool {
-        if !self.enabled {
+        if !self.enabled || !self.sync_from_model(cx.app, cx.window, false) {
             return false;
         }
         let before = self.area.text.clone();
         let handled = <TextArea as Widget>::command(&mut self.area, cx, command);
         if handled && self.area.text != before {
             self.dirty_since_sync = true;
-            self.maybe_update_model(cx.app);
+            if !self.maybe_update_model(cx.app, cx.window) {
+                return false;
+            }
             cx.invalidate_self(Invalidation::Layout);
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
@@ -309,7 +450,13 @@ impl Widget for BoundTextArea {
         cx: &mut CommandAvailabilityCx<'_>,
         command: &fret_runtime::CommandId,
     ) -> CommandAvailability {
-        if !self.enabled {
+        if !self.enabled
+            || matches!(
+                self.binding_state,
+                ModelBindingState::TemporarilyUnavailable | ModelBindingState::Stale
+            )
+            || cx.app.models().revision_by_id(self.model).is_none()
+        {
             return CommandAvailability::NotHandled;
         }
         if cx.focus != Some(cx.node) {
@@ -372,16 +519,12 @@ impl Widget for BoundTextArea {
 
     fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_>) {
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
-        self.sync_from_model(cx.app, force);
+        self.sync_from_model(cx.app, cx.window, force);
         self.area.semantics(cx);
     }
 
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
-        if cx.focus != Some(cx.node) {
-            self.sync_from_model(cx.app, true);
-        }
-
-        if !self.enabled {
+        if !self.enabled || !self.sync_from_model(cx.app, cx.window, cx.focus != Some(cx.node)) {
             return;
         }
 
@@ -389,7 +532,9 @@ impl Widget for BoundTextArea {
         self.area.event(cx, event);
         if self.area.text != before {
             self.dirty_since_sync = true;
-            self.maybe_update_model(cx.app);
+            if !self.maybe_update_model(cx.app, cx.window) {
+                return;
+            }
             cx.invalidate_self(Invalidation::Layout);
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
@@ -397,14 +542,16 @@ impl Widget for BoundTextArea {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
-        cx.observe_model(&self.model, Invalidation::Layout);
-        cx.observe_model(&self.model, Invalidation::Paint);
+        cx.observe_model_id(self.model, Invalidation::Layout);
+        cx.observe_model_id(self.model, Invalidation::Paint);
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
-        self.sync_from_model(cx.app, force);
+        self.sync_from_model(cx.app, cx.window, force);
         self.area.layout(cx)
     }
 
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
+        self.sync_from_model(cx.app, cx.window, force);
         self.area.paint(cx);
     }
 }
@@ -417,9 +564,9 @@ mod tests {
     fn deferred_dirty_sync_does_not_consume_model_revision() {
         let mut host = Application::new();
         let model = host.models_mut().insert(String::from("initial"));
-        let mut area = BoundTextArea::new(model.clone());
+        let mut area = BoundTextArea::new(model.id());
 
-        area.sync_from_model(&host, true);
+        area.sync_from_model(&mut host, None, true);
         assert_eq!(area.area.text(), "initial");
 
         area.dirty_since_sync = true;
@@ -427,31 +574,171 @@ mod tests {
             .models_mut()
             .update(&model, |value| *value = String::from("external"));
 
-        area.sync_from_model(&host, false);
+        area.sync_from_model(&mut host, None, false);
         assert_eq!(area.area.text(), "initial");
-        assert_ne!(area.last_revision, host.models().revision(&model));
+        assert_ne!(
+            area.binding_state,
+            ModelBindingState::Live(host.models().revision(&model).expect("live model"))
+        );
 
         area.dirty_since_sync = false;
-        area.sync_from_model(&host, true);
+        area.sync_from_model(&mut host, None, true);
         assert_eq!(area.area.text(), "external");
-        assert_eq!(area.last_revision, host.models().revision(&model));
+        assert_eq!(
+            area.binding_state,
+            ModelBindingState::Live(host.models().revision(&model).expect("live model"))
+        );
     }
 
     #[test]
     fn forced_sync_applies_model_revision_even_when_dirty() {
         let mut host = Application::new();
         let model = host.models_mut().insert(String::from("initial"));
-        let mut area = BoundTextArea::new(model.clone());
+        let mut area = BoundTextArea::new(model.id());
 
-        area.sync_from_model(&host, true);
+        area.sync_from_model(&mut host, None, true);
         area.dirty_since_sync = true;
         let _ = host
             .models_mut()
             .update(&model, |value| *value = String::from("external"));
 
-        area.sync_from_model(&host, true);
+        area.sync_from_model(&mut host, None, true);
         assert_eq!(area.area.text(), "external");
         assert!(!area.dirty_since_sync);
-        assert_eq!(area.last_revision, host.models().revision(&model));
+        assert_eq!(
+            area.binding_state,
+            ModelBindingState::Live(host.models().revision(&model).expect("live model"))
+        );
+    }
+
+    #[test]
+    fn model_binding_does_not_extend_model_lifetime() {
+        let mut host = Application::new();
+        let model = host.models_mut().insert(String::from("initial"));
+        let model_id = model.id();
+        let area = BoundTextArea::new(model.id());
+
+        assert_eq!(area.model_id(), model_id);
+        drop(model);
+
+        assert_eq!(host.models().revision_by_id(model_id), None);
+    }
+
+    #[test]
+    fn released_binding_fails_closed_and_rebind_recovers_without_old_state() {
+        let mut host = Application::new();
+        let first = host.models_mut().insert(String::from("first"));
+        let mut area = BoundTextArea::new(first.id());
+
+        assert!(area.sync_from_model(&mut host, None, true));
+        area.area.preedit = String::from("composition");
+        area.area.preedit_cursor = Some((0, 11));
+        area.area.offset_y = Px(24.0);
+        drop(first);
+
+        assert!(!area.sync_from_model(&mut host, None, true));
+        assert_eq!(area.binding_state, ModelBindingState::Stale);
+        assert_eq!(area.area.text(), "");
+        assert!(area.area.preedit.is_empty());
+        assert_eq!(area.area.preedit_cursor, None);
+        assert_eq!(area.area.offset_y, Px(0.0));
+        assert!(!area.is_focusable());
+        assert_eq!(area.platform_text_input_snapshot(), None);
+
+        let second = host.models_mut().insert(String::from("second"));
+        area.set_model_id(&mut host, None, second.id());
+        assert_eq!(area.binding_state, ModelBindingState::Uninitialized);
+        assert_eq!(area.area.text(), "");
+        assert!(area.sync_from_model(&mut host, None, true));
+        assert_eq!(area.area.text(), "second");
+        assert!(area.is_focusable());
+    }
+
+    #[test]
+    fn rebinding_cancels_existing_text_area_timers() {
+        let mut host = Application::new();
+        let first = host.models_mut().insert(String::from("first"));
+        let second = host.models_mut().insert(String::from("second"));
+        let mut area = BoundTextArea::new(first.id());
+        let blink = host.next_timer_token();
+        let autoscroll = host.next_timer_token();
+        area.area.caret_blink_timer = Some(blink);
+        area.area.selection_autoscroll_timer = Some(autoscroll);
+
+        area.set_model_id(&mut host, None, second.id());
+
+        let (effects, rejected) = host.take_effects().into_parts();
+        assert!(rejected.is_empty());
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == blink
+        )));
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == autoscroll
+        )));
+    }
+
+    #[test]
+    fn leased_model_is_temporarily_unavailable_and_recovers() {
+        let mut host = Application::new();
+        let model = host.models_mut().insert(String::from("initial"));
+        let mut area = BoundTextArea::new(model.id());
+
+        assert!(area.sync_from_model(&mut host, None, true));
+        area.binding_state = ModelBindingState::Uninitialized;
+        let window = AppWindowId::default();
+        let blink = host.next_timer_token();
+        let autoscroll = host.next_timer_token();
+        area.area.caret_blink_timer = Some(blink);
+        area.area.selection_autoscroll_timer = Some(autoscroll);
+        crate::elements::record_timer_target_node(
+            &mut host,
+            window,
+            blink,
+            fret_core::NodeId::default(),
+        );
+        crate::elements::record_timer_target_node(
+            &mut host,
+            window,
+            autoscroll,
+            fret_core::NodeId::default(),
+        );
+
+        model
+            .update(&mut host, |_value, cx| {
+                assert!(!area.sync_from_model(cx.app(), Some(window), true));
+                assert_eq!(
+                    area.binding_state,
+                    ModelBindingState::TemporarilyUnavailable
+                );
+                assert!(!area.is_focusable());
+
+                area.area.set_text("uncommitted".to_string());
+                assert!(!area.maybe_update_model(cx.app(), Some(window)));
+                assert_eq!(
+                    area.binding_state,
+                    ModelBindingState::TemporarilyUnavailable
+                );
+            })
+            .expect("outer lease should complete");
+
+        let (effects, rejected) = host.take_effects().into_parts();
+        assert!(rejected.is_empty());
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == blink
+        )));
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == autoscroll
+        )));
+        assert!(crate::elements::timer_target(&mut host, window, blink).is_none());
+        assert!(crate::elements::timer_target(&mut host, window, autoscroll).is_none());
+
+        assert!(area.sync_from_model(&mut host, None, true));
+        assert_eq!(area.area.text(), "initial");
+        assert!(area.is_focusable());
+        assert!(matches!(area.binding_state, ModelBindingState::Live(_)));
     }
 }

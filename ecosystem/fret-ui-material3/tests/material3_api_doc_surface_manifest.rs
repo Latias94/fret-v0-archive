@@ -162,8 +162,8 @@ fn material3_api_doc_surface_manifest_tracks_public_authoring_surface_v1() {
             "{source_id} should expose `uncontrolled(cx)` for copyable state"
         );
         assert!(
-            source_text.contains("_model(&self)"),
-            "{source_id} should expose a resolved `*_model()` accessor"
+            source_text.contains("_model(&self)") || source_text.contains("_model_id(&self)"),
+            "{source_id} should expose a resolved `*_model()` or non-owning `*_model_id()` accessor"
         );
     }
 }

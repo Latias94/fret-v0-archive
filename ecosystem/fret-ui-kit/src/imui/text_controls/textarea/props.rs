@@ -1,4 +1,4 @@
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::ElementContext;
 use fret_ui::element::{Length, TextAreaProps};
 
@@ -6,7 +6,7 @@ use crate::imui::TextAreaOptions;
 
 pub(super) fn textarea_props(
     cx: &mut ElementContext<'_>,
-    model: Model<String>,
+    model: ModelId,
     enabled: bool,
     options: &TextAreaOptions,
 ) -> TextAreaProps {

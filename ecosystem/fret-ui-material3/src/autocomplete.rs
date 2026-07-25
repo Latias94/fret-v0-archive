@@ -5,6 +5,7 @@
 //! - options are exposed via `active_descendant` (ADR 0073),
 //! - overlay is click-through (popover-like) so the input remains interactable while open.
 
+use std::any::Any;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -14,7 +15,7 @@ use fret_core::{
     AttributedText, Axis, Edges, FontWeight, KeyCode, Px, SemanticsRole, TextOverflow, TextSpan,
     TextWrap,
 };
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::action::{
     ActionCx, OnPressablePointerDown, PointerDownCx, PressablePointerDownResult,
 };
@@ -112,8 +113,8 @@ pub type OnAutocompleteSelect =
 
 #[derive(Clone)]
 pub struct Autocomplete {
-    query: Model<String>,
-    selected_value: Option<Model<Option<Arc<str>>>>,
+    query: ModelId,
+    selected_value: Option<ModelId>,
     items: Arc<[AutocompleteItem]>,
     variant: AutocompleteVariant,
     open_on_focus: bool,
@@ -155,9 +156,9 @@ impl std::fmt::Debug for Autocomplete {
 }
 
 impl Autocomplete {
-    pub fn new(query: &Model<String>) -> Self {
+    pub fn new(query: ModelId) -> Self {
         Self {
-            query: query.clone(),
+            query,
             selected_value: None,
             items: Arc::from([]),
             variant: AutocompleteVariant::default(),
@@ -187,14 +188,16 @@ impl Autocomplete {
     /// from `default_query`.
     pub fn new_controllable(
         cx: &mut ElementContext<'_>,
-        query: Option<&Model<String>>,
+        query: Option<ModelId>,
         default_query: impl Into<String>,
     ) -> Self {
         let default_query = default_query.into();
-        let query =
-            controllable_state::use_controllable_model(cx, query.cloned(), || default_query)
-                .model();
-        Self::new(&query)
+        let query = query.unwrap_or_else(|| {
+            controllable_state::use_controllable_model(cx, None, || default_query)
+                .model()
+                .id()
+        });
+        Self::new(query)
     }
 
     /// Default teaching-surface constructor for an autocomplete that owns its query model.
@@ -203,8 +206,8 @@ impl Autocomplete {
     }
 
     /// Returns the resolved query model, including the internally owned model for uncontrolled use.
-    pub fn query_model(&self) -> Model<String> {
-        self.query.clone()
+    pub fn query_model_id(&self) -> ModelId {
+        self.query
     }
 
     pub fn items(mut self, items: impl Into<Arc<[AutocompleteItem]>>) -> Self {
@@ -217,7 +220,7 @@ impl Autocomplete {
         self
     }
 
-    pub fn selected_value(mut self, selected_value: Model<Option<Arc<str>>>) -> Self {
+    pub fn selected_value(mut self, selected_value: ModelId) -> Self {
         self.selected_value = Some(selected_value);
         self
     }
@@ -315,9 +318,9 @@ impl Autocomplete {
 
 #[derive(Clone)]
 struct AutocompleteRuntimeModels {
-    open: Model<bool>,
-    suppress_open: Model<bool>,
-    active_index: Model<Option<usize>>,
+    open: ModelId,
+    suppress_open: ModelId,
+    active_index: ModelId,
     scroll_handle: fret_ui::scroll::ScrollHandle,
     input_element_id: Rc<Cell<Option<GlobalElementId>>>,
     field_element_id: Rc<Cell<Option<GlobalElementId>>>,
@@ -329,9 +332,9 @@ struct AutocompleteRuntimeModels {
 #[track_caller]
 fn autocomplete_runtime_models(cx: &mut ElementContext<'_>) -> AutocompleteRuntimeModels {
     AutocompleteRuntimeModels {
-        open: cx.local_model(|| false),
-        suppress_open: cx.local_model(|| false),
-        active_index: cx.local_model(|| None::<usize>),
+        open: cx.local_model(|| false).id(),
+        suppress_open: cx.local_model(|| false).id(),
+        active_index: cx.local_model(|| None::<usize>).id(),
         scroll_handle: cx.slot_state(fret_ui::scroll::ScrollHandle::default, |h| h.clone()),
         input_element_id: cx.slot_state(
             || Rc::new(Cell::new(None::<GlobalElementId>)),
@@ -351,6 +354,19 @@ fn autocomplete_runtime_models(cx: &mut ElementContext<'_>) -> AutocompleteRunti
             |id| id.clone(),
         ),
     }
+}
+
+fn observed_model_value<T: Any + Clone>(
+    cx: &mut ElementContext<'_>,
+    model: ModelId,
+    invalidation: Invalidation,
+) -> Option<T> {
+    cx.observe_model_id(model, invalidation);
+    cx.app
+        .models()
+        .try_get_cloned_by_id::<T>(model)
+        .ok()
+        .flatten()
 }
 
 #[derive(Default)]
@@ -454,24 +470,31 @@ fn autocomplete_into_element(
     cx.scope(|cx| {
         let runtime = autocomplete_runtime_models(cx);
 
-        let open_now = cx
-            .get_model_copied(&runtime.open, Invalidation::Layout)
-            .unwrap_or(false);
-        let suppress_open = cx
-            .get_model_copied(&runtime.suppress_open, Invalidation::Layout)
-            .unwrap_or(false);
-        let active_index = cx
-            .get_model_cloned(&runtime.active_index, Invalidation::Layout)
-            .unwrap_or(None);
+        let open_now = observed_model_value(cx, runtime.open, Invalidation::Layout).unwrap_or(false);
+        let suppress_open =
+            observed_model_value(cx, runtime.suppress_open, Invalidation::Layout).unwrap_or(false);
+        let active_index =
+            observed_model_value(cx, runtime.active_index, Invalidation::Layout).unwrap_or(None);
 
+        cx.observe_model_id(autocomplete.query, Invalidation::Layout);
         let query = cx
-            .get_model_cloned(&autocomplete.query, Invalidation::Layout)
+            .app
+            .models()
+            .try_get_cloned_by_id::<String>(autocomplete.query)
+            .ok()
+            .flatten()
             .unwrap_or_default();
 
         let selected_value = autocomplete
             .selected_value
-            .as_ref()
-            .and_then(|m| cx.get_model_cloned(m, Invalidation::Layout))
+            .and_then(|model| {
+                cx.observe_model_id(model, Invalidation::Layout);
+                cx.app
+                    .models()
+                    .try_get_cloned_by_id::<Option<Arc<str>>>(model)
+                    .ok()
+                    .flatten()
+            })
             .unwrap_or(None);
 
         let focused_input = runtime
@@ -502,11 +525,17 @@ fn autocomplete_into_element(
         });
 
         if query_changed && suppress_open {
-            let _ = cx.app.models_mut().update(&runtime.suppress_open, |v| *v = false);
+            let _ = cx
+                .app
+                .models_mut()
+                .update_by_id(runtime.suppress_open, |v: &mut bool| *v = false);
         }
 
         if !focused_input && suppress_open {
-            let _ = cx.app.models_mut().update(&runtime.suppress_open, |v| *v = false);
+            let _ = cx
+                .app
+                .models_mut()
+                .update_by_id(runtime.suppress_open, |v: &mut bool| *v = false);
         }
 
         let should_open = !autocomplete.disabled
@@ -517,12 +546,18 @@ fn autocomplete_into_element(
         let opened_due_to_focus = autocomplete.open_on_focus && focus_gained && !query_changed;
         if should_open {
             if !open_now {
-                let _ = cx.app.models_mut().update(&runtime.open, |v| *v = true);
+                let _ = cx
+                    .app
+                    .models_mut()
+                    .update_by_id(runtime.open, |v: &mut bool| *v = true);
                 cx.app.request_redraw(cx.window);
             }
             if (active_index.is_none() && !opened_due_to_focus) || query_changed {
                 let idx = first_enabled(&filtered_items).unwrap_or(0);
-                let _ = cx.app.models_mut().update(&runtime.active_index, |v| *v = Some(idx));
+                let _ = cx
+                    .app
+                    .models_mut()
+                    .update_by_id(runtime.active_index, |v: &mut Option<usize>| *v = Some(idx));
             } else if opened_due_to_focus && active_index.is_none() {
                 let idx = selected_value.as_ref().and_then(|selected| {
                     filtered_items.iter().position(|it| it.value.as_ref() == selected.as_ref())
@@ -531,30 +566,38 @@ fn autocomplete_into_element(
                     let _ = cx
                         .app
                         .models_mut()
-                        .update(&runtime.active_index, |v| *v = Some(idx));
+                        .update_by_id(runtime.active_index, |v: &mut Option<usize>| *v = Some(idx));
                 }
             }
         }
 
         if open_now && filtered_items.is_empty() {
-            let _ = cx.app.models_mut().update(&runtime.open, |v| *v = false);
+            let _ = cx
+                .app
+                .models_mut()
+                .update_by_id(runtime.open, |v: &mut bool| *v = false);
         }
 
-        let open_now = cx
-            .get_model_copied(&runtime.open, Invalidation::Layout)
-            .unwrap_or(open_now);
+        let open_now =
+            observed_model_value(cx, runtime.open, Invalidation::Layout).unwrap_or(open_now);
         let active_index = if open_now
             && let Some(idx) = active_index
             && idx >= filtered_items.len()
         {
             let idx = first_enabled(&filtered_items).unwrap_or(0);
-            let _ = cx.app.models_mut().update(&runtime.active_index, |v| *v = Some(idx));
+            let _ = cx
+                .app
+                .models_mut()
+                .update_by_id(runtime.active_index, |v: &mut Option<usize>| *v = Some(idx));
             Some(idx)
         } else {
             active_index
         };
         if !open_now && active_index.is_some() {
-            let _ = cx.app.models_mut().update(&runtime.active_index, |v| *v = None);
+            let _ = cx
+                .app
+                .models_mut()
+                .update_by_id(runtime.active_index, |v: &mut Option<usize>| *v = None);
         }
 
         let close_grace_frames = {
@@ -610,7 +653,7 @@ fn autocomplete_into_element(
             cx.request_animation_frame();
         }
 
-        let mut text_field = TextField::new(&autocomplete.query)
+        let mut text_field = TextField::new(autocomplete.query)
             .variant(autocomplete.variant.as_text_field_variant())
             .token_namespace(TextFieldTokenNamespace::Autocomplete)
             .label_opt(autocomplete.label.clone())
@@ -642,33 +685,44 @@ fn autocomplete_into_element(
         }
 
         if autocomplete.show_trailing_dropdown_icon {
-            let open = runtime.open.clone();
-            let suppress_open = runtime.suppress_open.clone();
-            let active_index = runtime.active_index.clone();
+            let open = runtime.open;
+            let suppress_open = runtime.suppress_open;
+            let active_index = runtime.active_index;
             let items = filtered_items.clone();
             let selected_value = selected_value.clone();
 
             let on_pointer_down: OnPressablePointerDown = Arc::new(
                 move |action_cx, _down: PointerDownCx| {
                     let open_now = action_cx
-                        .update_model(&open, |value| *value)
+                        .model_context()
+                        .read_by_id(open, |value: &bool| *value)
                         .unwrap_or(false);
 
                     if open_now {
-                        let _ = action_cx.update_model(&open, |v| *v = false);
-                        let _ = action_cx.update_model(&suppress_open, |v| *v = true);
+                        let _ = action_cx
+                            .model_context()
+                            .update_by_id(open, |value: &mut bool| *value = false);
+                        let _ = action_cx
+                            .model_context()
+                            .update_by_id(suppress_open, |value: &mut bool| *value = true);
                         action_cx.request_redraw();
                         return PressablePointerDownResult::Continue;
                     }
 
-                    let _ = action_cx.update_model(&suppress_open, |v| *v = false);
-                    let _ = action_cx.update_model(&open, |v| *v = true);
+                    let _ = action_cx
+                        .model_context()
+                        .update_by_id(suppress_open, |value: &mut bool| *value = false);
+                    let _ = action_cx
+                        .model_context()
+                        .update_by_id(open, |value: &mut bool| *value = true);
 
                     let idx = selected_value.as_ref().and_then(|selected| {
                         items.iter().position(|it| it.value.as_ref() == selected.as_ref())
                     });
                     let idx = idx.or_else(|| first_enabled(&items)).unwrap_or(0);
-                    let _ = action_cx.update_model(&active_index, |v| *v = Some(idx));
+                    let _ = action_cx
+                        .model_context()
+                        .update_by_id(active_index, |value: &mut Option<usize>| *value = Some(idx));
 
                     action_cx.request_redraw();
                     PressablePointerDownResult::Continue
@@ -700,11 +754,11 @@ fn autocomplete_into_element(
         install_input_key_handlers(
             cx,
             input_id,
-            autocomplete.query.clone(),
-            autocomplete.selected_value.clone(),
-            runtime.open.clone(),
-            runtime.suppress_open.clone(),
-            runtime.active_index.clone(),
+            autocomplete.query,
+            autocomplete.selected_value,
+                runtime.open,
+                runtime.suppress_open,
+                runtime.active_index,
             filtered_items.clone(),
             autocomplete.disabled,
             autocomplete.set_query_on_select,
@@ -756,9 +810,9 @@ fn autocomplete_into_element(
                     let listbox_element_id_out = runtime.listbox_element_id.clone();
                     let option_elements_out = runtime.option_elements.clone();
                     let scroll_viewport_id_out = runtime.scroll_viewport_id.clone();
-                    let open = runtime.open.clone();
-                    let suppress_open = runtime.suppress_open.clone();
-                    let active_index = runtime.active_index.clone();
+                    let open = runtime.open;
+                    let suppress_open = runtime.suppress_open;
+                    let active_index = runtime.active_index;
                     let scroll_handle = runtime.scroll_handle.clone();
                     let items = filtered_items.clone();
                     let variant = autocomplete.variant;
@@ -767,10 +821,10 @@ fn autocomplete_into_element(
                     let disabled = autocomplete.disabled;
                     let query = Arc::<str>::from(query.clone());
                     let selected_value = selected_value.clone();
-                    let selected_value_model = autocomplete.selected_value.clone();
+                    let selected_value_model = autocomplete.selected_value;
                     let set_query_on_select = autocomplete.set_query_on_select;
                     let on_select = autocomplete.on_select.clone();
-                    let query_model = autocomplete.query.clone();
+                    let query_model = autocomplete.query;
 
                     move |cx| {
                         cx.provide(direction, |cx| {
@@ -781,13 +835,13 @@ fn autocomplete_into_element(
                                 a11y_label.clone(),
                                 test_id.clone(),
                                 query.clone(),
-                                query_model.clone(),
+                                query_model,
                                 selected_value.clone(),
-                                selected_value_model.clone(),
+                                selected_value_model,
                                 disabled,
-                                open.clone(),
-                                suppress_open.clone(),
-                                active_index.clone(),
+                                open,
+                                suppress_open,
+                                active_index,
                                 layout.rect.size.width,
                                 scroll_handle.clone(),
                                 items.clone(),
@@ -816,7 +870,7 @@ fn autocomplete_into_element(
             let mut request = fret_ui_kit::overlay_controller::OverlayRequest::dismissible_popover(
                 input_id,
                 input_id,
-                runtime.open.clone(),
+                runtime.open,
                 overlay_presence,
                 vec![overlay_root],
             );
@@ -830,9 +884,9 @@ fn autocomplete_into_element(
             OverlayController::request(cx, request);
 
             if open_now {
-                let active_idx = cx
-                    .get_model_cloned(&runtime.active_index, Invalidation::Layout)
-                    .unwrap_or(None);
+                let active_idx =
+                    observed_model_value(cx, runtime.active_index, Invalidation::Layout)
+                        .unwrap_or(None);
                 let option_elements = runtime.option_elements.borrow();
                 if let Some(viewport) = runtime.scroll_viewport_id.get()
                     && let Some(active) =
@@ -854,42 +908,52 @@ fn autocomplete_into_element(
 
 fn commit_selection(
     action_cx: &mut ActionCx<'_>,
-    query_model: Model<String>,
-    selected_value_model: Option<Model<Option<Arc<str>>>>,
+    query_model: ModelId,
+    selected_value_model: Option<ModelId>,
     set_query_on_select: bool,
     on_select: Option<OnAutocompleteSelect>,
     item: AutocompleteItem,
     method: AutocompleteSelectMethod,
-    open: Model<bool>,
-    suppress_open: Model<bool>,
+    open: ModelId,
+    suppress_open: ModelId,
 ) {
     if let Some(selected) = selected_value_model {
         let value = item.value.clone();
-        let _ = action_cx.update_model(&selected, |v| *v = Some(value));
+        let _ = action_cx
+            .model_context()
+            .update_by_id(selected, |v: &mut Option<Arc<str>>| *v = Some(value));
     }
 
     if set_query_on_select {
         let label = item.label.clone();
-        let _ = action_cx.update_model(&query_model, |v| *v = label.as_ref().to_string());
+        let _ = action_cx
+            .model_context()
+            .update_by_id(query_model, |v: &mut String| {
+                *v = label.as_ref().to_string()
+            });
     }
 
     if let Some(handler) = on_select {
         handler(action_cx, AutocompleteSelectCx { item, method });
     }
 
-    let _ = action_cx.update_model(&open, |v| *v = false);
-    let _ = action_cx.update_model(&suppress_open, |v| *v = true);
+    let _ = action_cx
+        .model_context()
+        .update_by_id(open, |value: &mut bool| *value = false);
+    let _ = action_cx
+        .model_context()
+        .update_by_id(suppress_open, |value: &mut bool| *value = true);
     action_cx.request_redraw();
 }
 
 fn install_input_key_handlers(
     cx: &mut ElementContext<'_>,
     input_id: GlobalElementId,
-    query_model: Model<String>,
-    selected_value_model: Option<Model<Option<Arc<str>>>>,
-    open: Model<bool>,
-    suppress_open: Model<bool>,
-    active_index: Model<Option<usize>>,
+    query_model: ModelId,
+    selected_value_model: Option<ModelId>,
+    open: ModelId,
+    suppress_open: ModelId,
+    active_index: ModelId,
     items: Arc<[AutocompleteItem]>,
     disabled: bool,
     set_query_on_select: bool,
@@ -904,17 +968,25 @@ fn install_input_key_handlers(
         Arc::new(move |action_cx, down| match down.key {
             KeyCode::ArrowDown => {
                 let open_now = action_cx
-                    .update_model(&open, |value| *value)
+                    .model_context()
+                    .read_by_id(open, |value: &bool| *value)
                     .unwrap_or(false);
                 let active = action_cx
-                    .update_model(&active_index, |value| *value)
+                    .model_context()
+                    .read_by_id(active_index, |value: &Option<usize>| *value)
                     .unwrap_or(None);
-                let _ = action_cx.update_model(&suppress_open, |v| *v = false);
+                let _ = action_cx
+                    .model_context()
+                    .update_by_id(suppress_open, |value: &mut bool| *value = false);
 
                 if !open_now {
-                    let _ = action_cx.update_model(&open, |v| *v = true);
+                    let _ = action_cx
+                        .model_context()
+                        .update_by_id(open, |value: &mut bool| *value = true);
                     let idx = first_enabled(&items).unwrap_or(0);
-                    let _ = action_cx.update_model(&active_index, |v| *v = Some(idx));
+                    let _ = action_cx
+                        .model_context()
+                        .update_by_id(active_index, |value: &mut Option<usize>| *value = Some(idx));
                     action_cx.request_redraw();
                     return true;
                 }
@@ -923,23 +995,33 @@ fn install_input_key_handlers(
                     None => first_enabled(&items).or(Some(0)),
                     Some(cur) => next_enabled(&items, cur, true).or(Some(cur)),
                 };
-                let _ = action_cx.update_model(&active_index, |v| *v = next);
+                let _ = action_cx
+                    .model_context()
+                    .update_by_id(active_index, |value: &mut Option<usize>| *value = next);
                 action_cx.request_redraw();
                 true
             }
             KeyCode::ArrowUp => {
                 let open_now = action_cx
-                    .update_model(&open, |value| *value)
+                    .model_context()
+                    .read_by_id(open, |value: &bool| *value)
                     .unwrap_or(false);
                 let active = action_cx
-                    .update_model(&active_index, |value| *value)
+                    .model_context()
+                    .read_by_id(active_index, |value: &Option<usize>| *value)
                     .unwrap_or(None);
-                let _ = action_cx.update_model(&suppress_open, |v| *v = false);
+                let _ = action_cx
+                    .model_context()
+                    .update_by_id(suppress_open, |value: &mut bool| *value = false);
 
                 if !open_now {
-                    let _ = action_cx.update_model(&open, |v| *v = true);
+                    let _ = action_cx
+                        .model_context()
+                        .update_by_id(open, |value: &mut bool| *value = true);
                     let idx = first_enabled(&items).unwrap_or(0);
-                    let _ = action_cx.update_model(&active_index, |v| *v = Some(idx));
+                    let _ = action_cx
+                        .model_context()
+                        .update_by_id(active_index, |value: &mut Option<usize>| *value = Some(idx));
                     action_cx.request_redraw();
                     return true;
                 }
@@ -948,19 +1030,23 @@ fn install_input_key_handlers(
                     None => first_enabled(&items).or(Some(0)),
                     Some(cur) => next_enabled(&items, cur, false).or(Some(cur)),
                 };
-                let _ = action_cx.update_model(&active_index, |v| *v = next);
+                let _ = action_cx
+                    .model_context()
+                    .update_by_id(active_index, |value: &mut Option<usize>| *value = next);
                 action_cx.request_redraw();
                 true
             }
             KeyCode::Enter => {
                 let open_now = action_cx
-                    .update_model(&open, |value| *value)
+                    .model_context()
+                    .read_by_id(open, |value: &bool| *value)
                     .unwrap_or(false);
                 if !open_now {
                     return false;
                 }
                 let active = action_cx
-                    .update_model(&active_index, |value| *value)
+                    .model_context()
+                    .read_by_id(active_index, |value: &Option<usize>| *value)
                     .unwrap_or(None);
                 let Some(idx) = active else {
                     return true;
@@ -974,20 +1060,24 @@ fn install_input_key_handlers(
 
                 commit_selection(
                     action_cx.as_action(),
-                    query_model.clone(),
-                    selected_value_model.clone(),
+                    query_model,
+                    selected_value_model,
                     set_query_on_select,
                     on_select.clone(),
                     item.clone(),
                     AutocompleteSelectMethod::KeyboardEnter,
-                    open.clone(),
-                    suppress_open.clone(),
+                    open,
+                    suppress_open,
                 );
                 true
             }
             KeyCode::Escape => {
-                let _ = action_cx.update_model(&open, |v| *v = false);
-                let _ = action_cx.update_model(&suppress_open, |v| *v = true);
+                let _ = action_cx
+                    .model_context()
+                    .update_by_id(open, |value: &mut bool| *value = false);
+                let _ = action_cx
+                    .model_context()
+                    .update_by_id(suppress_open, |value: &mut bool| *value = true);
                 action_cx.request_redraw();
                 true
             }
@@ -1003,13 +1093,13 @@ fn autocomplete_listbox_panel(
     a11y_label: Option<Arc<str>>,
     test_id: Option<Arc<str>>,
     query: Arc<str>,
-    query_model: Model<String>,
+    query_model: ModelId,
     selected_value: Option<Arc<str>>,
-    selected_value_model: Option<Model<Option<Arc<str>>>>,
+    selected_value_model: Option<ModelId>,
     disabled: bool,
-    open: Model<bool>,
-    suppress_open: Model<bool>,
-    active_index: Model<Option<usize>>,
+    open: ModelId,
+    suppress_open: ModelId,
+    active_index: ModelId,
     listbox_width: Px,
     scroll_handle: fret_ui::scroll::ScrollHandle,
     items: Arc<[AutocompleteItem]>,
@@ -1140,9 +1230,8 @@ fn autocomplete_listbox_panel(
                 ..Default::default()
             },
             move |cx| {
-                let active_now = cx
-                    .get_model_cloned(&active_index, Invalidation::Layout)
-                    .unwrap_or(None);
+                let active_now =
+                    observed_model_value(cx, active_index, Invalidation::Layout).unwrap_or(None);
 
                 let mut props = FlexProps::default();
                 props.direction = Axis::Vertical;
@@ -1174,13 +1263,13 @@ fn autocomplete_listbox_panel(
                         let option_chrome_test_id =
                             option_test_id.as_ref().map(|id| part_test_id(id, "chrome"));
 
-                        let open_for_select = open.clone();
-                        let suppress_open_for_select = suppress_open.clone();
-                        let query_model_for_select = query_model.clone();
-                        let selected_value_model_for_select = selected_value_model.clone();
+                        let open_for_select = open;
+                        let suppress_open_for_select = suppress_open;
+                        let query_model_for_select = query_model;
+                        let selected_value_model_for_select = selected_value_model;
                         let on_select_for_select = on_select.clone();
                         let item_for_select = item.clone();
-                        let active_for_hover = active_index.clone();
+                        let active_for_hover = active_index;
                         let option_elements_out = option_elements_out.clone();
 
                         let row = cx.pressable_with_id_props(|cx, _st, id| {
@@ -1188,21 +1277,20 @@ fn autocomplete_listbox_panel(
 
                             let enabled = !item_disabled;
                             if !item_disabled {
-                                let active_for_hover = active_for_hover.clone();
                                 cx.pressable_add_on_hover_change(Arc::new(
                                     move |action_cx, hovered| {
                                         if !hovered {
                                             return;
                                         }
-                                        let _ = action_cx
-                                            .update_model(&active_for_hover, |v| *v = Some(idx));
+                                        let _ = action_cx.model_context().update_by_id(
+                                            active_for_hover,
+                                            |value: &mut Option<usize>| *value = Some(idx),
+                                        );
                                         action_cx.request_redraw();
                                     },
                                 ));
                             }
 
-                            let open_for_select = open_for_select.clone();
-                            let suppress_open_for_select = suppress_open_for_select.clone();
                             let enabled_for_select = enabled;
                             cx.pressable_on_activate(Arc::new(move |action_cx, _reason| {
                                 if !enabled_for_select {
@@ -1210,14 +1298,14 @@ fn autocomplete_listbox_panel(
                                 }
                                 commit_selection(
                                     action_cx,
-                                    query_model_for_select.clone(),
-                                    selected_value_model_for_select.clone(),
+                                    query_model_for_select,
+                                    selected_value_model_for_select,
                                     set_query_on_select,
                                     on_select_for_select.clone(),
                                     item_for_select.clone(),
                                     AutocompleteSelectMethod::Pointer,
-                                    open_for_select.clone(),
-                                    suppress_open_for_select.clone(),
+                                    open_for_select,
+                                    suppress_open_for_select,
                                 );
                             }));
 
@@ -1430,13 +1518,11 @@ impl TextFieldExt for TextField {
 
 #[cfg(test)]
 mod tests {
+    use crate::tokens::list as list_tokens;
     use fret_core::{AppWindowId, Point, Rect, Size};
     use fret_runtime::Application;
     use fret_ui::element::ElementKind;
     use fret_ui::elements::with_element_cx;
-    use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
-
-    use crate::tokens::list as list_tokens;
 
     use super::*;
 
@@ -1483,8 +1569,9 @@ mod tests {
             bounds(),
             "material3-autocomplete-controlled",
             |cx| {
-                let autocomplete = Autocomplete::new_controllable(cx, Some(&controlled_query), "");
-                assert_eq!(autocomplete.query_model(), controlled_query);
+                let autocomplete =
+                    Autocomplete::new_controllable(cx, Some(controlled_query.id()), "");
+                assert_eq!(autocomplete.query_model_id(), controlled_query.id());
             },
         );
     }
@@ -1502,9 +1589,9 @@ mod tests {
             |cx| {
                 let autocomplete = Autocomplete::new_controllable(cx, None, String::from("hello"));
                 let query = cx
-                    .watch_model(&autocomplete.query_model())
-                    .layout()
-                    .cloned()
+                    .app
+                    .models()
+                    .read_by_id::<String, _>(autocomplete.query_model_id(), Clone::clone)
                     .unwrap_or_default();
                 assert_eq!(query, "hello");
             },
@@ -1524,7 +1611,7 @@ mod tests {
             |cx| {
                 let a = Autocomplete::uncontrolled(cx);
                 let b = Autocomplete::uncontrolled(cx);
-                assert_ne!(a.query_model(), b.query_model());
+                assert_ne!(a.query_model_id(), b.query_model_id());
             },
         );
     }
@@ -1557,13 +1644,13 @@ mod tests {
                     Some(Arc::<str>::from("Autocomplete")),
                     Some(Arc::<str>::from("m3-autocomplete")),
                     Arc::<str>::from(""),
-                    query_model.clone(),
+                    query_model.id(),
                     Some(selected_value.clone()),
-                    Some(selected_model.clone()),
+                    Some(selected_model.id()),
                     false,
-                    open.clone(),
-                    suppress_open.clone(),
-                    active_index.clone(),
+                    open.id(),
+                    suppress_open.id(),
+                    active_index.id(),
                     bounds().size.width,
                     fret_ui::scroll::ScrollHandle::default(),
                     items.clone(),

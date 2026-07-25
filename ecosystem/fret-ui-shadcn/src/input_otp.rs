@@ -1,12 +1,12 @@
 use fret_core::{Axis, Color, Corners, Edges, FontId, FontWeight, Px, SemanticsRole};
 use fret_icons::ids;
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, InsetStyle, LayoutStyle, Length, MainAlign,
     PositionStyle, SemanticsDecoration, ShadowLayerStyle, ShadowStyle, SizeStyle, TextInputProps,
 };
 use fret_ui::elements::GlobalElementId;
-use fret_ui::{ElementContext, TextInputStyle, Theme, ThemeSnapshot};
+use fret_ui::{ElementContext, Invalidation, TextInputStyle, Theme, ThemeSnapshot};
 use fret_ui_kit::declarative::icon as decl_icon;
 use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
 use fret_ui_kit::declarative::motion;
@@ -134,7 +134,7 @@ pub enum InputOtpSlotCornerMode {
 
 #[derive(Clone)]
 pub struct InputOtp {
-    model: Model<String>,
+    model: ModelId,
     a11y_label: Option<Arc<str>>,
     labelled_by_element: Option<GlobalElementId>,
     control_id: Option<ControlId>,
@@ -197,9 +197,14 @@ impl std::fmt::Debug for InputOtp {
 }
 
 impl InputOtp {
-    pub fn new(model: &Model<String>) -> Self {
+    pub fn new(model: ModelId) -> Self {
+        Self::from_model_id(model)
+    }
+
+    /// Creates an OTP input bound to an existing text model by stable identity.
+    pub fn from_model_id(model: ModelId) -> Self {
         Self {
-            model: model.clone(),
+            model,
             a11y_label: None,
             labelled_by_element: None,
             control_id: None,
@@ -364,11 +369,21 @@ impl InputOtp {
         let theme = Theme::global(&*cx.app).snapshot();
 
         let length = self.length;
-        let mut value = cx.watch_model(&self.model).cloned().unwrap_or_default();
+        cx.observe_model_id(self.model, Invalidation::Paint);
+        let mut value = cx
+            .app
+            .models()
+            .try_get_cloned_by_id::<String>(self.model)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
         let sanitized = sanitize_otp(&value, length, self.pattern);
         if sanitized != value {
             let next = sanitized.clone();
-            let _ = cx.app.models_mut().update(&self.model, |v| *v = next);
+            let _ = cx
+                .app
+                .models_mut()
+                .update_by_id(self.model, |v: &mut String| *v = next);
             value = sanitized;
         }
 
@@ -444,7 +459,7 @@ impl InputOtp {
                 let control_id = self.control_id.clone();
                 let control_registry = control_id.as_ref().map(|_| control_registry_model(cx));
 
-                let mut input = TextInputProps::new(&self.model);
+                let mut input = TextInputProps::from_model_id(self.model);
                 input.chrome = chrome;
                 let default_slot_line_height = self
                     .slot_line_height_px_override
@@ -502,11 +517,9 @@ impl InputOtp {
                 } else if let (Some(control_id), Some(control_registry)) =
                     (control_id.as_ref(), control_registry.as_ref())
                 {
-                    cx.app
-                        .models()
-                        .read(control_registry, |reg| {
-                            reg.label_for(cx.window, control_id).map(|l| l.element)
-                        })
+                    let window = cx.window;
+                    cx.watch_model(control_registry)
+                        .read_ref(|reg| reg.label_for(window, control_id).map(|l| l.element))
                         .ok()
                         .flatten()
                 } else {
@@ -516,11 +529,9 @@ impl InputOtp {
                 let described_by_element = if let (Some(control_id), Some(control_registry)) =
                     (control_id.as_ref(), control_registry.as_ref())
                 {
-                    cx.app
-                        .models()
-                        .read(control_registry, |reg| {
-                            reg.described_by_for(cx.window, control_id)
-                        })
+                    let window = cx.window;
+                    cx.watch_model(control_registry)
+                        .read_ref(|reg| reg.described_by_for(window, control_id))
                         .ok()
                         .flatten()
                 } else {
@@ -1182,7 +1193,7 @@ mod tests {
     };
     use fret_core::{PathCommand, SvgId, SvgService};
     use fret_core::{PathConstraints, PathId, PathMetrics, PathService, PathStyle};
-    use fret_runtime::Application;
+    use fret_runtime::{Application, Model};
     use fret_runtime::{FrameId, TickId};
     use fret_ui::ThemeConfig;
     use fret_ui::elements::ElementRuntime;
@@ -1297,7 +1308,7 @@ mod tests {
         let root =
             fret_ui::declarative::render_root(ui, app, services, window, bounds, "otp", |cx| {
                 vec![
-                    InputOtp::new(&model)
+                    InputOtp::new(model.id())
                         .length(6)
                         .test_id_prefix("otp")
                         .into_element(cx),
@@ -1364,7 +1375,7 @@ mod tests {
             "otp",
             |cx| {
                 vec![
-                    InputOtp::new(&model)
+                    InputOtp::new(model.id())
                         .length(6)
                         .pattern(InputOtpPattern::DigitsAndChars)
                         .into_element(cx),
@@ -1555,7 +1566,7 @@ mod tests {
 
             let root =
                 fret_ui::declarative::render_root(ui, app, services, window, bounds, "otp", |cx| {
-                    let el = InputOtp::new(&model)
+                    let el = InputOtp::new(model.id())
                         .length(6)
                         .test_id_prefix("otp")
                         .into_element(cx);
@@ -1725,7 +1736,7 @@ mod tests {
             "otp",
             |cx| {
                 vec![
-                    InputOtp::new(&model)
+                    InputOtp::new(model.id())
                         .length(6)
                         .aria_invalid(true)
                         .test_id_prefix("otp")
@@ -1770,7 +1781,7 @@ mod tests {
             "otp-slot-invalid",
             |cx| {
                 vec![
-                    InputOtp::new(&model)
+                    InputOtp::new(model.id())
                         .length(6)
                         .test_id_prefix("otp-slot-invalid")
                         .into_element_parts(cx, |_cx| {
@@ -1826,7 +1837,7 @@ mod tests {
             "otp-required",
             |cx| {
                 vec![
-                    InputOtp::new(&model)
+                    InputOtp::new(model.id())
                         .length(6)
                         .required(true)
                         .test_id_prefix("otp-required")
@@ -1876,7 +1887,7 @@ mod tests {
             "otp-group-slot-size",
             |cx| {
                 vec![
-                    InputOtp::new(&model)
+                    InputOtp::new(model.id())
                         .length(6)
                         .test_id_prefix("otp-group-slot-size")
                         .into_element_parts(cx, |_cx| {
@@ -1957,7 +1968,7 @@ mod tests {
                         )
                         .for_control(id.clone())
                         .into_element(cx),
-                        InputOtp::new(&model).control_id(id).into_element(cx),
+                        InputOtp::new(model.id()).control_id(id).into_element(cx),
                     ]
                 })
             },
@@ -2033,7 +2044,7 @@ mod tests {
 
         let element =
             fret_ui::elements::with_element_cx(&mut app, window, bounds, "input_otp_parts", |cx| {
-                InputOtp::new(&model)
+                InputOtp::new(model.id())
                     .length(4)
                     .numeric_only(true)
                     .into_element_parts(cx, |_cx| {
@@ -2082,7 +2093,7 @@ mod tests {
             bounds,
             "input_otp_group_size",
             |cx| {
-                InputOtp::new(&model)
+                InputOtp::new(model.id())
                     .length(6)
                     .group_size(Some(3))
                     .into_element(cx)
@@ -2110,7 +2121,7 @@ mod tests {
             window,
             bounds,
             "input_otp_disabled_opacity",
-            |cx| InputOtp::new(&model).disabled(true).into_element(cx),
+            |cx| InputOtp::new(model.id()).disabled(true).into_element(cx),
         );
 
         let ElementKind::Opacity(_) = &el.kind else {

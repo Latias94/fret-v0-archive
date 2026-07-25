@@ -8,7 +8,7 @@ use fret_ui_shadcn::{facade as shadcn, prelude::*};
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     let value = cx.local_model(String::new);
 
-    shadcn::InputGroup::new(value)
+    shadcn::InputGroup::new(value.id())
         .textarea()
         .a11y_label("Block end addon")
         .block_end([

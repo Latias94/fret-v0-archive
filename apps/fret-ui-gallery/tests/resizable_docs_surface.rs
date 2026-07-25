@@ -10,7 +10,7 @@ fn resizable_page_documents_source_axes_and_children_api_decision() {
         "Reference stack: shadcn Resizable docs on the Base UI and Radix lanes.",
         "The current visual/chrome baseline comes from the default shadcn registry recipe, with parallel headless baselines in the base and radix registry variants.",
         "Unlike `slider` or `progress`, there is no direct `Resizable` primitive in Radix Primitives or Base UI; those libraries still inform general headless/mechanism decisions, but the concrete source axis here is shadcn plus the runtime panel-group contract.",
-        "`resizable_panel_group(cx, model, |cx| ..)` is already the composable children-equivalent lane for Fret",
+        "`resizable_panel_group(cx, model.id(), |cx| ..)` is already the composable children-equivalent lane for Fret",
         "A generic composable children / `compose()` API is not warranted here",
         "The Fret-only follow-ups below keep fixed-window splitter, viewport-root overlay ownership, and cached-source movement proofs diagnostics opt-in",
         "FRET_UI_GALLERY_RESIZABLE_ADAPTIVE_PANEL",
@@ -131,8 +131,9 @@ fn resizable_snippets_stay_copyable_and_docs_aligned() {
     for needle in [
         "use fret::{AppComponentCx, UiChild};",
         "use fret_ui_shadcn::{facade as shadcn, prelude::*};",
-        "let fractions = cx.local_model_keyed(\"ui-gallery-resizable-usage-fractions\", || vec![0.5, 0.5]);",
-        "shadcn::resizable_panel_group(cx, fractions, |cx| {",
+        "let fractions = cx.local_model_keyed(\"ui-gallery-resizable-usage-fractions\", || {",
+        "vec![0.5_f32, 0.5]",
+        "shadcn::resizable_panel_group(cx, fractions.id(), |cx| {",
         "shadcn::ResizablePanel::new([panel(cx, \"One\").into_element(cx)]).into()",
         "shadcn::ResizableHandle::new().into()",
         ".axis(Axis::Horizontal)",
@@ -145,7 +146,7 @@ fn resizable_snippets_stay_copyable_and_docs_aligned() {
     }
 
     for needle in [
-        "let nested_vertical = shadcn::resizable_panel_group(cx, v_fractions, |cx| {",
+        "let nested_vertical = shadcn::resizable_panel_group(cx, v_fractions.id(), |cx| {",
         "Some(Px(200.0))",
         ".axis(Axis::Vertical)",
         ".test_id_prefix(\"ui-gallery-resizable-demo.nested-vertical\")",

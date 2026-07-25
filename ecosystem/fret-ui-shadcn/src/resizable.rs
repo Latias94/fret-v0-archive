@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use fret_core::{Corners, Edges, Px};
 use fret_icons::IconId;
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::element::{
     AnyElement, ContainerProps, LayoutStyle, Length, ResizablePanelGroupProps, SemanticsProps,
 };
@@ -12,8 +12,6 @@ use fret_ui_kit::declarative::icon;
 use fret_ui_kit::declarative::style as decl_style;
 use fret_ui_kit::recipes::resizable as resizable_recipe;
 use fret_ui_kit::{ChromeRefinement, ColorRef, LayoutRefinement, Radius, ui};
-
-use crate::float_vec_model::IntoFloatVecModel;
 
 pub struct ResizablePanel {
     min_px: Px,
@@ -134,7 +132,7 @@ impl From<ResizableHandle> for ResizableEntry {
 
 pub struct ResizablePanelGroup {
     axis: fret_core::Axis,
-    model: Model<Vec<f32>>,
+    model: ModelId,
     disabled: bool,
     layout: LayoutRefinement,
     style: Option<ResizablePanelGroupStyle>,
@@ -155,10 +153,11 @@ impl std::fmt::Debug for ResizablePanelGroup {
 }
 
 impl ResizablePanelGroup {
-    pub fn new(model: impl IntoFloatVecModel) -> Self {
+    /// Builds a panel group that observes a caller-owned fractions model by stable ID.
+    pub fn new(model: ModelId) -> Self {
         Self {
             axis: fret_core::Axis::Horizontal,
-            model: model.into_float_vec_model(),
+            model,
             disabled: false,
             layout: LayoutRefinement::default(),
             style: None,
@@ -219,7 +218,7 @@ impl ResizablePanelGroup {
 fn resizable_panel_group_with_entries(
     cx: &mut ElementContext<'_>,
     axis: fret_core::Axis,
-    model: Model<Vec<f32>>,
+    model: ModelId,
     disabled: bool,
     layout: LayoutRefinement,
     style: Option<ResizablePanelGroupStyle>,
@@ -260,7 +259,13 @@ fn resizable_panel_group_with_entries(
 
     let min_px: Vec<Px> = panels.iter().map(|p| p.min_px).collect();
 
-    let weights = cx.app.models().get_cloned(&model).unwrap_or_default();
+    let weights = cx
+        .app
+        .models()
+        .try_get_cloned_by_id::<Vec<f32>>(model)
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     let total_weight: f32 = weights.iter().copied().filter(|v| v.is_finite()).sum();
 
     let handle_orientation = match axis {
@@ -408,7 +413,7 @@ fn resizable_panel_group_with_entries(
         decl_style::layout_style(&theme, root_layout)
     };
 
-    let mut props = ResizablePanelGroupProps::new(axis, model);
+    let mut props = ResizablePanelGroupProps::from_model_id(axis, model);
     props.enabled = !disabled;
     props.min_px = min_px;
     props.chrome = style;
@@ -420,7 +425,7 @@ fn resizable_panel_group_with_entries(
 /// Builder-preserving helper for the common resizable-panel-group authoring path.
 pub fn resizable_panel_group<I>(
     cx: &mut ElementContext<'_>,
-    model: impl IntoFloatVecModel,
+    model: ModelId,
     f: impl FnOnce(&mut ElementContext<'_>) -> I,
 ) -> ResizablePanelGroup
 where
@@ -476,8 +481,8 @@ mod tests {
         let mut app = Application::new();
         apply_theme(&mut app);
 
-        let model = app.models_mut().insert(vec![1.0, 1.0]);
-        let group = ResizablePanelGroup::new(model).entries(default_entries());
+        let model = app.models_mut().insert(vec![1.0_f32, 1.0]);
+        let group = ResizablePanelGroup::new(model.id()).entries(default_entries());
 
         let element = build_group(&mut app, window, group);
         let ElementKind::ResizablePanelGroup(props) = &element.kind else {
@@ -495,13 +500,32 @@ mod tests {
     }
 
     #[test]
+    fn lowered_resizable_panel_group_does_not_extend_model_lifetime() {
+        let window = AppWindowId::default();
+        let mut app = Application::new();
+        apply_theme(&mut app);
+
+        let model = app.models_mut().insert(vec![1.0_f32, 1.0]);
+        let model_id = model.id();
+        let element = build_group(
+            &mut app,
+            window,
+            ResizablePanelGroup::new(model.id()).entries(default_entries()),
+        );
+        assert!(matches!(&element.kind, ElementKind::ResizablePanelGroup(_)));
+
+        drop(model);
+        assert_eq!(app.models().revision_by_id(model_id), None);
+    }
+
+    #[test]
     fn resizable_handle_semantics_stamps_splitter_role_and_orientation() {
         let window = AppWindowId::default();
         let mut app = Application::new();
         apply_theme(&mut app);
 
-        let model = app.models_mut().insert(vec![1.0, 1.0]);
-        let group = ResizablePanelGroup::new(model)
+        let model = app.models_mut().insert(vec![1.0_f32, 1.0]);
+        let group = ResizablePanelGroup::new(model.id())
             .test_id_prefix("demo")
             .entries(default_entries());
 
@@ -531,8 +555,8 @@ mod tests {
         let mut app = Application::new();
         apply_theme(&mut app);
 
-        let model = app.models_mut().insert(vec![0.0, 0.0]);
-        let group = ResizablePanelGroup::new(model).entries(default_entries());
+        let model = app.models_mut().insert(vec![0.0_f32, 0.0]);
+        let group = ResizablePanelGroup::new(model.id()).entries(default_entries());
 
         let element = build_group(&mut app, window, group);
         let handle = &element.children[1];
@@ -551,8 +575,8 @@ mod tests {
         let mut app = Application::new();
         apply_theme(&mut app);
 
-        let model = app.models_mut().insert(vec![1.0, 1.0]);
-        let group = ResizablePanelGroup::new(model).entries(vec![
+        let model = app.models_mut().insert(vec![1.0_f32, 1.0]);
+        let group = ResizablePanelGroup::new(model.id()).entries(vec![
             ResizablePanel::new(std::iter::empty()).into(),
             ResizableHandle::new().with_handle(true).into(),
             ResizablePanel::new(std::iter::empty()).into(),
@@ -576,8 +600,8 @@ mod tests {
         let mut app = Application::new();
         apply_theme(&mut app);
 
-        let model = app.models_mut().insert(vec![1.0, 1.0]);
-        let group = ResizablePanelGroup::new(model).entries(vec![
+        let model = app.models_mut().insert(vec![1.0_f32, 1.0]);
+        let group = ResizablePanelGroup::new(model.id()).entries(vec![
             ResizablePanel::new(std::iter::empty()).into(),
             ResizableHandle::new().with_handle(true).into(),
             ResizablePanel::new(std::iter::empty()).into(),
@@ -604,8 +628,8 @@ mod tests {
         let mut app = Application::new();
         apply_theme(&mut app);
 
-        let model = app.models_mut().insert(vec![1.0, 1.0]);
-        let group = ResizablePanelGroup::new(model)
+        let model = app.models_mut().insert(vec![1.0_f32, 1.0]);
+        let group = ResizablePanelGroup::new(model.id())
             .axis(fret_core::Axis::Vertical)
             .entries(default_entries());
 

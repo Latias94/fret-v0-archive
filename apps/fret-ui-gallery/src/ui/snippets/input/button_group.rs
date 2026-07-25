@@ -15,7 +15,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
             .for_control(search_id)
             .into_element(cx),
         shadcn::ButtonGroup::new([
-            shadcn::Input::new(value)
+            shadcn::Input::new(value.id())
                 .control_id(search_id)
                 .placeholder("Type to search...")
                 .test_id("ui-gallery-input-button-group-control")

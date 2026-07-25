@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use fret_core::{Axis, Color, Corners, Edges, Px, SemanticsRole};
 use fret_icons::IconId;
-use fret_runtime::Model;
+use fret_runtime::ModelId;
 use fret_ui::element::{
     AnyElement, ContainerProps, CrossAlign, FlexProps, Length, MainAlign, Overflow, SemanticsProps,
 };
@@ -151,8 +151,8 @@ impl SearchViewStyle {
 
 #[derive(Debug, Clone)]
 pub struct SearchView {
-    open: Model<bool>,
-    query: Model<String>,
+    open: ModelId,
+    query: ModelId,
     style: SearchViewStyle,
     presentation: SearchViewPresentation,
     disabled: bool,
@@ -167,10 +167,10 @@ pub struct SearchView {
 }
 
 impl SearchView {
-    pub fn new(open: Model<bool>, query: &Model<String>) -> Self {
+    pub fn new(open: ModelId, query: ModelId) -> Self {
         Self {
             open,
-            query: query.clone(),
+            query,
             style: SearchViewStyle::default(),
             presentation: SearchViewPresentation::default(),
             disabled: false,
@@ -188,20 +188,26 @@ impl SearchView {
     /// Creates a search view with controlled/uncontrolled open and query models.
     ///
     /// When `open` or `query` is `None`, the corresponding model is stored at the root call site
-    /// and initialized from the provided default.
+    /// and initialized from the provided default. The component itself retains only stable IDs.
     pub fn new_controllable(
         cx: &mut ElementContext<'_>,
-        open: Option<Model<bool>>,
+        open: Option<ModelId>,
         default_open: bool,
-        query: Option<&Model<String>>,
+        query: Option<ModelId>,
         default_query: impl Into<String>,
     ) -> Self {
-        let open = controllable_state::use_controllable_model(cx, open, || default_open).model();
+        let open = open.unwrap_or_else(|| {
+            controllable_state::use_controllable_model(cx, None, || default_open)
+                .model()
+                .id()
+        });
         let default_query = default_query.into();
-        let query =
-            controllable_state::use_controllable_model(cx, query.cloned(), || default_query)
-                .model();
-        Self::new(open, &query)
+        let query = query.unwrap_or_else(|| {
+            controllable_state::use_controllable_model(cx, None, || default_query)
+                .model()
+                .id()
+        });
+        Self::new(open, query)
     }
 
     /// Default teaching-surface constructor for a search view that owns its open and query models.
@@ -209,14 +215,14 @@ impl SearchView {
         Self::new_controllable(cx, None, false, None, String::new())
     }
 
-    /// Returns the resolved open model, including the internally owned model for uncontrolled use.
-    pub fn open_model(&self) -> Model<bool> {
-        self.open.clone()
+    /// Returns the resolved open model ID, including the internally owned model for uncontrolled use.
+    pub fn open_model_id(&self) -> ModelId {
+        self.open
     }
 
-    /// Returns the resolved query model, including the internally owned model for uncontrolled use.
-    pub fn query_model(&self) -> Model<String> {
-        self.query.clone()
+    /// Returns the resolved query model ID, including the internally owned model for uncontrolled use.
+    pub fn query_model_id(&self) -> ModelId {
+        self.query
     }
 
     pub fn disabled(mut self, disabled: bool) -> Self {
@@ -302,13 +308,13 @@ impl SearchView {
             // Keep the input surface in the underlay so:
             // - focus stays on the text input while the overlay is open (Compose-like),
             // - the overlay can be dismissed without fighting focus-gained/blur heuristics.
-            let mut bar = SearchBar::new(&self.query)
+            let mut bar = SearchBar::new(self.query)
                 .style(self.style.header_style.clone())
                 .disabled(self.disabled)
                 .placeholder_opt(self.placeholder.clone())
                 .a11y_label_opt(self.a11y_label.clone())
                 .test_id_opt(root_test_id.clone())
-                .expanded_model(self.open.clone())
+                .expanded_model(self.open)
                 .header_tokens(SearchBarHeaderTokens::SearchView)
                 .input_id_out(input_id_out_for_bar)
                 .controls_element_id(controlled_element_id.clone());
@@ -338,13 +344,19 @@ impl SearchView {
                 });
 
                 if focus_gained {
-                    let _ = cx.app.models_mut().update(&self.open, |v| *v = true);
+                    let _ = cx
+                        .app
+                        .models_mut()
+                        .update_by_id::<bool, _>(self.open, |v| *v = true);
                     cx.app.request_redraw(cx.window);
                 }
             }
 
+            cx.observe_model_id(self.open, fret_ui::Invalidation::Layout);
             let is_open = cx
-                .get_model_copied(&self.open, fret_ui::Invalidation::Layout)
+                .app
+                .models()
+                .read_by_id::<bool, _>(self.open, |value| *value)
                 .unwrap_or(false);
 
             let close_grace_frames = {
@@ -403,13 +415,13 @@ impl SearchView {
                     Rc::new(Cell::new(None));
                 let header_input_id_out_for_bar = header_input_id_out.clone();
 
-                let mut header = SearchBar::new(&self.query)
+                let mut header = SearchBar::new(self.query)
                     .style(self.style.header_style.clone())
                     .disabled(self.disabled)
                     .placeholder_opt(self.placeholder.clone())
                     .a11y_label_opt(self.a11y_label.clone())
                     .test_id_opt(header_test_id)
-                    .expanded_model(self.open.clone())
+                    .expanded_model(self.open)
                     .header_tokens(SearchBarHeaderTokens::SearchView)
                     .input_id_out(header_input_id_out_for_bar)
                     .controls_element_id(controlled_element_id.clone());
@@ -556,7 +568,7 @@ impl SearchView {
                 let mut request = overlay_controller::OverlayRequest::modal(
                     overlay_id,
                     Some(input_id),
-                    self.open.clone(),
+                    self.open,
                     overlay_presence,
                     vec![overlay_root],
                 );
@@ -731,7 +743,7 @@ impl SearchView {
             let mut request = fret_ui_kit::overlay_controller::OverlayRequest::dismissible_popover(
                 input_id,
                 input_id,
-                self.open.clone(),
+                self.open,
                 overlay_presence,
                 vec![overlay_root],
             );
@@ -750,12 +762,10 @@ impl SearchView {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use fret_core::{AppWindowId, Point, Rect, Size};
     use fret_runtime::Application;
     use fret_ui::elements::with_element_cx;
-    use fret_ui_kit::declarative::model_watch::ModelWatchExt as _;
-
-    use super::*;
 
     fn bounds() -> Rect {
         Rect::new(
@@ -779,13 +789,13 @@ mod tests {
             |cx| {
                 let view = SearchView::new_controllable(
                     cx,
-                    Some(controlled_open.clone()),
+                    Some(controlled_open.id()),
                     false,
-                    Some(&controlled_query),
+                    Some(controlled_query.id()),
                     "",
                 );
-                assert_eq!(view.open_model(), controlled_open);
-                assert_eq!(view.query_model(), controlled_query);
+                assert_eq!(view.open_model_id(), controlled_open.id());
+                assert_eq!(view.query_model_id(), controlled_query.id());
             },
         );
     }
@@ -804,14 +814,14 @@ mod tests {
                 let view =
                     SearchView::new_controllable(cx, None, true, None, String::from("hello"));
                 let open = cx
-                    .watch_model(&view.open_model())
-                    .layout()
-                    .copied()
+                    .app
+                    .models()
+                    .read_by_id::<bool, _>(view.open_model_id(), |value| *value)
                     .unwrap_or(false);
                 let query = cx
-                    .watch_model(&view.query_model())
-                    .layout()
-                    .cloned()
+                    .app
+                    .models()
+                    .read_by_id::<String, _>(view.query_model_id(), Clone::clone)
                     .unwrap_or_default();
                 assert!(open);
                 assert_eq!(query, "hello");
@@ -832,8 +842,8 @@ mod tests {
             |cx| {
                 let a = SearchView::uncontrolled(cx);
                 let b = SearchView::uncontrolled(cx);
-                assert_ne!(a.open_model(), b.open_model());
-                assert_ne!(a.query_model(), b.query_model());
+                assert_ne!(a.open_model_id(), b.open_model_id());
+                assert_ne!(a.query_model_id(), b.query_model_id());
             },
         );
     }

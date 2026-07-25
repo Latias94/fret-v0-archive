@@ -225,7 +225,9 @@ fn web_vs_fret_input_disabled_height_matches() {
     let mut services = StyleAwareServices::default();
     let (_ui, snap, _root) = run_fret_root_with_ui_and_services(bounds, &mut services, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
-        let input = shadcn::Input::new(&model).disabled(true).into_element(cx);
+        let input = shadcn::Input::new(model.id())
+            .disabled(true)
+            .into_element(cx);
 
         vec![cx.semantics(
             fret_ui::element::SemanticsProps {
@@ -265,7 +267,7 @@ fn web_vs_fret_input_file_height_matches() {
     let mut services = StyleAwareServices::default();
     let (_ui, snap, _root) = run_fret_root_with_ui_and_services(bounds, &mut services, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
-        let input = shadcn::Input::new(&model).into_element(cx);
+        let input = shadcn::Input::new(model.id()).into_element(cx);
 
         vec![cx.semantics(
             fret_ui::element::SemanticsProps {
@@ -311,7 +313,7 @@ fn web_vs_fret_input_otp_demo_height_matches() {
     let mut services = StyleAwareServices::default();
     let (_ui, snap, _root) = run_fret_root_with_ui_and_services(bounds, &mut services, |cx| {
         let model: Model<String> = cx.app.models_mut().insert(String::new());
-        let otp = shadcn::InputOtp::new(&model).length(6).into_element(cx);
+        let otp = shadcn::InputOtp::new(model.id()).length(6).into_element(cx);
 
         vec![cx.semantics(
             fret_ui::element::SemanticsProps {

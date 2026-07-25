@@ -1126,8 +1126,8 @@ fn autocomplete_inside_dialog_escape_closes_inner_popover_before_modal_dialog() 
                     },
                     move |cx| {
                         vec![
-                            Autocomplete::new(&query)
-                                .selected_value(selected.clone())
+                            Autocomplete::new(query.id())
+                                .selected_value(selected.id())
                                 .a11y_label("Dialog Autocomplete")
                                 .label("Project")
                                 .placeholder("Type to filter")
@@ -1372,7 +1372,7 @@ fn field_overlays_inside_modal_bottom_sheet_close_before_sheet() {
 
                         vec![cx.flex(column, move |cx| {
                             vec![
-                                TextField::new(&text_value)
+                                TextField::new(text_value.id())
                                     .variant(TextFieldVariant::Outlined)
                                     .label("Project name")
                                     .placeholder("Type a name")
@@ -1386,8 +1386,8 @@ fn field_overlays_inside_modal_bottom_sheet_close_before_sheet() {
                                     .a11y_label("Sheet Select")
                                     .test_id("sheet-select")
                                     .into_element(cx),
-                                Autocomplete::new(&autocomplete_query)
-                                    .selected_value(autocomplete_value.clone())
+                                Autocomplete::new(autocomplete_query.id())
+                                    .selected_value(autocomplete_value.id())
                                     .label("Assignee")
                                     .placeholder("Type to filter")
                                     .items(autocomplete_items.clone())
@@ -1694,7 +1694,7 @@ fn search_view_and_dropdown_menu_arbitrate_sibling_popovers() {
         let menu_open = menu_open_for_render.clone();
 
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let search = SearchView::new(search_open.clone(), &search_query)
+            let search = SearchView::new(search_open.id(), search_query.id())
                 .a11y_label("Search actions")
                 .placeholder("Search commands")
                 .test_id("search-menu-search")
@@ -1969,7 +1969,7 @@ fn search_view_full_screen_blocks_sibling_menu_until_dismissed() {
         let menu_open = menu_open_for_render.clone();
 
         fret_ui::declarative::render_root(ui, app, services, window, bounds, "root", |cx| {
-            let search = SearchView::new(search_open.clone(), &search_query)
+            let search = SearchView::new(search_open.id(), search_query.id())
                 .a11y_label("Full screen search actions")
                 .placeholder("Search commands")
                 .presentation(SearchViewPresentation::FullScreen)

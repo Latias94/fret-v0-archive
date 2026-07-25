@@ -13,21 +13,21 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     let max_w = LayoutRefinement::default().w_full().max_w(Px(320.0));
 
-    let searching_group = shadcn::InputGroup::new(searching)
+    let searching_group = shadcn::InputGroup::new(searching.id())
         .a11y_label("Searching")
         .placeholder("Searching...")
         .disabled(true)
         .trailing([shadcn::Spinner::new().into_element(cx)])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let processing_group = shadcn::InputGroup::new(processing)
+    let processing_group = shadcn::InputGroup::new(processing.id())
         .a11y_label("Processing")
         .placeholder("Processing...")
         .disabled(true)
         .leading([shadcn::Spinner::new().into_element(cx)])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let saving_group = shadcn::InputGroup::new(saving)
+    let saving_group = shadcn::InputGroup::new(saving.id())
         .a11y_label("Saving changes")
         .placeholder("Saving changes...")
         .disabled(true)
@@ -37,7 +37,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         ])
         .refine_layout(LayoutRefinement::default().w_full().min_w_0())
         .into_element(cx);
-    let refreshing_group = shadcn::InputGroup::new(refreshing)
+    let refreshing_group = shadcn::InputGroup::new(refreshing.id())
         .a11y_label("Refreshing data")
         .placeholder("Refreshing data...")
         .disabled(true)

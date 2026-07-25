@@ -223,7 +223,7 @@ fn build_combobox_scene(
         .and_then(|index| option_ids[index].get())
         .map(|id| id.0);
 
-    let mut input_props = TextInputProps::new(&query_model);
+    let mut input_props = TextInputProps::new(query_model.id());
     input_props.layout.size.width = Length::Px(Px(180.0));
     input_props.layout.size.height = Length::Px(Px(28.0));
     input_props.test_id = Some(Arc::from("combobox-active-input"));
@@ -491,7 +491,7 @@ fn render_retained_active_descendant_frame(
                 },
             );
 
-            let mut input_props = TextInputProps::new(&input_model);
+            let mut input_props = TextInputProps::new(input_model.id());
             input_props.layout.size.width = Length::Fill;
             input_props.layout.size.height = Length::Px(Px(28.0));
             input_props.test_id = Some(Arc::from("retained-active-input"));

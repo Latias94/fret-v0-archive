@@ -230,7 +230,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
 
     shadcn::Field::new([
         shadcn::FieldLabel::new("Schedule Date").into_element(cx),
-        shadcn::InputGroup::new(value)
+        shadcn::InputGroup::new(value.id())
             .a11y_label("Schedule Date")
             .control_test_id("ui-gallery.calendar.natural-language.control")
             .control_on_key_down(Arc::new(move |host, kcx| {

@@ -14,9 +14,11 @@ fn panel(_cx: &mut AppComponentCx<'_>, label: &'static str) -> impl UiChild + us
 }
 
 pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
-    let fractions = cx.local_model_keyed("ui-gallery-resizable-usage-fractions", || vec![0.5, 0.5]);
+    let fractions = cx.local_model_keyed("ui-gallery-resizable-usage-fractions", || {
+        vec![0.5_f32, 0.5]
+    });
 
-    shadcn::resizable_panel_group(cx, fractions, |cx| {
+    shadcn::resizable_panel_group(cx, fractions.id(), |cx| {
         [
             shadcn::ResizablePanel::new([panel(cx, "One").into_element(cx)]).into(),
             shadcn::ResizableHandle::new().into(),

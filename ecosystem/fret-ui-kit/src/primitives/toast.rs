@@ -171,7 +171,8 @@ impl ToastViewport {
                 });
             }
 
-            let mut request = OverlayRequest::toast_layer(id, store).toast_position(self.position);
+            let mut request =
+                OverlayRequest::toast_layer(id, store.id()).toast_position(self.position);
             if let Some(margin) = self.margin {
                 request = request.toast_margin(margin);
             }

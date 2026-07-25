@@ -12,7 +12,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
     shadcn::with_direction_provider(cx, shadcn::LayoutDirection::Rtl, |cx| {
         shadcn::Field::new([
             shadcn::FieldLabel::new("رمز التحقق").into_element(cx),
-            shadcn::InputOTP::new(value)
+            shadcn::InputOTP::new(value.id())
                 .length(6)
                 .test_id_prefix("ui-gallery-input-otp-rtl")
                 .refine_layout(max_w_xs.clone())
