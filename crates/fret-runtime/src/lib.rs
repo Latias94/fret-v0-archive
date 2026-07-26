@@ -106,6 +106,8 @@ pub mod window_text_input_snapshot;
 pub use action::{ActionId, TypedAction};
 pub use action_payload::WindowPendingActionPayloadService;
 pub use application::Application;
+#[doc(hidden)]
+pub use application::LegacyGlobalId;
 pub use asset_reload::{
     AssetReloadBackendKind, AssetReloadEpoch, AssetReloadFallbackReason, AssetReloadStatus,
     AssetReloadSupport, asset_reload_epoch, asset_reload_status, asset_reload_support,

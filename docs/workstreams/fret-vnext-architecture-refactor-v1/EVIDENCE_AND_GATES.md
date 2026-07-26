@@ -1995,3 +1995,29 @@ U21 removes legacy `Model` APIs and U22 migrates consumers to the final controll
 | `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` | Pass: unchanged | The committed 37,929-callsite checkpoint exactly matches the current tree |
 | `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The branch introduces no unbound legacy-surface fingerprint or allowance expansion |
 | `git diff --check` | Pass | The checkpoint has no whitespace errors |
+
+## U9 code-free legacy-global observation evidence (partial checkpoint 2026-07-26)
+
+This slice removes `TypeId` from both cross-frame global-observation maps without replacing it
+with a hash or exposing a new authoring concept. `LegacyTypedState` assigns a process-unique,
+monotonic, non-reused `LegacyGlobalId`; only that code-free identity reaches UI retained products. The type
+identity, diagnostics metadata, and typed value remain in the runtime-owned compatibility arena.
+The legacy changed-`TypeId` list is lowered once at invalidation ingress. U21/U23 must replace this
+bridge with exact Resource dependencies and delete both the identity and the arena.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-runtime -p fret-ui --lib -E 'test(legacy_global_identity_is_stable_distinct_and_resolves_owner_metadata) or test(global_change_invalidates_observers) or test(replacement_application_does_not_alias_retained_global_observations) or test(empty_global_observation_record_removes_previous_node_entry) or test(global_observation_record_reports_mask_changes_without_edge_churn) or test(global_observation_record_reports_subscriber_migration_as_edge_churn) or test(nested_view_cache_replays_exact_layout_query_region_membership)' --no-fail-fast` | Pass: 7/7 | Runtime identity is stable and distinct, replacement Applications cannot alias retained global observations, diagnostics reverse lookup remains available, and exact global invalidation/cache observation behavior survives the retained-key change |
+| `cargo check -p fret-runtime -p fret-ui -p fret-bootstrap --all-targets` | Pass | Runtime owner arena, retained UI indexes, Canvas lowering, and diagnostics consumers compile against the ID-only contract |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 76/76 | The retained-zone checker accepts the sealed ID type and rejects policy drift |
+| `python3 tools/check_code_retention_zones.py` | Pass: 76 exact fields, 4 field debts, 16 owners, 4 coverage debts, 26 removed identifiers absent from 6,866 production Rust files | Both global-observation maps are exact code-free zones; eight findings keep U9 open |
+| `cargo nextest run -p fret-runtime --lib --no-fail-fast --status-level fail` | Pass: 270/270 | The runtime owner arena and legacy global lifecycle remain fully green |
+| `cargo nextest run -p fret-ui --all-features --no-fail-fast --status-level fail` | Pass: 1,342/1,342 | The full UI suite preserves retained observations, invalidation, cache replay, Canvas, diagnostics behavior, and replacement-Application isolation |
+| `cargo nextest run -p fret-bootstrap --no-fail-fast --status-level fail` | Pass: 11/11 | Bootstrap diagnostics continue to resolve retained global IDs through the hidden runtime bridge |
+| `cargo clippy -p fret-runtime -p fret-ui -p fret-bootstrap --all-targets -- -D warnings` | Pass | The affected runtime, UI, and diagnostics crates remain warning-free |
+| `python3 tools/generate_vnext_mechanism_oracles.py --write` | Pass | The controlled oracle section refreshes the two migrated source fingerprints and adds the reviewed replacement-Application regression |
+| `python3 tools/check_vnext_mechanism_baseline.py --verify-compiled-inventory --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d` | Every host-applicable protected test is compiled; the migration adds one cross-Application isolation proof without lowering the baseline floor |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --verify-compiled-inventory --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d` | The branch baseline preserves every prior protected test and assertion family while adding the reviewed cross-Application isolation regression |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The new ID module preserves every frozen legacy callsite fingerprint and adds no allowance |

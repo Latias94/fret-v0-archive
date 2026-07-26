@@ -55,7 +55,11 @@ use crate::{CommandId, CommandRegistry};
 
 mod entity_subscription;
 mod entity_task;
+mod legacy_global_id;
 mod ui_services;
+
+#[doc(hidden)]
+pub use legacy_global_id::LegacyGlobalId;
 
 const DEFAULT_QUIESCENCE_TIMEOUT: Duration = Duration::from_secs(1);
 

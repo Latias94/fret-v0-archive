@@ -11,7 +11,7 @@ use fret_core::{
 use fret_runtime::{
     CommandId, DefaultAction, DefaultActionSet, Effect, InputContext, Model, ModelId,
 };
-use std::any::{Any, TypeId};
+use std::any::Any;
 use std::collections::HashMap;
 
 use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
@@ -571,7 +571,7 @@ pub struct LayoutCx<'a> {
     pub scale_factor: f32,
     pub services: &'a mut dyn UiServices,
     pub observe_model: &'a mut dyn FnMut(ModelId, Invalidation),
-    pub observe_global: &'a mut dyn FnMut(TypeId, Invalidation),
+    pub observe_global: &'a mut dyn FnMut(fret_runtime::LegacyGlobalId, Invalidation),
 }
 
 impl<'a> LayoutCx<'a> {
@@ -699,7 +699,8 @@ impl<'a> LayoutCx<'a> {
     }
 
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {
-        (self.observe_global)(TypeId::of::<T>(), invalidation);
+        let global = self.app.legacy_global_id::<T>();
+        (self.observe_global)(global, invalidation);
     }
 
     pub fn layout(&mut self, child: NodeId, available: Size) -> Size {
@@ -896,7 +897,7 @@ pub struct MeasureCx<'a> {
     pub scale_factor: f32,
     pub services: &'a mut dyn UiServices,
     pub observe_model: &'a mut dyn FnMut(ModelId, Invalidation),
-    pub observe_global: &'a mut dyn FnMut(TypeId, Invalidation),
+    pub observe_global: &'a mut dyn FnMut(fret_runtime::LegacyGlobalId, Invalidation),
 }
 
 impl<'a> MeasureCx<'a> {
@@ -1007,7 +1008,8 @@ impl<'a> MeasureCx<'a> {
     }
 
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {
-        (self.observe_global)(TypeId::of::<T>(), invalidation);
+        let global = self.app.legacy_global_id::<T>();
+        (self.observe_global)(global, invalidation);
     }
 
     pub fn measure_in(&mut self, child: NodeId, constraints: LayoutConstraints) -> Size {
@@ -1210,7 +1212,7 @@ pub struct PaintCx<'a> {
     pub children_render_transform: Option<Transform2D>,
     pub services: &'a mut dyn UiServices,
     pub observe_model: &'a mut dyn FnMut(ModelId, Invalidation),
-    pub observe_global: &'a mut dyn FnMut(TypeId, Invalidation),
+    pub observe_global: &'a mut dyn FnMut(fret_runtime::LegacyGlobalId, Invalidation),
     pub scene: &'a mut Scene,
     pub(crate) deferred_text_blob_releases: Vec<fret_core::TextBlobId>,
 }
@@ -1230,7 +1232,7 @@ impl<'a> PaintCx<'a> {
         children_render_transform: Option<Transform2D>,
         services: &'a mut dyn UiServices,
         observe_model: &'a mut dyn FnMut(ModelId, Invalidation),
-        observe_global: &'a mut dyn FnMut(TypeId, Invalidation),
+        observe_global: &'a mut dyn FnMut(fret_runtime::LegacyGlobalId, Invalidation),
         scene: &'a mut Scene,
     ) -> Self {
         Self {
@@ -1420,7 +1422,8 @@ impl<'a> PaintCx<'a> {
     }
 
     pub fn observe_global<T: Any>(&mut self, invalidation: Invalidation) {
-        (self.observe_global)(TypeId::of::<T>(), invalidation);
+        let global = self.app.legacy_global_id::<T>();
+        (self.observe_global)(global, invalidation);
     }
 
     pub fn paint(&mut self, child: NodeId, bounds: Rect) {

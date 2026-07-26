@@ -669,9 +669,26 @@ digest therefore advances from
 `f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`; no protected test name or
 prior assertion fingerprint is removed.
 
+The code-free legacy-global observation migration keeps the 1,015-test inventory and 995-test
+minimum unchanged. It refreshes only the `global_change_invalidates_observers` and
+`cached_layout_query_region_replays_typed_membership_without_rebuilding` source oracles: the first
+asserts the runtime-issued retained identity and the second asserts the same ID inside cached
+membership. The contract digest therefore advances from
+`f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6` to
+`f815444572a736fff14013feb6b6aa991e4c0e7c985fef4ebba61de7f7ea6a57`. No protected test name,
+test count, minimum, or prior assertion family is removed.
+
+The replacement-Application isolation regression raises the protected inventory from 1,015 to
+1,016 tests while keeping the 995-test minimum unchanged. It proves that a retained observation
+from a retired Application cannot alias the first differently typed global registered by its
+replacement. The process-unique `LegacyGlobalId` allocation changes the contract digest from
+`f815444572a736fff14013feb6b6aa991e4c0e7c985fef4ebba61de7f7ea6a57` to
+`ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`; no prior protected test
+name or oracle assertion family is removed.
+
 The branch-level mechanism baseline control remains bound from the U9 comparison point
 `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to
-`f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`. That binding carries the
+`ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`. That binding carries the
 Accepted `FixedSplit` compatibility removal across later additive commits instead of dropping its
 review trail when an individual follow-up commit does not itself relax the baseline.
 
@@ -731,6 +748,9 @@ full alignment:
   typed-state/`TypeId` debts recorded by the retained-zone ledger, but no longer owns an
   `AnyElement` vector pool or layout-query marker state. Its private typed layout-query store and
   exact view-cache membership list are the replacement pattern for the remaining kernel families.
+  Rendered and candidate legacy-global observations retain only process-unique runtime-issued `LegacyGlobalId`;
+  their `TypeId`, type metadata, and typed values remain in the runtime compatibility arena until
+  U21/U23 replace that bridge with exact Resource dependencies.
 - `ecosystem/fret-code-editor/src/editor/{state.rs,mod.rs,paint/}` provides the first production
   lowering and indexed replay consumer, including fail-closed recovery after Canvas resource
   eviction. Docking and node minimap consumers prove that generic output transport is no longer

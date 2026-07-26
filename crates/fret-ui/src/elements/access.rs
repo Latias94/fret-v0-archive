@@ -6,7 +6,7 @@ use fret_core::{AppWindowId, NodeId};
 use crate::action::LayerInteractionActionHooks;
 use crate::widget::Invalidation;
 
-use fret_runtime::{Application, ModelId, TimerToken};
+use fret_runtime::{Application, LegacyGlobalId, ModelId, TimerToken};
 
 use super::{ElementRuntime, GlobalElementId, WindowElementState};
 
@@ -38,7 +38,7 @@ pub(crate) fn with_observed_deps_for_element<R>(
     app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
-    f: impl FnOnce(&[(ModelId, Invalidation)], &[(TypeId, Invalidation)]) -> R,
+    f: impl FnOnce(&[(ModelId, Invalidation)], &[(LegacyGlobalId, Invalidation)]) -> R,
 ) -> R {
     let frame_id = app.frame_id();
     app.with_global_mut_untracked(ElementRuntime::new, |runtime, _app| {

@@ -716,10 +716,16 @@ cache has already finalized for the frame. Detached-period dependency freshness 
 ADR 0343.
 
 At this checkpoint the checker validates seventy-six exact retained fields, binds sixteen retained
-owners to field-inventory digests, records six exact temporary field debts plus four
+owners to field-inventory digests, records four exact temporary field debts plus four
 incomplete-owner coverage debts, and rejects drift across twenty-six removed production identifiers
-while scanning 6,865 Rust files. Normal mode accepts those ten explicitly named migration debts;
-`--require-zero-debt` rejects all ten. The sealed scene product and its nested `SceneChunk` graph
+while scanning 6,866 Rust files. Normal mode accepts those eight explicitly named migration debts;
+`--require-zero-debt` rejects all eight. The rendered and candidate legacy-global observation maps
+retain only process-unique runtime-issued `LegacyGlobalId` values. `TypeId`, type names, and typed values remain
+inside the runtime-owned `LegacyTypedState` arena; the UI lowers the frame-local changed-`TypeId`
+list to those IDs at invalidation ingress. The identity has no public constructor, is hidden from
+the taught authoring surface, and exists only until U21/U23 replace legacy globals with exact
+Resource dependencies and delete the compatibility arena. The sealed scene product and its nested
+`SceneChunk` graph
 are fully recursively classified. `TextInputProps`, `BoundTextInput`, `TextAreaProps`,
 `BoundTextArea`, `ResizablePanelGroupProps`, and `BoundResizablePanelGroup` retain only stable
 `ModelId` values. Their core constructors accept that identity explicitly; application- or

@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-23
+Last updated: 2026-07-26
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -277,9 +277,12 @@ point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance 
 removed file.
 
 The retention gate binds sixteen retained owners, analyzes seventy-six exact retained fields,
-scans 6,865 Rust files, and rejects resurrection of twenty-six removed identifiers. Six exact
-field debts plus four owner-coverage debts remain, so zero-debt mode intentionally rejects ten
-findings. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, `TextAreaProps`, and
+scans 6,866 Rust files, and rejects resurrection of twenty-six removed identifiers. Four exact
+field debts plus four owner-coverage debts remain, so zero-debt mode intentionally rejects eight
+findings. Rendered and candidate global-observation products now retain only runtime-issued
+`LegacyGlobalId`; runtime-owned compatibility state confines the legacy `TypeId` and typed value
+until U21/U23 replace the bridge with exact Resources. `VirtualListPrepaintWindowOutput`,
+`SceneChunk`, `TextInputProps`, `TextAreaProps`, and
 `ResizablePanelGroupProps` are fully classified as concrete code-free products. Retained
 single-line, multiline, and panel-fraction bindings carry only non-owning `ModelId` values. Their
 text-control revision states synchronize same-node rebinds before ingress and treat an
@@ -298,9 +301,9 @@ external value type impersonation. The raw identity constructor is migration-onl
 erases `T`; U21/U22 replace it with a typed Entity-derived public input and keep only an internal
 code-free ID after lowering, so a wrong controlled-state type fails at compile time. Production
 `Node::widget` is gone; incomplete Node coverage and the retained
-`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,015 tests above its
+`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,016 tests above its
 unchanged 995-test minimum and now has contract digest
-`f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`. The last
+`ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`. The last
 `compat-retained-widgets` feature and `FixedSplit` helper are deleted; the retained split probe and
 example now use the declarative `Flex` path.
 A follow-up proves that a Window rebind, active-input topology transition, handler panic, and

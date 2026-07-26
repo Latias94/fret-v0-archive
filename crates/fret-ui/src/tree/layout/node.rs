@@ -1,6 +1,4 @@
 use super::*;
-use std::any::TypeId;
-
 use crate::layout_constraints::{AvailableSpace, LayoutConstraints};
 use crate::layout_pass::LayoutPassKind;
 impl UiTree {
@@ -150,38 +148,42 @@ impl UiTree {
             !is_probe && self.interactive_resize_active() && !invalidated_for_pass;
 
         let mut observations = SmallCopyList::<(ModelId, Invalidation), 8>::default();
-        let mut global_observations = SmallCopyList::<(TypeId, Invalidation), 8>::default();
+        let mut global_observations =
+            SmallCopyList::<(fret_runtime::LegacyGlobalId, Invalidation), 8>::default();
 
         let mut record_model_observation = |model: ModelId, inv: Invalidation| {
             observations.push((model, inv));
         };
-        let mut record_global_observation = |id: TypeId, inv: Invalidation| {
-            global_observations.push((id, inv));
-        };
+        let mut record_global_observation =
+            |id: fret_runtime::LegacyGlobalId, inv: Invalidation| {
+                global_observations.push((id, inv));
+            };
 
         let mut discard_model_observation = |_model: ModelId, _inv: Invalidation| {};
-        let mut discard_global_observation = |_id: TypeId, _inv: Invalidation| {};
+        let mut discard_global_observation =
+            |_id: fret_runtime::LegacyGlobalId, _inv: Invalidation| {};
 
         let observe_model: &mut dyn FnMut(ModelId, Invalidation) = if skip_observation_recording {
             &mut discard_model_observation
         } else {
             &mut record_model_observation
         };
-        let observe_global: &mut dyn FnMut(TypeId, Invalidation) = if skip_observation_recording {
-            &mut discard_global_observation
-        } else {
-            &mut record_global_observation
-        };
+        let observe_global: &mut dyn FnMut(fret_runtime::LegacyGlobalId, Invalidation) =
+            if skip_observation_recording {
+                &mut discard_global_observation
+            } else {
+                &mut record_global_observation
+            };
 
         if !skip_observation_recording {
             // Theme changes can affect layout metrics across most of the tree; treat it as a default
             // dependency to ensure layout re-runs when the global theme is updated.
-            observe_global(TypeId::of::<Theme>(), Invalidation::Layout);
+            observe_global(app.legacy_global_id::<Theme>(), Invalidation::Layout);
             // Text shaping/metrics depend on the effective font stack. Track a single stable key so
             // changing font configuration or loading new fonts forces a relayout without directly
             // depending on backend configuration globals.
             observe_global(
-                TypeId::of::<fret_runtime::TextFontStackKey>(),
+                app.legacy_global_id::<fret_runtime::TextFontStackKey>(),
                 Invalidation::Layout,
             );
         }
@@ -531,33 +533,37 @@ impl UiTree {
             && self.nodes.get(node).is_some_and(|n| !n.invalidation.layout);
 
         let mut observations = SmallCopyList::<(ModelId, Invalidation), 8>::default();
-        let mut global_observations = SmallCopyList::<(TypeId, Invalidation), 8>::default();
+        let mut global_observations =
+            SmallCopyList::<(fret_runtime::LegacyGlobalId, Invalidation), 8>::default();
 
         let mut record_model_observation = |model: ModelId, inv: Invalidation| {
             observations.push((model, inv));
         };
-        let mut record_global_observation = |id: TypeId, inv: Invalidation| {
-            global_observations.push((id, inv));
-        };
+        let mut record_global_observation =
+            |id: fret_runtime::LegacyGlobalId, inv: Invalidation| {
+                global_observations.push((id, inv));
+            };
 
         let mut discard_model_observation = |_model: ModelId, _inv: Invalidation| {};
-        let mut discard_global_observation = |_id: TypeId, _inv: Invalidation| {};
+        let mut discard_global_observation =
+            |_id: fret_runtime::LegacyGlobalId, _inv: Invalidation| {};
 
         let observe_model: &mut dyn FnMut(ModelId, Invalidation) = if skip_observation_recording {
             &mut discard_model_observation
         } else {
             &mut record_model_observation
         };
-        let observe_global: &mut dyn FnMut(TypeId, Invalidation) = if skip_observation_recording {
-            &mut discard_global_observation
-        } else {
-            &mut record_global_observation
-        };
+        let observe_global: &mut dyn FnMut(fret_runtime::LegacyGlobalId, Invalidation) =
+            if skip_observation_recording {
+                &mut discard_global_observation
+            } else {
+                &mut record_global_observation
+            };
 
         if !skip_observation_recording {
-            observe_global(TypeId::of::<Theme>(), Invalidation::Layout);
+            observe_global(app.legacy_global_id::<Theme>(), Invalidation::Layout);
             observe_global(
-                TypeId::of::<fret_runtime::TextFontStackKey>(),
+                app.legacy_global_id::<fret_runtime::TextFontStackKey>(),
                 Invalidation::Layout,
             );
         }

@@ -496,6 +496,7 @@ impl UiCanvasHost for UiCanvasHostAdapter<'_, '_> {
     }
 
     fn observe_global(&mut self, global: TypeId, invalidation: Invalidation) {
+        let global = self.cx.app.legacy_global_id_for_type_id(global);
         (self.cx.observe_global)(global, invalidation);
     }
 

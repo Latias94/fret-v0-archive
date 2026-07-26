@@ -17,7 +17,6 @@ use fret_runtime::{
     PlatformCapabilities, TickId,
 };
 use slotmap::{Key, SecondaryMap, SlotMap};
-use std::any::TypeId;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
 use std::sync::Arc;
@@ -159,14 +158,6 @@ pub(crate) struct NodePaintPassthrough {
     pub(crate) clip: bool,
     pub(crate) clip_corner_radii: Option<Corners>,
     pub(crate) foreground: Option<Color>,
-}
-
-fn type_id_sort_key(id: TypeId) -> u64 {
-    use std::hash::{Hash, Hasher};
-
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    id.hash(&mut hasher);
-    hasher.finish()
 }
 
 fn record_layout_invalidation_transition(count: &mut u32, before: bool, after: bool) {

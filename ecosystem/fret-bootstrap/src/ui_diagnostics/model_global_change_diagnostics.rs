@@ -78,11 +78,11 @@ pub struct UiGlobalChangeHotspotV1 {
 impl UiGlobalChangeHotspotV1 {
     fn from_hotspot(app: &Application, hotspot: &fret_ui::tree::UiDebugGlobalChangeHotspot) -> Self {
         let type_name = app
-            .global_type_name(hotspot.global)
+            .legacy_global_type_name(hotspot.global)
             .map(|s| s.to_string())
             .unwrap_or_else(|| format!("{:?}", hotspot.global));
         let changed_at = app
-            .global_changed_at(hotspot.global)
+            .legacy_global_changed_at(hotspot.global)
             .map(|at| UiSourceLocationV1 {
                 file: at.file().to_string(),
                 line: at.line(),
@@ -109,11 +109,11 @@ impl UiGlobalChangeUnobservedV1 {
         unobserved: &fret_ui::tree::UiDebugGlobalChangeUnobserved,
     ) -> Self {
         let type_name = app
-            .global_type_name(unobserved.global)
+            .legacy_global_type_name(unobserved.global)
             .map(|s| s.to_string())
             .unwrap_or_else(|| format!("{:?}", unobserved.global));
         let changed_at = app
-            .global_changed_at(unobserved.global)
+            .legacy_global_changed_at(unobserved.global)
             .map(|at| UiSourceLocationV1 {
                 file: at.file().to_string(),
                 line: at.line(),

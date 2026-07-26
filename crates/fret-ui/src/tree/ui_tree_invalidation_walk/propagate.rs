@@ -1,4 +1,5 @@
 use super::super::*;
+use std::any::TypeId;
 
 impl UiTree {
     /// Convenience helper for single-window/single-tree setups.
@@ -135,7 +136,7 @@ impl UiTree {
     fn propagate_global_changes_from_elements(
         &mut self,
         app: &mut fret_runtime::Application,
-        changed: &[TypeId],
+        changed: &[fret_runtime::LegacyGlobalId],
     ) -> bool {
         let Some(window) = self.window else {
             return false;
@@ -144,7 +145,8 @@ impl UiTree {
             return false;
         }
 
-        let changed: std::collections::HashSet<TypeId> = changed.iter().copied().collect();
+        let changed: std::collections::HashSet<fret_runtime::LegacyGlobalId> =
+            changed.iter().copied().collect();
         let frame_id = app.frame_id();
         let mut combined: HashMap<ObservationSubscriber, ObservationMask> = HashMap::new();
 
@@ -325,6 +327,11 @@ impl UiTree {
         if changed.is_empty() {
             return false;
         }
+        let changed: Vec<fret_runtime::LegacyGlobalId> = changed
+            .iter()
+            .copied()
+            .map(|type_id| app.legacy_global_id_for_type_id(type_id))
+            .collect();
         let frame_id = app.frame_id();
         #[cfg(debug_assertions)]
         self.debug_forbid_propagate_after_declarative_render_root(frame_id);
@@ -357,7 +364,7 @@ impl UiTree {
                     masks,
                     UiDebugInvalidationSource::GlobalChange,
                 );
-                did_invalidate |= self.propagate_global_changes_from_elements(app, changed);
+                did_invalidate |= self.propagate_global_changes_from_elements(app, &changed);
                 return did_invalidate;
             }
         }
@@ -365,7 +372,7 @@ impl UiTree {
         // Avoid rehash spikes: `changed` is usually small while each changed global can have
         // thousands of observation edges.
         let mut combined_capacity = 0usize;
-        for &global in changed {
+        for &global in &changed {
             if let Some(nodes) = self.observed_globals_in_layout.by_id.get(&global) {
                 combined_capacity = combined_capacity.saturating_add(nodes.len());
             }
@@ -379,7 +386,7 @@ impl UiTree {
             HashMap::with_capacity(combined_capacity.max(changed.len().saturating_mul(8)));
         let mut observation_edges_scanned = 0usize;
         let mut unobserved_globals = 0usize;
-        for &global in changed {
+        for &global in &changed {
             let mut edges = 0usize;
             if let Some(nodes) = self.observed_globals_in_layout.by_id.get(&global) {
                 observation_edges_scanned = observation_edges_scanned.saturating_add(nodes.len());
@@ -431,7 +438,7 @@ impl UiTree {
             self.debug_global_change_hotspots.truncate(5);
 
             self.debug_global_change_unobserved
-                .sort_by_key(|u| type_id_sort_key(u.global));
+                .sort_by_key(|u| u.global);
             self.debug_global_change_unobserved.truncate(5);
         }
         did_invalidate |= self.propagate_observation_masks(
@@ -439,7 +446,7 @@ impl UiTree {
             combined,
             UiDebugInvalidationSource::GlobalChange,
         );
-        did_invalidate |= self.propagate_global_changes_from_elements(app, changed);
+        did_invalidate |= self.propagate_global_changes_from_elements(app, &changed);
         did_invalidate
     }
 }

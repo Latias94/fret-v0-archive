@@ -54,9 +54,19 @@ path = "crates/fret-ui/src/element.rs"
 item = "TextInputFilterSpec"
 
 [[sealed_type]]
+path = "crates/fret-ui/src/widget.rs"
+item = "Invalidation"
+rust_paths = ["crate::Invalidation", "crate::widget::Invalidation"]
+
+[[sealed_type]]
 path = "crates/fret-runtime/src/model/mod.rs"
 item = "ModelId"
 rust_paths = ["fret_runtime::ModelId"]
+
+[[sealed_type]]
+path = "crates/fret-runtime/src/application/legacy_global_id.rs"
+item = "LegacyGlobalId"
+rust_paths = ["fret_runtime::LegacyGlobalId", "fret_runtime::application::LegacyGlobalId"]
 
 [[sealed_type]]
 path = "crates/fret-core/src/semantics.rs"
@@ -558,7 +568,7 @@ temporary_coverage_debt = "U9 must recursively classify every remaining retained
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "3e3bcd3ea91ad183d833580424c0d1123e27ada29303acb6a886a160c4e630fa"
+field_inventory_sha256 = "013b7378b693562b92e172c6f40eb284ceba78ad81881f6c671045eeb4cb42d3"
 fully_analyzed_fields = [
     "rendered_state",
     "next_state",
@@ -999,6 +1009,16 @@ field = "retained_subtree_boundaries"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "observed_globals_rendered"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "observed_globals_next"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
 field = "layout_query_regions"
 
@@ -1033,19 +1053,3 @@ field = "state_accesses"
 type_signature = "Vec < ElementStateAccess >"
 hazards = ["type-id"]
 reason = "U9 must replace retained typed-state access provenance with sealed handler or state identifiers"
-
-[[temporary_debt]]
-path = "crates/fret-ui/src/elements/runtime.rs"
-item = "WindowElementState"
-field = "observed_globals_rendered"
-type_signature = "HashMap < GlobalElementId , Vec < ( TypeId , Invalidation ) > >"
-hazards = ["type-id"]
-reason = "U9 must move legacy TypeId observations to exact Resource dependency products"
-
-[[temporary_debt]]
-path = "crates/fret-ui/src/elements/runtime.rs"
-item = "WindowElementState"
-field = "observed_globals_next"
-type_signature = "HashMap < GlobalElementId , Vec < ( TypeId , Invalidation ) > >"
-hazards = ["type-id"]
-reason = "U9 must keep candidate observation products code-free before publication"

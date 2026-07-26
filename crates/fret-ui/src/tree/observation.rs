@@ -134,7 +134,7 @@ impl<K> Default for TypedObservationIndex<K> {
 }
 
 pub(super) type ObservationIndex = TypedObservationIndex<ModelId>;
-pub(super) type GlobalObservationIndex = TypedObservationIndex<TypeId>;
+pub(super) type GlobalObservationIndex = TypedObservationIndex<fret_runtime::LegacyGlobalId>;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(in crate::tree) struct ObservationIndexRecordStats {

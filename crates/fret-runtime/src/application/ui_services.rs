@@ -4,7 +4,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use fret_core::{AppWindowId, FrameId, Point, PointerId};
 
-use super::{Application, UiEpochBlockerCensus};
+use super::{Application, LegacyGlobalId, UiEpochBlockerCensus};
 use crate::drag::{DragKindId, DragSession, DragSessionId};
 use crate::model::{ModelHost, ModelId, ModelStore};
 use crate::{
@@ -26,6 +26,8 @@ struct GlobalStore {
     entries: HashMap<TypeId, GlobalEntry>,
     revisions: HashMap<TypeId, u64>,
     type_names: HashMap<TypeId, &'static str>,
+    ids_by_type: HashMap<TypeId, LegacyGlobalId>,
+    types_by_id: HashMap<LegacyGlobalId, TypeId>,
     #[cfg(debug_assertions)]
     last_changed_at: HashMap<TypeId, &'static std::panic::Location<'static>>,
     changed: Vec<TypeId>,
@@ -35,7 +37,6 @@ struct GlobalStore {
 
 struct PendingGlobalSet {
     value: Box<dyn Any>,
-    type_name: &'static str,
     changed_at: &'static std::panic::Location<'static>,
 }
 
@@ -89,14 +90,39 @@ impl Drop for StrictRuntimeGuard {
 }
 
 impl GlobalStore {
+    fn id_for_type(&mut self, type_id: TypeId) -> LegacyGlobalId {
+        if let Some(id) = self.ids_by_type.get(&type_id).copied() {
+            return id;
+        }
+
+        let id = LegacyGlobalId::allocate();
+        let previous_type = self.ids_by_type.insert(type_id, id);
+        let previous_id = self.types_by_id.insert(id, type_id);
+        debug_assert!(previous_type.is_none());
+        debug_assert!(previous_id.is_none());
+        id
+    }
+
+    fn id_for<T: Any>(&mut self) -> LegacyGlobalId {
+        let type_id = TypeId::of::<T>();
+        self.type_names
+            .entry(type_id)
+            .or_insert(std::any::type_name::<T>());
+        self.id_for_type(type_id)
+    }
+
+    fn type_id_for_id(&self, id: LegacyGlobalId) -> Option<TypeId> {
+        self.types_by_id.get(&id).copied()
+    }
+
     fn set<T: Any>(&mut self, value: T, changed_at: &'static std::panic::Location<'static>) {
         let type_id = TypeId::of::<T>();
+        let _ = self.id_for::<T>();
         if matches!(self.entries.get(&type_id), Some(GlobalEntry::Leased)) {
             self.pending_sets.insert(
                 type_id,
                 PendingGlobalSet {
                     value: Box::new(value),
-                    type_name: std::any::type_name::<T>(),
                     changed_at,
                 },
             );
@@ -105,9 +131,6 @@ impl GlobalStore {
 
         self.entries
             .insert(type_id, GlobalEntry::Value(Box::new(value)));
-        self.type_names
-            .entry(type_id)
-            .or_insert(std::any::type_name::<T>());
         self.mark_changed(type_id, changed_at);
     }
 
@@ -139,6 +162,19 @@ impl GlobalStore {
         }
     }
 
+    fn type_name_by_id(&self, id: LegacyGlobalId) -> Option<&'static str> {
+        self.type_id_for_id(id)
+            .and_then(|type_id| self.type_name(type_id))
+    }
+
+    fn changed_at_by_id(
+        &self,
+        id: LegacyGlobalId,
+    ) -> Option<&'static std::panic::Location<'static>> {
+        self.type_id_for_id(id)
+            .and_then(|type_id| self.changed_at(type_id))
+    }
+
     fn take_changed(&mut self) -> Vec<TypeId> {
         self.changed_dedup.clear();
         std::mem::take(&mut self.changed)
@@ -146,9 +182,7 @@ impl GlobalStore {
 
     fn begin_lease<T: Any>(&mut self, init: impl FnOnce() -> T) -> GlobalLease<T> {
         let type_id = TypeId::of::<T>();
-        self.type_names
-            .entry(type_id)
-            .or_insert(std::any::type_name::<T>());
+        let _ = self.id_for::<T>();
         if matches!(self.entries.get(&type_id), Some(GlobalEntry::Leased)) {
             if strict_runtime_enabled() {
                 panic!(
@@ -199,7 +233,6 @@ impl GlobalStore {
         if let Some(pending) = self.pending_sets.remove(&type_id) {
             self.entries
                 .insert(type_id, GlobalEntry::Value(pending.value));
-            self.type_names.entry(type_id).or_insert(pending.type_name);
             self.mark_changed(type_id, pending.changed_at);
         } else if tracked {
             self.mark_changed(type_id, changed_at);
@@ -283,6 +316,33 @@ impl DragRegistry {
 }
 
 impl Application {
+    /// Returns the code-free identity for one temporary legacy global type.
+    #[doc(hidden)]
+    pub fn legacy_global_id<T: Any>(&mut self) -> LegacyGlobalId {
+        self.legacy_typed_state.globals.id_for::<T>()
+    }
+
+    /// Resolves a frame-local `TypeId` into its code-free legacy global identity.
+    #[doc(hidden)]
+    pub fn legacy_global_id_for_type_id(&mut self, type_id: TypeId) -> LegacyGlobalId {
+        self.legacy_typed_state.globals.id_for_type(type_id)
+    }
+
+    /// Temporary diagnostics metadata for a code-free legacy global identity.
+    #[doc(hidden)]
+    pub fn legacy_global_type_name(&self, id: LegacyGlobalId) -> Option<&'static str> {
+        self.legacy_typed_state.globals.type_name_by_id(id)
+    }
+
+    /// Temporary diagnostics metadata for a code-free legacy global identity.
+    #[doc(hidden)]
+    pub fn legacy_global_changed_at(
+        &self,
+        id: LegacyGlobalId,
+    ) -> Option<&'static std::panic::Location<'static>> {
+        self.legacy_typed_state.globals.changed_at_by_id(id)
+    }
+
     /// Temporary TypeId-indexed global compatibility for the U7-U23 migration.
     #[doc(hidden)]
     #[track_caller]
@@ -612,6 +672,35 @@ mod tests {
 
     #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
     struct Counter(u32);
+
+    #[test]
+    fn legacy_global_identity_is_stable_distinct_and_resolves_owner_metadata() {
+        let mut app = Application::new();
+
+        let counter = app.legacy_global_id::<Counter>();
+        let same_counter = app.legacy_global_id_for_type_id(TypeId::of::<Counter>());
+        let other = app.legacy_global_id::<u32>();
+
+        assert_eq!(counter, same_counter);
+        assert_ne!(counter, other);
+
+        let mut replacement = Application::new();
+        assert_ne!(replacement.legacy_global_id::<Counter>(), counter);
+
+        assert_eq!(
+            app.legacy_global_type_name(counter),
+            Some(std::any::type_name::<Counter>())
+        );
+
+        app.set_global(7_u64);
+        let written_first = app.legacy_global_id::<u64>();
+        assert_ne!(written_first, counter);
+        assert_ne!(written_first, other);
+
+        app.set_global(Counter(1));
+        assert_eq!(app.legacy_global_id::<Counter>(), counter);
+        assert!(app.legacy_global_changed_at(counter).is_some());
+    }
 
     #[test]
     fn non_strict_nested_global_lease_is_temporary_and_tracks_only_outer_mutation() {

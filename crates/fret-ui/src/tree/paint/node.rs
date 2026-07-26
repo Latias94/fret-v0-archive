@@ -453,8 +453,9 @@ impl UiTree {
             observations.push((model, inv));
         };
 
-        let mut global_observations = SmallCopyList::<(TypeId, Invalidation), 8>::default();
-        let mut observe_global = |id: TypeId, inv: Invalidation| {
+        let mut global_observations =
+            SmallCopyList::<(fret_runtime::LegacyGlobalId, Invalidation), 8>::default();
+        let mut observe_global = |id: fret_runtime::LegacyGlobalId, inv: Invalidation| {
             global_observations.push((id, inv));
         };
 

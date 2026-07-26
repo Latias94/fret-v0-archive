@@ -1111,6 +1111,7 @@ impl<'a> ElementContext<'a> {
     }
 
     pub fn observe_global_id(&mut self, global: TypeId, invalidation: Invalidation) {
+        let global = self.app.legacy_global_id_for_type_id(global);
         let id = self.observation_owner();
         self.window_state.record_observed_deps_presence(id);
         let list = self

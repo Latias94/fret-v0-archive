@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-23
+Last updated: 2026-07-26
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -211,9 +211,12 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds sixteen retained owners, analyzes seventy-six exact retained
-  fields, reports six exact field debts plus four owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,865 Rust files. Its zero-debt mode
-  rejects all ten remaining debts. `TextInputProps`, `BoundTextInput`, `TextAreaProps`,
+  fields, reports four exact field debts plus four owner-coverage debts, and prevents resurrection
+  of twenty-six removed production identifiers while scanning 6,866 Rust files. Its zero-debt mode
+  rejects all eight remaining debts. Rendered and candidate legacy-global observations now retain
+  only process-unique runtime-issued `LegacyGlobalId`; `TypeId`, type metadata, and typed values stay in the
+  runtime legacy owner arena. This hidden bridge is not a new authoring noun and is deleted when
+  U21/U23 replace legacy globals with exact Resources. `TextInputProps`, `BoundTextInput`, `TextAreaProps`,
   `BoundTextArea`, `ResizablePanelGroupProps`, and `BoundResizablePanelGroup` now carry only
   non-owning `ModelId` values; the author-owned `Model` determines lifetime, and typed ID access
   fails closed after final release. Text controls retain explicit revision states and treat
@@ -240,8 +243,8 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   public Model doctrine and U22 migrates consumers to the final controlled-state contract.
   The production `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained
   `Widget` lifecycle remain visible debt. The mechanism
-  baseline protects 1,015 tests above its unchanged 995-test minimum and has contract digest
-  `f1dacb5700c5ae72f1ca0213e8a9434362f636d4a3d2d8830d5d22f5452e07b6`. ADR 0342 binds the
+  baseline protects 1,016 tests above its unchanged 995-test minimum and has contract digest
+  `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`. ADR 0342 binds the
   panic-restoration access rename and the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`; the layout-query, action-route, cache-hit,
   terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain

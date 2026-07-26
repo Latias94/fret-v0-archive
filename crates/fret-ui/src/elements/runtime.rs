@@ -11,7 +11,7 @@ use fret_core::{
     AppWindowId, Color, ColorScheme, ContrastPreference, Edges, ForcedColorsMode, NodeId,
     PointerType, Rect,
 };
-use fret_runtime::{CommandId, FrameId, ModelId, TimerToken};
+use fret_runtime::{CommandId, FrameId, LegacyGlobalId, ModelId, TimerToken};
 #[cfg(feature = "diagnostics")]
 use slotmap::Key as _;
 #[cfg(feature = "diagnostics")]
@@ -1277,8 +1277,9 @@ pub struct WindowElementState {
     pub(super) cur_unkeyed_fingerprints: HashMap<u64, Vec<u64>>,
     pub(super) observed_models_rendered: HashMap<GlobalElementId, Vec<(ModelId, Invalidation)>>,
     pub(super) observed_models_next: HashMap<GlobalElementId, Vec<(ModelId, Invalidation)>>,
-    pub(super) observed_globals_rendered: HashMap<GlobalElementId, Vec<(TypeId, Invalidation)>>,
-    pub(super) observed_globals_next: HashMap<GlobalElementId, Vec<(TypeId, Invalidation)>>,
+    pub(super) observed_globals_rendered:
+        HashMap<GlobalElementId, Vec<(LegacyGlobalId, Invalidation)>>,
+    pub(super) observed_globals_next: HashMap<GlobalElementId, Vec<(LegacyGlobalId, Invalidation)>>,
     pub(super) observed_deps_rendered: HashSet<GlobalElementId>,
     pub(super) observed_deps_next: HashSet<GlobalElementId>,
     pub(super) observed_layout_queries_rendered:
@@ -2746,7 +2747,7 @@ impl WindowElementState {
     pub(crate) fn for_each_observed_global_for_invalidation(
         &self,
         frame_id: FrameId,
-        mut f: impl FnMut(GlobalElementId, &Vec<(TypeId, Invalidation)>),
+        mut f: impl FnMut(GlobalElementId, &Vec<(LegacyGlobalId, Invalidation)>),
     ) {
         if self.prepared_frame != frame_id {
             for (&element, observations) in &self.observed_globals_next {
@@ -3633,7 +3634,7 @@ impl WindowElementState {
                     (
                         *element,
                         list.iter()
-                            .map(|(ty, inv)| (format!("{ty:?}"), *inv))
+                            .map(|(global, inv)| (format!("{global:?}"), *inv))
                             .collect(),
                     )
                 })
@@ -4014,12 +4015,14 @@ mod tests {
     #[test]
     fn observed_deps_presence_tracks_rendered_and_touched_observations() {
         let mut state = WindowElementState::default();
+        let mut app = fret_runtime::Application::new();
+        let global = app.legacy_global_id::<u32>();
         let element = GlobalElementId(123);
 
         state.prepare_for_frame(FrameId(1), 0);
         state
             .observed_globals_next
-            .insert(element, vec![(TypeId::of::<u32>(), Invalidation::Paint)]);
+            .insert(element, vec![(global, Invalidation::Paint)]);
         state.record_observed_deps_presence(element);
 
         state.prepare_for_frame(FrameId(2), 0);

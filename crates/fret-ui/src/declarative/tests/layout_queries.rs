@@ -272,16 +272,14 @@ fn cached_layout_query_region_replays_typed_membership_without_rebuilding() {
             "frame {frame} should retain the inner ordinary fallback root"
         );
 
+        let observed_global = app.legacy_global_id::<NestedCacheGlobalProbe>();
         crate::elements::with_observed_deps_for_element(
             &mut app,
             window,
             inner,
             |models, globals| {
                 assert!(models.contains(&(observed_model.id(), Invalidation::Paint)));
-                assert!(globals.contains(&(
-                    std::any::TypeId::of::<NestedCacheGlobalProbe>(),
-                    Invalidation::HitTest,
-                )));
+                assert!(globals.contains(&(observed_global, Invalidation::HitTest)));
             },
         );
 

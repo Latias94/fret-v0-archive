@@ -1,7 +1,6 @@
 use super::*;
 use crate::tree::view_boundary::BoundaryId;
 use slotmap::KeyData;
-use std::any::TypeId;
 
 fn node(raw: u64) -> NodeId {
     NodeId::from(KeyData::from_ffi(raw))
@@ -82,7 +81,8 @@ fn model_observation_record_reports_subscriber_migration_as_edge_churn() {
 #[test]
 fn empty_global_observation_record_removes_previous_node_entry() {
     let node = node(1);
-    let global = TypeId::of::<usize>();
+    let mut app = fret_runtime::Application::new();
+    let global = app.legacy_global_id::<usize>();
     let mut index = GlobalObservationIndex::default();
 
     let added = index.record_with_stats(node, &[(global, Invalidation::Paint)]);
@@ -110,7 +110,8 @@ fn empty_global_observation_record_removes_previous_node_entry() {
 #[test]
 fn global_observation_record_reports_mask_changes_without_edge_churn() {
     let node = node(1);
-    let global = TypeId::of::<usize>();
+    let mut app = fret_runtime::Application::new();
+    let global = app.legacy_global_id::<usize>();
     let mut index = GlobalObservationIndex::default();
 
     index.record_with_stats(node, &[(global, Invalidation::Paint)]);
@@ -124,7 +125,8 @@ fn global_observation_record_reports_mask_changes_without_edge_churn() {
 #[test]
 fn global_observation_record_reports_subscriber_migration_as_edge_churn() {
     let node = node(1);
-    let global = TypeId::of::<usize>();
+    let mut app = fret_runtime::Application::new();
+    let global = app.legacy_global_id::<usize>();
     let first = ObservationSubscriber::boundary(boundary(3));
     let second = ObservationSubscriber::boundary(boundary(4));
     let mut index = GlobalObservationIndex::default();

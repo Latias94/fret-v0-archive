@@ -1,6 +1,5 @@
 use super::*;
 use crate::tree::prepaint::InteractionCacheEntry;
-use std::any::TypeId;
 
 #[test]
 fn view_cache_invalidation_stops_at_boundary_for_paint() {
@@ -2280,7 +2279,7 @@ fn widget_request_animation_frame_marks_nearest_view_cache_root_dirty() {
 fn view_cache_observation_records_root_observations_as_boundary_subscribers() {
     let mut app = crate::test_host::TestHost::new();
     let model = app.models_mut().insert(0u32);
-    let global = TypeId::of::<usize>();
+    let global = app.legacy_global_id::<usize>();
 
     let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
@@ -2350,7 +2349,7 @@ fn view_cache_observation_records_root_observations_as_boundary_subscribers() {
 fn view_cache_observation_records_descendant_observations_as_boundary_subscribers() {
     let mut app = crate::test_host::TestHost::new();
     let model = app.models_mut().insert(0u32);
-    let global = TypeId::of::<usize>();
+    let global = app.legacy_global_id::<usize>();
 
     let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());
@@ -2431,7 +2430,7 @@ fn view_cache_observation_records_descendant_observations_as_boundary_subscriber
 fn view_cache_boundary_subscriber_observations_merge_root_and_descendant_masks() {
     let mut app = crate::test_host::TestHost::new();
     let model = app.models_mut().insert(0u32);
-    let global = TypeId::of::<usize>();
+    let global = app.legacy_global_id::<usize>();
 
     let mut ui: UiTree = UiTree::new();
     ui.set_window(AppWindowId::default());

@@ -33,13 +33,13 @@ pub struct UiDebugModelChangeUnobserved {
 
 #[derive(Debug, Clone, Copy)]
 pub struct UiDebugGlobalChangeHotspot {
-    pub global: TypeId,
+    pub global: fret_runtime::LegacyGlobalId,
     pub observation_edges: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
 pub struct UiDebugGlobalChangeUnobserved {
-    pub global: TypeId,
+    pub global: fret_runtime::LegacyGlobalId,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiDebugInvalidationSource {
