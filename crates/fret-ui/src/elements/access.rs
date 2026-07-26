@@ -83,7 +83,7 @@ pub(crate) fn observed_deps_presence_copy_into(
     });
 }
 
-pub fn with_element_state<S: Any, R>(
+pub(crate) fn with_element_state<S: Any, R>(
     app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
@@ -95,6 +95,17 @@ pub fn with_element_state<S: Any, R>(
         runtime.prepare_window_for_frame(window, frame_id);
         let window_state = runtime.for_window_mut(window);
         window_state.with_state_mut(element, init, f)
+    })
+}
+
+pub(crate) fn with_selectable_text_state<R>(
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+    f: impl FnOnce(&mut crate::element::SelectableTextState) -> R,
+) -> R {
+    with_window_state(app, window, |state| {
+        state.with_selectable_text_state(element, f)
     })
 }
 
@@ -354,22 +365,6 @@ pub(crate) fn is_pressed_pressable(
     element: GlobalElementId,
 ) -> bool {
     with_window_state(app, window, |st| st.pressed_pressable == Some(element))
-}
-
-pub fn take_element_state<S: Any>(
-    app: &mut Application,
-    window: AppWindowId,
-    element: GlobalElementId,
-) -> Option<S> {
-    app.with_global_mut_untracked(ElementRuntime::new, |runtime, app| {
-        runtime.prepare_window_for_frame(window, app.frame_id());
-        let window_state = runtime.for_window_mut(window);
-        let key = (element, TypeId::of::<S>());
-        window_state
-            .take_state_box(&key)
-            .and_then(|e| e.downcast::<S>().ok())
-            .map(|b| *b)
-    })
 }
 
 /// Returns `true` if the given element currently has an `on_pointer_move` hook installed for

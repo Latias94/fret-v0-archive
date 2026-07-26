@@ -1375,11 +1375,10 @@ impl ElementHostWidget {
                 );
 
                 // Ensure any persisted selection state remains valid for this frame's text buffer.
-                crate::elements::with_element_state(
+                crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::SelectableTextState::default,
                     |state| {
                         crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
                             &props.rich.text,
@@ -1414,11 +1413,10 @@ impl ElementHostWidget {
                     );
 
                 let focused = cx.focus == Some(cx.node);
-                let (dragging, last_pointer_pos) = crate::elements::with_element_state(
+                let (dragging, last_pointer_pos) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::SelectableTextState::default,
                     |state| (state.dragging, state.last_pointer_pos),
                 );
                 if focused
@@ -1427,11 +1425,10 @@ impl ElementHostWidget {
                 {
                     let local = mapping.window_to_text_local(pointer_pos);
                     let hit = cx.services.hit_test_point(blob, local);
-                    crate::elements::with_element_state(
+                    crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
                         self.element,
-                        crate::element::SelectableTextState::default,
                         |state| {
                             state.caret = crate::text_edit::utf8::clamp_to_grapheme_boundary(
                                 &props.rich.text,
@@ -1505,11 +1502,10 @@ impl ElementHostWidget {
                         );
                     }
                 }
-                crate::elements::with_element_state(
+                crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::SelectableTextState::default,
                     |state| {
                         state.interactive_span_bounds = interactive_span_bounds;
                     },
@@ -1525,11 +1521,10 @@ impl ElementHostWidget {
                     vertical_offset,
                 );
 
-                let (anchor, caret) = crate::elements::with_element_state(
+                let (anchor, caret) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::SelectableTextState::default,
                     |state| (state.selection_anchor, state.caret),
                 );
                 let start = anchor.min(caret);

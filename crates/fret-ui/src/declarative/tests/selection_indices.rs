@@ -380,27 +380,18 @@ fn selectable_text_clamps_selection_indices_on_paint() {
             .expect("selectable record");
     let element = record.element;
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::SelectableTextState::default,
-        |state| {
-            state.selection_anchor = text.len() + 123;
-            state.caret = 2;
-        },
-    );
+    crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+        state.selection_anchor = text.len() + 123;
+        state.caret = 2;
+    });
 
     let mut scene = Scene::default();
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
 
-    let (anchor, caret) = crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::SelectableTextState::default,
-        |state| (state.selection_anchor, state.caret),
-    );
+    let (anchor, caret) =
+        crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+            (state.selection_anchor, state.caret)
+        });
 
     assert!(
         anchor <= text.len() && caret <= text.len(),
@@ -449,16 +440,10 @@ fn selectable_text_clamps_selection_indices_before_copy_shortcut() {
             .expect("selectable record");
     let element = record.element;
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::SelectableTextState::default,
-        |state| {
-            state.selection_anchor = 0;
-            state.caret = text.len() + 999;
-        },
-    );
+    crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+        state.selection_anchor = 0;
+        state.caret = text.len() + 999;
+    });
 
     ui.dispatch_event(
         &mut app,

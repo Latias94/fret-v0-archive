@@ -245,11 +245,10 @@ impl ElementHostWidget {
                     &mut anchor,
                     &mut caret,
                 );
-                let changed = crate::elements::with_element_state(
+                let changed = crate::elements::with_selectable_text_state(
                     cx.app,
                     cx.window,
                     self.element,
-                    crate::element::SelectableTextState::default,
                     |state| {
                         let changed = state.selection_anchor != anchor || state.caret != caret;
                         state.selection_anchor = anchor;

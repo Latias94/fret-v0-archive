@@ -690,6 +690,25 @@ transfers the same provenance into an active retained-row product, so nesting th
 owners cannot widen lifetime. This fixes candidate selection; the retained `TypeId` keys and typed
 `Any` state remain explicit U9 debts rather than final code-free products.
 
+`SelectableTextState` is the first state family removed from those generic maps. A private concrete
+two-frame store in `elements/runtime/kernel_state.rs` owns the sealed selection, caret, drag, and interactive-span data behind exact
+`GlobalElementId` keys; the retained products carry only the exhaustive
+`KernelStateMembership::SelectableText` value. Cache reuse first inherits that code-free membership,
+then authoritative mounted topology filters it, and only then may the previous state generation be
+promoted. Membership uses set semantics, so cache replay and topology filtering remain linear in the
+number of stateful descendants. Current-frame root resolution prevents a stale rendered reverse
+index from reclaiming a rebound element, while paint-cache replay records the accepted current owner
+before promotion. Retained-row membership may update only an active or already-materialized current
+product; it cannot manufacture a partial product that shadows complete rendered-product replay.
+Missing topology clears membership, and missing state drops after one complete frame without
+resurrection. The public raw state-access exports and public `SelectableTextState` type are removed;
+external component tests assert rendered interactions and final model outcomes without a state-query
+escape hatch. A configuration-driven source gate binds the exact state definition and canonical Rust
+paths, then rejects any future `SelectableTextState` use through legacy generic access, production
+Rust type aliases, or ordinary/UFCS `TypeId::of`, including import aliases and module re-exports
+without conflating same-named foreign types. This is a tracer for the remaining kernel families, not
+an exemption for the two generic `Any` maps.
+
 Explicit command-availability fallback roots no longer piggyback on
 `ViewCacheBuildBoundaryFrame`. A private `ActionRouteFallbackRootStore` retains only sealed
 `ActionRouteFallbackRootId` values and advances them through the same rendered/candidate frame
@@ -715,10 +734,11 @@ constructed rows to the mounted list host. This avoids mutating a cache fingerpr
 cache has already finalized for the frame. Detached-period dependency freshness remains open under
 ADR 0343.
 
-At this checkpoint the checker validates 125 exact retained fields, binds sixteen retained owners
+At this checkpoint the checker validates 128 exact retained fields, binds sixteen retained owners
 to field-inventory digests, records four exact temporary field debts plus three incomplete-owner
 coverage debts, and rejects drift across twenty-six removed production identifiers while scanning
-6,866 Rust files. Normal mode accepts those seven explicitly named migration debts;
+6,867 Rust files. It also freezes one migrated element-state family against legacy generic access
+and `TypeId` dispatch. Normal mode accepts those seven explicitly named migration debts;
 `--require-zero-debt` rejects all seven. The complete retained `TextInput` editor-state graph is
 recursively classified as kernel data: all fifty fields resolve through sealed framework DTOs,
 stable IDs/tokens, scalars, strings, or recursively checked standard containers. `RefCell` and

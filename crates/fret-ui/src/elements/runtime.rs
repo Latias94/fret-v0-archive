@@ -14,6 +14,7 @@ use fret_core::{
 use fret_runtime::{CommandId, FrameId, LegacyGlobalId, ModelId, TimerToken};
 #[cfg(feature = "diagnostics")]
 use slotmap::Key as _;
+use smallvec::SmallVec;
 #[cfg(feature = "diagnostics")]
 use std::sync::Arc as StdArc;
 
@@ -23,6 +24,10 @@ use crate::widget::Invalidation;
 
 use super::GlobalElementId;
 use super::hash::stable_hash;
+
+mod kernel_state;
+
+use self::kernel_state::{KernelStateMembership, TwoFrameKernelStateStore};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum TimerTarget {
@@ -233,6 +238,9 @@ pub struct ViewCacheReuseRootElementsSample {
 struct ViewCacheBuildBoundaryStore {
     rendered: HashMap<GlobalElementId, ViewCacheBuildBoundaryFrame>,
     next: HashMap<GlobalElementId, ViewCacheBuildBoundaryFrame>,
+    rendered_element_roots: HashMap<GlobalElementId, SmallVec<[GlobalElementId; 2]>>,
+    next_element_roots: HashMap<GlobalElementId, SmallVec<[GlobalElementId; 2]>>,
+    resolved_roots: HashSet<GlobalElementId>,
     key_mismatch_roots: HashSet<GlobalElementId>,
     reuse_roots: HashSet<GlobalElementId>,
     stack: Vec<GlobalElementId>,
@@ -242,6 +250,7 @@ struct ViewCacheBuildBoundaryStore {
 struct ViewCacheBuildBoundaryFrame {
     cache_key: Option<u64>,
     state_accesses: Option<Vec<ElementStateAccess>>,
+    kernel_state_memberships: Option<HashSet<KernelStateMembership>>,
     layout_query_regions: Option<Vec<LayoutQueryRegionId>>,
     authoring_identities: Option<Vec<GlobalElementId>>,
     identity_edges: Option<Vec<AuthoringIdentityEdge>>,
@@ -265,6 +274,7 @@ impl ViewCacheBuildBoundaryFrame {
     fn is_empty(&self) -> bool {
         self.cache_key.is_none()
             && self.state_accesses.is_none()
+            && self.kernel_state_memberships.is_none()
             && self.layout_query_regions.is_none()
             && self.authoring_identities.is_none()
             && self.identity_edges.is_none()
@@ -286,6 +296,7 @@ struct ActionRouteFallbackRootStore {
 #[derive(Default)]
 struct RetainedSubtreeProductFrame {
     state_accesses: Vec<ElementStateAccess>,
+    kernel_state_memberships: HashSet<KernelStateMembership>,
     layout_query_regions: Vec<LayoutQueryRegionId>,
     identity_edges: Vec<AuthoringIdentityEdge>,
     elements: Vec<GlobalElementId>,
@@ -347,6 +358,8 @@ impl RetainedSubtreeProductFrame {
             ElementStateAccessKind::ElementIdentity => accepted_identities.contains(&access.key.0),
             ElementStateAccessKind::OwnerScopedSlot => accepted_identities.contains(&access.owner),
         });
+        self.kernel_state_memberships
+            .retain(|membership| accepted_identities.contains(&membership.element()));
     }
 }
 
@@ -432,6 +445,27 @@ impl RetainedSubtreeBoundaryStore {
                 .state_accesses
                 .push(access);
         }
+    }
+
+    fn record_kernel_state_membership(&mut self, membership: KernelStateMembership) {
+        for index in 0..self.stack.len() {
+            let boundary = self.stack[index];
+            self.record_kernel_state_membership_for_boundary(boundary, membership);
+        }
+        if let Some(boundary) = self.next_bindings.get(&membership.element()).copied() {
+            self.record_kernel_state_membership_for_boundary(boundary, membership);
+        }
+    }
+
+    fn record_kernel_state_membership_for_boundary(
+        &mut self,
+        boundary: GlobalElementId,
+        membership: KernelStateMembership,
+    ) {
+        let Some(frame) = self.next_products.get_mut(&boundary) else {
+            return;
+        };
+        frame.kernel_state_memberships.insert(membership);
     }
 
     fn record_authoring_identity(&mut self, identity: GlobalElementId, parent: GlobalElementId) {
@@ -617,6 +651,12 @@ impl ViewCacheBuildBoundaryStore {
         self.key_mismatch_roots.clear();
         std::mem::swap(&mut self.rendered, &mut self.next);
         self.next.clear();
+        std::mem::swap(
+            &mut self.rendered_element_roots,
+            &mut self.next_element_roots,
+        );
+        self.next_element_roots.clear();
+        self.resolved_roots.clear();
         self.reuse_roots.clear();
         self.stack.clear();
     }
@@ -672,10 +712,60 @@ impl ViewCacheBuildBoundaryStore {
         }
     }
 
+    fn record_kernel_state_membership(&mut self, membership: KernelStateMembership) {
+        let element = membership.element();
+        let mut has_current_owner = !self.stack.is_empty();
+        for index in 0..self.stack.len() {
+            let root = self.stack[index];
+            Self::record_kernel_state_membership_for_root(&mut self.next, root, membership);
+        }
+        if let Some(roots) = self.next_element_roots.get(&element) {
+            has_current_owner |= !roots.is_empty();
+            for root in roots.iter().copied() {
+                Self::record_kernel_state_membership_for_root(&mut self.next, root, membership);
+            }
+        }
+        if has_current_owner {
+            return;
+        }
+        if let Some(roots) = self.rendered_element_roots.get(&element) {
+            for root in roots
+                .iter()
+                .copied()
+                .filter(|root| !self.resolved_roots.contains(root))
+            {
+                Self::record_kernel_state_membership_for_root(&mut self.next, root, membership);
+            }
+        }
+    }
+
+    fn record_kernel_state_membership_for_root(
+        frames: &mut HashMap<GlobalElementId, ViewCacheBuildBoundaryFrame>,
+        root: GlobalElementId,
+        membership: KernelStateMembership,
+    ) {
+        frames
+            .entry(root)
+            .or_default()
+            .kernel_state_memberships
+            .get_or_insert_with(HashSet::new)
+            .insert(membership);
+    }
+
     fn begin_scope(&mut self, root: GlobalElementId) {
+        if let Some(elements) = self
+            .next
+            .get(&root)
+            .and_then(|frame| frame.elements.as_ref())
+            .cloned()
+        {
+            Self::remove_root_from_element_index(&mut self.next_element_roots, root, &elements);
+        }
+        self.resolved_roots.remove(&root);
         self.stack.push(root);
         let frame = self.next.entry(root).or_default();
         frame.state_accesses = None;
+        frame.kernel_state_memberships = None;
         frame.layout_query_regions = None;
         frame.authoring_identities = None;
         frame.identity_edges = Some(vec![AuthoringIdentityEdge {
@@ -793,6 +883,46 @@ impl ViewCacheBuildBoundaryStore {
         self.next.entry(root).or_default().state_accesses = Some(accesses);
     }
 
+    fn rendered_kernel_state_memberships(
+        &self,
+        root: GlobalElementId,
+    ) -> Option<&HashSet<KernelStateMembership>> {
+        self.rendered
+            .get(&root)
+            .and_then(|frame| frame.kernel_state_memberships.as_ref())
+    }
+
+    fn next_kernel_state_memberships(
+        &self,
+        root: GlobalElementId,
+    ) -> Option<&HashSet<KernelStateMembership>> {
+        self.next
+            .get(&root)
+            .and_then(|frame| frame.kernel_state_memberships.as_ref())
+    }
+
+    fn inherit_rendered_kernel_state_memberships(
+        &mut self,
+        root: GlobalElementId,
+    ) -> Option<HashSet<KernelStateMembership>> {
+        let memberships = self.rendered_kernel_state_memberships(root)?.clone();
+        for membership in memberships.iter().copied() {
+            Self::record_kernel_state_membership_for_root(&mut self.next, root, membership);
+            self.record_kernel_state_membership(membership);
+        }
+        Some(memberships)
+    }
+
+    fn set_next_kernel_state_memberships(
+        &mut self,
+        root: GlobalElementId,
+        memberships: HashSet<KernelStateMembership>,
+    ) {
+        self.next.entry(root).or_default().kernel_state_memberships =
+            (!memberships.is_empty()).then_some(memberships);
+        self.remove_empty_next(root);
+    }
+
     fn take_rendered_layout_query_regions(
         &mut self,
         root: GlobalElementId,
@@ -842,7 +972,43 @@ impl ViewCacheBuildBoundaryStore {
     }
 
     fn record_subtree_elements(&mut self, root: GlobalElementId, elements: Vec<GlobalElementId>) {
+        self.replace_subtree_elements(root, elements);
+    }
+
+    fn replace_subtree_elements(&mut self, root: GlobalElementId, elements: Vec<GlobalElementId>) {
+        let accepted = elements.iter().copied().collect();
+        self.replace_subtree_elements_with_accepted(root, elements, &accepted);
+    }
+
+    fn replace_subtree_elements_with_accepted(
+        &mut self,
+        root: GlobalElementId,
+        elements: Vec<GlobalElementId>,
+        accepted: &HashSet<GlobalElementId>,
+    ) {
+        if let Some(memberships) = self
+            .next
+            .get_mut(&root)
+            .and_then(|frame| frame.kernel_state_memberships.as_mut())
+        {
+            memberships.retain(|membership| accepted.contains(&membership.element()));
+        }
+        if let Some(previous) = self
+            .next
+            .get(&root)
+            .and_then(|frame| frame.elements.as_ref())
+        {
+            Self::remove_root_from_element_index(&mut self.next_element_roots, root, previous);
+        }
+
+        for element in &elements {
+            let roots = self.next_element_roots.entry(*element).or_default();
+            if !roots.contains(&root) {
+                roots.push(root);
+            }
+        }
         self.next.entry(root).or_default().elements = Some(elements);
+        self.resolved_roots.insert(root);
     }
 
     fn record_exact_subtree_membership(
@@ -876,6 +1042,9 @@ impl ViewCacheBuildBoundaryStore {
                 }
             });
         }
+        if let Some(memberships) = frame.kernel_state_memberships.as_mut() {
+            memberships.retain(|membership| accepted_identities.contains(&membership.element()));
+        }
         if let Some(identities) = frame.authoring_identities.as_mut() {
             identities.retain(|identity| accepted_identities.contains(identity));
         }
@@ -892,12 +1061,46 @@ impl ViewCacheBuildBoundaryStore {
                 })
                 .collect(),
         );
-        frame.elements = Some(exact_elements);
+        self.replace_subtree_elements_with_accepted(root, exact_elements, &accepted);
     }
 
     fn forget_subtree_elements(&mut self, root: GlobalElementId) {
+        if let Some(elements) = self
+            .rendered
+            .get(&root)
+            .and_then(|frame| frame.elements.as_ref())
+            .cloned()
+        {
+            Self::remove_root_from_element_index(&mut self.rendered_element_roots, root, &elements);
+        }
+        if let Some(elements) = self
+            .next
+            .get(&root)
+            .and_then(|frame| frame.elements.as_ref())
+            .cloned()
+        {
+            Self::remove_root_from_element_index(&mut self.next_element_roots, root, &elements);
+        }
         Self::forget_subtree_elements_in(&mut self.rendered, root);
         Self::forget_subtree_elements_in(&mut self.next, root);
+        self.resolved_roots.insert(root);
+    }
+
+    fn remove_root_from_element_index(
+        index: &mut HashMap<GlobalElementId, SmallVec<[GlobalElementId; 2]>>,
+        root: GlobalElementId,
+        elements: &[GlobalElementId],
+    ) {
+        for element in elements {
+            let mut remove_entry = false;
+            if let Some(roots) = index.get_mut(element) {
+                roots.retain(|candidate| *candidate != root);
+                remove_entry = roots.is_empty();
+            }
+            if remove_entry {
+                index.remove(element);
+            }
+        }
     }
 
     fn forget_subtree_elements_in(
@@ -907,6 +1110,7 @@ impl ViewCacheBuildBoundaryStore {
         let Some(frame) = frames.get_mut(&root) else {
             return;
         };
+        frame.kernel_state_memberships = None;
         frame.layout_query_regions = None;
         frame.authoring_identities = None;
         frame.identity_edges = None;
@@ -1211,15 +1415,12 @@ impl ElementRuntime {
         element: GlobalElementId,
     ) -> Option<Vec<crate::element::SelectableTextInteractiveSpanBounds>> {
         let state = self.windows.get(&window)?;
-        let key = (element, TypeId::of::<crate::element::SelectableTextState>());
-
-        let boxed = state
-            .next_state
-            .get(&key)
-            .or_else(|| state.rendered_state.get(&key))?;
-
-        let state = boxed.downcast_ref::<crate::element::SelectableTextState>()?;
-        Some(state.interactive_span_bounds.clone())
+        Some(
+            state
+                .selectable_text_state(element)?
+                .interactive_span_bounds
+                .clone(),
+        )
     }
 
     #[cfg(feature = "diagnostics")]
@@ -1260,6 +1461,7 @@ impl WindowCommandActionAvailabilityDemand {
 pub struct WindowElementState {
     pub(super) rendered_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
     pub(super) next_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
+    selectable_text_state: TwoFrameKernelStateStore<crate::element::SelectableTextState>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
     action_route_fallback_roots: ActionRouteFallbackRootStore,
     retained_subtree_boundaries: RetainedSubtreeBoundaryStore,
@@ -1610,6 +1812,7 @@ impl WindowElementState {
         self.prepared_frame = frame_id;
 
         self.advance_element_state_buffers();
+        self.selectable_text_state.prepare_for_frame();
         self.layout_query_regions.prepare_for_frame();
 
         let cutoff = frame_id.0.saturating_sub(1);
@@ -1919,6 +2122,43 @@ impl WindowElementState {
             .collect();
         entries.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         stable_hash(&entries)
+    }
+
+    pub(crate) fn with_selectable_text_state<R>(
+        &mut self,
+        element: GlobalElementId,
+        f: impl FnOnce(&mut crate::element::SelectableTextState) -> R,
+    ) -> R {
+        let membership = KernelStateMembership::SelectableText(element);
+        self.record_kernel_state_membership(membership);
+        self.selectable_text_state.with_mut(
+            element,
+            crate::element::SelectableTextState::default,
+            f,
+        )
+    }
+
+    #[cfg(any(test, feature = "diagnostics"))]
+    pub(crate) fn selectable_text_state(
+        &self,
+        element: GlobalElementId,
+    ) -> Option<&crate::element::SelectableTextState> {
+        self.selectable_text_state.get(element)
+    }
+
+    fn touch_kernel_state(&mut self, membership: KernelStateMembership) -> bool {
+        match membership {
+            KernelStateMembership::SelectableText(element) => {
+                self.selectable_text_state.touch(element)
+            }
+        }
+    }
+
+    fn record_kernel_state_membership(&mut self, membership: KernelStateMembership) {
+        self.view_cache_build_boundaries
+            .record_kernel_state_membership(membership);
+        self.retained_subtree_boundaries
+            .record_kernel_state_membership(membership);
     }
 
     pub(super) fn take_state_box(
@@ -2338,10 +2578,13 @@ impl WindowElementState {
     }
 
     pub(crate) fn touch_paint_cache_replay_state_for_element(&mut self, element: GlobalElementId) {
-        self.touch_state_key((element, TypeId::of::<crate::element::SelectableTextState>()));
+        let membership = KernelStateMembership::SelectableText(element);
+        if self.touch_kernel_state(membership) {
+            self.record_kernel_state_membership(membership);
+        }
     }
 
-    pub(crate) fn touch_view_cache_state_keys_if_recorded(&mut self, root: GlobalElementId) {
+    fn touch_view_cache_legacy_state_if_recorded(&mut self, root: GlobalElementId) {
         let Some(accesses) = self
             .view_cache_build_boundaries
             .rendered_state_accesses(root)
@@ -2356,6 +2599,37 @@ impl WindowElementState {
         }
         self.view_cache_build_boundaries
             .set_next_state_accesses(root, accesses);
+    }
+
+    fn inherit_view_cache_kernel_state_if_recorded(&mut self, root: GlobalElementId) {
+        let Some(memberships) = self
+            .view_cache_build_boundaries
+            .inherit_rendered_kernel_state_memberships(root)
+        else {
+            return;
+        };
+        for membership in memberships {
+            self.retained_subtree_boundaries
+                .record_kernel_state_membership(membership);
+        }
+    }
+
+    fn touch_view_cache_kernel_state_if_recorded(&mut self, root: GlobalElementId) {
+        let Some(mut memberships) = self
+            .view_cache_build_boundaries
+            .next_kernel_state_memberships(root)
+            .cloned()
+        else {
+            return;
+        };
+        memberships.retain(|membership| self.touch_kernel_state(*membership));
+        self.view_cache_build_boundaries
+            .set_next_kernel_state_memberships(root, memberships);
+    }
+
+    pub(crate) fn inherit_view_cache_state_if_recorded(&mut self, root: GlobalElementId) {
+        self.touch_view_cache_legacy_state_if_recorded(root);
+        self.inherit_view_cache_kernel_state_if_recorded(root);
     }
 
     pub(super) fn record_retained_view_cache_authoring_identities_if_recorded(
@@ -2413,7 +2687,7 @@ impl WindowElementState {
     /// Keep action-hook state alive for a cached subtree, even when view-cache reuse skips the
     /// declarative closures that normally re-register those hooks.
     ///
-    /// `touch_view_cache_state_keys_if_recorded` is the primary mechanism, but action hooks can be
+    /// `inherit_view_cache_state_if_recorded` is the primary mechanism, but action hooks can be
     /// missed if they are installed outside the view-cache scope (or if a refactor temporarily
     /// disrupts state-key recording). Touching known hook state types for all recorded subtree
     /// elements provides a conservative fallback.
@@ -2453,7 +2727,6 @@ impl WindowElementState {
             ));
             self.touch_state_key((element, TypeId::of::<crate::action::TimerActionHooks>()));
             self.touch_state_key((element, TypeId::of::<crate::action::RovingActionHooks>()));
-            self.touch_state_key((element, TypeId::of::<crate::element::SelectableTextState>()));
             self.touch_state_key((
                 element,
                 TypeId::of::<crate::action::SelectableTextActionHooks>(),
@@ -2554,7 +2827,7 @@ impl WindowElementState {
             .forget_subtree_elements(root);
     }
 
-    pub(crate) fn touch_view_cache_subtree_elements_if_recorded(
+    fn touch_view_cache_subtree_elements_if_recorded(
         &mut self,
         root: GlobalElementId,
         frame_id: FrameId,
@@ -2617,6 +2890,28 @@ impl WindowElementState {
         true
     }
 
+    pub(crate) fn revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
+        &mut self,
+        root: GlobalElementId,
+        frame_id: FrameId,
+        root_id: GlobalElementId,
+        resolve_live_attached_node: impl FnMut(GlobalElementId, Option<NodeId>) -> Option<NodeId>,
+    ) -> bool {
+        let touched = self.touch_view_cache_subtree_elements_if_recorded(
+            root,
+            frame_id,
+            root_id,
+            resolve_live_attached_node,
+        );
+        if touched {
+            self.touch_view_cache_kernel_state_if_recorded(root);
+        } else {
+            self.view_cache_build_boundaries
+                .set_next_kernel_state_memberships(root, HashSet::new());
+        }
+        touched
+    }
+
     pub(crate) fn touch_retained_subtree_products_if_recorded(
         &mut self,
         boundary: GlobalElementId,
@@ -2658,6 +2953,9 @@ impl WindowElementState {
         for access in product.state_accesses.iter().copied() {
             self.touch_state_key(access.key);
         }
+        product
+            .kernel_state_memberships
+            .retain(|membership| self.touch_kernel_state(*membership));
         for edge in product.identity_edges.iter().copied() {
             self.authoring_identities_current_frame
                 .insert(edge.identity);
@@ -3546,8 +3844,14 @@ impl WindowElementState {
                 .collect();
         animation_frame_request_roots.sort_by_key(|entry| entry.element.0);
 
-        let rendered_state_entries = self.rendered_state.len() as u64;
-        let next_state_entries = self.next_state.len() as u64;
+        let rendered_state_entries =
+            self.rendered_state
+                .len()
+                .saturating_add(self.selectable_text_state.rendered_len()) as u64;
+        let next_state_entries =
+            self.next_state
+                .len()
+                .saturating_add(self.selectable_text_state.next_len()) as u64;
         let state_entries_total = rendered_state_entries.saturating_add(next_state_entries);
         let nodes_count = self.nodes.len() as u64;
         let bounds_entries_total = (self.root_bounds.len() as u64)
@@ -4226,13 +4530,11 @@ mod tests {
                     root: GlobalElementId(1),
                 },
             );
-            state.with_state_mut(
-                element,
-                crate::element::SelectableTextState::default,
-                |span_state| {
-                    span_state.interactive_span_bounds = vec![expected.clone()];
-                },
-            );
+            state.with_selectable_text_state(element, |span_state| {
+                span_state.interactive_span_bounds = vec![expected.clone()];
+            });
+            assert!(state.rendered_state.is_empty());
+            assert!(state.next_state.is_empty());
         }
 
         assert_eq!(
@@ -4242,6 +4544,366 @@ mod tests {
         assert_eq!(
             runtime.selectable_text_interactive_span_bounds_for_element(window, element),
             Some(vec![expected])
+        );
+    }
+
+    #[test]
+    fn selectable_text_state_drops_after_one_unaccessed_frame_and_does_not_resurrect() {
+        let mut state = WindowElementState::default();
+        let element = GlobalElementId(123);
+        let tag = Arc::<str>::from("retained-tag");
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.with_selectable_text_state(element, |selection| {
+            selection.interactive_span_bounds =
+                vec![crate::element::SelectableTextInteractiveSpanBounds {
+                    range: 0..1,
+                    tag: Arc::clone(&tag),
+                    bounds_local: Rect::default(),
+                }];
+        });
+        assert_eq!(Arc::strong_count(&tag), 2);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert_eq!(Arc::strong_count(&tag), 2);
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert_eq!(Arc::strong_count(&tag), 1);
+
+        state.with_selectable_text_state(element, |selection| {
+            assert!(
+                selection.interactive_span_bounds.is_empty(),
+                "a recreated concrete state must not recover a dropped generation"
+            );
+        });
+    }
+
+    #[test]
+    fn selectable_text_membership_preserves_only_accepted_cached_and_retained_state() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let accepted = GlobalElementId(2);
+        let discarded = GlobalElementId(3);
+        let retained_boundary = GlobalElementId(4);
+        let accepted_tag = Arc::<str>::from("accepted");
+        let discarded_tag = Arc::<str>::from("discarded");
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        for (element, tag) in [
+            (accepted, Arc::clone(&accepted_tag)),
+            (discarded, Arc::clone(&discarded_tag)),
+        ] {
+            state.with_selectable_text_state(element, |selection| {
+                selection.interactive_span_bounds =
+                    vec![crate::element::SelectableTextInteractiveSpanBounds {
+                        range: 0..1,
+                        tag,
+                        bounds_local: Rect::default(),
+                    }];
+            });
+        }
+        state.record_view_cache_subtree_membership(cache_root, vec![accepted], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.begin_retained_subtree_scope(retained_boundary);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        state.record_retained_subtree_membership(
+            retained_boundary,
+            vec![cache_root, accepted],
+            Vec::new(),
+        );
+        state.end_retained_subtree_scope(retained_boundary);
+        state.touch_view_cache_kernel_state_if_recorded(cache_root);
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert_eq!(Arc::strong_count(&discarded_tag), 1);
+        assert_eq!(Arc::strong_count(&accepted_tag), 2);
+        assert!(state.touch_retained_subtree_products_if_recorded(
+            retained_boundary,
+            FrameId(3),
+            retained_boundary,
+            |element, _| {
+                matches!(element, e if e == cache_root || e == accepted)
+                    .then_some(NodeId::default())
+            },
+        ));
+
+        state.prepare_for_frame(FrameId(4), 0);
+        assert_eq!(Arc::strong_count(&accepted_tag), 2);
+    }
+
+    #[test]
+    fn selectable_text_cache_hit_revalidation_releases_rejected_membership() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let rejected = GlobalElementId(2);
+        let tag = Arc::<str>::from("rejected-on-cache-hit");
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.with_selectable_text_state(rejected, |selection| {
+            selection.interactive_span_bounds =
+                vec![crate::element::SelectableTextInteractiveSpanBounds {
+                    range: 0..1,
+                    tag: Arc::clone(&tag),
+                    bounds_local: Rect::default(),
+                }];
+        });
+        state.record_view_cache_subtree_membership(cache_root, vec![rejected], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        assert!(
+            state.revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
+                cache_root,
+                FrameId(2),
+                cache_root,
+                |element, _| (element == cache_root).then_some(NodeId::default()),
+            )
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert_eq!(
+            Arc::strong_count(&tag),
+            1,
+            "resolver-rejected state must not receive cache-hit liveness"
+        );
+    }
+
+    #[test]
+    fn selectable_text_cache_hit_without_rendered_topology_does_not_promote_state() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let element = GlobalElementId(2);
+        let tag = Arc::<str>::from("missing-topology");
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.with_selectable_text_state(element, |selection| {
+            selection.interactive_span_bounds =
+                vec![crate::element::SelectableTextInteractiveSpanBounds {
+                    range: 0..1,
+                    tag: Arc::clone(&tag),
+                    bounds_local: Rect::default(),
+                }];
+        });
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        state
+            .view_cache_build_boundaries
+            .rendered
+            .get_mut(&cache_root)
+            .expect("rendered cache product")
+            .elements = None;
+        assert!(
+            !state.revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
+                cache_root,
+                FrameId(2),
+                cache_root,
+                |_, _| Some(NodeId::default()),
+            )
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert_eq!(
+            Arc::strong_count(&tag),
+            1,
+            "kernel state without authoritative topology must not be promoted"
+        );
+    }
+
+    #[test]
+    fn forgetting_view_cache_topology_clears_selectable_membership() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let element = GlobalElementId(2);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.with_selectable_text_state(element, |_| {});
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        state.forget_view_cache_subtree_elements(cache_root);
+
+        for frame in [
+            state.view_cache_build_boundaries.rendered.get(&cache_root),
+            state.view_cache_build_boundaries.next.get(&cache_root),
+        ] {
+            assert!(
+                frame.is_none_or(|frame| frame.kernel_state_memberships.is_none()),
+                "membership must not outlive forgotten authoritative topology"
+            );
+        }
+    }
+
+    #[test]
+    fn selectable_text_rebind_prefers_current_root_when_previous_root_is_absent() {
+        let mut state = WindowElementState::default();
+        let previous_root = GlobalElementId(1);
+        let current_root = GlobalElementId(2);
+        let element = GlobalElementId(3);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(previous_root);
+        state.with_selectable_text_state(element, |_| {});
+        state.record_view_cache_subtree_membership(previous_root, vec![element], Vec::new());
+        state.end_view_cache_scope(previous_root);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.begin_view_cache_scope(current_root);
+        state.record_view_cache_subtree_membership(current_root, vec![element], Vec::new());
+        state.end_view_cache_scope(current_root);
+
+        state.with_selectable_text_state(element, |_| {});
+
+        let previous_memberships = state
+            .view_cache_build_boundaries
+            .next
+            .get(&previous_root)
+            .and_then(|frame| frame.kernel_state_memberships.as_ref());
+        assert!(
+            previous_memberships.is_none_or(HashSet::is_empty),
+            "the rendered reverse index must not overwrite current-frame ownership"
+        );
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&current_root)
+                .and_then(|frame| frame.kernel_state_memberships.as_ref())
+                .is_some_and(|memberships| {
+                    memberships.len() == 1
+                        && memberships.contains(&KernelStateMembership::SelectableText(element))
+                })
+        );
+    }
+
+    #[test]
+    fn cache_inheritance_cannot_shadow_complete_retained_product_replay() {
+        let mut state = WindowElementState::default();
+        let retained_element = GlobalElementId(1);
+        let retained_boundary = GlobalElementId(2);
+        let cache_root = GlobalElementId(3);
+        let tag = Arc::<str>::from("complete-retained-product");
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_retained_subtree_scope(retained_boundary);
+        state.begin_view_cache_scope(cache_root);
+        state.with_selectable_text_state(retained_element, |selection| {
+            selection.interactive_span_bounds =
+                vec![crate::element::SelectableTextInteractiveSpanBounds {
+                    range: 0..1,
+                    tag: Arc::clone(&tag),
+                    bounds_local: Rect::default(),
+                }];
+        });
+        state.record_view_cache_subtree_membership(cache_root, vec![retained_element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+        state.record_retained_subtree_membership(
+            retained_boundary,
+            vec![retained_element, cache_root],
+            Vec::new(),
+        );
+        state.end_retained_subtree_scope(retained_boundary);
+        state.declare_retained_subtree_boundary(retained_element, retained_boundary);
+        state.admit_declared_retained_subtree_boundary(retained_element);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        assert!(
+            !state
+                .retained_subtree_boundaries
+                .has_next_product(retained_boundary),
+            "cache inheritance must not manufacture a partial retained product"
+        );
+        assert_eq!(
+            state.touch_retained_subtree_boundary_if_recorded(retained_element),
+            Some(retained_boundary)
+        );
+        assert!(state.touch_retained_subtree_products_if_recorded(
+            retained_boundary,
+            FrameId(2),
+            retained_boundary,
+            |element, _| {
+                matches!(element, e if e == retained_element || e == cache_root)
+                    .then_some(NodeId::default())
+            },
+        ));
+        assert_eq!(
+            state.retained_subtree_elements_for_boundary(retained_boundary),
+            Some([retained_element, cache_root].as_slice())
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert_eq!(Arc::strong_count(&tag), 2);
+    }
+
+    #[test]
+    fn selectable_text_paint_cache_touch_joins_current_cache_membership() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let element = GlobalElementId(2);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.with_selectable_text_state(element, |_| {});
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+        state.touch_paint_cache_replay_state_for_element(element);
+
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&cache_root)
+                .and_then(|frame| frame.kernel_state_memberships.as_ref())
+                .is_some_and(|memberships| {
+                    memberships.len() == 1
+                        && memberships.contains(&KernelStateMembership::SelectableText(element))
+                })
+        );
+    }
+
+    #[test]
+    fn selectable_text_nested_cache_hit_joins_rebuilt_ancestor_membership() {
+        let mut state = WindowElementState::default();
+        let outer = GlobalElementId(1);
+        let inner = GlobalElementId(2);
+        let element = GlobalElementId(3);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(inner);
+        state.with_selectable_text_state(element, |_| {});
+        state.record_view_cache_subtree_membership(inner, vec![element], Vec::new());
+        state.end_view_cache_scope(inner);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.begin_view_cache_scope(outer);
+        state.inherit_view_cache_state_if_recorded(inner);
+        state.record_view_cache_subtree_membership(outer, vec![inner, element], Vec::new());
+        state.end_view_cache_scope(outer);
+
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&outer)
+                .and_then(|frame| frame.kernel_state_memberships.as_ref())
+                .is_some_and(|memberships| {
+                    memberships.len() == 1
+                        && memberships.contains(&KernelStateMembership::SelectableText(element))
+                })
         );
     }
 
@@ -4293,7 +4955,7 @@ mod tests {
                 .expect("recorded elements should advance to rendered storage"),
             &[root, child]
         );
-        state.touch_view_cache_state_keys_if_recorded(root);
+        state.inherit_view_cache_state_if_recorded(root);
         state.touch_view_cache_authoring_identities_if_recorded(root);
         assert!(state.touch_view_cache_subtree_elements_if_recorded(
             root,
@@ -4466,7 +5128,7 @@ mod tests {
 
         state.prepare_for_frame(FrameId(2), 0);
         state.begin_retained_subtree_scope(retained_boundary);
-        state.touch_view_cache_state_keys_if_recorded(cache_root);
+        state.inherit_view_cache_state_if_recorded(cache_root);
         state.record_retained_subtree_membership(
             retained_boundary,
             vec![cache_root, accepted],

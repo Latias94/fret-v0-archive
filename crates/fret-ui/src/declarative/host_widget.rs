@@ -416,11 +416,10 @@ impl Widget for ElementHostWidget {
                 if command.as_str() == "edit.copy" && !cx.input_ctx.caps.clipboard.text.write {
                     return false;
                 }
-                let (outcome, range) = crate::elements::with_element_state(
+                let (outcome, range) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::SelectableTextState::default,
                     |state| {
                         let outcome = crate::text_surface::apply_selectable_text_command(
                             &props.rich.text,
@@ -612,11 +611,10 @@ impl Widget for ElementHostWidget {
                     }
                     _ => return CommandAvailability::NotHandled,
                 }
-                let has_selection = crate::elements::with_element_state(
+                let has_selection = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::SelectableTextState::default,
                     |state| state.selection_anchor != state.caret,
                 );
                 if has_selection {

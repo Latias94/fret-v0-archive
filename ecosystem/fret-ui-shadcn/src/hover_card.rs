@@ -2580,17 +2580,6 @@ mod tests {
                 pointer_type: fret_core::PointerType::Mouse,
             }),
         );
-        let (anchor, caret) = fret_ui::elements::with_element_state(
-            &mut app,
-            window,
-            selectable_element,
-            fret_ui::element::SelectableTextState::default,
-            |state| (state.selection_anchor, state.caret),
-        );
-        assert_ne!(
-            anchor, caret,
-            "expected selectable text to have an active selection after double click"
-        );
         ui.dispatch_event(
             &mut app,
             &mut services,
@@ -2638,18 +2627,6 @@ mod tests {
                 anchor: 0,
                 focus: 0,
             },
-        );
-        let (anchor, caret) = fret_ui::elements::with_element_state(
-            &mut app,
-            window,
-            selectable_element,
-            fret_ui::element::SelectableTextState::default,
-            |state| (state.selection_anchor, state.caret),
-        );
-        assert_eq!(
-            (anchor, caret),
-            (0, 0),
-            "expected selection to collapse before asserting hover card close"
         );
         render(&mut ui, &mut app, &mut services, 5);
         ui.layout_all(&mut app, &mut services, bounds, 1.0);

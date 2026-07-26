@@ -4,6 +4,18 @@ mod application_execution_late_install;
 #[cfg(feature = "case-application-raw-subscription-registration")]
 #[path = "../cases/application_raw_subscription_registration/src/lib.rs"]
 mod application_raw_subscription_registration;
+#[cfg(feature = "case-selectable-text-state-private")]
+#[path = "../cases/selectable_text_state_private/src/lib.rs"]
+mod selectable_text_state_private;
+#[cfg(feature = "case-element-state-access-private")]
+#[path = "../cases/element_state_access_private/src/lib.rs"]
+mod element_state_access_private;
+#[cfg(feature = "case-element-context-with-state-removed")]
+#[path = "../cases/element_context_with_state_removed/src/lib.rs"]
+mod element_context_with_state_removed;
+#[cfg(feature = "case-element-context-with-state-for-removed")]
+#[path = "../cases/element_context_with_state_for_removed/src/lib.rs"]
+mod element_context_with_state_for_removed;
 #[cfg(feature = "case-component-app-mut")]
 #[path = "../cases/component_app_mut/src/lib.rs"]
 mod component_app_mut;

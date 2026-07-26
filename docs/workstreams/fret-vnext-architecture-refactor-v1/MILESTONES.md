@@ -270,15 +270,28 @@ observations belong to the active nearest `ViewCache`; post-layout
 observations belong to the mounted list host, never the synthetic row boundary or an
 already-finalized cache fingerprint. Detached-period dependency freshness remains open.
 
+`SelectableTextState` is the first generic element-state family converted end to end. A private
+two-frame concrete store owns selection, caret, drag, and interactive-span data; cache and retained
+products keep only set-backed sealed `KernelStateMembership` values. Cache reuse inherits membership
+metadata, authoritative mounted topology filters it, and only then can state move to the next
+generation. Missing topology clears membership, current-frame root resolution fences absent old-root
+rebinds, and retained membership cannot create a partial product that suppresses complete replay.
+Paint-cache replay joins the accepted owner, and inner cache hits join rebuilding ancestors. Missing
+state drops after one complete frame without resurrection. Public raw access and the public state
+type are gone, and a source gate prevents this family from returning through legacy generic access,
+production type aliases, or ordinary/UFCS `TypeId` dispatch. The remaining generic state maps and
+callback families stay explicit U9 debt.
+
 The obsolete declarative-only migration plan is also deleted. It still taught the frozen
 aggregate kit, a direct legacy render entrypoint, and retained behavior objects as target
 architecture even though ADRs 0338 and 0342 assign different final owners. Normative references now
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds sixteen retained owners, analyzes 125 exact retained fields, scans 6,866
+The retention gate binds sixteen retained owners, analyzes 128 exact retained fields, scans 6,867
 Rust files, and rejects resurrection of twenty-six removed identifiers. Four exact field debts plus
-three owner-coverage debts remain, so zero-debt mode intentionally rejects seven findings. The
+three owner-coverage debts remain, so zero-debt mode intentionally rejects seven findings. One
+migrated element-state family is additionally frozen against generic access and `TypeId`. The
 retained `TextInput` owner is fully recursively classified, including exact standard-library
 `RefCell` resolution that rejects local path impersonation. Rendered and candidate
 global-observation products now retain only runtime-issued

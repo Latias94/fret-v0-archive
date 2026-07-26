@@ -29,7 +29,7 @@
     }
   ],
   "repro": {
-    "summary": "Re-run the completed U7 concrete boundary, current U8 authoring/publication paths including released-dependency rejection, cross-Window typed Subscription tear-out, final-owner production RenderOnce primitives, exact compact publication-local handler-site association, non-generic Send and Local Entity Tasks, type-level shared Entity/Window Source codecs, safe bounded byte-channel Source authoring, persistent bounded Source failure diagnostics, explicit bounded async polling, current native/web launch-runner consumption with one budget per event-loop turn, one coalesced yielded wake, durable native lost-wake polling, and durable Web redraw plus next-turn polling, exact owner-driven Window source reaping, full-set shutdown preflight/panic continuation, and the U8 Fret/GPUI author-scorecard corpus, plus U9's code-free text policy, sealed indexed boundary products, frame-local element-child collection, no-lag element-state lifecycle, typed layout-query retention, independent action-route fallback-root retention, accepted-only retained-row products including raw roots and empty replay, the exact debt ledger, fully classified concrete VirtualList prepaint, SceneChunk, and retained TextInput products, non-owning TextInput, TextArea, and ResizablePanelGroup ModelId bindings, ID-only overlay request/cache/open-state/toast callback products with stale-owner fail-closed behavior, process-unique runtime-issued ID-only retained legacy-global observations, the Window-scoped pointer-gesture ledger with rebind, active-input-topology, panic capture cleanup, and exact multi-stream cleanup plus recipe-owned Material pointer-origin history, and scan-free Window Subscription delivery through a deduplicated ready-source index with late-wake-panic accounting recovery. ModelId and LegacyGlobalId are migration infrastructure rather than final taught state doctrine; U21/U23 remove legacy Model/global APIs and U22 migrates consumers to the final controlled-state surface. U8 remains open for complete source/event families, browser execution, and expansion of the U8 scorecard into full author journeys; final target-host composition, event-family, publication-product, consumer, facade, and current-doc cutover remains assigned to the later owning units. U9 remains open for exhaustive retained-owner coverage, seven remaining debts after replacing the production Node::widget trait object with a sealed NodeKernel carrier, deleting the first-party retained-widget compatibility feature and FixedSplit surface, removing retained strong component and overlay-cache Model fields, fully classifying the retained TextInput editor-state graph, and confining legacy global TypeId values to the runtime compatibility arena; complete retained Widget lifecycle and final static ElementRecord dispatch, detached-period dependency freshness, the remaining scan-free indexes and interaction snapshots, and a complete Window-frame product; ordinary UI remains on FlatCompat until U12/U18.",
+    "summary": "Re-run the completed U7 concrete boundary and current U8 authoring/publication paths, including Entity-owned work, safe typed sources, bounded host polling, multi-Window shutdown, and the Fret/GPUI author-scorecard corpus. Re-run U9's code-free text policy; sealed boundary, layout-query, action-route, retained-row, TextInput, and SelectableText products; non-owning controlled-state bindings; ID-only overlay and legacy-global products; Window-scoped pointer gestures; and ready-indexed Window Subscription delivery. SelectableText state is private kernel data whose set-backed retention membership is authorized only by accepted topology, and public fixtures plus the source gate prevent generic-state or TypeId re-entry. ModelId and LegacyGlobalId remain migration infrastructure rather than final taught doctrine. U8 remains open for complete source/event families, browser execution, and broader author journeys. U9 remains open for seven declared retention debts, retained Widget/static ElementRecord closure, detached-period dependency freshness, remaining scan-free indexes and interaction snapshots, and a complete Window-frame product. Ordinary UI remains on FlatCompat until U12/U18; final host, facade, consumer, and current-document cutover remains assigned to later units.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
       "python3 tools/test_vnext_author_scorecard.py",
@@ -62,6 +62,7 @@
       "cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication",
       "python3 tools/test_check_code_retention_zones.py",
       "python3 tools/check_code_retention_zones.py",
+      "cargo nextest run -p fret-ui -E 'test(selectable_text_) or test(cache_inheritance_cannot_shadow_complete_retained_product_replay) or test(forgetting_view_cache_topology_clears_selectable_membership)'",
       "cargo nextest run -p fret-ui-material3 --no-fail-fast",
       "cargo nextest run -p fret-ui-shadcn --no-fail-fast",
       "cargo nextest run -p fret-ui --lib text_area --no-fail-fast",
@@ -252,6 +253,10 @@
     {
       "name": "u9-code-retention-zones",
       "command": "python3 tools/check_code_retention_zones.py"
+    },
+    {
+      "name": "u9-selectable-kernel-state",
+      "command": "cargo nextest run -p fret-ui -E 'test(selectable_text_) or test(cache_inheritance_cannot_shadow_complete_retained_product_replay) or test(forgetting_view_cache_topology_clears_selectable_membership)'"
     },
     {
       "name": "u9-material-component-retention",
@@ -488,11 +493,17 @@
     "tools/test_legacy_surface_policy.py",
     "crates/fret-ui/src/action.rs",
     "crates/fret-ui/src/accessibility/",
+    "crates/fret-ui/src/element.rs",
+    "crates/fret-ui/src/elements/access.rs",
     "crates/fret-ui/src/elements/cx.rs",
     "crates/fret-ui/src/elements/runtime.rs",
+    "crates/fret-ui/src/elements/runtime/kernel_state.rs",
+    "crates/fret-ui/src/declarative/host_widget/event/selectable_text.rs",
     "crates/fret-ui/src/declarative/mount.rs",
     "crates/fret-ui/src/declarative/tests/command_hooks.rs",
     "crates/fret-ui/src/declarative/tests/layout_queries.rs",
+    "crates/fret-ui/src/declarative/tests/interactions/selectable_text.rs",
+    "crates/fret-ui/src/declarative/tests/selection_indices.rs",
     "crates/fret-ui/src/declarative/tests/virtual_list/retained.rs",
     "crates/fret-ui/src/tree/",
     "crates/fret-ui/src/declarative/host_widget/event/pointer_region.rs",

@@ -534,23 +534,17 @@ fn paint_cache_replay_touches_selectable_text_span_state_for_replayed_subtrees()
             let Some(window) = cx.window else {
                 return;
             };
-            crate::elements::with_element_state(
-                cx.app,
-                window,
-                self.element,
-                crate::element::SelectableTextState::default,
-                |state| {
-                    state.interactive_span_bounds =
-                        vec![crate::element::SelectableTextInteractiveSpanBounds {
-                            range: 6..10,
-                            tag: Arc::<str>::from("https://example.com"),
-                            bounds_local: Rect::new(
-                                Point::new(Px(6.0), Px(0.0)),
-                                Size::new(Px(4.0), Px(10.0)),
-                            ),
-                        }];
-                },
-            );
+            crate::elements::with_selectable_text_state(cx.app, window, self.element, |state| {
+                state.interactive_span_bounds =
+                    vec![crate::element::SelectableTextInteractiveSpanBounds {
+                        range: 6..10,
+                        tag: Arc::<str>::from("https://example.com"),
+                        bounds_local: Rect::new(
+                            Point::new(Px(6.0), Px(0.0)),
+                            Size::new(Px(4.0), Px(10.0)),
+                        ),
+                    }];
+            });
             cx.scene.push(SceneOp::Quad {
                 order: DrawOrder(0),
                 rect: cx.bounds,

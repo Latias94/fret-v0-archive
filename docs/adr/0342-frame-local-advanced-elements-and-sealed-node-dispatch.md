@@ -543,6 +543,21 @@ synthetic slot follows only its accepted owner scope. Cache-hit replay preserves
 when it enters a retained-row scope, preventing nested retention owners from broadening lifetime.
 The remaining `TypeId` key and rendered/candidate `Any` state are still U9 migration debt.
 
+`SelectableTextState` now demonstrates the target concrete-kernel replacement. It is crate-private
+and lives in a dedicated `elements/runtime/kernel_state.rs` two-generation store, while view-cache and retained-row products carry only
+the sealed `KernelStateMembership::SelectableText` discriminator plus stable element identity.
+Cache-hit membership inheritance is deliberately separate from state promotion: the mounted live
+topology first rejects detached members, current-frame root resolution fences A-to-B rebinds, and
+only an accepted membership can move state into the next generation. Missing topology clears the
+candidate membership, stale rendered roots cannot compete with a current owner, and set-backed
+membership keeps replay linear. Retained membership cannot create a partial current product before
+complete rendered-product replay. Paint-cache replay and nested cache hits join the same exact owner
+products. Regressions cover resolver rejection, missing and forgotten topology, absent-root rebind,
+paint-cache promotion, inner-hit propagation, and retained-product replay ordering. A production
+source gate rejects legacy generic access, type aliases, and ordinary or UFCS
+`TypeId::of::<SelectableTextState>()`; the remaining generic state families and hook carriers still
+prevent full U9 alignment.
+
 Retained virtual-list rows use an independent rendered/candidate product store rather than borrowing
 the view-cache build stack. Candidate state accesses distinguish exact element identities from
 owner-scoped slots, and candidate identities carry parent edges. Final element membership commits
@@ -558,9 +573,10 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates 125 exact retained fields, sixteen retained
+`tools/check_code_retention_zones.py` now validates 128 exact retained fields, sixteen retained
 owners, four exact temporary debts, three incomplete-owner coverage debts, and twenty-six removed
-production identifiers across 6,866 Rust files. Zero-debt mode correctly rejects the seven
+production identifiers across 6,867 Rust files. It additionally freezes one migrated element-state
+family against legacy generic access and `TypeId` dispatch. Zero-debt mode correctly rejects the seven
 remaining debts. The `SceneChunk` graph and all fifty retained `TextInput` fields are fully
 recursively classified. Exact standard-library container resolution accepts `RefCell` and public
 collection defining-module spellings without allowing a local `std` module or a qualified

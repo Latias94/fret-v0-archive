@@ -292,13 +292,9 @@ fn selectable_text_double_and_triple_click_select() {
         }),
     );
 
-    let (a, b) = crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::SelectableTextState::default,
-        |state| (state.selection_anchor, state.caret),
-    );
+    let (a, b) = crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+        (state.selection_anchor, state.caret)
+    });
     assert_eq!((a, b), (0, 5), "double click should select first word");
 
     ui.dispatch_event(
@@ -328,13 +324,9 @@ fn selectable_text_double_and_triple_click_select() {
         }),
     );
 
-    let (a, b) = crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::SelectableTextState::default,
-        |state| (state.selection_anchor, state.caret),
-    );
+    let (a, b) = crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+        (state.selection_anchor, state.caret)
+    });
     assert_eq!(
         (a, b),
         (0, 12),
@@ -480,13 +472,10 @@ fn selectable_text_records_interactive_span_bounds_after_paint() {
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
 
     let selectable_id = selectable_id.borrow().expect("selectable text element id");
-    let spans = crate::elements::with_element_state(
-        &mut app,
-        window,
-        selectable_id,
-        crate::element::SelectableTextState::default,
-        |state| state.interactive_span_bounds.clone(),
-    );
+    let spans =
+        crate::elements::with_selectable_text_state(&mut app, window, selectable_id, |state| {
+            state.interactive_span_bounds.clone()
+        });
 
     assert_eq!(spans.len(), 1);
     assert_eq!(spans[0].range, 6..10);
@@ -558,13 +547,9 @@ fn selectable_text_double_click_respects_window_text_boundary_mode_under_render_
             }),
         );
 
-        crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            crate::element::SelectableTextState::default,
-            |state| (state.selection_anchor, state.caret),
-        )
+        crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+            (state.selection_anchor, state.caret)
+        })
     }
 
     assert_eq!(
@@ -694,13 +679,10 @@ fn selectable_text_double_click_respects_window_text_boundary_mode_under_scroll_
     let record =
         crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
-    let (a, b) = crate::elements::with_element_state(
-        &mut app,
-        window,
-        record.element,
-        crate::element::SelectableTextState::default,
-        |state| (state.selection_anchor, state.caret),
-    );
+    let (a, b) =
+        crate::elements::with_selectable_text_state(&mut app, window, record.element, |state| {
+            (state.selection_anchor, state.caret)
+        });
 
     assert_eq!(
         (a, b),
@@ -754,16 +736,10 @@ fn selectable_text_ctrl_arrow_word_navigation_respects_window_text_boundary_mode
                 .expect("selectable record");
         let element = record.element;
 
-        crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            crate::element::SelectableTextState::default,
-            |state| {
-                state.selection_anchor = 0;
-                state.caret = 0;
-            },
-        );
+        crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+            state.selection_anchor = 0;
+            state.caret = 0;
+        });
 
         ui.dispatch_event(
             &mut app,
@@ -778,24 +754,15 @@ fn selectable_text_ctrl_arrow_word_navigation_respects_window_text_boundary_mode
             },
         );
 
-        let caret_right = crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            crate::element::SelectableTextState::default,
-            |state| state.caret,
-        );
+        let caret_right =
+            crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+                state.caret
+            });
 
-        crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            crate::element::SelectableTextState::default,
-            |state| {
-                state.selection_anchor = text_len;
-                state.caret = text_len;
-            },
-        );
+        crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+            state.selection_anchor = text_len;
+            state.caret = text_len;
+        });
 
         ui.dispatch_event(
             &mut app,
@@ -810,13 +777,10 @@ fn selectable_text_ctrl_arrow_word_navigation_respects_window_text_boundary_mode
             },
         );
 
-        let caret_left = crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            crate::element::SelectableTextState::default,
-            |state| state.caret,
-        );
+        let caret_left =
+            crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+                state.caret
+            });
 
         (caret_right, caret_left)
     }
@@ -1197,13 +1161,10 @@ fn selectable_text_arrow_up_down_uses_preferred_x_across_lines() {
         },
     );
 
-    let (caret, preferred_x) = crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::SelectableTextState::default,
-        |state| (state.caret, state.preferred_x),
-    );
+    let (caret, preferred_x) =
+        crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
+            (state.caret, state.preferred_x)
+        });
     assert_eq!(
         caret, 14,
         "expected down to clamp into the short middle line"
@@ -1224,13 +1185,8 @@ fn selectable_text_arrow_up_down_uses_preferred_x_across_lines() {
         },
     );
 
-    let caret = crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::SelectableTextState::default,
-        |state| state.caret,
-    );
+    let caret =
+        crate::elements::with_selectable_text_state(&mut app, window, element, |state| state.caret);
     assert_eq!(
         caret, 23,
         "expected preferred_x to restore the original column on the next long line"

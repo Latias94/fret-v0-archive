@@ -394,13 +394,9 @@ fn view_cache_preserves_selectable_text_interactive_span_bounds() {
     }
 
     let leaf = leaf_id.lock().unwrap().expect("leaf id should be recorded");
-    let spans = crate::elements::with_element_state(
-        &mut app,
-        window,
-        leaf,
-        crate::element::SelectableTextState::default,
-        |state| state.interactive_span_bounds.clone(),
-    );
+    let spans = crate::elements::with_selectable_text_state(&mut app, window, leaf, |state| {
+        state.interactive_span_bounds.clone()
+    });
     assert_eq!(
         spans.len(),
         1,

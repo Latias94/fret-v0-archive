@@ -31,6 +31,31 @@ identifiers = [
     "PointerRegionState",
 ]
 
+[migrated_element_states]
+production_rust_roots = ["crates", "ecosystem", "apps"]
+
+[[migrated_element_state]]
+path = "crates/fret-ui/src/element.rs"
+item = "SelectableTextState"
+rust_paths = ["crate::element::SelectableTextState"]
+legacy_access_identifiers = [
+    "with_element_state",
+    "try_with_element_state",
+    "take_element_state",
+    "has_current_frame_state",
+    "try_with_current_frame_state",
+    "has_state",
+    "with_state_mut",
+    "try_with_state_mut",
+    "retained_subtree_has_state_access",
+    "root_state",
+    "slot_state",
+    "keyed_slot_state",
+    "state_for",
+    "with_state",
+    "with_state_for",
+]
+
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
 # replaces these carriers. Exact zones and debts automatically count as fully analyzed owner
 # fields; fully_analyzed_fields is reserved for nested owner fields without a separate zone.
@@ -185,6 +210,28 @@ item = "ActionRouteFallbackRootId"
 [[sealed_type]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "AuthoringIdentityEdge"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/element.rs"
+item = "SelectableTextState"
+rust_paths = ["crate::element::SelectableTextState"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime/kernel_state.rs"
+item = "KernelStateMembership"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/action/interaction_hooks.rs"
+item = "SelectableTextSpanActivation"
+rust_paths = [
+    "crate::action::SelectableTextSpanActivation",
+    "crate::action::interaction_hooks::SelectableTextSpanActivation",
+]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "CaretAffinity"
+rust_paths = ["fret_core::CaretAffinity", "fret_core::text::CaretAffinity"]
 
 [[sealed_type]]
 path = "crates/fret-ui/src/tree/pointer_gesture.rs"
@@ -569,7 +616,7 @@ fully_analyzed_fields = []
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "013b7378b693562b92e172c6f40eb284ceba78ad81881f6c671045eeb4cb42d3"
+field_inventory_sha256 = "e8a9416327bebefe5de7c036385071c4fc408be705f8601c8be3e53dd4060723"
 fully_analyzed_fields = []
 temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
 
@@ -589,7 +636,7 @@ fully_analyzed_fields = [
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "RetainedSubtreeProductFrame"
-field_inventory_sha256 = "7ec30c6a59282c9f17ed2e3bce4a06ff53074ef383370212cd5b2ec1e74cbd11"
+field_inventory_sha256 = "b93444e838597b2eae2421112bbe37318deb98c42c047d17ae0dd66b110d18b8"
 fully_analyzed_fields = [
     "layout_query_regions",
     "identity_edges",
@@ -599,7 +646,7 @@ fully_analyzed_fields = [
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
-field_inventory_sha256 = "edf719a78a9eaafba6086d40600f3bd0ad9e4671a8f45ecda72a1321042dca93"
+field_inventory_sha256 = "154ce62d6cf37eaecb717bbade1f9c6ea03727a048cfc48735390df4824176fb"
 fully_analyzed_fields = ["identity_edges"]
 temporary_coverage_debt = "U9 must fully classify the remaining cached view-boundary membership fields"
 
@@ -1218,6 +1265,11 @@ field = "chrome"
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
+field = "selectable_text_state"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
 field = "layout_query_regions"
 
 [[retained_zone]]
@@ -1239,6 +1291,16 @@ field = "observed_globals_rendered"
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field = "observed_globals_next"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ViewCacheBuildBoundaryFrame"
+field = "kernel_state_memberships"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "RetainedSubtreeProductFrame"
+field = "kernel_state_memberships"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"

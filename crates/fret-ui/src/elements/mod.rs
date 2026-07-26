@@ -5,9 +5,7 @@ mod id;
 mod queries;
 mod runtime;
 
-pub use access::{
-    layer_interaction_has_pointer_move_handler, take_element_state, with_element_state,
-};
+pub use access::layer_interaction_has_pointer_move_handler;
 pub use cx::{ElementContext, ElementContextAccess};
 pub use hash::global_root;
 pub use id::GlobalElementId;
@@ -32,7 +30,8 @@ pub(crate) use access::{
     set_pressed_pressable_with_node, timer_target, try_with_element_state,
     update_hovered_hover_region, update_hovered_hover_region_with_node, update_hovered_pressable,
     update_hovered_pressable_raw_below_barrier_with_node, update_hovered_pressable_raw_with_node,
-    update_hovered_pressable_with_node, with_observed_deps_for_element, with_window_state,
+    update_hovered_pressable_with_node, with_element_state, with_observed_deps_for_element,
+    with_selectable_text_state, with_window_state,
 };
 pub(crate) use queries::{record_bounds_for_element, record_visual_bounds_for_element};
 pub(crate) use runtime::{

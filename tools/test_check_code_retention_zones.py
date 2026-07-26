@@ -100,6 +100,46 @@ def removed_symbols(
     )
 
 
+def migrated_element_states(
+    roots: tuple[str, ...] = ("src",),
+    states: tuple[
+        tuple[str, str, tuple[str, ...], tuple[str, ...]],
+        ...,
+    ] = (
+        (
+            "production/src/owner.rs",
+            "MigratedFixtureState",
+            ("crate::MigratedFixtureState",),
+            ("state_for",),
+        ),
+    ),
+) -> str:
+    rendered_roots = ", ".join(repr(value) for value in roots)
+    rendered_states = "".join(
+        textwrap.dedent(
+            f"""
+            [[migrated_element_state]]
+            path = {path!r}
+            item = {item!r}
+            rust_paths = [{", ".join(repr(value) for value in rust_paths)}]
+            legacy_access_identifiers = [
+                {", ".join(repr(value) for value in access_identifiers)}
+            ]
+            """
+        )
+        for path, item, rust_paths, access_identifiers in states
+    )
+    return (
+        textwrap.dedent(
+            f"""
+            [migrated_element_states]
+            production_rust_roots = [{rendered_roots}]
+            """
+        )
+        + rendered_states
+    )
+
+
 def retained_owner(
     path: str,
     item: str,
@@ -150,7 +190,7 @@ class Fixture:
         (root / "production/src").mkdir(parents=True)
         (root / "tools/vnext").mkdir(parents=True)
         (root / "production/src/owner.rs").write_text(
-            "struct FixtureOwner { marker: u64 }\n",
+            "struct FixtureOwner { marker: u64 }\nstruct MigratedFixtureState;\n",
             encoding="utf-8",
         )
 
@@ -169,6 +209,8 @@ class Fixture:
     def write_policy(self, body: str) -> None:
         if "[removed_symbols]" not in body:
             body += removed_symbols(("production",))
+        if "[migrated_element_states]" not in body:
+            body += migrated_element_states(("production",))
         if "[[retained_owner]]" not in body:
             source = (self.root / "production/src/owner.rs").read_text(encoding="utf-8")
             unit = CHECKER.parse_rust("production/src/owner.rs", source)
@@ -2152,6 +2194,374 @@ class RemovedProductionRustSymbolTests(unittest.TestCase):
                 fixture.check()
 
 
+class MigratedElementStateTests(unittest.TestCase):
+    STATE_PATH = "src/state.rs"
+    STATE_SOURCE = "pub struct SelectableTextState;"
+    POLICY = migrated_element_states(
+        states=(
+            (
+                STATE_PATH,
+                "SelectableTextState",
+                ("crate::state::SelectableTextState",),
+                (
+                    "state_for",
+                    "with_element_state",
+                    "with_state_mut",
+                    "root_state",
+                    "slot_state",
+                    "keyed_slot_state",
+                ),
+            ),
+        )
+    )
+
+    @classmethod
+    def write_state(cls, fixture: Fixture) -> None:
+        fixture.write_source(cls.STATE_SOURCE, cls.STATE_PATH)
+
+    def test_legacy_generic_access_rejects_turbofish_and_initializer_types(self) -> None:
+        sources = (
+            "with_element_state::<SelectableTextState>(element, init, update);",
+            "cx.state_for(element, SelectableTextState::default, update);",
+            "window.with_state_mut(element, init, |state: &mut SelectableTextState| {});",
+        )
+        for source in sources:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                self.write_state(fixture)
+                fixture.write_source(
+                    "mod state; use crate::state::SelectableTextState; " + source
+                )
+                fixture.write_policy(self.POLICY)
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["migrated-element-state-legacy-access"],
+                    [violation.rule for violation in result.violations],
+                )
+
+    def test_type_id_dispatch_for_migrated_state_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; use crate::state::SelectableTextState; "
+                "let state_type = std::any::TypeId::of::<SelectableTextState>();"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-type-id"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_convenience_state_entrypoints_cannot_reintroduce_migrated_state(self) -> None:
+        sources = (
+            "cx.root_state(SelectableTextState::default, update);",
+            "cx.slot_state(SelectableTextState::default, update);",
+            'cx.keyed_slot_state("selection", SelectableTextState::default, update);',
+        )
+        for source in sources:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                self.write_state(fixture)
+                fixture.write_source(
+                    "mod state; use crate::state::SelectableTextState; " + source
+                )
+                fixture.write_policy(self.POLICY)
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["migrated-element-state-legacy-access"],
+                    [violation.rule for violation in result.violations],
+                )
+
+    def test_dedicated_access_and_masked_non_production_mentions_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                r'''
+                mod state;
+                use crate::state::SelectableTextState;
+                // cx.state_for(id, SelectableTextState::default, update);
+                const BAIT: &str = "TypeId::of::<SelectableTextState>()";
+                #[cfg(test)]
+                fn legacy_test_only() {
+                    with_element_state::<SelectableTextState>(element, init, update);
+                    let _ = TypeId::of::<SelectableTextState>();
+                }
+                fn production() {
+                    with_selectable_text_state(element, update);
+                    let _state = SelectableTextState::default();
+                    state_for(element, OtherState::default, update);
+                }
+                ''',
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+            self.assertEqual(1, result.migrated_element_state_count)
+            self.assertEqual(2, result.migrated_element_state_file_count)
+
+    def test_non_test_cfg_legacy_access_is_still_scanned(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                '''
+                mod state;
+                use crate::state::SelectableTextState;
+                #[cfg(feature = "legacy-element-state")]
+                fn legacy() {
+                    state_for(id, SelectableTextState::default, update);
+                }
+                ''',
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-legacy-access"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_macro_metavariable_use_path_does_not_abort_scan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                r'''
+                mod state;
+                macro_rules! export_module {
+                    ($name:ident) => { pub use crate::$name::*; };
+                }
+                fn production() {
+                    let _state = crate::state::SelectableTextState::default();
+                }
+                ''',
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_same_named_type_from_another_module_does_not_match(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source("pub struct SelectableTextState;", "src/other.rs")
+            fixture.write_source(
+                "mod state; mod other; use crate::other::SelectableTextState; "
+                "state_for(id, SelectableTextState::default, update);"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_use_alias_cannot_hide_migrated_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; "
+                "use crate::state::SelectableTextState as TextState; "
+                "state_for(id, TextState::default, update);"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-legacy-access"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_same_file_pub_use_reexport_cannot_hide_migrated_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; "
+                "pub use crate::state::SelectableTextState as PublicState; "
+                "state_for::<PublicState>(id, init, update);"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-legacy-access"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_cross_module_reexport_cannot_hide_migrated_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "pub use crate::state::SelectableTextState as PublicState;",
+                "src/prelude.rs",
+            )
+            fixture.write_source(
+                "mod state; mod prelude; use crate::prelude::PublicState; "
+                "state_for::<PublicState>(id, init, update);"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-legacy-access"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_same_module_type_alias_for_migrated_state_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; use crate::state::SelectableTextState; "
+                "type TextState = SelectableTextState; "
+                "state_for(id, TextState::default, update);"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-type-alias"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_cross_module_type_alias_for_migrated_state_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "pub type TextState = crate::state::SelectableTextState;",
+                "src/aliases.rs",
+            )
+            fixture.write_source(
+                "mod aliases; mod state; use crate::aliases::TextState; "
+                "state_for(id, TextState::default, update);"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-type-alias"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_renamed_accessor_reexport_cannot_hide_legacy_access(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "pub use crate::access::with_element_state as hidden_state_slot;",
+                "src/prelude.rs",
+            )
+            fixture.write_source(
+                "mod access; mod prelude; mod state; "
+                "use crate::prelude::hidden_state_slot; "
+                "use crate::state::SelectableTextState; "
+                "hidden_state_slot(SelectableTextState::default());"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-legacy-access"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_type_id_and_state_use_aliases_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; "
+                "use crate::state::SelectableTextState as TextState; "
+                "use std::any::TypeId as StateTypeId; "
+                "let state_type = StateTypeId::of::<TextState>();"
+            )
+            fixture.write_policy(self.POLICY)
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-type-id"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_type_id_ufcs_forms_are_rejected(self) -> None:
+        sources = (
+            "let state_type = <std::any::TypeId>::of::<SelectableTextState>();",
+            "use std::any::TypeId as StateTypeId; "
+            "let state_type = <StateTypeId>::of::<SelectableTextState>();",
+        )
+        for source in sources:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                self.write_state(fixture)
+                fixture.write_source(
+                    "mod state; use crate::state::SelectableTextState; " + source
+                )
+                fixture.write_policy(self.POLICY)
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["migrated-element-state-type-id"],
+                    [violation.rule for violation in result.violations],
+                )
+
+    def test_access_identifiers_are_policy_driven(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("pub struct CustomMigratedState;", "src/custom.rs")
+            fixture.write_source(
+                "mod custom; use crate::custom::CustomMigratedState; "
+                "legacy_slot(id, CustomMigratedState::default, update);"
+            )
+            fixture.write_policy(
+                migrated_element_states(
+                    states=(
+                        (
+                            "src/custom.rs",
+                            "CustomMigratedState",
+                            ("crate::custom::CustomMigratedState",),
+                            ("legacy_slot",),
+                        ),
+                    )
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-legacy-access"],
+                [violation.rule for violation in result.violations],
+            )
+
+
 class PolicyAndCliTests(unittest.TestCase):
     def test_cli_prints_exact_owner_inventory_without_loading_policy(self) -> None:
         source = "struct Owner { first: u64, second: Option<bool> }"
@@ -2205,6 +2615,26 @@ class PolicyAndCliTests(unittest.TestCase):
             )
 
             with self.assertRaisesRegex(CHECKER.PolicyError, "retained_owner"):
+                CHECKER.load_policy(fixture.policy_path)
+
+    def test_migrated_element_state_policy_table_is_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            source = (fixture.root / "production/src/owner.rs").read_text(encoding="utf-8")
+            item = CHECKER.parse_rust("production/src/owner.rs", source).items["FixtureOwner"][0]
+            fixture.policy_path.write_text(
+                "schema_version = 1\n"
+                + removed_symbols(("production",))
+                + retained_owner(
+                    "production/src/owner.rs",
+                    "FixtureOwner",
+                    CHECKER.retained_owner_inventory_sha256(item),
+                    ("marker",),
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(CHECKER.PolicyError, "migrated_element_states"):
                 CHECKER.load_policy(fixture.policy_path)
 
     def test_path_escape_and_pattern_paths_are_input_errors(self) -> None:

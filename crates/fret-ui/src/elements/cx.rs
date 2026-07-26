@@ -819,19 +819,6 @@ impl<'a> ElementContext<'a> {
         self.state_for(id, init, f)
     }
 
-    /// Compatibility alias for [`Self::root_state`].
-    ///
-    /// Prefer [`Self::root_state`] in new first-party code. Keep this alias for migration and
-    /// downstream compatibility only.
-    #[deprecated(note = "use root_state(...) for root-scoped shared element state")]
-    pub fn with_state<S: Any, R>(
-        &mut self,
-        init: impl FnOnce() -> S,
-        f: impl FnOnce(&mut S) -> R,
-    ) -> R {
-        self.root_state(init, f)
-    }
-
     /// Component/internal identity lane: accesses helper-local state stored under a synthetic
     /// callsite-derived slot.
     ///
@@ -920,7 +907,7 @@ impl<'a> ElementContext<'a> {
     ///
     /// This is the model-handle counterpart to [`Self::slot_state`]: the slot identity is local to
     /// this helper invocation and stable across frames, so callers can create copy-paste-friendly
-    /// local `Model<T>` state without abusing root-scoped [`Self::with_state`].
+    /// local `Model<T>` state without abusing root-scoped [`Self::root_state`].
     #[track_caller]
     pub fn local_model<T: Any>(&mut self, init: impl FnOnce() -> T) -> Model<T> {
         let slot = self.slot_id();
@@ -982,20 +969,6 @@ impl<'a> ElementContext<'a> {
                 .record_element_identity_state_access(key, owner);
         }
         self.window_state.with_state_mut(element, init, f)
-    }
-
-    /// Compatibility alias for [`Self::state_for`].
-    ///
-    /// Prefer [`Self::state_for`] in new first-party code. Keep this alias for migration and
-    /// downstream compatibility only.
-    #[deprecated(note = "use state_for(...) for explicit-identity element state")]
-    pub fn with_state_for<S: Any, R>(
-        &mut self,
-        element: GlobalElementId,
-        init: impl FnOnce() -> S,
-        f: impl FnOnce(&mut S) -> R,
-    ) -> R {
-        self.state_for(element, init, f)
     }
 
     /// Component/internal identity lane: returns a model handle stored under an explicit element
@@ -1728,7 +1701,7 @@ impl<'a> ElementContext<'a> {
 
             let children: Vec<AnyElement> = if reuse {
                 cx.window_state.mark_view_cache_reuse_root(id);
-                cx.window_state.touch_view_cache_state_keys_if_recorded(id);
+                cx.window_state.inherit_view_cache_state_if_recorded(id);
                 cx.window_state
                     .record_retained_view_cache_authoring_identities_if_recorded(id);
                 cx.window_state
@@ -1798,7 +1771,7 @@ impl<'a> ElementContext<'a> {
 
             if keep_alive {
                 cx.window_state.mark_view_cache_reuse_root(id);
-                cx.window_state.touch_view_cache_state_keys_if_recorded(id);
+                cx.window_state.inherit_view_cache_state_if_recorded(id);
                 cx.window_state
                     .touch_view_cache_layout_query_regions_if_recorded(id);
                 cx.window_state

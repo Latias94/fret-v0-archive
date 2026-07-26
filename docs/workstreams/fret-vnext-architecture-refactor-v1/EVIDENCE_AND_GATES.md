@@ -2056,3 +2056,30 @@ complete Window product are acceptable.
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 7 violations | Four element-local typed-state fields and three incomplete owner graphs still block U9 closeout |
 | `cargo nextest run -p fret-ui --lib -E 'test(text_input) or test(ime_)' --no-fail-fast` | Pass: 121/121 | IME, clipboard, semantics, platform text queries, model rebind, and final-owner release remain unchanged after making the IME type graph explicit |
 | `cargo check -p fret-ui --all-targets` | Pass | Production and test targets compile against the fully classified retained editor-state graph |
+
+## U9 SelectableText sealed-state evidence (partial checkpoint 2026-07-26)
+
+This slice moves one complete kernel family out of the generic element-state carrier without
+creating another public state doctrine. `SelectableTextState` is crate-private and owned by a
+dedicated two-generation store; view-cache and retained-row products carry only exact sealed
+membership. Cache reuse inherits membership metadata, validates the mounted live topology, and only
+then promotes state. Missing topology clears membership, current-frame root authority rejects stale
+rebind ownership, and retained membership cannot create a partial product that shadows complete
+replay. Membership uses set semantics. Paint-cache replay and nested cache hits publish the same
+exact membership. The generic maps, hook carriers, mounted subtree scans, and incomplete retained
+owners remain U9 debt.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui -E 'test(selectable_text_) or test(cache_inheritance_cannot_shadow_complete_retained_product_replay) or test(forgetting_view_cache_topology_clears_selectable_membership)'` | Pass: 36/36 | Selection behavior plus rejected/missing topology, forgotten membership, absent-root rebind, paint-cache/nested propagation, no-resurrection, and complete retained-product replay remain green |
+| `cargo nextest run -p fret-ui --all-features -E 'test(selectable_text) or test(selection_indices) or test(view_cache) or test(paint_cache_replay_touches_selectable_text_span_state_for_replayed_subtrees)' --no-fail-fast` | Pass: 138/138 | Selection, keyboard, pointer, copy, paint, semantics, cache, retained replay, exact release, and no-resurrection behavior remain green |
+| `cargo nextest run -p fret-ui-shadcn --lib -E 'test(alert_dialog) or test(hover_card)' --no-fail-fast` | Pass: 58/58 | External component tests assert retained span activation and hover-card open/close outcomes without exposing the private state carrier |
+| `python3 tools/test_vnext_authoring.py` | Pass: 8/8 | A `fret-ui`-only downstream crate can use the supported authoring surface but cannot import `SelectableTextState` or generic element-state access, and the removed `with_state` aliases remain absent |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 100/100 | The definition-bound migration gate covers generic and convenience calls, turbofish, initializer and closure types, import/type/accessor aliases, module re-exports, ordinary and UFCS `TypeId`, macro-metavariable use paths, same-named foreign types, test masking, and policy failures |
+| `python3 tools/check_code_retention_zones.py` | Pass: 128 exact fields, 4 field debts, 16 owners, 3 coverage debts, 1 migrated element state, 26 removed identifiers across 6,867 production Rust files | The sealed state graph is exact, no temporary debt was added, and production cannot route `SelectableTextState` through legacy generic access, type aliases, or `TypeId` |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: 7/7 declared debts | U9 remains open on four retained fields and three incomplete retained owners; the checkpoint does not hide them |
+| `RUSTDOCFLAGS='-D rustdoc::broken_intra_doc_links' cargo doc -p fret-ui --no-deps` | Pass | Removing the legacy state aliases leaves no broken public Rustdoc links |
+| `cargo check -p fret-ui -p fret-ui-shadcn --all-targets --all-features` | Pass | Core and affected ecosystem production/test targets compile together |
+| `cargo clippy -p fret-ui --lib --all-features -- -D warnings` | Pass | The affected core library remains warning-free under strict Clippy |

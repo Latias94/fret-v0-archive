@@ -3152,7 +3152,7 @@ mod tests {
     }
 
     #[test]
-    fn alert_dialog_selectable_description_records_interactive_span_bounds_in_overlay_state() {
+    fn alert_dialog_selectable_description_activates_span_after_overlay_retention() {
         let window = AppWindowId::default();
         let mut app = Application::new();
         let mut ui: UiTree = UiTree::new();
@@ -3165,6 +3165,7 @@ mod tests {
         );
         let mut services = ByteIndexTextService::default();
         let open = app.models_mut().insert(true);
+        let activated = app.models_mut().insert(None::<Arc<str>>);
         let description_id_out = Rc::new(Cell::new(None));
 
         let link_text: Arc<str> = Arc::from("Settings");
@@ -3177,6 +3178,7 @@ mod tests {
             let description_id_out = description_id_out.clone();
             let open_for_dialog = open.clone();
             let open_for_cancel = open.clone();
+            let activated_for_span = activated.clone();
             let link_text = link_text.clone();
             let link_tag = link_tag.clone();
 
@@ -3205,6 +3207,7 @@ mod tests {
 
                     let description_id_out = description_id_out.clone();
                     let open_for_cancel = open_for_cancel.clone();
+                    let activated_for_span = activated_for_span.clone();
                     let link_text = link_text.clone();
                     let link_tag = link_tag.clone();
 
@@ -3225,8 +3228,15 @@ mod tests {
                                     tag: link_tag.clone(),
                                 }]);
 
-                            let description =
-                                AlertDialogDescription::new_selectable(props).into_element(cx);
+                            let description = AlertDialogDescription::new_selectable_with(
+                                props,
+                                Some(Arc::new(move |action_cx, _reason, activation| {
+                                    let _ = action_cx.update_model(&activated_for_span, |value| {
+                                        *value = Some(activation.tag.clone());
+                                    });
+                                })),
+                            )
+                            .into_element(cx);
                             description_id_out.set(Some(description.id));
 
                             let header = AlertDialogHeader::new(vec![
@@ -3260,21 +3270,44 @@ mod tests {
         let description_id = description_id_out
             .get()
             .expect("selectable description element id");
-        let spans = fret_ui::elements::with_element_state(
+        let description_node =
+            fret_ui::elements::node_for_element(&mut app, window, description_id)
+                .expect("selectable description node");
+        let description_bounds = ui
+            .debug_node_visual_bounds(description_node)
+            .or_else(|| ui.debug_node_bounds(description_node))
+            .expect("selectable description bounds");
+        let position = Point::new(
+            Px(description_bounds.origin.x.0 + 1.0),
+            Px(description_bounds.origin.y.0 + 1.0),
+        );
+        ui.dispatch_event(
             &mut app,
-            window,
-            description_id,
-            fret_ui::element::SelectableTextState::default,
-            |state| state.interactive_span_bounds.clone(),
+            &mut services,
+            &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+                pointer_id: fret_core::PointerId(0),
+                position,
+                button: fret_core::MouseButton::Left,
+                modifiers: fret_core::Modifiers::default(),
+                click_count: 1,
+                pointer_type: fret_core::PointerType::Mouse,
+            }),
+        );
+        ui.dispatch_event(
+            &mut app,
+            &mut services,
+            &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+                pointer_id: fret_core::PointerId(0),
+                position,
+                button: fret_core::MouseButton::Left,
+                modifiers: fret_core::Modifiers::default(),
+                is_click: true,
+                click_count: 1,
+                pointer_type: fret_core::PointerType::Mouse,
+            }),
         );
 
-        assert_eq!(spans.len(), 1);
-        assert_eq!(spans[0].tag.as_ref(), link_tag.as_ref());
-        assert!(
-            spans[0].bounds_local.size.width.0 > 0.0,
-            "expected overlay runtime to retain positive selectable span bounds, got {:?}",
-            spans[0]
-        );
+        assert_eq!(app.models().get_cloned(&activated), Some(Some(link_tag)));
     }
 
     #[test]

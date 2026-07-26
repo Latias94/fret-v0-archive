@@ -1,6 +1,10 @@
 # State Management v1 (Ecosystem Plan)
 
-Status: Draft (notes only; ADRs remain the source of truth)
+Status: Historical / superseded
+
+ADR 0223 was superseded by ADRs 0334-0336. This document remains as evidence for the selector and
+query ecosystem work it coordinated; its old generic element-state compatibility doctrine is not a
+current authoring contract.
 
 Related ADR:
 
@@ -80,50 +84,30 @@ Guidelines:
   internally, prefer `#[track_caller]` on the public helper entrypoint so slot identity follows the
   app callsite rather than collapsing onto the helper implementation line.
 - When a helper really wants **root-scoped shared runtime state**, spell that intent with
-  `root_state(...)` directly; keep `with_state(...)` only as a deprecated
-  compatibility/migration alias rather than the default implementation surface for new
-  framework/ecosystem code.
-- Likewise, use `state_for(...)` directly for explicit-identity slots in first-party code;
-  `with_state_for(...)` remains a deprecated compatibility alias rather than the preferred teaching
-  surface.
-- A lightweight repository gate keeps that contract honest:
-  `python3 tools/gate_no_first_party_with_state_alias_usage.py` forbids first-party Rust sources
-  from calling `.with_state(...)` or `.with_state_for(...)`.
+  `root_state(...)` directly. Use `state_for(...)` for explicit-identity slots.
+- The old `ElementContext::{with_state, with_state_for}` compatibility aliases were deleted during
+  the vNext U9 cutover. The compiler now rejects those names, so the former regex compatibility gate
+  was deleted with them.
 - Staged dialog/sheet draft models (pickers, selects, similar temporary edit state) should usually
   be authored as `local_model(...)` handles, while only small open-edge/runtime bookkeeping stays
   in `root_state(...)` or `slot_state(...)`.
-- Reserve `with_state + App::models_mut().insert(...)` for low-level migration/compat work, not as
-  the teaching surface for new code.
 - First-party teaching surfaces should follow the same rule: `ecosystem/fret-ui-shadcn` examples,
-  web golden fixtures, and `apps/fret-ui-gallery` snippets/pages should not wrap authored local
-  state in `with_state(...)` shells when `local_model_keyed(...)`, `slot_state(...)`, or
-  `state_for(...)` expresses the ownership directly.
+  web golden fixtures, and `apps/fret-ui-gallery` snippets/pages should use
+  `local_model_keyed(...)`, `slot_state(...)`, or `state_for(...)` according to ownership.
 - If a value affects rendering, make it observable (model or element state), otherwise view caching
   will reuse stale output.
 - Prefer granular models (split state) over “one giant model” to keep invalidation cheap.
 
-#### Compatibility alias removal plan
+#### Compatibility alias removal record
 
 Current repository state:
 
-- first-party Rust usage of `.with_state(...)` and `.with_state_for(...)` is zero
-- first-party code is guarded by
-  `python3 tools/gate_no_first_party_with_state_alias_usage.py`
-- active guides now teach `root_state(...)` / `state_for(...)`
-- `ElementContext::{with_state, with_state_for}` remain available but deprecated
-
-Recommended removal sequence for the eventual breaking release:
-
-1. Ship at least one release with the deprecation warnings in place so downstream crates get a
-   clear migration signal.
-2. Keep the repository gate active during that period so first-party examples/docs cannot regress.
-3. Publish a concise migration note:
-   - `with_state(...)` -> `root_state(...)`
-   - `with_state_for(...)` -> `state_for(...)`
-4. Audit any maintained downstream templates/examples/companion repos that still teach the old
-   aliases and update them before the breaking release lands.
-5. In the breaking release, delete the alias methods from `ElementContext`, keep the gate, and
-   keep the root/slot semantics tests so the replacement surfaces remain contract-locked.
+- `ElementContext::{with_state, with_state_for}` are deleted.
+- Active guides teach `root_state(...)` / `state_for(...)` only as legacy declarative-context lanes;
+  ADR 0334 owns the vNext `ViewCx` / `ComponentCx` authoring contract.
+- The alias-only regex gate is deleted because there is no compatibility surface left to police.
+- Historical migration mapping: `with_state(...)` -> `root_state(...)` and
+  `with_state_for(...)` -> `state_for(...)`.
 
 ### 2) Derived state (now exists; selectors/computed)
 

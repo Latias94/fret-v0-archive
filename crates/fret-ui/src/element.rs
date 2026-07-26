@@ -2007,7 +2007,7 @@ pub struct SelectableTextInteractiveSpanBounds {
 }
 
 #[derive(Debug, Clone)]
-pub struct SelectableTextState {
+pub(crate) struct SelectableTextState {
     pub selection_anchor: usize,
     pub caret: usize,
     pub affinity: CaretAffinity,

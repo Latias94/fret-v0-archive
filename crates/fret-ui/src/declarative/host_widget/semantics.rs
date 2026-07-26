@@ -95,11 +95,10 @@ impl ElementHostWidget {
                 cx.set_value(text.to_string());
                 cx.set_text_selection_supported(true);
                 if cx.focus == Some(cx.node) {
-                    let (anchor, caret) = crate::elements::with_element_state(
+                    let (anchor, caret) = crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
                         self.element,
-                        crate::element::SelectableTextState::default,
                         |state| (state.selection_anchor, state.caret),
                     );
                     let mut anchor = anchor.min(text.len());

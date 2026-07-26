@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Enforce exact, code-free Rust fields in cross-frame retention zones."""
+"""Enforce code-free retention and one-way element-state migrations in Rust source."""
 
 from __future__ import annotations
 
@@ -164,8 +164,6 @@ _DIRECT_HAZARDS = {
 }
 _CALLBACK_TRAITS = frozenset({"Fn", "FnMut", "FnOnce"})
 _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
-
-
 class PolicyError(ValueError):
     """The policy cannot be interpreted safely."""
 
@@ -235,12 +233,30 @@ class RemovedSymbolPolicy:
 
 
 @dataclass(frozen=True)
+class MigratedElementState:
+    key: RetainedOwnerKey
+    rust_paths: tuple[tuple[str, ...], ...]
+    legacy_access_identifiers: tuple[str, ...]
+
+    @property
+    def label(self) -> str:
+        return self.key.label
+
+
+@dataclass(frozen=True)
+class MigratedElementStatePolicy:
+    production_rust_roots: tuple[str, ...]
+    states: tuple[MigratedElementState, ...]
+
+
+@dataclass(frozen=True)
 class Policy:
     retained_zones: tuple[Selector, ...]
     temporary_debts: tuple[Debt, ...]
     frame_local_allowances: tuple[FrameLocalAllowance, ...]
     sealed_types: tuple[SealedType, ...]
     retained_owners: tuple[RetainedOwner, ...]
+    migrated_element_states: MigratedElementStatePolicy
     removed_symbols: RemovedSymbolPolicy
 
 
@@ -268,6 +284,8 @@ class CheckResult:
     frame_local_allowance_count: int
     production_rust_file_count: int
     removed_identifier_count: int
+    migrated_element_state_file_count: int
+    migrated_element_state_count: int
     retained_owner_count: int
     accepted_owner_coverage_debts: tuple[RetainedOwner, ...]
 
@@ -532,12 +550,72 @@ def load_policy(path: Path) -> Policy:
             )
     removed = RemovedSymbolPolicy(roots, identifiers)
 
+    migrated_entry = data.get("migrated_element_states")
+    if not isinstance(migrated_entry, dict):
+        raise PolicyError("migrated_element_states must be one TOML table")
+    migrated_roots = tuple(
+        _exact_repo_path(value, field="migrated_element_states.production_rust_roots")
+        for value in _string_array(
+            migrated_entry,
+            "production_rust_roots",
+            context="migrated_element_states",
+        )
+    )
+    migrated_state_entries = _table_list(data, "migrated_element_state")
+    if not migrated_state_entries:
+        raise PolicyError("at least one migrated_element_state table is required")
+    migrated_states: list[MigratedElementState] = []
+    for index, entry in enumerate(migrated_state_entries):
+        context = f"migrated_element_state[{index}]"
+        source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
+        item = _required_string(entry, "item", context=context)
+        if item.startswith("r#") or _IDENTIFIER_RE.fullmatch(item) is None:
+            raise PolicyError(f"{context}.item must be one canonical exact Rust item name")
+        rust_paths = _rust_path_array(
+            entry,
+            "rust_paths",
+            item=item,
+            context=context,
+        )
+        if not rust_paths:
+            raise PolicyError(f"{context}.rust_paths must bind at least one canonical Rust path")
+        legacy_access_identifiers = _string_array(
+            entry,
+            "legacy_access_identifiers",
+            context=context,
+        )
+        for identifier in legacy_access_identifiers:
+            if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
+                raise PolicyError(
+                    f"{context}.legacy_access_identifiers must contain canonical exact "
+                    "Rust identifiers"
+                )
+        migrated_states.append(
+            MigratedElementState(
+                RetainedOwnerKey(source_path, item),
+                rust_paths,
+                legacy_access_identifiers,
+            )
+        )
+    duplicate_migrated_types = sorted(
+        key
+        for key, count in Counter(state.key for state in migrated_states).items()
+        if count > 1
+    )
+    if duplicate_migrated_types:
+        raise PolicyError(
+            "migrated_element_state exact definitions must not contain duplicates: "
+            + ", ".join(key.label for key in duplicate_migrated_types)
+        )
+    migrated = MigratedElementStatePolicy(migrated_roots, tuple(migrated_states))
+
     return Policy(
         retained,
         tuple(debts),
         tuple(allowances),
         tuple(sealed),
         tuple(owners),
+        migrated,
         removed,
     )
 
@@ -865,6 +943,9 @@ def _use_imports(
                     break
             if terminator is None:
                 raise RustParseError(f"{path}:{tokens[index].line}: unterminated use declaration")
+            if any(token.text == "$" for token in tokens[index + 1 : terminator]):
+                index = terminator + 1
+                continue
             bindings, globs = _parse_use_tree(
                 tokens[index + 1 : terminator],
                 prefix=(),
@@ -1205,6 +1286,12 @@ def _crate_source_root(path: str) -> str:
     return PurePosixPath(*parts[: src_index + 1]).as_posix()
 
 
+def _source_module_path(path: str) -> tuple[str, ...] | None:
+    if "src" not in PurePosixPath(path).parts:
+        return None
+    return _crate_type_path(path, "__item__")[:-1]
+
+
 def _external_crate_type_path(path: str, item: str) -> tuple[str, ...] | None:
     parts = PurePosixPath(path).parts
     try:
@@ -1382,6 +1469,7 @@ class TypeGraph:
         units: dict[str, RustUnit],
         sealed_types: Sequence[SealedType],
         retained_owners: Sequence[RetainedOwner],
+        migrated_element_states: Sequence[MigratedElementState],
         drop_index: DropIndex,
     ) -> None:
         self.root = root.resolve()
@@ -1414,6 +1502,8 @@ class TypeGraph:
             ).update(entry.rust_paths)
         for owner in retained_owners:
             declared_paths.setdefault(owner.key, set()).update(owner.rust_paths)
+        for state in migrated_element_states:
+            declared_paths.setdefault(state.key, set()).update(state.rust_paths)
         for definitions in self.by_name.values():
             for definition in definitions:
                 paths = {_crate_type_path(definition.key.path, definition.key.item)}
@@ -1572,6 +1662,8 @@ class TypeGraph:
         source_path: str,
         import_path: tuple[str, ...],
     ) -> tuple[tuple[str, ...], ...]:
+        if not import_path:
+            return ()
         canonical = _canonical_local_type_path(source_path, import_path)
         if canonical is not None:
             return (canonical,) if self._module_source_paths(source_path, canonical) else ()
@@ -1605,6 +1697,8 @@ class TypeGraph:
         source_path: str,
         item_path: tuple[str, ...],
     ) -> tuple[tuple[str, ...], bool]:
+        if not item_path:
+            return (), True
         canonical = _canonical_local_type_path(source_path, item_path)
         if canonical is not None:
             return canonical, False
@@ -1742,6 +1836,110 @@ class TypeGraph:
         if candidate_module is None:
             return None
         return (*candidate_module, type_path[-1])
+
+    def _expand_local_reexport_path(
+        self,
+        source_path: str,
+        item_path: tuple[str, ...],
+        visiting: frozenset[tuple[str, tuple[str, ...]]],
+    ) -> tuple[frozenset[tuple[str, ...]], bool]:
+        if _source_module_path(source_path) is None:
+            return frozenset((item_path,)), True
+        normalized, unresolved = self._normalize_imported_item_path(
+            source_path,
+            item_path,
+        )
+        paths = {normalized}
+        if len(normalized) < 2 or normalized[0] != "crate":
+            return frozenset(paths), unresolved
+
+        visit_key = (_crate_source_root(source_path), normalized)
+        if visit_key in visiting:
+            return frozenset(paths), True
+        module_path = normalized[:-1]
+        surfaces = self._module_surfaces(source_path, module_path)
+        if len(surfaces) != 1:
+            return frozenset(paths), unresolved
+
+        resolved, nested_unresolved = self._resolve_module_name(
+            source_path,
+            module_path,
+            normalized[-1],
+            frozenset(),
+        )
+        unresolved |= nested_unresolved
+        next_visiting = visiting | {visit_key}
+        for candidate in resolved:
+            if candidate == normalized:
+                continue
+            nested, candidate_unresolved = self._expand_local_reexport_path(
+                source_path,
+                candidate,
+                next_visiting,
+            )
+            paths.update(nested)
+            unresolved |= candidate_unresolved
+        return frozenset(paths), unresolved
+
+    def resolve_reference_paths(
+        self,
+        unit: RustUnit,
+        type_path: tuple[str, ...],
+    ) -> tuple[frozenset[tuple[str, ...]], bool]:
+        """Resolve one source path to canonical identities without terminal-name guessing."""
+
+        if not type_path:
+            return frozenset(), True
+        resolved_paths = _resolve_use_path(type_path, unit.use_bindings)
+        unresolved = not resolved_paths
+        paths: set[tuple[str, ...]] = set()
+        source_module = _source_module_path(unit.path)
+
+        if len(type_path) == 1 and type_path[0] not in unit.use_bindings:
+            name = type_path[0]
+            if name in unit.declared_type_names and source_module is not None:
+                paths.add((*source_module, name))
+            if unit.use_globs and source_module is not None:
+                glob_paths, glob_unresolved = self.resolve_glob_name(unit, name)
+                unresolved |= glob_unresolved
+                for glob_path in glob_paths:
+                    expanded, expanded_unresolved = self._expand_local_reexport_path(
+                        unit.path,
+                        glob_path,
+                        frozenset(),
+                    )
+                    paths.update(expanded)
+                    unresolved |= expanded_unresolved
+            if not paths and source_module is not None:
+                paths.add((*source_module, name))
+            return frozenset(paths), unresolved
+
+        for resolved_path in resolved_paths:
+            if len(resolved_path) == 1:
+                if source_module is not None:
+                    paths.add((*source_module, resolved_path[0]))
+                else:
+                    unresolved = True
+                continue
+            expanded, expanded_unresolved = self._expand_local_reexport_path(
+                unit.path,
+                resolved_path,
+                frozenset(),
+            )
+            paths.update(expanded)
+            unresolved |= expanded_unresolved
+        return frozenset(paths), unresolved
+
+    def reference_matches(
+        self,
+        definition: TypeDefinition,
+        unit: RustUnit,
+        type_path: tuple[str, ...],
+    ) -> bool:
+        paths, _ = self.resolve_reference_paths(unit, type_path)
+        return any(
+            self.matches_rust_path(definition, unit.path, path) for path in paths
+        )
 
     def matches_rust_path(
         self,
@@ -2152,12 +2350,274 @@ def _removed_symbol_violations(
     return tuple(violations), len(files)
 
 
+def _call_end(
+    tokens: Sequence[Token],
+    callee_index: int,
+    delimiter_pairs: dict[int, int],
+    *,
+    path: str,
+) -> int | None:
+    cursor = callee_index + 1
+    if (
+        cursor + 1 < len(tokens)
+        and tokens[cursor].text == "::"
+        and tokens[cursor + 1].text == "<"
+    ):
+        cursor = _angle_end(tokens, cursor + 1, path=path) + 1
+    if cursor >= len(tokens) or tokens[cursor].text != "(":
+        return None
+    return delimiter_pairs[cursor]
+
+
+def _call_mentions_definition(
+    tokens: Sequence[Token],
+    start: int,
+    end: int,
+    unit: RustUnit,
+    graph: TypeGraph,
+    definition: TypeDefinition,
+    cache: dict[tuple[RetainedOwnerKey, tuple[str, ...]], bool],
+) -> bool:
+    for index in range(start, end):
+        if _IDENTIFIER_RE.fullmatch(tokens[index].text) is None:
+            continue
+        identifier = tokens[index].text.removeprefix("r#")
+        is_qualified = index > start and tokens[index - 1].text == "::"
+        if (
+            identifier != definition.key.item
+            and identifier not in unit.use_bindings
+            and not is_qualified
+            and not unit.use_globs
+        ):
+            continue
+        type_path = _qualified_type_path(tokens, index)
+        cache_key = (definition.key, type_path)
+        matches = cache.get(cache_key)
+        if matches is None:
+            matches = graph.reference_matches(definition, unit, type_path)
+            cache[cache_key] = matches
+        if matches:
+            return True
+    return False
+
+
+def _resolved_terminal_matches(
+    tokens: Sequence[Token],
+    index: int,
+    unit: RustUnit,
+    graph: TypeGraph,
+    terminals: frozenset[str],
+) -> bool:
+    reference_path = _qualified_type_path(tokens, index)
+    resolved_paths, _ = graph.resolve_reference_paths(unit, reference_path)
+    return any(path and path[-1] in terminals for path in resolved_paths)
+
+
+def _is_type_id_reference(
+    tokens: Sequence[Token],
+    index: int,
+    unit: RustUnit,
+    graph: TypeGraph,
+) -> bool:
+    reference_path = _qualified_type_path(tokens, index)
+    resolved_paths, _ = graph.resolve_reference_paths(unit, reference_path)
+    return bool(
+        resolved_paths
+        & {
+            ("core", "any", "TypeId"),
+            ("std", "any", "TypeId"),
+        }
+    )
+
+
+def _is_type_id_of_callee(
+    tokens: Sequence[Token],
+    index: int,
+    unit: RustUnit,
+    graph: TypeGraph,
+) -> bool:
+    if (
+        tokens[index].text.removeprefix("r#") != "of"
+        or index < 2
+        or tokens[index - 1].text != "::"
+    ):
+        return False
+
+    receiver_index = index - 2
+    if tokens[receiver_index].text == ">":
+        depth = 1
+        cursor = receiver_index - 1
+        while cursor >= 0 and depth:
+            if tokens[cursor].text == ">":
+                depth += 1
+            elif tokens[cursor].text == "<":
+                depth -= 1
+            cursor -= 1
+        if depth or receiver_index == 0:
+            return False
+        receiver_index -= 1
+
+    return (
+        _IDENTIFIER_RE.fullmatch(tokens[receiver_index].text) is not None
+        and _is_type_id_reference(tokens, receiver_index, unit, graph)
+    )
+
+
+def _migrated_element_state_definitions(
+    graph: TypeGraph,
+    policy: MigratedElementStatePolicy,
+) -> tuple[dict[RetainedOwnerKey, TypeDefinition], tuple[Violation, ...]]:
+    definitions: dict[RetainedOwnerKey, TypeDefinition] = {}
+    violations: list[Violation] = []
+    for state in policy.states:
+        exact = graph.exact(state.key)
+        if len(exact) != 1:
+            violations.append(
+                Violation(
+                    "stale-migrated-element-state",
+                    "migrated element state must resolve to exactly one exact item: "
+                    f"{state.label}",
+                    state.key.path,
+                    exact[0].item.line if exact else None,
+                )
+            )
+            continue
+        definitions[state.key] = exact[0]
+    return definitions, tuple(violations)
+
+
+def _migrated_element_state_violations(
+    root: Path,
+    policy: MigratedElementStatePolicy,
+    graph: TypeGraph,
+) -> tuple[tuple[Violation, ...], int]:
+    files = _production_rust_files(root, policy.production_rust_roots)
+    definitions, definition_violations = _migrated_element_state_definitions(
+        graph,
+        policy,
+    )
+    violations = list(definition_violations)
+    root = root.resolve()
+
+    for path in files:
+        source = path.read_text(encoding="utf-8")
+        relative = path.relative_to(root).as_posix()
+        unit = parse_rust(relative, source)
+        masked = mask_comments_literals_and_cfg_test_items(source)
+        tokens = _tokens(masked)
+        delimiter_pairs = _delimiter_pairs(tokens, path=relative)
+        reference_cache: dict[tuple[RetainedOwnerKey, tuple[str, ...]], bool] = {}
+
+        for state in policy.states:
+            definition = definitions.get(state.key)
+            if definition is None:
+                continue
+            legacy_access_identifiers = frozenset(state.legacy_access_identifiers)
+            for items in unit.items.values():
+                for item in items:
+                    if item.kind != "type" or not _call_mentions_definition(
+                        item.alias_tokens,
+                        0,
+                        len(item.alias_tokens),
+                        unit,
+                        graph,
+                        definition,
+                        reference_cache,
+                    ):
+                        continue
+                    violations.append(
+                        Violation(
+                            "migrated-element-state-type-alias",
+                            f"migrated element state {state.label} must not be hidden "
+                            f"behind type alias {item.name!r}",
+                            relative,
+                            item.line,
+                        )
+                    )
+            for index, token in enumerate(tokens):
+                identifier = token.text.removeprefix("r#")
+                is_identifier = _IDENTIFIER_RE.fullmatch(token.text) is not None
+                if not is_identifier:
+                    continue
+
+                call_end = _call_end(
+                    tokens,
+                    index,
+                    delimiter_pairs,
+                    path=relative,
+                )
+                if call_end is not None and (
+                    identifier in legacy_access_identifiers
+                    or (
+                        (
+                            identifier in unit.use_bindings
+                            or (index > 0 and tokens[index - 1].text == "::")
+                            or bool(unit.use_globs)
+                        )
+                        and _resolved_terminal_matches(
+                            tokens,
+                            index,
+                            unit,
+                            graph,
+                            legacy_access_identifiers,
+                        )
+                    )
+                ):
+                    if _call_mentions_definition(
+                        tokens,
+                        index + 1,
+                        call_end + 1,
+                        unit,
+                        graph,
+                        definition,
+                        reference_cache,
+                    ):
+                        violations.append(
+                            Violation(
+                                "migrated-element-state-legacy-access",
+                                f"migrated element state {state.label} must not "
+                                f"use legacy generic access {identifier!r}",
+                                relative,
+                                token.line,
+                            )
+                        )
+
+                if _is_type_id_of_callee(tokens, index, unit, graph):
+                    call_end = _call_end(
+                        tokens,
+                        index,
+                        delimiter_pairs,
+                        path=relative,
+                    )
+                    if call_end is not None and _call_mentions_definition(
+                        tokens,
+                        index + 1,
+                        call_end + 1,
+                        unit,
+                        graph,
+                        definition,
+                        reference_cache,
+                    ):
+                        violations.append(
+                            Violation(
+                                "migrated-element-state-type-id",
+                                f"migrated element state {state.label} must not "
+                                "re-enter TypeId::of dispatch",
+                                relative,
+                                token.line,
+                            )
+                        )
+
+    return tuple(violations), len(files)
+
+
 def _load_units(root: Path, policy: Policy) -> dict[str, RustUnit]:
     paths = {selector.path for selector in policy.retained_zones}
     paths.update(debt.selector.path for debt in policy.temporary_debts)
     paths.update(allowance.selector.path for allowance in policy.frame_local_allowances)
     paths.update(entry.path for entry in policy.sealed_types)
     paths.update(owner.key.path for owner in policy.retained_owners)
+    paths.update(state.key.path for state in policy.migrated_element_states.states)
     units: dict[str, RustUnit] = {}
     for relative in sorted(paths):
         path = _resolve_inside_root(root, relative)
@@ -2401,13 +2861,29 @@ def _retained_owner_findings(
 def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = False) -> CheckResult:
     units = _load_units(root, policy)
     drop_index = _load_drop_index(root, units)
-    graph = TypeGraph(root, units, policy.sealed_types, policy.retained_owners, drop_index)
+    graph = TypeGraph(
+        root,
+        units,
+        policy.sealed_types,
+        policy.retained_owners,
+        policy.migrated_element_states.states,
+        drop_index,
+    )
     violations: list[Violation] = []
     removed_symbol_violations, production_rust_file_count = _removed_symbol_violations(
         root,
         policy.removed_symbols,
     )
     violations.extend(removed_symbol_violations)
+    (
+        migrated_element_state_violations,
+        migrated_element_state_file_count,
+    ) = _migrated_element_state_violations(
+        root,
+        policy.migrated_element_states,
+        graph,
+    )
+    violations.extend(migrated_element_state_violations)
     violations.extend(_sealed_type_violations(graph, policy))
     fully_analyzed_by_owner = _owner_fully_analyzed_fields(policy)
     (
@@ -2578,6 +3054,8 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
         len(policy.frame_local_allowances),
         production_rust_file_count,
         len(policy.removed_symbols.identifiers),
+        migrated_element_state_file_count,
+        len(policy.migrated_element_states.states),
         len(dict.fromkeys(owner.key for owner in policy.retained_owners)),
         tuple(sorted(accepted_owner_coverage_debts, key=lambda owner: owner.key)),
     )
@@ -2665,6 +3143,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{result.retained_owner_count} retained owner(s); "
         f"{len(result.accepted_owner_coverage_debts)} owner coverage debt item(s); "
         f"{result.frame_local_allowance_count} exact frame-local panic allowance(s); "
+        f"{result.migrated_element_state_count} migrated element state(s) absent from legacy "
+        f"generic access and TypeId dispatch across "
+        f"{result.migrated_element_state_file_count} production Rust file(s); "
         f"{result.removed_identifier_count} removed identifier(s) absent from "
         f"{result.production_rust_file_count} production Rust file(s)"
     )
@@ -2689,6 +3170,8 @@ if __name__ == "__main__":
 __all__ = [
     "CheckResult",
     "Finding",
+    "MigratedElementState",
+    "MigratedElementStatePolicy",
     "Policy",
     "PolicyError",
     "RustParseError",

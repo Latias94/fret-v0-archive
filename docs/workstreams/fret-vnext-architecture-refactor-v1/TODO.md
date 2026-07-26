@@ -205,14 +205,24 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   authoring observations stay on the active nearest `ViewCache`; post-layout observations stay on
   the mounted list host, never the synthetic row boundary or an already-finalized cache
   fingerprint. Detached-period dependency freshness remains an ADR 0343/U9 gap.
+- `SelectableTextState` no longer enters the generic `Any`/`TypeId` state maps. A private sealed
+  two-frame store preserves only the immediately previous generation, and set-backed code-free
+  cache/retained membership is inherited before live mounted topology filters it and authorizes
+  promotion. Missing topology clears membership. Current-frame root resolution prevents stale A-to-B
+  rebind ownership, and membership cannot create a partial retained product that shadows complete
+  replay; paint-cache replay and nested cache hits join the exact current products. Public raw access
+  and the public state type are deleted. A configuration-driven source gate rejects legacy generic
+  access, production type aliases, and ordinary/UFCS `TypeId` dispatch for this migrated family.
+  Remaining generic state and callback families keep U9 open.
 - The obsolete declarative-only migration plan is deleted rather than amended: it taught
   the frozen aggregate kit, a direct legacy render entrypoint, and retained behavior objects as
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds sixteen retained owners, analyzes 125 exact retained fields,
+- The exact retention gate now binds sixteen retained owners, analyzes 128 exact retained fields,
   reports four exact field debts plus three owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,866 Rust files. Its zero-debt mode
+  of twenty-six removed production identifiers while scanning 6,867 Rust files. It also freezes one
+  migrated element-state family against generic access and `TypeId`; its zero-debt mode
   rejects all seven remaining debts. Every retained `TextInput` field is recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
   `RefCell` only through non-shadowed standard-library provenance. Rendered and candidate
@@ -260,5 +270,8 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   `DockSpaceLayoutSnapshot` during paint; U9 cannot close until associated frame state removes that
   repeat without retaining another global/generic phase carrier. The Window Subscription drain now
   has a kernel-owned empty-to-ready source index, visits no source records while idle, and cannot
-  strand a late wake-panic accounting failure; cache, subtree, identity, and complete Window-product
-  zero-scan gates, automatic retry interests, and interaction epoch snapshots remain open.
+  strand a late wake-panic accounting failure. Before U9 closes, split the now-stable migrated-state
+  path and re-export resolver out of `tools/check_code_retention_zones.py`; do not trade the current
+  definition-bound alias and UFCS coverage for a literal source prefilter. Cache, subtree, identity,
+  and complete Window-product zero-scan gates, automatic retry interests, and interaction epoch
+  snapshots remain open.
