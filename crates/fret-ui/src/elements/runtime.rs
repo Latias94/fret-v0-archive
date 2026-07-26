@@ -1462,6 +1462,7 @@ pub struct WindowElementState {
     pub(super) rendered_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
     pub(super) next_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
     selectable_text_state: TwoFrameKernelStateStore<crate::element::SelectableTextState>,
+    virtual_list_state: TwoFrameKernelStateStore<crate::virtual_list::VirtualListState>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
     action_route_fallback_roots: ActionRouteFallbackRootStore,
     retained_subtree_boundaries: RetainedSubtreeBoundaryStore,
@@ -1813,6 +1814,7 @@ impl WindowElementState {
 
         self.advance_element_state_buffers();
         self.selectable_text_state.prepare_for_frame();
+        self.virtual_list_state.prepare_for_frame();
         self.layout_query_regions.prepare_for_frame();
 
         let cutoff = frame_id.0.saturating_sub(1);
@@ -2138,6 +2140,17 @@ impl WindowElementState {
         )
     }
 
+    pub(crate) fn with_virtual_list_state<R>(
+        &mut self,
+        element: GlobalElementId,
+        f: impl FnOnce(&mut crate::virtual_list::VirtualListState) -> R,
+    ) -> R {
+        let membership = KernelStateMembership::VirtualList(element);
+        self.record_kernel_state_membership(membership);
+        self.virtual_list_state
+            .with_mut(element, crate::virtual_list::VirtualListState::default, f)
+    }
+
     #[cfg(any(test, feature = "diagnostics"))]
     pub(crate) fn selectable_text_state(
         &self,
@@ -2151,6 +2164,7 @@ impl WindowElementState {
             KernelStateMembership::SelectableText(element) => {
                 self.selectable_text_state.touch(element)
             }
+            KernelStateMembership::VirtualList(element) => self.virtual_list_state.touch(element),
         }
     }
 
@@ -3847,11 +3861,13 @@ impl WindowElementState {
         let rendered_state_entries =
             self.rendered_state
                 .len()
-                .saturating_add(self.selectable_text_state.rendered_len()) as u64;
+                .saturating_add(self.selectable_text_state.rendered_len())
+                .saturating_add(self.virtual_list_state.rendered_len()) as u64;
         let next_state_entries =
             self.next_state
                 .len()
-                .saturating_add(self.selectable_text_state.next_len()) as u64;
+                .saturating_add(self.selectable_text_state.next_len())
+                .saturating_add(self.virtual_list_state.next_len()) as u64;
         let state_entries_total = rendered_state_entries.saturating_add(next_state_entries);
         let nodes_count = self.nodes.len() as u64;
         let bounds_entries_total = (self.root_bounds.len() as u64)
@@ -4575,6 +4591,38 @@ mod tests {
                 selection.interactive_span_bounds.is_empty(),
                 "a recreated concrete state must not recover a dropped generation"
             );
+        });
+    }
+
+    #[test]
+    fn virtual_list_state_is_sealed_and_drops_after_one_unaccessed_frame() {
+        let mut state = WindowElementState::default();
+        let element = GlobalElementId(123);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.with_virtual_list_state(element, |virtual_list| {
+            virtual_list.metrics.ensure_with_mode(
+                crate::element::VirtualListMeasureMode::Fixed,
+                41,
+                fret_core::Px(10.0),
+                fret_core::Px(0.0),
+                fret_core::Px(0.0),
+            );
+        });
+        assert!(state.rendered_state.is_empty());
+        assert!(state.next_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.with_virtual_list_state(element, |virtual_list| {
+            assert_eq!(virtual_list.metrics.count(), 41);
+        });
+        assert!(state.rendered_state.is_empty());
+        assert!(state.next_state.is_empty());
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.prepare_for_frame(FrameId(4), 0);
+        state.with_virtual_list_state(element, |virtual_list| {
+            assert_eq!(virtual_list.metrics.count(), 0);
         });
     }
 

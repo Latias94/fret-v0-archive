@@ -56,6 +56,28 @@ legacy_access_identifiers = [
     "with_state_for",
 ]
 
+[[migrated_element_state]]
+path = "crates/fret-ui/src/virtual_list/state.rs"
+item = "VirtualListState"
+rust_paths = ["crate::virtual_list::VirtualListState"]
+legacy_access_identifiers = [
+    "with_element_state",
+    "try_with_element_state",
+    "take_element_state",
+    "has_current_frame_state",
+    "try_with_current_frame_state",
+    "has_state",
+    "with_state_mut",
+    "try_with_state_mut",
+    "retained_subtree_has_state_access",
+    "root_state",
+    "slot_state",
+    "keyed_slot_state",
+    "state_for",
+    "with_state",
+    "with_state_for",
+]
+
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
 # replaces these carriers. Exact zones and debts automatically count as fully analyzed owner
 # fields; fully_analyzed_fields is reserved for nested owner fields without a separate zone.
@@ -215,6 +237,43 @@ item = "AuthoringIdentityEdge"
 path = "crates/fret-ui/src/element.rs"
 item = "SelectableTextState"
 rust_paths = ["crate::element::SelectableTextState"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/virtual_list/state.rs"
+item = "VirtualListState"
+rust_paths = ["crate::virtual_list::VirtualListState"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/lib.rs"
+item = "ItemKey"
+rust_paths = ["crate::ItemKey"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/element.rs"
+item = "VirtualListKeyCacheMode"
+rust_paths = ["crate::element::VirtualListKeyCacheMode"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/virtual_list/state.rs"
+item = "VirtualListLayoutScratch"
+rust_paths = ["crate::virtual_list::state::VirtualListLayoutScratch"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/virtual_list/mod.rs"
+item = "VirtualListMetrics"
+rust_paths = ["crate::virtual_list::VirtualListMetrics"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/virtual_list/mod.rs"
+item = "FixedMetrics"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/virtual_list/metrics.rs"
+item = "IndexedMeasurements"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/virtual_list/metrics.rs"
+item = "Fenwick"
 
 [[sealed_type]]
 path = "crates/fret-ui/src/elements/runtime/kernel_state.rs"
@@ -616,7 +675,7 @@ fully_analyzed_fields = []
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "e8a9416327bebefe5de7c036385071c4fc408be705f8601c8be3e53dd4060723"
+field_inventory_sha256 = "a010f175f59dcc84f9a9afe0291068ddf43589a39ae2147d1a2857ff6d1eba63"
 fully_analyzed_fields = []
 temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
 
@@ -1266,6 +1325,11 @@ field = "chrome"
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field = "selectable_text_state"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "virtual_list_state"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"

@@ -34,6 +34,12 @@ NEGATIVE_CASES = (
         "SelectableTextState",
     ),
     (
+        "virtual_list_state_private",
+        "case-virtual-list-state-private",
+        "E0432",
+        "VirtualListState",
+    ),
+    (
         "element_state_access_private",
         "case-element-state-access-private",
         "E0603",

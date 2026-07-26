@@ -1584,17 +1584,11 @@ fn view_cache_scroll_handle_window_update_marks_cache_root_needs_rerender() {
         .visible_range(fret_core::Px(0.0), viewport, overscan)
         .expect("initial window range");
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        vlist_element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.viewport_h = viewport;
-            state.metrics = metrics.clone();
-            state.render_window_range = Some(initial_window);
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, vlist_element, |state| {
+        state.viewport_h = viewport;
+        state.metrics = metrics.clone();
+        state.render_window_range = Some(initial_window);
+    });
 
     // Register the element instance + scroll-handle binding used by the invalidation pass.
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
@@ -1964,17 +1958,11 @@ fn view_cache_virtual_list_revision_only_bump_after_internal_offset_update_marks
         .visible_range(fret_core::Px(0.0), viewport, overscan)
         .expect("initial window range");
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        vlist_element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.viewport_h = viewport;
-            state.metrics = metrics.clone();
-            state.render_window_range = Some(initial_window);
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, vlist_element, |state| {
+        state.viewport_h = viewport;
+        state.metrics = metrics.clone();
+        state.render_window_range = Some(initial_window);
+    });
 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(

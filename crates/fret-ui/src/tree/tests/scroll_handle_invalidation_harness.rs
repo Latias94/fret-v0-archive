@@ -520,17 +520,11 @@ fn seed_virtual_list_state(
         }
     };
 
-    crate::elements::with_element_state(
-        app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.viewport_h = viewport;
-            state.metrics = metrics;
-            state.render_window_range = render_window;
-        },
-    );
+    crate::elements::with_virtual_list_state(app, window, element, |state| {
+        state.viewport_h = viewport;
+        state.metrics = metrics;
+        state.render_window_range = render_window;
+    });
 
     Ok(())
 }

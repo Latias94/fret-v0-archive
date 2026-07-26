@@ -135,74 +135,68 @@ fn apply_virtual_list_scroll_delta(
     delta: Point,
     modifiers: Modifiers,
 ) -> (bool, bool) {
-    crate::elements::with_element_state(
-        &mut *cx.app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            let axis = props.axis;
-            state.metrics.ensure_with_mode(
-                props.measure_mode,
-                props.len,
-                props.estimate_row_height,
-                props.gap,
-                props.scroll_margin,
-            );
-            let viewport = match axis {
-                fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
-                fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
-            };
-            if viewport.0 <= 0.0 || props.len == 0 {
-                return (false, false);
-            }
+    crate::elements::with_virtual_list_state(&mut *cx.app, window, element, |state| {
+        let axis = props.axis;
+        state.metrics.ensure_with_mode(
+            props.measure_mode,
+            props.len,
+            props.estimate_row_height,
+            props.gap,
+            props.scroll_margin,
+        );
+        let viewport = match axis {
+            fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
+            fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
+        };
+        if viewport.0 <= 0.0 || props.len == 0 {
+            return (false, false);
+        }
 
-            let prev = props.scroll_handle.offset();
-            let prev_offset = match axis {
-                fret_core::Axis::Vertical => prev.y,
-                fret_core::Axis::Horizontal => prev.x,
-            };
-            let offset = state.metrics.clamp_offset(prev_offset, viewport);
+        let prev = props.scroll_handle.offset();
+        let prev_offset = match axis {
+            fret_core::Axis::Vertical => prev.y,
+            fret_core::Axis::Horizontal => prev.x,
+        };
+        let offset = state.metrics.clamp_offset(prev_offset, viewport);
 
-            let delta = match axis {
-                fret_core::Axis::Vertical => delta.y,
-                fret_core::Axis::Horizontal => {
-                    if modifiers.shift {
-                        delta.y
-                    } else {
-                        delta.x
-                    }
+        let delta = match axis {
+            fret_core::Axis::Vertical => delta.y,
+            fret_core::Axis::Horizontal => {
+                if modifiers.shift {
+                    delta.y
+                } else {
+                    delta.x
                 }
-            };
-            let next = state.metrics.clamp_offset(Px(offset.0 - delta.0), viewport);
-            if crate::runtime_config::ui_runtime_config().debug_scroll_wheel_vlist
-                && !DEBUG_VLIST_WHEEL_PRINTED.swap(true, std::sync::atomic::Ordering::Relaxed)
-            {
-                let max = props.scroll_handle.max_offset();
-                let viewport_size = props.scroll_handle.viewport_size();
-                let content_size = props.scroll_handle.content_size();
-                eprintln!(
-                    "scroll wheel vlist element={:?} handle_key={} axis={:?} delta={:.3} prev={:.3} next={:.3} viewport=({:.3},{:.3}) content=({:.3},{:.3}) max=({:.3},{:.3})",
-                    element,
-                    props.scroll_handle.base_handle().binding_key(),
-                    axis,
-                    delta.0,
-                    prev_offset.0,
-                    next.0,
-                    viewport_size.width.0,
-                    viewport_size.height.0,
-                    content_size.width.0,
-                    content_size.height.0,
-                    max.x.0,
-                    max.y.0,
-                );
             }
+        };
+        let next = state.metrics.clamp_offset(Px(offset.0 - delta.0), viewport);
+        if crate::runtime_config::ui_runtime_config().debug_scroll_wheel_vlist
+            && !DEBUG_VLIST_WHEEL_PRINTED.swap(true, std::sync::atomic::Ordering::Relaxed)
+        {
+            let max = props.scroll_handle.max_offset();
+            let viewport_size = props.scroll_handle.viewport_size();
+            let content_size = props.scroll_handle.content_size();
+            eprintln!(
+                "scroll wheel vlist element={:?} handle_key={} axis={:?} delta={:.3} prev={:.3} next={:.3} viewport=({:.3},{:.3}) content=({:.3},{:.3}) max=({:.3},{:.3})",
+                element,
+                props.scroll_handle.base_handle().binding_key(),
+                axis,
+                delta.0,
+                prev_offset.0,
+                next.0,
+                viewport_size.width.0,
+                viewport_size.height.0,
+                content_size.width.0,
+                content_size.height.0,
+                max.x.0,
+                max.y.0,
+            );
+        }
 
-            if (prev_offset.0 - next.0).abs() > SCROLL_CONSUMED_EPS {
-                let visible_range = state.metrics.visible_range(next, viewport, 0);
-                let needs_visible_range_rerender = visible_range.is_some_and(|visible| match state
-                    .render_window_range
-                {
+        if (prev_offset.0 - next.0).abs() > SCROLL_CONSUMED_EPS {
+            let visible_range = state.metrics.visible_range(next, viewport, 0);
+            let needs_visible_range_rerender =
+                visible_range.is_some_and(|visible| match state.render_window_range {
                     None => visible.count > 0,
                     Some(rendered) => {
                         if rendered.count == 0 {
@@ -217,24 +211,23 @@ fn apply_virtual_list_scroll_delta(
                     }
                 });
 
-                match axis {
-                    fret_core::Axis::Vertical => {
-                        props
-                            .scroll_handle
-                            .set_offset(fret_core::Point::new(prev.x, next));
-                    }
-                    fret_core::Axis::Horizontal => {
-                        props
-                            .scroll_handle
-                            .set_offset(fret_core::Point::new(next, prev.y));
-                    }
+            match axis {
+                fret_core::Axis::Vertical => {
+                    props
+                        .scroll_handle
+                        .set_offset(fret_core::Point::new(prev.x, next));
                 }
-                (true, needs_visible_range_rerender)
-            } else {
-                (false, false)
+                fret_core::Axis::Horizontal => {
+                    props
+                        .scroll_handle
+                        .set_offset(fret_core::Point::new(next, prev.y));
+                }
             }
-        },
-    )
+            (true, needs_visible_range_rerender)
+        } else {
+            (false, false)
+        }
+    })
 }
 
 pub(super) fn handle_virtual_list(

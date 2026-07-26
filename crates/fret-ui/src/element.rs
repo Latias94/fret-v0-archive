@@ -2971,8 +2971,9 @@ pub struct VirtualListProps {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VirtualListMeasureMode {
-    /// Performs a measurement pass for all visible items and updates the virtualizer with the
-    /// measured sizes. Correct for variable-height items.
+    /// Performs a measurement pass for all visible items and updates the retained measurement
+    /// index. Correct for variable-height items. Entering this mode from [`Self::Fixed`] or
+    /// [`Self::Known`] discards those modes' size provenance before layout measurement.
     Measured,
     /// Skips the measurement pass and assumes all items have the estimated size.
     /// Intended for fixed-height lists/tables.
@@ -3070,34 +3071,6 @@ impl std::fmt::Debug for VirtualListOptions {
             .field("known_row_height_at", &self.known_row_height_at.is_some())
             .finish()
     }
-}
-
-/// Cross-frame element-local state for a virtual list (stored in the element state store).
-#[derive(Debug, Default, Clone)]
-pub struct VirtualListState {
-    pub offset_x: Px,
-    pub offset_y: Px,
-    pub viewport_w: Px,
-    pub viewport_h: Px,
-    pub(crate) window_range: Option<crate::virtual_list::VirtualRange>,
-    pub(crate) render_window_range: Option<crate::virtual_list::VirtualRange>,
-    pub(crate) last_scroll_direction_forward: Option<bool>,
-    pub(crate) has_final_viewport: bool,
-    pub(crate) initial_viewport_overscan_catchup: usize,
-    pub(crate) deferred_scroll_offset_hint: Option<Px>,
-    pub(crate) metrics: crate::virtual_list::VirtualListMetrics,
-    pub(crate) items_revision: u64,
-    pub(crate) items_len: usize,
-    pub(crate) key_cache: VirtualListKeyCacheMode,
-    pub(crate) keys: Vec<crate::ItemKey>,
-    pub(crate) layout_scratch: VirtualListLayoutScratch,
-}
-
-#[derive(Debug, Default, Clone)]
-pub(crate) struct VirtualListLayoutScratch {
-    pub(crate) measured_updates: Vec<(NodeId, usize, Px)>,
-    pub(crate) barrier_roots: Vec<(NodeId, Rect)>,
-    pub(crate) roots_needing_layout: Vec<(NodeId, Rect)>,
 }
 
 #[derive(Debug, Clone)]

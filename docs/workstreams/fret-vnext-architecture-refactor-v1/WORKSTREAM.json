@@ -29,6 +29,7 @@
     }
   ],
   "repro": {
+    "u9_checkpoint": "VirtualListState is the second private two-frame kernel family. Its authoring, layout, prepaint, paint, cache-replay, and retained-reconciliation paths use one specialized accessor and exact code-free membership. The retained measurement engine is the sole stable-key and item-count owner, transactionally produces its Fenwick prefix index, and resets fixed/known size provenance when entering measured mode; fret-ui no longer stores callback-bearing third-party virtualizer options or depends directly on virtualizer. Generic state maps, retained-row callbacks, hook carriers, scans, and seven declared retention debts remain open.",
     "summary": "Re-run the completed U7 concrete boundary and current U8 authoring/publication paths, including Entity-owned work, safe typed sources, bounded host polling, multi-Window shutdown, and the Fret/GPUI author-scorecard corpus. Re-run U9's code-free text policy; sealed boundary, layout-query, action-route, retained-row, TextInput, and SelectableText products; non-owning controlled-state bindings; ID-only overlay and legacy-global products; Window-scoped pointer gestures; and ready-indexed Window Subscription delivery. SelectableText state is private kernel data whose set-backed retention membership is authorized only by accepted topology, and public fixtures plus the source gate prevent generic-state or TypeId re-entry. ModelId and LegacyGlobalId remain migration infrastructure rather than final taught doctrine. U8 remains open for complete source/event families, browser execution, and broader author journeys. U9 remains open for seven declared retention debts, retained Widget/static ElementRecord closure, detached-period dependency freshness, remaining scan-free indexes and interaction snapshots, and a complete Window-frame product. Ordinary UI remains on FlatCompat until U12/U18; final host, facade, consumer, and current-document cutover remains assigned to later units.",
     "commands": [
       "python3 tools/test_vnext_authoring.py",
@@ -62,6 +63,7 @@
       "cargo nextest run -p fret-ui --lib --test component_resource_observation --test fragment_roots --test render_once_into_element --test view_authoring --test window_ui_publication",
       "python3 tools/test_check_code_retention_zones.py",
       "python3 tools/check_code_retention_zones.py",
+      "cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/) or test(/indexed_measurements/) or test(/scroll_invalidation/) or test(/scroll_to_item/)' --no-fail-fast",
       "cargo nextest run -p fret-ui -E 'test(selectable_text_) or test(cache_inheritance_cannot_shadow_complete_retained_product_replay) or test(forgetting_view_cache_topology_clears_selectable_membership)'",
       "cargo nextest run -p fret-ui-material3 --no-fail-fast",
       "cargo nextest run -p fret-ui-shadcn --no-fail-fast",

@@ -50271,7 +50271,7 @@ root = "docs"
 path = "docs/component-authoring-contracts.md"
 rule = "compat.fret-ui-kit"
 baseline = 31
-allowance = 27
+allowance = 26
 baseline_fingerprints = [
   "0ebaead5e3df7628538b3bb1a75e5ae6d3bd4dd20fdc8458b811b2092e814c97",
   "0f577ff493d915034c49ff19067540ec01fead1e9abfa1e8b3c5dc41e6b48d74",
@@ -50308,7 +50308,6 @@ baseline_fingerprints = [
 allowance_fingerprints = [
   "0ebaead5e3df7628538b3bb1a75e5ae6d3bd4dd20fdc8458b811b2092e814c97",
   "0f577ff493d915034c49ff19067540ec01fead1e9abfa1e8b3c5dc41e6b48d74",
-  "15866854805e0242d67b1a65ca9113b4745f59cc48cfa400a8d39047c661a7ae",
   "1bf82511da632f336651bea9747349bf3d511c89525fff725a8cb5e60e0355aa",
   "2f8800958a3dcaaf87500b03ae10c9708cf2a5bcaf16c1b717df794847c9ae1d",
   "2ff51af877084d93b6a2721a3b76124b11ca3a5424f544239a18d36429799410",

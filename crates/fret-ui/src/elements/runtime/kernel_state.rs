@@ -72,12 +72,14 @@ impl<T> TwoFrameKernelStateStore<T> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum KernelStateMembership {
     SelectableText(GlobalElementId),
+    VirtualList(GlobalElementId),
 }
 
 impl KernelStateMembership {
     pub(super) fn element(self) -> GlobalElementId {
         match self {
             Self::SelectableText(element) => element,
+            Self::VirtualList(element) => element,
         }
     }
 }

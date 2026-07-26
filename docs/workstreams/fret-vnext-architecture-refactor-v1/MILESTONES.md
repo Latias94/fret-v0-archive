@@ -282,16 +282,25 @@ type are gone, and a source gate prevents this family from returning through leg
 production type aliases, or ordinary/UFCS `TypeId` dispatch. The remaining generic state maps and
 callback families stay explicit U9 debt.
 
+`VirtualListState` is the second generic element-state family converted end to end. It is
+crate-private, uses the same sealed two-frame membership protocol, and no longer stores the
+callback-bearing third-party virtualizer. A concrete indexed-measurement kernel retains stable
+keys, measured sizes, padding/gap, and a Fenwick prefix-sum index across render, layout, prepaint,
+paint, cache hits, and retained reconciliation. It is the sole item-count owner, and entering
+measured mode discards fixed/known size provenance before layout measurement. The public authoring surface remains declarative
+`VirtualListOptions`/`VirtualListProps` plus `ScrollHandle`; production cannot recover the private
+state through generic access or `TypeId`.
+
 The obsolete declarative-only migration plan is also deleted. It still taught the frozen
 aggregate kit, a direct legacy render entrypoint, and retained behavior objects as target
 architecture even though ADRs 0338 and 0342 assign different final owners. Normative references now
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds sixteen retained owners, analyzes 128 exact retained fields, scans 6,867
+The retention gate binds sixteen retained owners, analyzes 129 exact retained fields, scans 6,869
 Rust files, and rejects resurrection of twenty-six removed identifiers. Four exact field debts plus
-three owner-coverage debts remain, so zero-debt mode intentionally rejects seven findings. One
-migrated element-state family is additionally frozen against generic access and `TypeId`. The
+three owner-coverage debts remain, so zero-debt mode intentionally rejects seven findings. Two
+migrated element-state families are additionally frozen against generic access and `TypeId`. The
 retained `TextInput` owner is fully recursively classified, including exact standard-library
 `RefCell` resolution that rejects local path impersonation. Rendered and candidate
 global-observation products now retain only runtime-issued

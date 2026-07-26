@@ -1,8 +1,13 @@
 use fret_core::Px;
-use std::sync::Arc;
 
 use crate::element::{VirtualListKeyCacheMode, VirtualListMeasureMode};
 use crate::scroll::ScrollStrategy;
+
+mod metrics;
+mod state;
+
+use metrics::IndexedMeasurements;
+pub(crate) use state::VirtualListState;
 
 #[cfg(test)]
 use std::cell::Cell;
@@ -46,6 +51,14 @@ fn units_u32_to_px(units: u32) -> Px {
 
 fn units_u64_to_px(units: u64) -> Px {
     Px(units as f32 / VIRTUALIZER_PX_SCALE)
+}
+
+fn normalized_metrics_config(estimate: Px, gap: Px, scroll_margin: Px) -> (Px, Px, Px) {
+    (
+        Px(estimate.0.max(0.0)),
+        Px(gap.0.max(0.0)),
+        Px(scroll_margin.0.max(0.0)),
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -280,8 +293,7 @@ pub struct VirtualListMetrics {
     gap: Px,
     scroll_margin: Px,
     mode: VirtualListMeasureMode,
-    inner: virtualizer::Virtualizer<crate::ItemKey>,
-    keys_signature: (u64, usize),
+    inner: IndexedMeasurements,
     measured_cross_extent_units: u32,
     fixed: FixedMetrics,
 }
@@ -296,14 +308,12 @@ struct FixedMetrics {
 
 impl Default for VirtualListMetrics {
     fn default() -> Self {
-        let options = virtualizer::VirtualizerOptions::new(0, |_| 0);
         Self {
             estimate: Px(0.0),
             gap: Px(0.0),
             scroll_margin: Px(0.0),
             mode: VirtualListMeasureMode::Measured,
-            inner: virtualizer::Virtualizer::new(options),
-            keys_signature: (0, 0),
+            inner: IndexedMeasurements::default(),
             measured_cross_extent_units: 0,
             fixed: FixedMetrics {
                 count: 0,
@@ -325,22 +335,26 @@ impl VirtualListMetrics {
         scroll_margin: Px,
     ) {
         match mode {
-            VirtualListMeasureMode::Measured => {
-                self.ensure_measured(len, estimate, gap, scroll_margin)
+            VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
+                self.ensure_indexed(mode, len, estimate, gap, scroll_margin)
             }
             VirtualListMeasureMode::Fixed => self.ensure_fixed(len, estimate, gap, scroll_margin),
-            VirtualListMeasureMode::Known => self.ensure_known(len, estimate, gap, scroll_margin),
         }
     }
 
     pub fn ensure(&mut self, len: usize, estimate: Px, gap: Px, scroll_margin: Px) {
-        self.ensure_measured(len, estimate, gap, scroll_margin);
+        self.ensure_indexed(
+            VirtualListMeasureMode::Measured,
+            len,
+            estimate,
+            gap,
+            scroll_margin,
+        );
     }
 
     fn ensure_fixed(&mut self, len: usize, estimate: Px, gap: Px, scroll_margin: Px) {
-        let estimate = Px(estimate.0.max(0.0));
-        let gap = Px(gap.0.max(0.0));
-        let scroll_margin = Px(scroll_margin.0.max(0.0));
+        let (estimate, gap, scroll_margin) =
+            normalized_metrics_config(estimate, gap, scroll_margin);
 
         if self.mode == VirtualListMeasureMode::Fixed
             && self.fixed.count == len
@@ -364,12 +378,21 @@ impl VirtualListMetrics {
         };
     }
 
-    fn ensure_known(&mut self, len: usize, estimate: Px, gap: Px, scroll_margin: Px) {
-        let estimate = Px(estimate.0.max(0.0));
-        let gap = Px(gap.0.max(0.0));
-        let scroll_margin = Px(scroll_margin.0.max(0.0));
-        if self.mode == VirtualListMeasureMode::Known
-            && self.inner.options().count == len
+    fn ensure_indexed(
+        &mut self,
+        mode: VirtualListMeasureMode,
+        len: usize,
+        estimate: Px,
+        gap: Px,
+        scroll_margin: Px,
+    ) {
+        debug_assert!(mode != VirtualListMeasureMode::Fixed);
+        let retain_keyed_measurements = mode != VirtualListMeasureMode::Measured
+            || self.mode == VirtualListMeasureMode::Measured;
+        let (estimate, gap, scroll_margin) =
+            normalized_metrics_config(estimate, gap, scroll_margin);
+        if self.mode == mode
+            && self.inner.count() == len
             && self.estimate == estimate
             && self.gap == gap
             && self.scroll_margin == scroll_margin
@@ -377,76 +400,115 @@ impl VirtualListMetrics {
             return;
         }
 
+        self.mode = mode;
+        self.estimate = estimate;
+        self.gap = gap;
+        self.scroll_margin = scroll_margin;
+
+        self.inner.configure(
+            len,
+            px_to_units_u32(estimate),
+            px_to_units_u32(gap),
+            px_to_units_u32(scroll_margin),
+            retain_keyed_measurements,
+        );
+    }
+
+    pub fn sync_keys(&mut self, keys: &[crate::ItemKey], _items_revision: u64) {
+        if self.mode == VirtualListMeasureMode::Fixed {
+            self.inner.replace_keys_without_index(keys.iter().copied());
+        } else {
+            self.inner.sync_keys(keys);
+        }
+    }
+
+    pub(crate) fn reconfigure_key_cache(
+        &mut self,
+        mode: VirtualListMeasureMode,
+        len: usize,
+        estimate: Px,
+        gap: Px,
+        scroll_margin: Px,
+        key_cache: VirtualListKeyCacheMode,
+        key_at: impl FnMut(usize) -> crate::ItemKey,
+    ) {
+        let retain_keyed_measurements = mode != VirtualListMeasureMode::Measured
+            || self.mode == VirtualListMeasureMode::Measured;
+        let (estimate, gap, scroll_margin) =
+            normalized_metrics_config(estimate, gap, scroll_margin);
+        self.mode = mode;
+        self.estimate = estimate;
+        self.gap = gap;
+        self.scroll_margin = scroll_margin;
+
+        let keys = (key_cache == VirtualListKeyCacheMode::AllKeys)
+            .then_some(0..len)
+            .into_iter()
+            .flatten()
+            .map(key_at);
+        if mode == VirtualListMeasureMode::Fixed {
+            self.fixed = FixedMetrics {
+                count: len,
+                estimate_units: px_to_units_u32(estimate),
+                gap_units: px_to_units_u32(gap),
+                padding_start_units: px_to_units_u32(scroll_margin),
+            };
+            self.inner.replace_keys_without_index(keys);
+        } else {
+            self.inner.configure_with_keys(
+                len,
+                px_to_units_u32(estimate),
+                px_to_units_u32(gap),
+                px_to_units_u32(scroll_margin),
+                retain_keyed_measurements,
+                keys,
+            );
+        }
+    }
+
+    pub(crate) fn reconfigure_known_key_cache(
+        &mut self,
+        len: usize,
+        estimate: Px,
+        gap: Px,
+        scroll_margin: Px,
+        key_cache: VirtualListKeyCacheMode,
+        mut key_at: impl FnMut(usize) -> crate::ItemKey,
+        mut height_at: impl FnMut(usize) -> Px,
+    ) {
+        let (estimate, gap, scroll_margin) =
+            normalized_metrics_config(estimate, gap, scroll_margin);
         self.mode = VirtualListMeasureMode::Known;
         self.estimate = estimate;
         self.gap = gap;
         self.scroll_margin = scroll_margin;
-
-        let estimate_units = px_to_units_u32(estimate);
-        let gap_units = px_to_units_u32(gap);
-        let padding_start = px_to_units_u32(scroll_margin);
-
-        let mut options = self.inner.options().clone();
-        options.count = len;
-        options.gap = gap_units;
-        options.padding_start = padding_start;
-        options.padding_end = 0;
-        options.scroll_margin = 0;
-        options.estimate_size = Arc::new(move |_| estimate_units);
-        self.inner.set_options(options);
+        self.inner.configure_with_keyed_measurements(
+            len,
+            px_to_units_u32(estimate),
+            px_to_units_u32(gap),
+            px_to_units_u32(scroll_margin),
+            |index| (key_cache == VirtualListKeyCacheMode::AllKeys).then(|| key_at(index)),
+            |index| px_to_units_u32(height_at(index)),
+        );
     }
 
-    fn ensure_measured(&mut self, len: usize, estimate: Px, gap: Px, scroll_margin: Px) {
-        let estimate = Px(estimate.0.max(0.0));
-        let gap = Px(gap.0.max(0.0));
-        let scroll_margin = Px(scroll_margin.0.max(0.0));
-        if self.mode == VirtualListMeasureMode::Measured
-            && self.inner.options().count == len
-            && self.estimate == estimate
-            && self.gap == gap
-            && self.scroll_margin == scroll_margin
-        {
-            return;
-        }
-
-        self.mode = VirtualListMeasureMode::Measured;
-        self.estimate = estimate;
-        self.gap = gap;
-        self.scroll_margin = scroll_margin;
-
-        let estimate_units = px_to_units_u32(estimate);
-        let gap_units = px_to_units_u32(gap);
-        let padding_start = px_to_units_u32(scroll_margin);
-
-        let mut options = self.inner.options().clone();
-        options.count = len;
-        options.gap = gap_units;
-        options.padding_start = padding_start;
-        options.padding_end = 0;
-        options.scroll_margin = 0;
-        options.estimate_size = Arc::new(move |_| estimate_units);
-        self.inner.set_options(options);
+    pub(crate) fn cached_key(&self, index: usize) -> Option<crate::ItemKey> {
+        self.inner.cached_key(index)
     }
 
-    pub fn sync_keys(&mut self, keys: &[crate::ItemKey], items_revision: u64) {
-        let signature = (items_revision, keys.len());
-        if self.keys_signature == signature {
-            return;
-        }
+    pub(crate) fn cached_index(&self, key: crate::ItemKey) -> Option<usize> {
+        self.inner.cached_index(key)
+    }
 
-        if self.mode == VirtualListMeasureMode::Fixed {
-            self.keys_signature = signature;
-            return;
-        }
+    pub(crate) fn mode(&self) -> VirtualListMeasureMode {
+        self.mode
+    }
 
-        let keys = Arc::new(keys.to_vec());
-        let mut options = self.inner.options().clone();
-        options.get_item_key = Arc::new({
-            let keys = Arc::clone(&keys);
-            move |i| keys.get(i).copied().unwrap_or(i as crate::ItemKey)
-        });
-        self.inner.set_options(options);
-        self.keys_signature = signature;
+    pub(crate) fn count(&self) -> usize {
+        match self.mode {
+            VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => self.inner.count(),
+            VirtualListMeasureMode::Fixed => self.fixed.count,
+        }
     }
 
     pub fn total_height(&self) -> Px {
@@ -500,7 +562,7 @@ impl VirtualListMetrics {
     pub fn is_measured(&self, index: usize) -> bool {
         match self.mode {
             VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
-                if index >= self.inner.options().count {
+                if index >= self.inner.count() {
                     return false;
                 }
                 self.inner.is_measured(index)
@@ -520,8 +582,7 @@ impl VirtualListMetrics {
         }
 
         self.measured_cross_extent_units = units;
-        let options = self.inner.options().clone();
-        self.inner = virtualizer::Virtualizer::new(options);
+        self.inner.reset_measurements();
         true
     }
 
@@ -544,7 +605,7 @@ impl VirtualListMetrics {
     pub fn offset_for_index(&self, index: usize) -> Px {
         match self.mode {
             VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
-                if index >= self.inner.options().count {
+                if index >= self.inner.count() {
                     return self.total_height();
                 }
                 self.inner
@@ -569,7 +630,7 @@ impl VirtualListMetrics {
     pub fn end_for_index(&self, index: usize) -> Px {
         match self.mode {
             VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
-                if index >= self.inner.options().count {
+                if index >= self.inner.count() {
                     return self.total_height();
                 }
                 self.inner
@@ -591,11 +652,11 @@ impl VirtualListMetrics {
     pub fn index_for_offset(&self, offset: Px) -> usize {
         match self.mode {
             VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
-                if self.inner.options().count == 0 {
+                if self.inner.count() == 0 {
                     return 0;
                 }
                 if offset.0 >= self.total_height().0 {
-                    return self.inner.options().count;
+                    return self.inner.count();
                 }
                 self.inner
                     .index_at_offset(px_to_units_u64(offset))
@@ -631,16 +692,16 @@ impl VirtualListMetrics {
     pub fn end_index_for_offset(&self, offset: Px) -> usize {
         match self.mode {
             VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
-                if self.inner.options().count == 0 {
+                if self.inner.count() == 0 {
                     return 0;
                 }
                 let idx = self.index_for_offset(offset);
-                if idx >= self.inner.options().count {
-                    return self.inner.options().count;
+                if idx >= self.inner.count() {
+                    return self.inner.count();
                 }
                 let start = self.offset_for_index(idx).0;
                 if start < offset.0 {
-                    idx.saturating_add(1).min(self.inner.options().count)
+                    idx.saturating_add(1).min(self.inner.count())
                 } else {
                     idx
                 }
@@ -680,7 +741,7 @@ impl VirtualListMetrics {
             return false;
         }
 
-        self.inner.measure_unadjusted(index, height_units);
+        self.inner.measure(index, height_units);
         true
     }
 
@@ -706,9 +767,7 @@ impl VirtualListMetrics {
     ) -> Option<VirtualRange> {
         let viewport_h = Px(viewport_h.0.max(0.0));
         let count = match self.mode {
-            VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
-                self.inner.options().count
-            }
+            VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => self.inner.count(),
             VirtualListMeasureMode::Fixed => self.fixed.count,
         };
         if viewport_h.0 <= 0.0 || count == 0 {
@@ -743,9 +802,7 @@ impl VirtualListMetrics {
         }
 
         let count = match self.mode {
-            VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => {
-                self.inner.options().count
-            }
+            VirtualListMeasureMode::Measured | VirtualListMeasureMode::Known => self.inner.count(),
             VirtualListMeasureMode::Fixed => self.fixed.count,
         };
         if count == 0 {
@@ -787,17 +844,25 @@ impl VirtualListMetrics {
         scroll_margin: Px,
     ) {
         let len = heights.len();
-        self.ensure_measured(len, estimate, gap, scroll_margin);
-
-        let mut entries = Vec::new();
-        for (index, height) in heights.into_iter().enumerate() {
-            let is_measured = measured.get(index).copied().unwrap_or(false);
-            if !is_measured {
-                continue;
-            }
-            entries.push((self.inner.key_for(index), px_to_units_u32(height)));
-        }
-        self.inner.import_measurement_cache(entries);
+        let (estimate, gap, scroll_margin) =
+            normalized_metrics_config(estimate, gap, scroll_margin);
+        self.mode = VirtualListMeasureMode::Measured;
+        self.estimate = estimate;
+        self.gap = gap;
+        self.scroll_margin = scroll_margin;
+        self.inner.configure_with_measurements(
+            len,
+            px_to_units_u32(estimate),
+            px_to_units_u32(gap),
+            px_to_units_u32(scroll_margin),
+            heights.into_iter().enumerate().map(|(index, height)| {
+                measured
+                    .get(index)
+                    .copied()
+                    .unwrap_or(false)
+                    .then(|| px_to_units_u32(height))
+            }),
+        );
     }
 
     pub fn rebuild_from_known_heights(
@@ -808,13 +873,21 @@ impl VirtualListMetrics {
         scroll_margin: Px,
     ) {
         let len = heights.len();
-        self.ensure_known(len, estimate, gap, scroll_margin);
-
-        let mut entries = Vec::with_capacity(len);
-        for (index, height) in heights.into_iter().enumerate() {
-            entries.push((self.inner.key_for(index), px_to_units_u32(height)));
-        }
-        self.inner.import_measurement_cache(entries);
+        let (estimate, gap, scroll_margin) =
+            normalized_metrics_config(estimate, gap, scroll_margin);
+        self.mode = VirtualListMeasureMode::Known;
+        self.estimate = estimate;
+        self.gap = gap;
+        self.scroll_margin = scroll_margin;
+        self.inner.configure_with_measurements(
+            len,
+            px_to_units_u32(estimate),
+            px_to_units_u32(gap),
+            px_to_units_u32(scroll_margin),
+            heights
+                .into_iter()
+                .map(|height| Some(px_to_units_u32(height))),
+        );
     }
 }
 
@@ -1148,6 +1221,152 @@ mod tests {
         assert_eq!(r0.start_index, 0);
         assert_eq!(r0.end_index, 2);
         assert_eq!(r0.count, 100);
+    }
+
+    #[test]
+    fn fixed_mode_uses_the_metrics_owned_key_cache() {
+        let mut metrics = VirtualListMetrics::default();
+        metrics.ensure_with_mode(VirtualListMeasureMode::Fixed, 3, Px(10.0), Px(0.0), Px(0.0));
+        metrics.sync_keys(&[10, 20, 30], 1);
+
+        assert_eq!(metrics.cached_key(1), Some(20));
+        assert_eq!(metrics.cached_index(30), Some(2));
+
+        metrics.sync_keys(&[30, 10, 20], 2);
+        assert_eq!(metrics.cached_index(30), Some(0));
+    }
+
+    #[test]
+    fn known_reconfiguration_builds_heights_and_optional_keys_together() {
+        let mut metrics = VirtualListMetrics::default();
+        let keys = [10, 20, 30];
+        let heights = [Px(10.0), Px(20.0), Px(30.0)];
+        metrics.reconfigure_known_key_cache(
+            keys.len(),
+            Px(8.0),
+            Px(2.0),
+            Px(4.0),
+            VirtualListKeyCacheMode::AllKeys,
+            |index| keys[index],
+            |index| heights[index],
+        );
+
+        assert_eq!(metrics.count(), 3);
+        assert_eq!(metrics.cached_key(1), Some(20));
+        assert_eq!(metrics.cached_index(30), Some(2));
+        assert_eq!(metrics.height_at(0), Px(10.0));
+        assert_eq!(metrics.height_at(1), Px(20.0));
+        assert_eq!(metrics.height_at(2), Px(30.0));
+        assert_eq!(metrics.total_height(), Px(68.0));
+        assert_eq!(metrics.offset_for_index(2), Px(38.0));
+
+        let reordered_keys = [30, 10, 20];
+        let reordered_heights = [Px(30.0), Px(10.0), Px(20.0)];
+        metrics.reconfigure_known_key_cache(
+            reordered_keys.len(),
+            Px(8.0),
+            Px(2.0),
+            Px(4.0),
+            VirtualListKeyCacheMode::AllKeys,
+            |index| reordered_keys[index],
+            |index| reordered_heights[index],
+        );
+        assert_eq!(metrics.cached_index(30), Some(0));
+        assert_eq!(metrics.height_at(0), Px(30.0));
+        assert_eq!(metrics.height_at(1), Px(10.0));
+        assert_eq!(metrics.height_at(2), Px(20.0));
+
+        let key_calls = Cell::new(0_usize);
+        metrics.reconfigure_known_key_cache(
+            3,
+            Px(8.0),
+            Px(0.0),
+            Px(0.0),
+            VirtualListKeyCacheMode::VisibleOnly,
+            |index| {
+                key_calls.set(key_calls.get() + 1);
+                keys[index]
+            },
+            |index| heights[index],
+        );
+        assert_eq!(key_calls.get(), 0);
+        assert_eq!(metrics.cached_key(0), None);
+        assert_eq!(metrics.cached_index(10), None);
+        assert_eq!(metrics.height_at(1), Px(20.0));
+    }
+
+    #[test]
+    fn entering_measured_mode_resets_non_measured_size_provenance() {
+        let mut metrics = VirtualListMetrics::default();
+        let keys = [10, 20, 30];
+        metrics.reconfigure_known_key_cache(
+            keys.len(),
+            Px(10.0),
+            Px(0.0),
+            Px(0.0),
+            VirtualListKeyCacheMode::AllKeys,
+            |index| keys[index],
+            |index| [Px(40.0), Px(50.0), Px(60.0)][index],
+        );
+        assert_eq!(
+            metrics.scroll_offset_for_item(2, Px(10.0), Px(0.0), ScrollStrategy::Start),
+            Px(90.0)
+        );
+
+        metrics.reconfigure_key_cache(
+            VirtualListMeasureMode::Measured,
+            keys.len(),
+            Px(10.0),
+            Px(0.0),
+            Px(0.0),
+            VirtualListKeyCacheMode::AllKeys,
+            |index| keys[index],
+        );
+
+        assert_eq!(metrics.count(), 3);
+        assert_eq!(metrics.total_height(), Px(30.0));
+        assert_eq!(
+            metrics.scroll_offset_for_item(2, Px(10.0), Px(0.0), ScrollStrategy::Start),
+            Px(20.0)
+        );
+        assert!(!(0..metrics.count()).any(|index| metrics.is_measured(index)));
+
+        assert!(metrics.set_measured_height(1, Px(25.0)));
+        metrics.reconfigure_key_cache(
+            VirtualListMeasureMode::Measured,
+            keys.len(),
+            Px(10.0),
+            Px(0.0),
+            Px(0.0),
+            VirtualListKeyCacheMode::AllKeys,
+            |index| [30, 20, 10][index],
+        );
+        assert_eq!(metrics.cached_index(20), Some(1));
+        assert_eq!(metrics.height_at(1), Px(25.0));
+        assert!(metrics.is_measured(1));
+    }
+
+    #[test]
+    fn metrics_count_tracks_the_active_mode_without_state_mirroring() {
+        let mut metrics = VirtualListMetrics::default();
+        metrics.ensure_with_mode(VirtualListMeasureMode::Fixed, 4, Px(10.0), Px(0.0), Px(0.0));
+        assert_eq!(metrics.count(), 4);
+
+        metrics.ensure_with_mode(
+            VirtualListMeasureMode::Measured,
+            3,
+            Px(10.0),
+            Px(0.0),
+            Px(0.0),
+        );
+        assert_eq!(metrics.count(), 3);
+
+        metrics.ensure_with_mode(VirtualListMeasureMode::Known, 2, Px(10.0), Px(0.0), Px(0.0));
+        assert_eq!(metrics.count(), 2);
+
+        metrics.ensure_with_mode(VirtualListMeasureMode::Fixed, 1, Px(7.0), Px(0.0), Px(0.0));
+        assert_eq!(metrics.count(), 1);
+        assert_eq!(metrics.total_height(), Px(7.0));
     }
 
     #[test]

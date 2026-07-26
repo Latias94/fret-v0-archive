@@ -558,6 +558,20 @@ source gate rejects legacy generic access, type aliases, and ordinary or UFCS
 `TypeId::of::<SelectableTextState>()`; the remaining generic state families and hook carriers still
 prevent full U9 alignment.
 
+`VirtualListState` is the second complete kernel family removed from the generic maps. Its private
+`virtual_list/state.rs` definition uses the same two-frame membership protocol across authoring,
+layout, prepaint, paint, cache replay, and retained reconciliation. Its measurement engine is now a
+concrete `IndexedMeasurements` product and the sole retained owner of stable item keys, measured
+sizes, padding/gap values, and a Fenwick prefix-sum index. Count derives from the indexed sizes
+rather than a parallel outer-state scalar, and data-version reconfiguration commits keys, known
+measurements, and the final prefix index in one pass. Mode transitions treat measured layout sizes
+as a distinct provenance: entering measured mode clears fixed/known sizes, while measured keyed
+reorders retain actual layout results. The former `virtualizer::Virtualizer` stored estimate and key
+callbacks inside cross-frame options, so `fret-ui` no longer depends on that callback-bearing
+carrier. Public `VirtualListOptions` may still accept frame-local author callbacks, but none enter
+`VirtualListState` or its cache membership. The source gate rejects every legacy generic access or
+`TypeId` path for both migrated state families.
+
 Retained virtual-list rows use an independent rendered/candidate product store rather than borrowing
 the view-cache build stack. Candidate state accesses distinguish exact element identities from
 owner-scoped slots, and candidate identities carry parent edges. Final element membership commits
@@ -573,10 +587,10 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates 128 exact retained fields, sixteen retained
+`tools/check_code_retention_zones.py` now validates 129 exact retained fields, sixteen retained
 owners, four exact temporary debts, three incomplete-owner coverage debts, and twenty-six removed
-production identifiers across 6,867 Rust files. It additionally freezes one migrated element-state
-family against legacy generic access and `TypeId` dispatch. Zero-debt mode correctly rejects the seven
+production identifiers across 6,869 Rust files. It additionally freezes two migrated element-state
+families against legacy generic access and `TypeId` dispatch. Zero-debt mode correctly rejects the seven
 remaining debts. The `SceneChunk` graph and all fifty retained `TextInput` fields are fully
 recursively classified. Exact standard-library container resolution accepts `RefCell` and public
 collection defining-module spellings without allowing a local `std` module or a qualified

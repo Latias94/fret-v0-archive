@@ -74,21 +74,15 @@ fn prepaint_updates_virtual_list_window_and_marks_cache_root_dirty_on_escape() {
         );
     });
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.render_window_range = Some(crate::virtual_list::VirtualRange {
-                start_index: 0,
-                end_index: 20,
-                overscan: 10,
-                count: 1000,
-            });
-            state.viewport_h = bounds.size.height;
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, element, |state| {
+        state.render_window_range = Some(crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 20,
+            overscan: 10,
+            count: 1000,
+        });
+        state.viewport_h = bounds.size.height;
+    });
 
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(220.0)));
 
@@ -243,30 +237,24 @@ fn prepaint_attributes_window_escape_to_scroll_offset_when_state_offset_was_sync
     });
 
     scroll_handle.set_offset(fret_core::Point::new(Px(0.0), Px(620.0)));
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.metrics.ensure_with_mode(
-                crate::element::VirtualListMeasureMode::Fixed,
-                1000,
-                Px(10.0),
-                Px(0.0),
-                Px(0.0),
-            );
-            state.items_revision = 1;
-            state.offset_y = Px(620.0);
-            state.viewport_h = bounds.size.height;
-            state.render_window_range = Some(crate::virtual_list::VirtualRange {
-                start_index: 0,
-                end_index: 20,
-                overscan: 10,
-                count: 1000,
-            });
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, element, |state| {
+        state.metrics.ensure_with_mode(
+            crate::element::VirtualListMeasureMode::Fixed,
+            1000,
+            Px(10.0),
+            Px(0.0),
+            Px(0.0),
+        );
+        state.items_revision = 1;
+        state.offset_y = Px(620.0);
+        state.viewport_h = bounds.size.height;
+        state.render_window_range = Some(crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 20,
+            overscan: 10,
+            count: 1000,
+        });
+    });
 
     let record = InteractionRecord {
         node: vlist_node,
@@ -366,24 +354,24 @@ fn prepaint_detects_render_window_insufficient_for_overscan_policy() {
     // visible range is still within the rendered expanded envelope. However, the desired
     // overscan policy needs the expanded window to cover 0..29. Prepaint should treat this as a
     // mismatch and schedule a one-shot rerender/reconcile.
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.render_window_range = Some(crate::virtual_list::VirtualRange {
-                start_index: 0,
-                end_index: 9,
-                overscan: 10,
-                count: 1000,
-            });
-            state.items_revision = 1;
-            state.items_len = 1000;
-            state.viewport_h = Px(100.0);
-            state.offset_y = Px(0.0);
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, element, |state| {
+        state.render_window_range = Some(crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 9,
+            overscan: 10,
+            count: 1000,
+        });
+        state.items_revision = 1;
+        state.metrics.ensure_with_mode(
+            crate::element::VirtualListMeasureMode::Fixed,
+            1000,
+            Px(10.0),
+            Px(0.0),
+            Px(0.0),
+        );
+        state.viewport_h = Px(100.0);
+        state.offset_y = Px(0.0);
+    });
 
     let record = InteractionRecord {
         node: vlist_node,
@@ -491,21 +479,15 @@ fn prepaint_marks_scroll_to_item_window_updates_with_distinct_invalidation_detai
         );
     });
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.render_window_range = Some(crate::virtual_list::VirtualRange {
-                start_index: 0,
-                end_index: 20,
-                overscan: 10,
-                count: 1000,
-            });
-            state.viewport_h = bounds.size.height;
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, element, |state| {
+        state.render_window_range = Some(crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 20,
+            overscan: 10,
+            count: 1000,
+        });
+        state.viewport_h = bounds.size.height;
+    });
 
     // Simulate a pending scroll-to-item request. This should classify subsequent window updates
     // distinctly from scroll-offset-driven updates.
@@ -622,22 +604,16 @@ fn prepaint_caps_retained_host_prefetch_step_to_bound_attach_detach_delta() {
 
     // Start from a render-derived window and then scroll near the prefetch edge while still
     // remaining within the rendered overscan envelope. This should trigger a prefetch shift.
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.render_window_range = Some(crate::virtual_list::VirtualRange {
-                start_index: 100,
-                end_index: 119,
-                overscan: 40,
-                count: 1000,
-            });
-            state.viewport_h = bounds.size.height;
-            state.offset_y = Px(0.0);
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, element, |state| {
+        state.render_window_range = Some(crate::virtual_list::VirtualRange {
+            start_index: 100,
+            end_index: 119,
+            overscan: 40,
+            count: 1000,
+        });
+        state.viewport_h = bounds.size.height;
+        state.offset_y = Px(0.0);
+    });
 
     // Visible range: start=150, end=159 (viewport 100px @ 10px rows), which is within the
     // rendered expanded window (60..159) and near the end edge.

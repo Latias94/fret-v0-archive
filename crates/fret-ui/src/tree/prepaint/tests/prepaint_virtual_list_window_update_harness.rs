@@ -154,31 +154,24 @@ fn observe_virtual_list_prepaint_case(
         );
     });
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.metrics.ensure_with_mode(
-                crate::element::VirtualListMeasureMode::Fixed,
-                len,
-                Px(row_height),
-                Px(0.0),
-                Px(0.0),
-            );
-            state.items_len = len;
-            state.items_revision = state_items_revision;
-            state.offset_y = Px(state_offset_y);
-            state.viewport_h = Px(state_viewport_height);
-            state.render_window_range = Some(crate::virtual_list::VirtualRange {
-                start_index: render_window.start_index,
-                end_index: render_window.end_index,
-                overscan,
-                count: render_window.count.unwrap_or(len),
-            });
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, element, |state| {
+        state.metrics.ensure_with_mode(
+            crate::element::VirtualListMeasureMode::Fixed,
+            len,
+            Px(row_height),
+            Px(0.0),
+            Px(0.0),
+        );
+        state.items_revision = state_items_revision;
+        state.offset_y = Px(state_offset_y);
+        state.viewport_h = Px(state_viewport_height);
+        state.render_window_range = Some(crate::virtual_list::VirtualRange {
+            start_index: render_window.start_index,
+            end_index: render_window.end_index,
+            overscan,
+            count: render_window.count.unwrap_or(len),
+        });
+    });
 
     let record = InteractionRecord {
         node: vlist_node,

@@ -709,6 +709,22 @@ Rust type aliases, or ordinary/UFCS `TypeId::of`, including import aliases and m
 without conflating same-named foreign types. This is a tracer for the remaining kernel families, not
 an exemption for the two generic `Any` maps.
 
+`VirtualListState` is the second state family removed from the generic maps and public surface. Its
+private `virtual_list/state.rs` definition carries only concrete scroll/window fields plus
+code-free indexed measurements. The measurement product is the sole retained owner of the stable
+item-key cache, preserving measured sizes across reorder without duplicating keys in the outer
+state. Transactional reconfiguration updates count, keys, and known measurements before building
+the final index, avoiding two or three consecutive full rebuilds. The outer state no longer mirrors
+item count: fixed and indexed modes report it from their active metrics product. Entering measured
+mode from fixed or known mode clears non-measured size provenance, while measured-to-measured keyed
+reorders retain actual layout measurements. A retained Fenwick index answers offset and extent
+queries without subtree scans. The previous third-party `Virtualizer` value
+retained estimate and key callback trait objects in its options; `fret-ui`
+therefore replaces that cross-frame value with the data-only kernel index and drops its direct
+`virtualizer` dependency. Cache and retained-row products carry only
+`KernelStateMembership::VirtualList`, and the migrated-state gate prevents generic access,
+aliases, or `TypeId` dispatch from restoring the old carrier.
+
 Explicit command-availability fallback roots no longer piggyback on
 `ViewCacheBuildBoundaryFrame`. A private `ActionRouteFallbackRootStore` retains only sealed
 `ActionRouteFallbackRootId` values and advances them through the same rendered/candidate frame
@@ -734,10 +750,10 @@ constructed rows to the mounted list host. This avoids mutating a cache fingerpr
 cache has already finalized for the frame. Detached-period dependency freshness remains open under
 ADR 0343.
 
-At this checkpoint the checker validates 128 exact retained fields, binds sixteen retained owners
+At this checkpoint the checker validates 129 exact retained fields, binds sixteen retained owners
 to field-inventory digests, records four exact temporary field debts plus three incomplete-owner
 coverage debts, and rejects drift across twenty-six removed production identifiers while scanning
-6,867 Rust files. It also freezes one migrated element-state family against legacy generic access
+6,869 Rust files. It also freezes two migrated element-state families against legacy generic access
 and `TypeId` dispatch. Normal mode accepts those seven explicitly named migration debts;
 `--require-zero-debt` rejects all seven. The complete retained `TextInput` editor-state graph is
 recursively classified as kernel data: all fifty fields resolve through sealed framework DTOs,

@@ -596,13 +596,10 @@ fn virtual_list_out_of_band_scroll_avoids_layout_after_overscan_window() {
     let list_element = ui.nodes[list_node]
         .element
         .expect("expected virtual list node to have an element id");
-    let has_render_window = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element,
-        crate::element::VirtualListState::default,
-        |state| state.render_window_range.is_some(),
-    );
+    let has_render_window =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element, |state| {
+            state.render_window_range.is_some()
+        });
     assert!(
         has_render_window,
         "expected frame-1 rerender to populate VirtualListState.render_window_range"
@@ -722,13 +719,8 @@ fn virtual_list_window_jump_rerender_uses_latest_handle_offset() {
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
     ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
 
-    let state = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element,
-        crate::element::VirtualListState::default,
-        |s| s.clone(),
-    );
+    let state =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element, |s| s.clone());
     assert!(
         state.render_window_range.is_some(),
         "expected render_window_range to be populated after frame-1 rerender"
@@ -746,13 +738,8 @@ fn virtual_list_window_jump_rerender_uses_latest_handle_offset() {
     let root = render_frame(&mut ui, &mut app, &mut services);
     ui.set_root(root);
 
-    let jumped_state = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element,
-        crate::element::VirtualListState::default,
-        |s| s.clone(),
-    );
+    let jumped_state =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element, |s| s.clone());
 
     let viewport = jumped_state.viewport_h;
     let offset = jumped_state
@@ -871,27 +858,21 @@ fn virtual_list_render_window_range_tracks_viewport_resize() {
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds_large, 1.0);
 
-    let (render_window_range, state_offset, state_viewport) = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element,
-        crate::element::VirtualListState::default,
-        |state| (state.render_window_range, state.offset_y, state.viewport_h),
-    );
+    let (render_window_range, state_offset, state_viewport) =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element, |state| {
+            (state.render_window_range, state.offset_y, state.viewport_h)
+        });
     let render_window_range =
         render_window_range.expect("expected render_window_range to be populated");
     assert_eq!(
         render_window_range.overscan, 10,
         "expected VirtualList render_window_range to preserve overscan on viewport resize"
     );
-    let visible = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element,
-        crate::element::VirtualListState::default,
-        |state| state.metrics.visible_range(state_offset, state_viewport, 0),
-    )
-    .expect("expected a visible range");
+    let visible =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element, |state| {
+            state.metrics.visible_range(state_offset, state_viewport, 0)
+        })
+        .expect("expected a visible range");
     assert_eq!(
         (
             render_window_range.start_index,

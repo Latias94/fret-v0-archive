@@ -42,7 +42,7 @@ use crate::element::{
     ResizablePanelGroupProps, RowProps, ScrollProps, ScrollbarProps, SelectableTextProps,
     SpacerProps, SpinnerProps, StackProps, StyledTextProps, SvgIconProps, SvgImageProps,
     TextAreaProps, TextInputProps, TextProps, ViewportSurfaceProps, VirtualListOptions,
-    VirtualListProps, VirtualListState, VisualTransformProps,
+    VirtualListProps, VisualTransformProps,
 };
 use crate::managed_surface::{
     ManagedSurfaceCommandAvailabilityCx, ManagedSurfaceCommandCx, ManagedSurfaceEventCx,
@@ -51,6 +51,7 @@ use crate::managed_surface::{
     OnManagedSurfaceLayout, OnManagedSurfacePaint, OnManagedSurfacePrepaint,
 };
 use crate::overlay_placement::{AnchoredPanelLayoutTrace, Side};
+use crate::virtual_list::VirtualListState;
 use crate::widget::Invalidation;
 use crate::{SvgSource, Theme};
 use fret_core::window::WindowMetricsService;
@@ -801,6 +802,11 @@ impl<'a> ElementContext<'a> {
         let caller = callsite_hash(loc);
         let key_hash = stable_hash(&name);
         self.enter_with_callsite(loc, caller, Some(key_hash), Some(name), f)
+    }
+
+    fn with_virtual_list_state<R>(&mut self, f: impl FnOnce(&mut VirtualListState) -> R) -> R {
+        let element = self.root_id();
+        self.window_state.with_virtual_list_state(element, f)
     }
 
     /// Component/internal identity lane: accesses root-scoped state stored under the current
@@ -4463,7 +4469,7 @@ impl<'a> ElementContext<'a> {
                 deferred_overscan_catchup: bool,
             }
 
-            let range_selection = cx.root_state(VirtualListState::default, |state| {
+            let range_selection = cx.with_virtual_list_state(|state| {
                 let axis = options.axis;
                 let (viewport, offset) = match axis {
                     fret_core::Axis::Vertical => (state.viewport_h, state.offset_y),
@@ -4482,7 +4488,7 @@ impl<'a> ElementContext<'a> {
                         options.measure_mode,
                         key_cache,
                         state.items_revision,
-                        state.items_len,
+                        state.metrics.count(),
                         options.items_revision,
                         len,
                         options.overscan,
@@ -4524,9 +4530,8 @@ impl<'a> ElementContext<'a> {
                         } else {
                             match key_cache {
                                 crate::element::VirtualListKeyCacheMode::AllKeys => state
-                                    .keys
-                                    .get(idx)
-                                    .copied()
+                                    .metrics
+                                    .cached_key(idx)
                                     .unwrap_or_else(|| item_key_at(idx)),
                                 crate::element::VirtualListKeyCacheMode::VisibleOnly => {
                                     item_key_at(idx)
@@ -4551,51 +4556,37 @@ impl<'a> ElementContext<'a> {
                     options.gap,
                     options.scroll_margin,
                 );
-
-                state.metrics.ensure_with_mode(
-                    options.measure_mode,
-                    len,
-                    options.estimate_row_height,
-                    options.gap,
-                    options.scroll_margin,
-                );
-
                 let needs_rebuild = state.items_revision != options.items_revision
-                    || state.items_len != len
+                    || state.metrics.count() != len
                     || state.key_cache != key_cache
+                    || state.metrics.mode() != options.measure_mode
                     || prev_cfg != cfg;
 
                 if needs_rebuild {
                     state.items_revision = options.items_revision;
-                    state.items_len = len;
                     state.key_cache = key_cache;
-
-                    match key_cache {
-                        crate::element::VirtualListKeyCacheMode::AllKeys => {
-                            state.keys.clear();
-                            state.keys.reserve(len);
-
-                            for i in 0..len {
-                                let key = item_key_at(i);
-                                state.keys.push(key);
-                            }
-                        }
-                        crate::element::VirtualListKeyCacheMode::VisibleOnly => {
-                            state.keys.clear();
-                        }
-                    }
-
-                    state.metrics.sync_keys(&state.keys, options.items_revision);
 
                     if options.measure_mode == crate::element::VirtualListMeasureMode::Known
                         && let Some(height_at) = options.known_row_height_at.as_ref()
                     {
-                        let heights = (0..len).map(|i| height_at(i)).collect::<Vec<_>>();
-                        state.metrics.rebuild_from_known_heights(
-                            heights,
+                        state.metrics.reconfigure_known_key_cache(
+                            len,
                             options.estimate_row_height,
                             options.gap,
                             options.scroll_margin,
+                            key_cache,
+                            &mut item_key_at,
+                            |index| height_at(index),
+                        );
+                    } else {
+                        state.metrics.reconfigure_key_cache(
+                            options.measure_mode,
+                            len,
+                            options.estimate_row_height,
+                            options.gap,
+                            options.scroll_margin,
+                            key_cache,
+                            &mut item_key_at,
                         );
                     }
 
@@ -4603,7 +4594,7 @@ impl<'a> ElementContext<'a> {
                         let has_deferred_scroll = scroll_handle.deferred_scroll_to_item().is_some();
                         if !has_deferred_scroll
                             && let Some((key, offset_in_viewport)) = prev_anchor
-                            && let Some(index) = state.keys.iter().position(|&k| k == key)
+                            && let Some(index) = state.metrics.cached_index(key)
                         {
                             let start = state.metrics.offset_for_index(index);
                             let desired = Px(start.0 + offset_in_viewport.0);
@@ -4623,6 +4614,14 @@ impl<'a> ElementContext<'a> {
                             }
                         }
                     }
+                } else {
+                    state.metrics.ensure_with_mode(
+                        options.measure_mode,
+                        len,
+                        options.estimate_row_height,
+                        options.gap,
+                        options.scroll_margin,
+                    );
                 }
 
                 let viewport = Px(viewport.0.max(0.0));
@@ -4775,7 +4774,7 @@ impl<'a> ElementContext<'a> {
             indices.sort_unstable();
             indices.dedup();
 
-            let visible_items = cx.root_state(VirtualListState::default, |state| {
+            let visible_items = cx.with_virtual_list_state(|state| {
                 indices
                     .iter()
                     .map(|&idx| {
@@ -4784,9 +4783,8 @@ impl<'a> ElementContext<'a> {
                         } else {
                             match key_cache {
                                 crate::element::VirtualListKeyCacheMode::AllKeys => state
-                                    .keys
-                                    .get(idx)
-                                    .copied()
+                                    .metrics
+                                    .cached_key(idx)
                                     .unwrap_or_else(|| item_key_at(idx)),
                                 crate::element::VirtualListKeyCacheMode::VisibleOnly => {
                                     item_key_at(idx)

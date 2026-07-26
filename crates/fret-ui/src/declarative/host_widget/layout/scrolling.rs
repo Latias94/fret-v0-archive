@@ -1349,32 +1349,26 @@ impl ElementHostWidget {
             prev_viewport_w,
             prev_viewport_h,
             mut layout_scratch,
-        ) = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.element,
-            crate::element::VirtualListState::default,
-            |state| {
-                state.metrics.ensure_with_mode(
-                    props.measure_mode,
-                    props.len,
-                    props.estimate_row_height,
-                    props.gap,
-                    props.scroll_margin,
-                );
-                (
-                    std::mem::take(&mut state.metrics),
-                    state.items_revision,
-                    state.render_window_range,
-                    state.window_range,
-                    state.offset_x,
-                    state.offset_y,
-                    state.viewport_w,
-                    state.viewport_h,
-                    std::mem::take(&mut state.layout_scratch),
-                )
-            },
-        );
+        ) = crate::elements::with_virtual_list_state(&mut *cx.app, window, self.element, |state| {
+            state.metrics.ensure_with_mode(
+                props.measure_mode,
+                props.len,
+                props.estimate_row_height,
+                props.gap,
+                props.scroll_margin,
+            );
+            (
+                std::mem::take(&mut state.metrics),
+                state.items_revision,
+                state.render_window_range,
+                state.window_range,
+                state.offset_x,
+                state.offset_y,
+                state.viewport_w,
+                state.viewport_h,
+                std::mem::take(&mut state.layout_scratch),
+            )
+        });
         let content_extent = metrics.total_height();
         let should_remeasure_visible_items = props.items_revision != prev_items_revision;
 
@@ -1813,41 +1807,35 @@ impl ElementHostWidget {
         };
         let laid_out_child_count = layout_scratch.barrier_roots.len();
 
-        crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.element,
-            crate::element::VirtualListState::default,
-            |state| {
-                if !is_probe_layout {
-                    match axis {
-                        fret_core::Axis::Vertical => {
-                            state.offset_y = offset;
-                            if state.viewport_h != viewport {
-                                state.viewport_h = viewport;
-                                needs_redraw = true;
-                            }
-                        }
-                        fret_core::Axis::Horizontal => {
-                            state.offset_x = offset;
-                            if state.viewport_w != viewport {
-                                state.viewport_w = viewport;
-                                needs_redraw = true;
-                            }
+        crate::elements::with_virtual_list_state(&mut *cx.app, window, self.element, |state| {
+            if !is_probe_layout {
+                match axis {
+                    fret_core::Axis::Vertical => {
+                        state.offset_y = offset;
+                        if state.viewport_h != viewport {
+                            state.viewport_h = viewport;
+                            needs_redraw = true;
                         }
                     }
-                    if viewport.0 > 0.0 {
-                        state.has_final_viewport = true;
+                    fret_core::Axis::Horizontal => {
+                        state.offset_x = offset;
+                        if state.viewport_w != viewport {
+                            state.viewport_w = viewport;
+                            needs_redraw = true;
+                        }
                     }
-
-                    state.window_range = window_range;
-                    state.deferred_scroll_offset_hint = None;
                 }
-                state.items_revision = props.items_revision;
-                state.metrics = metrics;
-                state.layout_scratch = layout_scratch;
-            },
-        );
+                if viewport.0 > 0.0 {
+                    state.has_final_viewport = true;
+                }
+
+                state.window_range = window_range;
+                state.deferred_scroll_offset_hint = None;
+            }
+            state.items_revision = props.items_revision;
+            state.metrics = metrics;
+            state.layout_scratch = layout_scratch;
+        });
 
         let window_mismatch = {
             // `render_window_range` is the window that was used during declarative render to build

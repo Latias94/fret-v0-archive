@@ -214,15 +214,24 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   and the public state type are deleted. A configuration-driven source gate rejects legacy generic
   access, production type aliases, and ordinary/UFCS `TypeId` dispatch for this migrated family.
   Remaining generic state and callback families keep U9 open.
+- `VirtualListState` is now the second sealed two-frame kernel family. All authoring, layout,
+  prepaint, paint, cache, and retained-reconcile paths use one specialized accessor and exact
+  `KernelStateMembership::VirtualList` values; the type is crate-private and cannot re-enter generic
+  state or `TypeId` dispatch. Its retained measurement engine stores only keys, sizes, padding/gap,
+  item count, and a Fenwick prefix-sum index without an outer count mirror. Entering measured mode
+  clears fixed/known size provenance while measured keyed reorders retain layout results. `fret-ui`
+  no longer retains the callback-bearing
+  `virtualizer::Virtualizer` options or depends directly on that crate. The remaining generic maps,
+  hook carriers, and retained-row callbacks still keep U9 open.
 - The obsolete declarative-only migration plan is deleted rather than amended: it taught
   the frozen aggregate kit, a direct legacy render entrypoint, and retained behavior objects as
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds sixteen retained owners, analyzes 128 exact retained fields,
+- The exact retention gate now binds sixteen retained owners, analyzes 129 exact retained fields,
   reports four exact field debts plus three owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,867 Rust files. It also freezes one
-  migrated element-state family against generic access and `TypeId`; its zero-debt mode
+  of twenty-six removed production identifiers while scanning 6,869 Rust files. It also freezes two
+  migrated element-state families against generic access and `TypeId`; its zero-debt mode
   rejects all seven remaining debts. Every retained `TextInput` field is recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
   `RefCell` only through non-shadowed standard-library provenance. Rendered and candidate

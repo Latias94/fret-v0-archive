@@ -7,6 +7,9 @@ mod application_raw_subscription_registration;
 #[cfg(feature = "case-selectable-text-state-private")]
 #[path = "../cases/selectable_text_state_private/src/lib.rs"]
 mod selectable_text_state_private;
+#[cfg(feature = "case-virtual-list-state-private")]
+#[path = "../cases/virtual_list_state_private/src/lib.rs"]
+mod virtual_list_state_private;
 #[cfg(feature = "case-element-state-access-private")]
 #[path = "../cases/element_state_access_private/src/lib.rs"]
 mod element_state_access_private;

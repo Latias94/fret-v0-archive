@@ -2083,3 +2083,42 @@ owners remain U9 debt.
 | `RUSTDOCFLAGS='-D rustdoc::broken_intra_doc_links' cargo doc -p fret-ui --no-deps` | Pass | Removing the legacy state aliases leaves no broken public Rustdoc links |
 | `cargo check -p fret-ui -p fret-ui-shadcn --all-targets --all-features` | Pass | Core and affected ecosystem production/test targets compile together |
 | `cargo clippy -p fret-ui --lib --all-features -- -D warnings` | Pass | The affected core library remains warning-free under strict Clippy |
+
+## U9 VirtualList sealed-state evidence (partial checkpoint 2026-07-26)
+
+This slice moves the second complete element-state family out of generic `Any`/`TypeId`
+retention. `VirtualListState` is crate-private and owned by the same two-generation kernel
+protocol used for selectable text. Authoring, layout, prepaint, paint, cache replay, and retained
+reconciliation use one specialized accessor and publish exact
+`KernelStateMembership::VirtualList` values. A source gate rejects generic access, aliases,
+re-exports, and ordinary or UFCS `TypeId` dispatch.
+
+The previous `virtualizer::Virtualizer` retained estimate and key callback trait objects in its
+options. `fret-ui` now owns a code-free `IndexedMeasurements` product containing stable keys,
+measured sizes, padding/gap, and a Fenwick prefix-sum index, and no longer directly depends on
+`virtualizer`. The product is the only retained key-cache owner, derives count from indexed sizes,
+does not mirror count in the outer state, and transactionally rebuilds configuration, keys, and
+Known heights into one final index. Entering Measured from Fixed or Known clears non-layout size
+provenance; Measured-to-Measured keyed reorders preserve actual layout measurements. Public
+authoring remains `VirtualListOptions`, `VirtualListProps`, and
+`ScrollHandle`; a downstream compile-fail fixture locks the state type behind the kernel boundary.
+The generic maps, retained-row callbacks, hook carriers, scans, and incomplete retained owners
+remain explicit U9 debt.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `python3 tools/check_code_retention_zones.py` before migration | Expected fail: 35 legacy-access violations | Every authoring, event, layout, paint, prepaint, mount, and test path still using generic VirtualList state was identified before replacement |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 100/100 | Definition-bound migration, sealed-type recursion, aliases, re-exports, and `TypeId` bypasses remain covered |
+| `python3 tools/check_code_retention_zones.py` | Pass: 129 exact fields, 4 field debts, 16 owners, 3 coverage debts, 2 migrated element states, and 26 removed identifiers across 6,869 production Rust files | The second state family is code-free and no new retained-code debt was admitted |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: 7/7 declared debts | Four retained fields and three incomplete owners remain visible; this partial checkpoint does not claim U9 completion |
+| `cargo nextest run -p fret-ui --all-features --lib -E 'test(/virtual_list/) or test(/indexed_measurements/) or test(/scroll_invalidation/) or test(/scroll_to_item/)' --no-fail-fast` | Pass: 72/72 | Keyed reorder, single-owner key/count caching, Known key-cache modes, measurement provenance transitions, range math, scroll invalidation, layout/prepaint, cache replay, retained windowing, semantics, and one-frame expiry remain green |
+| `python3 tools/test_vnext_authoring.py` | Pass: 8/8 | Supported downstream authoring still compiles and executes; neither `SelectableTextState` nor the former public `element::VirtualListState` path is importable |
+| `RUSTDOCFLAGS='-D rustdoc::broken_intra_doc_links' cargo doc -p fret-ui --no-deps` | Pass | The measured-mode provenance contract and removed state surface leave no broken public Rustdoc links |
+| `cargo check -p fret-ui --all-targets` | Pass | Core production and test targets compile after removing the direct dependency |
+| `cargo clippy -p fret-ui --lib --all-features -- -D warnings` | Pass | The affected core library remains warning-free under strict Clippy |
+| `cargo tree -p fret-ui -e normal --depth 1` | Pass: no `virtualizer` edge | The callback-bearing third-party carrier is absent from the core crate dependency graph |
+| `python3 tools/check_vnext_mechanism_baseline.py` and `--compare-ref 563d6ece00e03fe69201e544cfe82af763a82299` | Pass | Protected mechanism coverage and historical behavior oracles remain intact |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | Public state shrinks without adding a replacement legacy surface; one frozen UI-kit documentation callsite is removed monotonically |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The new code-free measurement engine remains inside the existing `fret-ui` mechanism boundary |

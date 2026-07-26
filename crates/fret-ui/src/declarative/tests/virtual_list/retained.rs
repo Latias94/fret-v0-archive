@@ -501,20 +501,14 @@ fn retained_virtual_list_prefetches_window_before_escape_without_rerendering_cac
     // scroll offset and ideal window have advanced. This matches the steady-state cache-hit case
     // we care about: prepaint should request a staged prefetch reconcile without forcing the
     // cache-root subtree to rerender.
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.render_window_range = Some(crate::virtual_list::VirtualRange {
-                start_index: 0,
-                end_index: 4,
-                overscan: 4,
-                count: 100,
-            });
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, list_element, |state| {
+        state.render_window_range = Some(crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 4,
+            overscan: 4,
+            count: 100,
+        });
+    });
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
     assert_eq!(
         render_calls.load(Ordering::SeqCst),
@@ -1373,18 +1367,12 @@ fn retained_virtual_list_reconcile_waits_for_authoritative_viewport_before_consu
         )
         .expect("expected retained virtual list element");
 
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element,
-        crate::element::VirtualListState::default,
-        |state| {
-            state.viewport_h = Px(0.0);
-            state.window_range = None;
-            state.render_window_range = None;
-            state.has_final_viewport = false;
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, list_element, |state| {
+        state.viewport_h = Px(0.0);
+        state.window_range = None;
+        state.render_window_range = None;
+        state.has_final_viewport = false;
+    });
     crate::elements::with_window_state(&mut app, window, |window_state| {
         window_state.mark_retained_virtual_list_needs_reconcile(
             list_element,
@@ -1761,22 +1749,16 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
             window_shift_kind: crate::tree::UiDebugVirtualListWindowShiftKind::Escape,
         },
     );
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        vlist_element,
-        crate::element::VirtualListState::default,
-        |state| {
-            let stale = crate::virtual_list::VirtualRange {
-                start_index: 0,
-                end_index: 199,
-                overscan: 0,
-                count: 200,
-            };
-            state.window_range = Some(stale);
-            state.render_window_range = Some(stale);
-        },
-    );
+    crate::elements::with_virtual_list_state(&mut app, window, vlist_element, |state| {
+        let stale = crate::virtual_list::VirtualRange {
+            start_index: 0,
+            end_index: 199,
+            overscan: 0,
+            count: 200,
+        };
+        state.window_range = Some(stale);
+        state.render_window_range = Some(stale);
+    });
     crate::elements::with_window_state(&mut app, window, |window_state| {
         window_state.mark_retained_virtual_list_needs_reconcile(
             vlist_element,

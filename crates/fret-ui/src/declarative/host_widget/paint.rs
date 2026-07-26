@@ -1737,11 +1737,10 @@ impl ElementHostWidget {
                     && !cx.tree.inspection_active()
                     && let Some(window) = cx.window
                 {
-                    let requested_refresh = crate::elements::with_element_state(
+                    let requested_refresh = crate::elements::with_virtual_list_state(
                         &mut *cx.app,
                         window,
                         self.element,
-                        crate::element::VirtualListState::default,
                         |state| {
                             let axis = props.axis;
                             state.metrics.ensure_with_mode(

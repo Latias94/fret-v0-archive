@@ -67,12 +67,8 @@ impl UiTree {
         });
 
         let view_cache_active = self.view_cache_active();
-        let update = crate::elements::with_element_state(
-            &mut *app,
-            window,
-            inputs.element,
-            crate::element::VirtualListState::default,
-            |state| {
+        let update =
+            crate::elements::with_virtual_list_state(&mut *app, window, inputs.element, |state| {
                 let prev_items_revision = state.items_revision;
                 let prev_viewport = match inputs.axis {
                     fret_core::Axis::Vertical => state.viewport_h,
@@ -299,8 +295,7 @@ impl UiTree {
                     window_shift_kind,
                     content_extent,
                 }
-            },
-        );
+            });
 
         inputs
             .scroll_handle

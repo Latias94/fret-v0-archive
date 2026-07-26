@@ -2174,117 +2174,113 @@ fn reconcile_retained_virtual_list_hosts(
             continue;
         };
 
-        let desired_items = window_state.with_state_mut(
-            element,
-            crate::element::VirtualListState::default,
-            |state| {
-                state.metrics.ensure_with_mode(
-                    props.measure_mode,
-                    props.len,
-                    props.estimate_row_height,
-                    props.gap,
-                    props.scroll_margin,
-                );
+        let desired_items = window_state.with_virtual_list_state(element, |state| {
+            state.metrics.ensure_with_mode(
+                props.measure_mode,
+                props.len,
+                props.estimate_row_height,
+                props.gap,
+                props.scroll_margin,
+            );
 
-                if props.len == 0 {
-                    state.window_range = None;
-                    state.render_window_range = None;
-                    return RetainedVirtualListReconcileItems::Ready(Vec::new());
-                }
+            if props.len == 0 {
+                state.window_range = None;
+                state.render_window_range = None;
+                return RetainedVirtualListReconcileItems::Ready(Vec::new());
+            }
 
-                let viewport = match props.axis {
-                    fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
-                    fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
-                };
+            let viewport = match props.axis {
+                fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
+                fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
+            };
 
-                if viewport.0 <= 0.0 {
-                    return RetainedVirtualListReconcileItems::DeferUntilViewportKnown;
-                }
+            if viewport.0 <= 0.0 {
+                return RetainedVirtualListReconcileItems::DeferUntilViewportKnown;
+            }
 
-                let valid_window = |range: crate::virtual_list::VirtualRange| {
-                    range.count == props.len
-                        && range.overscan == props.effective_overscan
-                        && range.start_index <= range.end_index
-                        && range.end_index < range.count
-                };
+            let valid_window = |range: crate::virtual_list::VirtualRange| {
+                range.count == props.len
+                    && range.overscan == props.effective_overscan
+                    && range.start_index <= range.end_index
+                    && range.end_index < range.count
+            };
 
-                let offset_point = props.scroll_handle.offset();
-                let offset_axis = match props.axis {
-                    fret_core::Axis::Vertical => offset_point.y,
-                    fret_core::Axis::Horizontal => offset_point.x,
-                };
-                let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
-                let visible_range = state.metrics.visible_range(offset_axis, viewport, 0);
-                let ideal_window_range =
-                    state
-                        .metrics
-                        .visible_range(offset_axis, viewport, props.effective_overscan);
-                let boundary_window = prepaint_window.and_then(|output| {
-                    output.window_range.filter(|range| {
-                        valid_window(*range)
-                            && output.visible_range == visible_range
-                            && output.viewport == viewport
-                            && output.offset == offset_axis
-                    })
-                });
+            let offset_point = props.scroll_handle.offset();
+            let offset_axis = match props.axis {
+                fret_core::Axis::Vertical => offset_point.y,
+                fret_core::Axis::Horizontal => offset_point.x,
+            };
+            let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
+            let visible_range = state.metrics.visible_range(offset_axis, viewport, 0);
+            let ideal_window_range =
+                state
+                    .metrics
+                    .visible_range(offset_axis, viewport, props.effective_overscan);
+            let boundary_window = prepaint_window.and_then(|output| {
+                output.window_range.filter(|range| {
+                    valid_window(*range)
+                        && output.visible_range == visible_range
+                        && output.viewport == viewport
+                        && output.offset == offset_axis
+                })
+            });
 
-                // Prefer the prepaint-derived window range (ADR 0175), but only while it still
-                // covers the current visible range. Programmatic scroll-handle changes can schedule
-                // retained reconcile without a preceding prepaint pass; in that case re-derive the
-                // next retained window from the current offset instead of preserving stale rows.
-                let cached_window = state
-                    .window_range
-                    .or(state.render_window_range)
-                    .filter(|r| valid_window(*r));
-                let window_range = match (
-                    boundary_window,
-                    cached_window,
-                    visible_range,
-                    ideal_window_range,
-                ) {
-                    (Some(boundary), _, _, _) => Some(boundary),
-                    (None, Some(cached), Some(visible), Some(ideal)) => {
-                        let cached_start = cached.start_index.saturating_sub(cached.overscan);
-                        let cached_end = (cached.end_index + cached.overscan)
-                            .min(cached.count.saturating_sub(1));
-                        if visible.start_index < cached_start || visible.end_index > cached_end {
-                            Some(crate::virtual_list::shift_virtual_range_minimally(
-                                cached, visible,
-                            ))
-                            .or(Some(ideal))
-                        } else {
-                            Some(cached)
-                        }
+            // Prefer the prepaint-derived window range (ADR 0175), but only while it still
+            // covers the current visible range. Programmatic scroll-handle changes can schedule
+            // retained reconcile without a preceding prepaint pass; in that case re-derive the
+            // next retained window from the current offset instead of preserving stale rows.
+            let cached_window = state
+                .window_range
+                .or(state.render_window_range)
+                .filter(|r| valid_window(*r));
+            let window_range = match (
+                boundary_window,
+                cached_window,
+                visible_range,
+                ideal_window_range,
+            ) {
+                (Some(boundary), _, _, _) => Some(boundary),
+                (None, Some(cached), Some(visible), Some(ideal)) => {
+                    let cached_start = cached.start_index.saturating_sub(cached.overscan);
+                    let cached_end =
+                        (cached.end_index + cached.overscan).min(cached.count.saturating_sub(1));
+                    if visible.start_index < cached_start || visible.end_index > cached_end {
+                        Some(crate::virtual_list::shift_virtual_range_minimally(
+                            cached, visible,
+                        ))
+                        .or(Some(ideal))
+                    } else {
+                        Some(cached)
                     }
-                    (None, Some(cached), _, _) => Some(cached),
-                    (None, None, _, ideal) => ideal,
-                };
+                }
+                (None, Some(cached), _, _) => Some(cached),
+                (None, None, _, ideal) => ideal,
+            };
 
-                let Some(range) = window_range else {
-                    return RetainedVirtualListReconcileItems::DeferUntilViewportKnown;
-                };
+            let Some(range) = window_range else {
+                return RetainedVirtualListReconcileItems::DeferUntilViewportKnown;
+            };
 
-                state.window_range = Some(range);
-                state.render_window_range = Some(range);
+            state.window_range = Some(range);
+            state.render_window_range = Some(range);
 
-                let mut indices = (range_extractor)(range)
-                    .into_iter()
-                    .filter(|&idx| idx < props.len)
-                    .collect::<Vec<_>>();
-                indices.sort_unstable();
-                indices.dedup();
+            let mut indices = (range_extractor)(range)
+                .into_iter()
+                .filter(|&idx| idx < props.len)
+                .collect::<Vec<_>>();
+            indices.sort_unstable();
+            indices.dedup();
 
-                let items = indices
-                    .iter()
-                    .copied()
-                    .map(|idx| {
-                        let key = (key_at)(idx);
-                        state.metrics.virtual_item(idx, key)
-                    })
-                    .collect::<Vec<_>>();
-                RetainedVirtualListReconcileItems::Ready(items)
-            },
-        );
+            let items = indices
+                .iter()
+                .copied()
+                .map(|idx| {
+                    let key = (key_at)(idx);
+                    state.metrics.virtual_item(idx, key)
+                })
+                .collect::<Vec<_>>();
+            RetainedVirtualListReconcileItems::Ready(items)
+        });
 
         let desired_items = match desired_items {
             RetainedVirtualListReconcileItems::Ready(items) => items,

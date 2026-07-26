@@ -2981,7 +2981,6 @@ dependencies = [
  "tracing",
  "unicode-ident",
  "unicode-segmentation",
- "virtualizer",
 ]
 
 [[package]]

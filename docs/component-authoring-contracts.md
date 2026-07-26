@@ -328,19 +328,14 @@ Mechanism primitives:
 - `fret_ui::element::ScrollProps` + `fret_ui::element::ScrollAxis`
 - `fret_ui::scroll::ScrollHandle` (imperative handle with clamped offset + sizes)
 - `fret_ui::element::ScrollbarProps` (mechanism-only scrollbar primitive)
-- `fret_ui::virtual_list` + `fret_ui::element::VirtualList*` props/state
+- `fret_ui::virtual_list` + `fret_ui::element::{VirtualListOptions, VirtualListProps}`
 
 Current constraints to account for:
 
 - `ScrollbarProps` supports both vertical and horizontal scrollbars via `ScrollbarAxis`. Dual-axis
   scrolling is expressed as two independent scrollbars.
-- `VirtualListState` stores either Y or X scroll state (`offset_y/viewport_h` for vertical lists,
-  `offset_x/viewport_w` for horizontal lists).
-
-Component-layer helpers:
-
-- Use `fret_ui_kit::declarative::scroll::*` wrappers for common “overflow scroll + optional
-  scrollbar” ergonomics.
+- Virtual-list scroll and measurement state is sealed kernel data. Authors use `ScrollHandle` and
+  declarative options rather than reading or retaining the internal state object.
 
 ## Text input / text area (IME, caret, selection)
 

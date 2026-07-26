@@ -79,11 +79,10 @@ fn virtual_list_scroll_to_item_keeps_target_visible() {
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
     assert!(scroll_handle.deferred_scroll_to_item().is_none());
 
-    let state = crate::elements::with_element_state(
+    let state = crate::elements::with_virtual_list_state(
         &mut app,
         window,
         list_element_id.expect("list element id"),
-        crate::element::VirtualListState::default,
         |s| s.clone(),
     );
     assert_eq!(state.viewport_h, Px(30.0));
@@ -460,13 +459,8 @@ fn virtual_list_scroll_to_item_triggers_layout_even_without_other_invalidations(
         scroll_handle.offset().y.0 > 0.01,
         "expected scroll offset to change"
     );
-    let offset_y = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element_id,
-        crate::element::VirtualListState::default,
-        |s| s.offset_y,
-    );
+    let offset_y =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element_id, |s| s.offset_y);
     assert!(offset_y.0 > 0.01, "expected state offset to change");
 }
 

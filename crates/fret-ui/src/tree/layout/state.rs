@@ -41,61 +41,54 @@ impl UiTree {
         element: GlobalElementId,
         props: &crate::element::VirtualListProps,
     ) -> bool {
-        crate::elements::with_element_state(
-            &mut *app,
-            window,
-            element,
-            crate::element::VirtualListState::default,
-            |state| {
-                state.metrics.ensure_with_mode(
-                    props.measure_mode,
-                    props.len,
-                    props.estimate_row_height,
-                    props.gap,
-                    props.scroll_margin,
-                );
+        crate::elements::with_virtual_list_state(&mut *app, window, element, |state| {
+            state.metrics.ensure_with_mode(
+                props.measure_mode,
+                props.len,
+                props.estimate_row_height,
+                props.gap,
+                props.scroll_margin,
+            );
 
-                let viewport = match props.axis {
-                    fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
-                    fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
-                };
-                if viewport.0 <= 0.0 || props.len == 0 {
-                    return false;
-                }
+            let viewport = match props.axis {
+                fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
+                fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
+            };
+            if viewport.0 <= 0.0 || props.len == 0 {
+                return false;
+            }
 
-                let offset_point = props.scroll_handle.offset();
-                let offset_axis = match props.axis {
-                    fret_core::Axis::Vertical => offset_point.y,
-                    fret_core::Axis::Horizontal => offset_point.x,
-                };
-                let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
+            let offset_point = props.scroll_handle.offset();
+            let offset_axis = match props.axis {
+                fret_core::Axis::Vertical => offset_point.y,
+                fret_core::Axis::Horizontal => offset_point.x,
+            };
+            let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
 
-                let Some(visible) = state.metrics.visible_range(offset_axis, viewport, 0) else {
-                    return false;
-                };
+            let Some(visible) = state.metrics.visible_range(offset_axis, viewport, 0) else {
+                return false;
+            };
 
-                let Some(window_range) =
-                    state
-                        .render_window_range
-                        .or(state.window_range)
-                        .filter(|r| {
-                            r.count == props.len
-                                && r.overscan == props.effective_overscan
-                                && r.start_index <= r.end_index
-                                && r.end_index < r.count
-                        })
-                else {
-                    return false;
-                };
+            let Some(window_range) = state
+                .render_window_range
+                .or(state.window_range)
+                .filter(|r| {
+                    r.count == props.len
+                        && r.overscan == props.effective_overscan
+                        && r.start_index <= r.end_index
+                        && r.end_index < r.count
+                })
+            else {
+                return false;
+            };
 
-                let window_start = window_range
-                    .start_index
-                    .saturating_sub(window_range.overscan);
-                let window_end = (window_range.end_index + window_range.overscan)
-                    .min(window_range.count.saturating_sub(1));
-                window_start > visible.start_index || window_end < visible.end_index
-            },
-        )
+            let window_start = window_range
+                .start_index
+                .saturating_sub(window_range.overscan);
+            let window_end = (window_range.end_index + window_range.overscan)
+                .min(window_range.count.saturating_sub(1));
+            window_start > visible.start_index || window_end < visible.end_index
+        })
     }
 
     pub(crate) fn live_bound_scroll_handle_nodes(
@@ -565,11 +558,10 @@ impl UiTree {
                         continue;
                     };
 
-                    let applied = crate::elements::with_element_state(
+                    let applied = crate::elements::with_virtual_list_state(
                         &mut *app,
                         window,
                         vlist_element,
-                        crate::element::VirtualListState::default,
                         |state| {
                             state.metrics.ensure_with_mode(
                                 vlist_measure_mode,
@@ -578,7 +570,6 @@ impl UiTree {
                                 vlist_gap,
                                 vlist_scroll_margin,
                             );
-                            state.metrics.sync_keys(&state.keys, vlist_items_revision);
                             state.items_revision = vlist_items_revision;
 
                             let viewport_from_state = match vlist_axis {
@@ -767,11 +758,10 @@ impl UiTree {
                     // Keep element-local scroll state in sync for scroll-handle changes that are
                     // treated as HitTestOnly (wheel/inertial/transform-only updates). This avoids
                     // a "layout-or-nothing" coupling for consumers that observe `VirtualListState`.
-                    crate::elements::with_element_state(
+                    crate::elements::with_virtual_list_state(
                         &mut *app,
                         window,
                         record.element,
-                        crate::element::VirtualListState::default,
                         |state| {
                             state.metrics.ensure_with_mode(
                                 props.measure_mode,

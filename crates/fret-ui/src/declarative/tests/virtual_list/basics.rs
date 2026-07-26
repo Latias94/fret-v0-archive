@@ -51,13 +51,10 @@ fn virtual_list_computes_visible_range_after_first_layout() {
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
     let list_node = ui.children(root)[0];
     assert_eq!(ui.children(list_node).len(), 0);
-    let viewport_h = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element_id.unwrap(),
-        crate::element::VirtualListState::default,
-        |s| s.viewport_h,
-    );
+    let viewport_h =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element_id.unwrap(), |s| {
+            s.viewport_h
+        });
     assert_eq!(viewport_h, Px(50.0));
 
     // Frame 1: the list has recorded its viewport height during layout, so the authoring layer
@@ -462,16 +459,12 @@ fn virtual_list_can_scroll_to_deep_index_then_to_end() {
     if !props.visible_items.iter().any(|item| item.index == 9999) {
         let indices: Vec<usize> = props.visible_items.iter().map(|item| item.index).collect();
         let list_element_id = list_element_id.expect("list element id");
-        let (state_items_len, state_offset_y, state_total_height) =
-            crate::elements::with_element_state(
-                &mut app,
-                window,
-                list_element_id,
-                crate::element::VirtualListState::default,
-                |s| (s.items_len, s.offset_y, s.metrics.total_height()),
-            );
+        let (state_items_count, state_offset_y, state_total_height) =
+            crate::elements::with_virtual_list_state(&mut app, window, list_element_id, |s| {
+                (s.metrics.count(), s.offset_y, s.metrics.total_height())
+            });
         panic!(
-            "expected to be able to scroll to the final item after scrolling to a deep index; visible={indices:?} state.items_len={state_items_len} state.offset_y={state_offset_y:?} state.total_height={state_total_height:?}"
+            "expected to be able to scroll to the final item after scrolling to a deep index; visible={indices:?} state.items_count={state_items_count} state.offset_y={state_offset_y:?} state.total_height={state_total_height:?}"
         );
     }
 }
@@ -536,13 +529,10 @@ fn virtual_list_computes_visible_range_after_first_layout_horizontal() {
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
     let list_node = ui.children(root)[0];
     assert_eq!(ui.children(list_node).len(), 0);
-    let viewport_w = crate::elements::with_element_state(
-        &mut app,
-        window,
-        list_element_id.unwrap(),
-        crate::element::VirtualListState::default,
-        |s| s.viewport_w,
-    );
+    let viewport_w =
+        crate::elements::with_virtual_list_state(&mut app, window, list_element_id.unwrap(), |s| {
+            s.viewport_w
+        });
     assert_eq!(viewport_w, Px(50.0));
 
     app.advance_frame();

@@ -1791,12 +1791,8 @@ impl ElementHostWidget {
         window: AppWindowId,
         props: crate::element::VirtualListProps,
     ) -> Size {
-        let content_extent = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.element,
-            crate::element::VirtualListState::default,
-            |state| {
+        let content_extent =
+            crate::elements::with_virtual_list_state(&mut *cx.app, window, self.element, |state| {
                 state.metrics.ensure_with_mode(
                     props.measure_mode,
                     props.len,
@@ -1805,8 +1801,7 @@ impl ElementHostWidget {
                     props.scroll_margin,
                 );
                 state.metrics.total_height()
-            },
-        );
+            });
 
         let estimate_extent = Px(props.estimate_row_height.0.max(0.0));
         let available_w = cx

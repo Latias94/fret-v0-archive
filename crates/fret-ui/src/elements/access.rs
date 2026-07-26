@@ -109,6 +109,17 @@ pub(crate) fn with_selectable_text_state<R>(
     })
 }
 
+pub(crate) fn with_virtual_list_state<R>(
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+    f: impl FnOnce(&mut crate::virtual_list::VirtualListState) -> R,
+) -> R {
+    with_window_state(app, window, |state| {
+        state.with_virtual_list_state(element, f)
+    })
+}
+
 pub(crate) fn try_with_element_state<S: Any, R>(
     app: &mut Application,
     window: AppWindowId,

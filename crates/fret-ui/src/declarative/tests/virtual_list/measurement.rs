@@ -212,11 +212,10 @@ fn virtual_list_measurement_updates_preserve_scroll_anchor_under_overscan() {
     ui.set_root(root);
     ui.layout_all(&mut app, &mut text, bounds, 1.0);
 
-    let state = crate::elements::with_element_state(
+    let state = crate::elements::with_virtual_list_state(
         &mut app,
         window,
         list_element_id.expect("list element id"),
-        crate::element::VirtualListState::default,
         |s| s.clone(),
     );
 
