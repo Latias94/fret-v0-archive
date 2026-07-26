@@ -276,10 +276,12 @@ architecture even though ADRs 0338 and 0342 assign different final owners. Norma
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds sixteen retained owners, analyzes seventy-six exact retained fields,
-scans 6,866 Rust files, and rejects resurrection of twenty-six removed identifiers. Four exact
-field debts plus four owner-coverage debts remain, so zero-debt mode intentionally rejects eight
-findings. Rendered and candidate global-observation products now retain only runtime-issued
+The retention gate binds sixteen retained owners, analyzes 125 exact retained fields, scans 6,866
+Rust files, and rejects resurrection of twenty-six removed identifiers. Four exact field debts plus
+three owner-coverage debts remain, so zero-debt mode intentionally rejects seven findings. The
+retained `TextInput` owner is fully recursively classified, including exact standard-library
+`RefCell` resolution that rejects local path impersonation. Rendered and candidate
+global-observation products now retain only runtime-issued
 `LegacyGlobalId`; runtime-owned compatibility state confines the legacy `TypeId` and typed value
 until U21/U23 replace the bridge with exact Resources. `VirtualListPrepaintWindowOutput`,
 `SceneChunk`, `TextInputProps`, `TextAreaProps`, and

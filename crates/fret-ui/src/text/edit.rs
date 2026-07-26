@@ -1,6 +1,3 @@
-use fret_core::ImeEvent;
-use fret_runtime::TickId;
-
 pub(crate) mod normalize {
     pub(crate) fn newlines_to_lf(text: &str) -> String {
         text.replace("\r\n", "\n").replace('\r', "\n")
@@ -663,8 +660,9 @@ pub(crate) mod ime {
     use std::borrow::Cow;
 
     use super::buffer;
-    use super::{ImeEvent, TickId};
+    use fret_core::ImeEvent;
     use fret_core::utf::{UtfIndexClamp, utf8_byte_offset_to_utf16_offset};
+    use fret_runtime::TickId;
 
     #[derive(Debug, Default, Clone)]
     pub(crate) struct Deduper {

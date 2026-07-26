@@ -60,30 +60,6 @@ _PRIMITIVES = frozenset(
         "usize",
     }
 )
-_STABLE_CONTAINERS = frozenset(
-    {
-        "Arc",
-        "ArrayVec",
-        "BTreeMap",
-        "BTreeSet",
-        "BinaryHeap",
-        "Box",
-        "Cow",
-        "HashMap",
-        "HashSet",
-        "LinkedList",
-        "Option",
-        "PhantomData",
-        "Range",
-        "RangeInclusive",
-        "Rc",
-        "Result",
-        "SmallVec",
-        "String",
-        "Vec",
-        "VecDeque",
-    }
-)
 _TYPE_SYNTAX_WORDS = frozenset(
     {
         "as",
@@ -104,9 +80,6 @@ _TYPE_SYNTAX_WORDS = frozenset(
     }
 )
 _AUTO_TRAITS = frozenset({"Send", "Sized", "Sync", "Unpin"})
-_TRUSTED_CONTAINER_ROOTS = frozenset(
-    {"alloc", "arrayvec", "core", "hashbrown", "smallvec", "std"}
-)
 # Exact immutable value types from pinned registry dependencies. Trust requires both this nominal
 # path and Cargo provenance so a local module or dependency alias cannot impersonate the type.
 _TRUSTED_EXTERNAL_VALUE_TYPES = {
@@ -116,7 +89,7 @@ _CORE_PRELUDE_GLOB_TYPES = frozenset(
     {"Option", "Result", "Send", "Sized", "Sync", "Unpin"}
 )
 _STD_PRELUDE_GLOB_TYPES = _CORE_PRELUDE_GLOB_TYPES | {"Box", "String", "Vec"}
-_TRUSTED_STANDARD_GLOB_EXPORTS = {
+_TRUSTED_TYPE_EXPORTS = {
     **{
         ("core", "prelude", version): _CORE_PRELUDE_GLOB_TYPES
         for version in ("rust_2015", "rust_2018", "rust_2021", "rust_2024", "v1")
@@ -128,6 +101,8 @@ _TRUSTED_STANDARD_GLOB_EXPORTS = {
     ("alloc", "prelude", "v1"): frozenset({"Box", "String", "Vec"}),
     ("alloc", "boxed"): frozenset({"Box"}),
     ("std", "boxed"): frozenset({"Box"}),
+    ("alloc", "borrow"): frozenset({"Cow"}),
+    ("std", "borrow"): frozenset({"Cow"}),
     ("alloc", "collections"): frozenset(
         {"BTreeMap", "BTreeSet", "BinaryHeap", "LinkedList", "VecDeque"}
     ),
@@ -142,8 +117,22 @@ _TRUSTED_STANDARD_GLOB_EXPORTS = {
             "VecDeque",
         }
     ),
+    ("alloc", "collections", "binary_heap"): frozenset({"BinaryHeap"}),
+    ("alloc", "collections", "btree_map"): frozenset({"BTreeMap"}),
+    ("alloc", "collections", "btree_set"): frozenset({"BTreeSet"}),
+    ("alloc", "collections", "linked_list"): frozenset({"LinkedList"}),
+    ("alloc", "collections", "vec_deque"): frozenset({"VecDeque"}),
+    ("std", "collections", "binary_heap"): frozenset({"BinaryHeap"}),
+    ("std", "collections", "btree_map"): frozenset({"BTreeMap"}),
+    ("std", "collections", "btree_set"): frozenset({"BTreeSet"}),
+    ("std", "collections", "hash_map"): frozenset({"HashMap"}),
+    ("std", "collections", "hash_set"): frozenset({"HashSet"}),
+    ("std", "collections", "linked_list"): frozenset({"LinkedList"}),
+    ("std", "collections", "vec_deque"): frozenset({"VecDeque"}),
     ("core", "marker"): frozenset({"PhantomData", "Send", "Sized", "Sync", "Unpin"}),
     ("std", "marker"): frozenset({"PhantomData", "Send", "Sized", "Sync", "Unpin"}),
+    ("core", "cell"): frozenset({"RefCell"}),
+    ("std", "cell"): frozenset({"RefCell"}),
     ("core", "ops"): frozenset({"Range", "RangeInclusive"}),
     ("std", "ops"): frozenset({"Range", "RangeInclusive"}),
     ("core", "option"): frozenset({"Option"}),
@@ -162,8 +151,9 @@ _TRUSTED_STANDARD_GLOB_EXPORTS = {
     ("hashbrown",): frozenset({"HashMap", "HashSet"}),
     ("smallvec",): frozenset({"SmallVec"}),
 }
-_TRUSTED_STANDARD_GLOB_ROOTS = frozenset(
-    path[0] for path in _TRUSTED_STANDARD_GLOB_EXPORTS
+_TRUSTED_TYPE_EXPORT_ROOTS = frozenset(path[0] for path in _TRUSTED_TYPE_EXPORTS)
+_STABLE_CONTAINERS = frozenset().union(*_TRUSTED_TYPE_EXPORTS.values()).difference(
+    _AUTO_TRAITS
 )
 _DIRECT_HAZARDS = {
     "Any": "typed-any",
@@ -1266,10 +1256,20 @@ def _qualified_type_path(tokens: Sequence[Token], index: int) -> tuple[str, ...]
     return tuple(parts)
 
 
-def _is_trusted_stable_container(type_path: tuple[str, ...]) -> bool:
+def _is_trusted_stable_container(
+    unit: RustUnit,
+    type_path: tuple[str, ...],
+) -> bool:
     if not type_path or type_path[-1] not in _STABLE_CONTAINERS:
         return False
-    return len(type_path) == 1 or type_path[0] in _TRUSTED_CONTAINER_ROOTS
+    if len(type_path) == 1:
+        return True
+
+    root = type_path[0]
+    if root in unit.external_crate_shadow_names or root in unit.use_bindings:
+        return False
+    trusted_exports = _TRUSTED_TYPE_EXPORTS.get(type_path[:-1])
+    return trusted_exports is not None and type_path[-1] in trusted_exports
 
 
 def _is_trusted_auto_trait(type_path: tuple[str, ...]) -> bool:
@@ -1676,7 +1676,7 @@ class TypeGraph:
         name: str,
         visiting: frozenset[tuple[str, tuple[str, ...], str]],
     ) -> tuple[frozenset[tuple[str, ...]], bool]:
-        if glob_path and glob_path[0] in _TRUSTED_STANDARD_GLOB_ROOTS:
+        if glob_path and glob_path[0] in _TRUSTED_TYPE_EXPORT_ROOTS:
             current_module = _crate_type_path(source_path, "__item__")[:-1]
             current_surfaces = self._module_surfaces(source_path, current_module)
             if len(current_surfaces) != 1:
@@ -1695,7 +1695,7 @@ class TypeGraph:
         if len(local_modules) > 1:
             return frozenset(), True
 
-        trusted_exports = _TRUSTED_STANDARD_GLOB_EXPORTS.get(glob_path)
+        trusted_exports = _TRUSTED_TYPE_EXPORTS.get(glob_path)
         if trusted_exports is not None:
             if name in trusted_exports:
                 return frozenset(((*glob_path, name),)), False
@@ -1962,7 +1962,8 @@ class TypeAnalyzer:
                 continue
             if not candidates:
                 if _is_trusted_stable_container(
-                    qualified_path
+                    unit,
+                    qualified_path,
                 ) or self.graph.is_trusted_external_value_type(unit, qualified_path):
                     continue
                 unknown_type = True
@@ -2256,13 +2257,37 @@ def _sealed_type_violations(graph: TypeGraph, policy: Policy) -> list[Violation]
     return violations
 
 
+def _owner_fully_analyzed_fields(
+    policy: Policy,
+) -> dict[RetainedOwnerKey, frozenset[str]]:
+    fields_by_owner: dict[RetainedOwnerKey, set[str]] = {
+        owner.key: set(owner.fully_analyzed_fields) for owner in policy.retained_owners
+    }
+    exact_selectors = (
+        *policy.retained_zones,
+        *(debt.selector for debt in policy.temporary_debts),
+    )
+    for selector in exact_selectors:
+        key = RetainedOwnerKey(selector.path, selector.item)
+        if key in fields_by_owner:
+            fields_by_owner[key].add(selector.field)
+    return {key: frozenset(fields) for key, fields in fields_by_owner.items()}
+
+
 def _retained_owner_findings(
     graph: TypeGraph,
     policy: Policy,
-) -> tuple[list[Violation], dict[Selector, Finding], list[RetainedOwner]]:
+    fully_analyzed_by_owner: dict[RetainedOwnerKey, frozenset[str]],
+) -> tuple[
+    list[Violation],
+    dict[Selector, Finding],
+    list[RetainedOwner],
+    frozenset[Selector],
+]:
     violations: list[Violation] = []
     findings: dict[Selector, Finding] = {}
     accepted_coverage_debts: list[RetainedOwner] = []
+    analyzed_owner_fields: set[Selector] = set()
     owner_counts = Counter(owner.key for owner in policy.retained_owners)
     for key, count in owner_counts.items():
         if count > 1:
@@ -2311,7 +2336,7 @@ def _retained_owner_findings(
             )
 
         fields_by_name = {field.name: field for field in item.fields}
-        fully_analyzed = set(owner.fully_analyzed_fields)
+        fully_analyzed = fully_analyzed_by_owner[key]
         missing = sorted(fully_analyzed.difference(fields_by_name))
         for field_name in missing:
             violations.append(
@@ -2348,21 +2373,29 @@ def _retained_owner_findings(
 
         analyzer = TypeAnalyzer(graph, definition.unit)
         for field in item.fields:
+            selector = Selector(key.path, key.item, field.name)
+            full = field.name in fully_analyzed
             hazards = analyzer.analyze(
                 field.tokens,
                 item,
-                full=field.name in fully_analyzed,
+                full=full,
             )
+            if full:
+                analyzed_owner_fields.add(selector)
             if not hazards:
                 continue
-            selector = Selector(key.path, key.item, field.name)
             findings[selector] = Finding(
                 selector,
                 canonical_type_signature(field.tokens),
                 hazards,
                 field.line,
             )
-    return violations, findings, accepted_coverage_debts
+    return (
+        violations,
+        findings,
+        accepted_coverage_debts,
+        frozenset(analyzed_owner_fields),
+    )
 
 
 def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = False) -> CheckResult:
@@ -2376,8 +2409,16 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
     )
     violations.extend(removed_symbol_violations)
     violations.extend(_sealed_type_violations(graph, policy))
-    owner_violations, findings, accepted_owner_coverage_debts = (
-        _retained_owner_findings(graph, policy)
+    fully_analyzed_by_owner = _owner_fully_analyzed_fields(policy)
+    (
+        owner_violations,
+        findings,
+        accepted_owner_coverage_debts,
+        analyzed_owner_fields,
+    ) = _retained_owner_findings(
+        graph,
+        policy,
+        fully_analyzed_by_owner,
     )
     violations.extend(owner_violations)
     # A debt entry is itself an exact retained-field declaration. Keeping it in one table avoids
@@ -2422,21 +2463,12 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
                 )
             )
 
-    owners_by_key = {owner.key: owner for owner in policy.retained_owners}
-
     for selector in retained_unique:
-        owner = owners_by_key.get(RetainedOwnerKey(selector.path, selector.item))
-        if owner is not None and selector.field not in owner.fully_analyzed_fields:
-            violations.append(
-                Violation(
-                    "retained-zone-not-fully-analyzed",
-                    f"exact retained field must be in fully_analyzed_fields: {selector.label}",
-                    selector.path,
-                )
-            )
         resolved = _field_for(selector, units)
         if isinstance(resolved, Violation):
             violations.append(resolved)
+            continue
+        if selector in analyzed_owner_fields:
             continue
         item, field = resolved
         hazards = TypeAnalyzer(graph, units[selector.path]).analyze(field.tokens, item)
@@ -2640,10 +2672,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"  DEBT {debt.selector.label} [{', '.join(debt.hazards)}]: {debt.reason}"
         )
+    fully_analyzed_by_owner = _owner_fully_analyzed_fields(policy)
     for owner in result.accepted_owner_coverage_debts:
         print(
             f"  COVERAGE-DEBT {owner.key.label} "
-            f"[{len(owner.fully_analyzed_fields)} fully analyzed]: "
+            f"[{len(fully_analyzed_by_owner[owner.key])} fully analyzed]: "
             f"{owner.temporary_coverage_debt}"
         )
     return 0

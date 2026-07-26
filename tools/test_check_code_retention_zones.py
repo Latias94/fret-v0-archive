@@ -10,6 +10,7 @@ import textwrap
 import unittest
 from pathlib import Path
 from types import ModuleType
+from unittest import mock
 
 
 def load_checker() -> ModuleType:
@@ -202,6 +203,119 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
 
             self.assertEqual((), result.violations)
             self.assertEqual(0, len(result.accepted_debts))
+
+    def test_refcell_of_recursively_closed_type_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                use std::cell::RefCell;
+                struct KernelState { revision: u64, values: Vec<u32> }
+                struct Retained { state: RefCell<KernelState> }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_refcell_cannot_hide_callback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                struct Retained {
+                    state: std::cell::RefCell<Box<dyn Fn()>>,
+                }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
+    def test_public_standard_collection_module_paths_pass(self) -> None:
+        type_paths = (
+            "alloc::collections::binary_heap::BinaryHeap<u64>",
+            "alloc::collections::btree_map::BTreeMap<u64, u64>",
+            "alloc::collections::btree_set::BTreeSet<u64>",
+            "alloc::collections::linked_list::LinkedList<u64>",
+            "alloc::collections::vec_deque::VecDeque<u64>",
+            "std::collections::binary_heap::BinaryHeap<u64>",
+            "std::collections::btree_map::BTreeMap<u64, u64>",
+            "std::collections::btree_set::BTreeSet<u64>",
+            "std::collections::hash_map::HashMap<u64, u64>",
+            "std::collections::hash_set::HashSet<u64>",
+            "std::collections::linked_list::LinkedList<u64>",
+            "std::collections::vec_deque::VecDeque<u64>",
+        )
+        for type_path in type_paths:
+            with self.subTest(type_path=type_path), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source(f"struct Retained {{ state: {type_path} }}")
+                fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+                result = fixture.check()
+
+                self.assertEqual((), result.violations)
+
+    def test_local_std_cell_refcell_cannot_impersonate_standard_container(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                mod std {
+                    pub mod cell {
+                        pub struct RefCell { callback: Box<dyn Fn()> }
+                    }
+                }
+                struct Retained { state: std::cell::RefCell }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unknown-type", result.violations[0].message)
+
+    def test_local_std_collection_path_cannot_impersonate_standard_container(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                mod std {
+                    pub mod collections {
+                        pub mod hash_map {
+                            pub struct HashMap<K, V> {
+                                key: K,
+                                value: V,
+                                callback: Box<dyn Fn()>,
+                            }
+                        }
+                    }
+                }
+                struct Retained { state: std::collections::hash_map::HashMap<u64, u64> }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("unknown-type", result.violations[0].message)
 
     def test_all_forbidden_carrier_families_are_classified(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -436,6 +550,72 @@ class ExactLedgerTests(unittest.TestCase):
 
 
 class RetainedOwnerContractTests(unittest.TestCase):
+    @staticmethod
+    def _check_with_owner_analysis_count(fixture: Fixture) -> tuple[object, int]:
+        original_analyze = CHECKER.TypeAnalyzer.analyze
+        owner_analysis_calls = 0
+
+        def counting_analyze(analyzer, tokens, owner, *, full=True):
+            nonlocal owner_analysis_calls
+            if owner.name == "Owner":
+                owner_analysis_calls += 1
+            return original_analyze(analyzer, tokens, owner, full=full)
+
+        with mock.patch.object(
+            CHECKER.TypeAnalyzer,
+            "analyze",
+            counting_analyze,
+        ):
+            result = fixture.check()
+        return result, owner_analysis_calls
+
+    def test_exact_owner_zone_counts_as_full_coverage_and_is_analyzed_once(self) -> None:
+        source = "struct Owner { stable: Vec<u64> }"
+        policy = retained_owner(
+            "src/lib.rs",
+            "Owner",
+            owner_inventory(source, path="src/lib.rs", item="Owner"),
+            (),
+        ) + retained("src/lib.rs", "Owner", "stable")
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(policy)
+            result, owner_analysis_calls = self._check_with_owner_analysis_count(fixture)
+
+            self.assertEqual((), result.violations)
+            self.assertEqual(1, owner_analysis_calls)
+
+    def test_exact_owner_debt_counts_as_full_coverage_and_is_analyzed_once(self) -> None:
+        source = "use std::any::Any; struct Owner { legacy: Box<dyn Any> }"
+        policy = retained_owner(
+            "src/lib.rs",
+            "Owner",
+            owner_inventory(source, path="src/lib.rs", item="Owner"),
+            (),
+        ) + debt(
+            "src/lib.rs",
+            "Owner",
+            "legacy",
+            "Box < dyn Any >",
+            ["trait-object", "typed-any"],
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(policy)
+            normal, owner_analysis_calls = self._check_with_owner_analysis_count(fixture)
+
+            strict = fixture.check(zero=True)
+
+            self.assertEqual((), normal.violations)
+            self.assertEqual(1, owner_analysis_calls)
+            self.assertEqual(1, len(normal.accepted_debts))
+            self.assertEqual(
+                ["temporary-debt-remains"],
+                [violation.rule for violation in strict.violations],
+            )
+
     def test_inventory_digest_detects_add_delete_rename_and_signature_drift(self) -> None:
         baseline = "struct Owner { first: u64, second: u32 }"
         mutations = (

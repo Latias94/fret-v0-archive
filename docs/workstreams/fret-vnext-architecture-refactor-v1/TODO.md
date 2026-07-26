@@ -210,10 +210,13 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds sixteen retained owners, analyzes seventy-six exact retained
-  fields, reports four exact field debts plus four owner-coverage debts, and prevents resurrection
+- The exact retention gate now binds sixteen retained owners, analyzes 125 exact retained fields,
+  reports four exact field debts plus three owner-coverage debts, and prevents resurrection
   of twenty-six removed production identifiers while scanning 6,866 Rust files. Its zero-debt mode
-  rejects all eight remaining debts. Rendered and candidate legacy-global observations now retain
+  rejects all seven remaining debts. Every retained `TextInput` field is recursively closed over
+  sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
+  `RefCell` only through non-shadowed standard-library provenance. Rendered and candidate
+  legacy-global observations now retain
   only process-unique runtime-issued `LegacyGlobalId`; `TypeId`, type metadata, and typed values stay in the
   runtime legacy owner arena. This hidden bridge is not a new authoring noun and is deleted when
   U21/U23 replace legacy globals with exact Resources. `TextInputProps`, `BoundTextInput`, `TextAreaProps`,
@@ -249,8 +252,8 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   no-widget-fallback assertion on declarative `Flex`; the layout-query, action-route, cache-hit,
   terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain
   protected.
-- U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, and `TextInputProps` are now fully
-  classified code-free retained products; four explicitly partial owner graphs remain.
+- U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, and retained
+  `TextInput` are now fully classified code-free products; three explicitly partial owner graphs remain.
   The boundary-local scene product is not a complete Window frame manifest, so ordinary UI
   intentionally remains on FlatCompat; U12/U18 own a complete Window-level producer and
   render-class closure. Docking still rebuilds one

@@ -1112,8 +1112,8 @@ classified.
   exact field debts plus six coverage debts; `--require-zero-debt` rejects all twelve by design.
 - Maintainers can print a replacement inventory digest with
   `python3 tools/check_code_retention_zones.py --print-owner-inventory PATH:ITEM`. A digest update is
-  valid only after the changed fields are added to `fully_analyzed_fields` or the remaining
-  incomplete coverage is kept explicit.
+  valid only after each changed field has an exact zone/debt, is listed as a nested non-zone field
+  in `fully_analyzed_fields`, or the remaining incomplete coverage is kept explicit.
 - The protected mechanism baseline remains at a 995-test minimum. Six tests for the deleted generic
   or partial-frame contracts were removed; sealed construction, boundary key/removal, real
   VirtualList production lifecycle, and Canvas resource-loss recovery now protect the valid
@@ -2021,3 +2021,38 @@ bridge with exact Resource dependencies and delete both the identity and the are
 | `python3 tools/check_vnext_mechanism_baseline.py --verify-compiled-inventory --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d` | Every host-applicable protected test is compiled; the migration adds one cross-Application isolation proof without lowering the baseline floor |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --verify-compiled-inventory --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d` | The branch baseline preserves every prior protected test and assertion family while adding the reviewed cross-Application isolation regression |
 | `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The new ID module preserves every frozen legacy callsite fingerprint and adds no allowance |
+
+## U9 retained TextInput graph evidence (partial checkpoint 2026-07-26)
+
+This slice closes the retained-owner coverage debt for the concrete `TextInput` editor state. It
+does not claim that the remaining generic element-local typed state, Node lifecycle, scans, or
+complete Window product are acceptable.
+
+### Outcome and ownership
+
+- All fifty production fields of `TextInput` are exact retained zones. Their recursive graph reaches
+  only sealed kernel DTOs, stable IDs/tokens, scalar values, strings, and recursively checked
+  standard containers; it contains no callback, future, vtable, typed `Any`, or user drop glue.
+- The checker recognizes `RefCell` and public standard collection defining-module spellings as
+  recursively checked containers only when path resolution proves the standard-library export. A
+  local `std` declaration and a qualified non-standard path fail closed instead of impersonating
+  the container.
+- Trusted container names are derived from the exact export registry, so adding a container cannot
+  update one allowlist while silently omitting its qualified paths. Exact zones and debts
+  automatically classify their matching retained-owner field; only nested fields without a zone
+  remain in `fully_analyzed_fields`. Owner analysis is cached for the exact-zone pass, so every such
+  field is recursively traversed once.
+- Direct imports inside the IME module make `Deduper`, `ImeEvent`, and `TickId` ownership explicit to
+  both Rust and the source-contract graph; runtime behavior is unchanged.
+- The ledger now records 125 exact fields, four field debts, sixteen owners, and three owner-coverage
+  debts. Strict mode rejects exactly seven findings, so U9 remains open.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 83/83 | Recursive `RefCell` and public collection-path acceptance, callback rejection, local-standard-library impersonation, zone/debt single-source owner classification, and one-pass recursive analysis remain protected alongside the existing policy suite |
+| `python3 tools/check_code_retention_zones.py` | Pass: 125 exact fields, 4 field debts, 16 owners, 3 coverage debts, 26 removed identifiers absent from 6,866 production Rust files | Every retained `TextInput` field is bound to the exact owner inventory and recursively closed |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 7 violations | Four element-local typed-state fields and three incomplete owner graphs still block U9 closeout |
+| `cargo nextest run -p fret-ui --lib -E 'test(text_input) or test(ime_)' --no-fail-fast` | Pass: 121/121 | IME, clipboard, semantics, platform text queries, model rebind, and final-owner release remain unchanged after making the IME type graph explicit |
+| `cargo check -p fret-ui --all-targets` | Pass | Production and test targets compile against the fully classified retained editor-state graph |

@@ -558,10 +558,15 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates twenty-seven exact retained fields, fourteen
-retained owners, six exact temporary debts, five incomplete-owner coverage debts, and twenty-six
-removed production identifiers across 6,864 Rust files. Zero-debt mode correctly rejects the eleven
-remaining debts. The `SceneChunk` graph is fully recursively classified. Production `Node` now
+`tools/check_code_retention_zones.py` now validates 125 exact retained fields, sixteen retained
+owners, four exact temporary debts, three incomplete-owner coverage debts, and twenty-six removed
+production identifiers across 6,866 Rust files. Zero-debt mode correctly rejects the seven
+remaining debts. The `SceneChunk` graph and all fifty retained `TextInput` fields are fully
+recursively classified. Exact standard-library container resolution accepts `RefCell` and public
+collection defining-module spellings without allowing a local `std` module or a qualified
+non-standard path to impersonate them. Trusted container names are derived from that exact export
+registry instead of maintained in a second list. Exact zones/debts also classify their retained-owner
+field automatically, and the resulting recursive analysis is reused once. Production `Node` now
 retains a sealed `NodeKernel::Element` containing the concrete `ElementHostWidget` rather than a
 `Box<dyn Widget>` field; the only trait-object branch is `#[cfg(test)]` support for focused mechanism
 probes. `Node` coverage remains an explicit debt because its field graph, the retained `Widget`

@@ -715,14 +715,22 @@ constructed rows to the mounted list host. This avoids mutating a cache fingerpr
 cache has already finalized for the frame. Detached-period dependency freshness remains open under
 ADR 0343.
 
-At this checkpoint the checker validates seventy-six exact retained fields, binds sixteen retained
-owners to field-inventory digests, records four exact temporary field debts plus four
-incomplete-owner coverage debts, and rejects drift across twenty-six removed production identifiers
-while scanning 6,866 Rust files. Normal mode accepts those eight explicitly named migration debts;
-`--require-zero-debt` rejects all eight. The rendered and candidate legacy-global observation maps
-retain only process-unique runtime-issued `LegacyGlobalId` values. `TypeId`, type names, and typed values remain
-inside the runtime-owned `LegacyTypedState` arena; the UI lowers the frame-local changed-`TypeId`
-list to those IDs at invalidation ingress. The identity has no public constructor, is hidden from
+At this checkpoint the checker validates 125 exact retained fields, binds sixteen retained owners
+to field-inventory digests, records four exact temporary field debts plus three incomplete-owner
+coverage debts, and rejects drift across twenty-six removed production identifiers while scanning
+6,866 Rust files. Normal mode accepts those seven explicitly named migration debts;
+`--require-zero-debt` rejects all seven. The complete retained `TextInput` editor-state graph is
+recursively classified as kernel data: all fifty fields resolve through sealed framework DTOs,
+stable IDs/tokens, scalars, strings, or recursively checked standard containers. `RefCell` and
+standard collection defining-module spellings are accepted only through exact standard-library
+paths or unambiguous imported bindings; a local `std` impersonator cannot hide a callback. Exact
+zones and debts are the single field-classification source for retained owners;
+`fully_analyzed_fields` is reserved for nested owner fields without an independent zone. Owner
+analysis is reused for exact-zone validation rather than recursively traversing the same field
+twice. The rendered and candidate legacy-global observation maps retain only process-unique
+runtime-issued `LegacyGlobalId` values. `TypeId`, type names, and typed values remain inside the
+runtime-owned `LegacyTypedState` arena; the UI lowers the frame-local changed-`TypeId` list to those
+IDs at invalidation ingress. The identity has no public constructor, is hidden from
 the taught authoring surface, and exists only until U21/U23 replace legacy globals with exact
 Resource dependencies and delete the compatibility arena. The sealed scene product and its nested
 `SceneChunk` graph

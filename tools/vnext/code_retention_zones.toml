@@ -32,7 +32,8 @@ identifiers = [
 ]
 
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
-# replaces these carriers. A debt table also declares its exact field as a retained zone.
+# replaces these carriers. Exact zones and debts automatically count as fully analyzed owner
+# fields; fully_analyzed_fields is reserved for nested owner fields without a separate zone.
 
 [[sealed_type]]
 path = "crates/fret-core/src/ids.rs"
@@ -82,6 +83,60 @@ rust_paths = ["fret_core::SemanticsInvalid"]
 path = "crates/fret-ui/src/text/input_style.rs"
 item = "TextInputStyle"
 rust_paths = ["crate::TextInputStyle"]
+
+# Complete TextInput's retained editor-state graph. These types contain only kernel values,
+# standard containers, or stable IDs and remain recursively checked by this gate.
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "ImeSurroundingTextCacheKey"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "ImeSurroundingTextCache"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "ObscureTextCacheKey"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "ObscureTextCache"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/edit.rs"
+item = "Deduper"
+rust_paths = ["crate::text_edit::ime::Deduper"]
+
+[[sealed_type]]
+path = "crates/fret-runtime/src/time.rs"
+item = "TickId"
+rust_paths = ["fret_runtime::TickId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "TimerToken"
+rust_paths = ["fret_core::TimerToken", "fret_runtime::TimerToken"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "ClipboardToken"
+rust_paths = ["fret_core::ClipboardToken", "fret_runtime::ClipboardToken"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "TextMetrics"
+rust_paths = ["fret_core::TextMetrics"]
+
+[[sealed_type]]
+path = "crates/fret-runtime/src/window_text_input_snapshot.rs"
+item = "WindowImeSurroundingText"
+rust_paths = ["fret_runtime::WindowImeSurroundingText"]
+
+[[sealed_type]]
+path = "crates/fret-runtime/src/window_text_input_snapshot.rs"
+item = "WindowTextInputVisualSnapshot"
+rust_paths = ["fret_runtime::WindowTextInputVisualSnapshot"]
 
 [[sealed_type]]
 path = "crates/fret-ui/src/text/area/style.rs"
@@ -227,7 +282,7 @@ rust_paths = ["crate::scene::Point", "fret_core::Point"]
 [[sealed_type]]
 path = "crates/fret-core/src/geometry.rs"
 item = "Size"
-rust_paths = ["fret_core::Size"]
+rust_paths = ["crate::Size", "fret_core::Size"]
 
 [[sealed_type]]
 path = "crates/fret-core/src/geometry.rs"
@@ -485,99 +540,37 @@ rust_paths = [
     "crate::tree::pointer_gesture::PointerGestureLedger",
 ]
 field_inventory_sha256 = "f1046304864f129dfcf3998ef3bd832e13654ea892fef4844e248a5f3f8819e3"
-fully_analyzed_fields = ["active"]
+fully_analyzed_fields = []
 
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
 item = "TextInputProps"
 field_inventory_sha256 = "5536414da21e3fb5e678eaf164f3bd022275eec188d5068f1f03df782279b6b0"
-fully_analyzed_fields = [
-    "layout",
-    "enabled",
-    "focusable",
-    "model",
-    "a11y_label",
-    "a11y_state_description",
-    "a11y_role",
-    "test_id",
-    "placeholder",
-    "read_only",
-    "obscure_text",
-    "insert_filter",
-    "a11y_required",
-    "a11y_invalid",
-    "active_descendant",
-    "labelled_by_element",
-    "described_by_element",
-    "active_descendant_element",
-    "controls_element",
-    "expanded",
-    "chrome",
-    "focus_ring_always_paint",
-    "text_style",
-    "submit_command",
-    "cancel_command",
-]
+fully_analyzed_fields = []
 
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
 item = "TextAreaProps"
 field_inventory_sha256 = "e8d909ec4e08584e4d38412e628c18f071f2e86626c7a86d3aa758ab6522d78f"
-fully_analyzed_fields = [
-    "layout",
-    "enabled",
-    "focusable",
-    "model",
-    "placeholder",
-    "read_only",
-    "allow_tab_input",
-    "a11y_required",
-    "a11y_invalid",
-    "a11y_label",
-    "a11y_state_description",
-    "labelled_by_element",
-    "described_by_element",
-    "test_id",
-    "chrome",
-    "focus_ring_always_paint",
-    "text_style",
-    "min_height",
-    "max_height",
-]
+fully_analyzed_fields = []
 
 [[retained_owner]]
 path = "crates/fret-ui/src/element.rs"
 item = "ResizablePanelGroupProps"
 field_inventory_sha256 = "3c114b32e696114067986855ef83a2e1b80a5877b5102b7103c88874d2457d53"
-fully_analyzed_fields = [
-    "layout",
-    "axis",
-    "model",
-    "min_px",
-    "enabled",
-    "chrome",
-]
+fully_analyzed_fields = []
 
 [[retained_owner]]
 path = "crates/fret-ui/src/text/input/mod.rs"
 item = "TextInput"
 field_inventory_sha256 = "3f7c4b4e76b65913fd903904d20e4ae4651df70ee52228695a3335efda2adcec"
-fully_analyzed_fields = ["insert_filter"]
-temporary_coverage_debt = "U9 must recursively classify every remaining retained TextInput field and external kernel DTO"
+fully_analyzed_fields = []
 
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field_inventory_sha256 = "013b7378b693562b92e172c6f40eb284ceba78ad81881f6c671045eeb4cb42d3"
-fully_analyzed_fields = [
-    "rendered_state",
-    "next_state",
-    "observed_globals_rendered",
-    "observed_globals_next",
-    "layout_query_regions",
-    "action_route_fallback_roots",
-    "retained_subtree_boundaries",
-]
+fully_analyzed_fields = []
 temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
 
 [[retained_owner]]
@@ -598,7 +591,6 @@ path = "crates/fret-ui/src/elements/runtime.rs"
 item = "RetainedSubtreeProductFrame"
 field_inventory_sha256 = "7ec30c6a59282c9f17ed2e3bce4a06ff53074ef383370212cd5b2ec1e74cbd11"
 fully_analyzed_fields = [
-    "state_accesses",
     "layout_query_regions",
     "identity_edges",
     "elements",
@@ -608,7 +600,7 @@ fully_analyzed_fields = [
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
 field_inventory_sha256 = "edf719a78a9eaafba6086d40600f3bd0ad9e4671a8f45ecda72a1321042dca93"
-fully_analyzed_fields = ["state_accesses", "layout_query_regions", "identity_edges"]
+fully_analyzed_fields = ["identity_edges"]
 temporary_coverage_debt = "U9 must fully classify the remaining cached view-boundary membership fields"
 
 [[retained_owner]]
@@ -621,21 +613,7 @@ fully_analyzed_fields = ["key", "virtual_list_window"]
 path = "crates/fret-ui/src/tree/prepaint/mod.rs"
 item = "VirtualListPrepaintWindowOutput"
 field_inventory_sha256 = "9ec521004937c85746b6997c56680b4fef956505bbce80a5a6bf11ad9282c8af"
-fully_analyzed_fields = [
-    "element",
-    "axis",
-    "len",
-    "items_revision",
-    "measure_mode",
-    "overscan",
-    "estimate_row_height",
-    "gap",
-    "scroll_margin",
-    "visible_range",
-    "window_range",
-    "viewport",
-    "offset",
-]
+fully_analyzed_fields = []
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/view_boundary.rs"
@@ -865,7 +843,252 @@ field = "cancel_command"
 [[retained_zone]]
 path = "crates/fret-ui/src/text/input/mod.rs"
 item = "TextInput"
+field = "a11y_role"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "enabled"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "focusable"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "read_only"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "focus_ring_always_paint"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "obscure_text"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
 field = "insert_filter"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "obscure_text_cache"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "text"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "base_text_revision"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "ime_surrounding_text_cache"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "caret_blink_timer"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "caret_blink_visible"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "caret"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "selection_anchor"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "offset_x"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "selection_dragging"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "last_pointer_pos"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "selection_autoscroll_timer"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "preedit"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "preedit_cursor"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "ime_replace_range"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "ime_deduper"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "style"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "placeholder"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "text_blob"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "text_metrics"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "placeholder_blob"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "placeholder_metrics"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "prefix_blob"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "prefix_metrics"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "suffix_blob"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "suffix_metrics"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "preedit_blob"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "preedit_metrics"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "caret_stops"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "pending_release"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "text_change_invalidation"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "prepared_scale_factor_bits"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "last_font_stack_key"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "last_bounds"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "last_sent_cursor"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "last_visual_snapshot"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "pending_clipboard_token"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "pending_primary_selection_token"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "chrome_style"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "chrome_override"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "last_theme_revision"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "text_style_override"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/text/input/mod.rs"
+item = "TextInput"
+field = "last_text_style_theme_revision"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/element.rs"
