@@ -138,7 +138,9 @@ use node_storage::{
 };
 pub use paint_cache::PaintCachePolicy;
 use paint_cache::{PaintCacheEntry, PaintCacheKey, WindowPaintReplayState};
-pub(crate) use pointer_gesture::{PointerDownSnapshot, PointerGestureLedger};
+pub(crate) use pointer_gesture::{
+    PointerDownSnapshot, PointerGestureLedger, PointerGestureOwnerKind,
+};
 use shortcuts::{
     KeydownShortcutParams, PendingShortcut, PointerDownOutsideOutcome, PointerDownOutsideParams,
 };

@@ -251,12 +251,21 @@ class MigratedElementStatePolicy:
 
 
 @dataclass(frozen=True)
+class GenericElementStateBoundary:
+    path: str
+    allowed_state_key: RetainedOwnerKey
+    allowed_state_rust_paths: tuple[tuple[str, ...], ...]
+    access_identifiers: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class Policy:
     retained_zones: tuple[Selector, ...]
     temporary_debts: tuple[Debt, ...]
     frame_local_allowances: tuple[FrameLocalAllowance, ...]
     sealed_types: tuple[SealedType, ...]
     retained_owners: tuple[RetainedOwner, ...]
+    generic_element_state_boundaries: tuple[GenericElementStateBoundary, ...]
     migrated_element_states: MigratedElementStatePolicy
     removed_symbols: RemovedSymbolPolicy
 
@@ -287,6 +296,7 @@ class CheckResult:
     removed_identifier_count: int
     migrated_element_state_file_count: int
     migrated_element_state_count: int
+    generic_element_state_boundary_count: int
     retained_owner_count: int
     accepted_owner_coverage_debts: tuple[RetainedOwner, ...]
 
@@ -620,12 +630,76 @@ def load_policy(path: Path) -> Policy:
         )
     migrated = MigratedElementStatePolicy(migrated_roots, tuple(migrated_states))
 
+    generic_boundaries: list[GenericElementStateBoundary] = []
+    for index, entry in enumerate(_table_list(data, "generic_element_state_boundary")):
+        context = f"generic_element_state_boundary[{index}]"
+        source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
+        allowed_state_path = _exact_repo_path(
+            entry.get("allowed_state_path"),
+            field=f"{context}.allowed_state_path",
+        )
+        allowed_state_item = _required_string(
+            entry,
+            "allowed_state_item",
+            context=context,
+        )
+        if (
+            allowed_state_item.startswith("r#")
+            or _IDENTIFIER_RE.fullmatch(allowed_state_item) is None
+        ):
+            raise PolicyError(
+                f"{context}.allowed_state_item must be one canonical exact Rust item name"
+            )
+        allowed_state_rust_paths = _rust_path_array(
+            entry,
+            "allowed_state_rust_paths",
+            item=allowed_state_item,
+            context=context,
+        )
+        if not allowed_state_rust_paths:
+            raise PolicyError(
+                f"{context}.allowed_state_rust_paths must bind at least one canonical Rust path"
+            )
+        access_identifiers = _string_array(
+            entry,
+            "access_identifiers",
+            context=context,
+        )
+        if not access_identifiers:
+            raise PolicyError(f"{context}.access_identifiers must not be empty")
+        for identifier in access_identifiers:
+            if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
+                raise PolicyError(
+                    f"{context}.access_identifiers must contain canonical exact Rust identifiers"
+                )
+        generic_boundaries.append(
+            GenericElementStateBoundary(
+                source_path,
+                RetainedOwnerKey(allowed_state_path, allowed_state_item),
+                allowed_state_rust_paths,
+                access_identifiers,
+            )
+        )
+    duplicate_generic_boundary_paths = sorted(
+        path
+        for path, count in Counter(
+            boundary.path for boundary in generic_boundaries
+        ).items()
+        if count > 1
+    )
+    if duplicate_generic_boundary_paths:
+        raise PolicyError(
+            "generic_element_state_boundary paths must not contain duplicates: "
+            + ", ".join(duplicate_generic_boundary_paths)
+        )
+
     return Policy(
         retained,
         tuple(debts),
         tuple(allowances),
         tuple(sealed),
         tuple(owners),
+        tuple(generic_boundaries),
         migrated,
         removed,
     )
@@ -1480,6 +1554,7 @@ class TypeGraph:
         units: dict[str, RustUnit],
         sealed_types: Sequence[SealedType],
         retained_owners: Sequence[RetainedOwner],
+        generic_element_state_boundaries: Sequence[GenericElementStateBoundary],
         migrated_element_states: Sequence[MigratedElementState],
         drop_index: DropIndex,
     ) -> None:
@@ -1515,6 +1590,10 @@ class TypeGraph:
             declared_paths.setdefault(owner.key, set()).update(owner.rust_paths)
         for state in migrated_element_states:
             declared_paths.setdefault(state.key, set()).update(state.rust_paths)
+        for boundary in generic_element_state_boundaries:
+            declared_paths.setdefault(boundary.allowed_state_key, set()).update(
+                boundary.allowed_state_rust_paths
+            )
         for definitions in self.by_name.values():
             for definition in definitions:
                 paths = {_crate_type_path(definition.key.path, definition.key.item)}
@@ -2701,12 +2780,92 @@ def _migrated_element_state_violations(
     return tuple(violations), len(files), reference_inventories
 
 
+def _generic_element_state_boundary_violations(
+    root: Path,
+    boundaries: Sequence[GenericElementStateBoundary],
+    graph: TypeGraph,
+) -> tuple[Violation, ...]:
+    violations: list[Violation] = []
+    root = root.resolve()
+    for boundary in boundaries:
+        definitions = graph.exact(boundary.allowed_state_key)
+        if len(definitions) != 1:
+            violations.append(
+                Violation(
+                    "stale-generic-element-state-boundary",
+                    "allowed generic element state must resolve to exactly one exact item: "
+                    f"{boundary.allowed_state_key.label}",
+                    boundary.allowed_state_key.path,
+                    definitions[0].item.line if definitions else None,
+                )
+            )
+            continue
+
+        source_path = _resolve_inside_root(root, boundary.path)
+        source = source_path.read_text(encoding="utf-8")
+        unit = parse_rust(boundary.path, source)
+        masked = mask_comments_literals_and_cfg_test_items(source)
+        tokens = _tokens(masked)
+        delimiter_pairs = _delimiter_pairs(tokens, path=boundary.path)
+        allowed_definition = definitions[0]
+        access_identifiers = frozenset(boundary.access_identifiers)
+        reference_cache: dict[tuple[RetainedOwnerKey, tuple[str, ...]], bool] = {}
+
+        for index, token in enumerate(tokens):
+            if _IDENTIFIER_RE.fullmatch(token.text) is None:
+                continue
+            call_end = _call_end(tokens, index, delimiter_pairs, path=boundary.path)
+            if call_end is None:
+                continue
+            identifier = token.text.removeprefix("r#")
+            is_generic_access = identifier in access_identifiers or (
+                (
+                    identifier in unit.use_bindings
+                    or (index > 0 and tokens[index - 1].text == "::")
+                    or bool(unit.use_globs)
+                )
+                and _resolved_terminal_matches(
+                    tokens,
+                    index,
+                    unit,
+                    graph,
+                    access_identifiers,
+                )
+            )
+            if not is_generic_access or _call_mentions_definition(
+                tokens,
+                index + 1,
+                call_end + 1,
+                unit,
+                graph,
+                allowed_definition,
+                reference_cache,
+            ):
+                continue
+            violations.append(
+                Violation(
+                    "generic-element-state-boundary",
+                    f"generic element-state access {identifier!r} in {boundary.path} must "
+                    f"use only {boundary.allowed_state_key.label}",
+                    boundary.path,
+                    token.line,
+                )
+            )
+
+    return tuple(violations)
+
+
 def _load_units(root: Path, policy: Policy) -> dict[str, RustUnit]:
     paths = {selector.path for selector in policy.retained_zones}
     paths.update(debt.selector.path for debt in policy.temporary_debts)
     paths.update(allowance.selector.path for allowance in policy.frame_local_allowances)
     paths.update(entry.path for entry in policy.sealed_types)
     paths.update(owner.key.path for owner in policy.retained_owners)
+    paths.update(boundary.path for boundary in policy.generic_element_state_boundaries)
+    paths.update(
+        boundary.allowed_state_key.path
+        for boundary in policy.generic_element_state_boundaries
+    )
     paths.update(state.key.path for state in policy.migrated_element_states.states)
     units: dict[str, RustUnit] = {}
     for relative in sorted(paths):
@@ -2727,6 +2886,7 @@ def migrated_element_state_reference_inventory_sha256(
         units,
         policy.sealed_types,
         policy.retained_owners,
+        policy.generic_element_state_boundaries,
         policy.migrated_element_states.states,
         drop_index,
     )
@@ -2978,6 +3138,7 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
         units,
         policy.sealed_types,
         policy.retained_owners,
+        policy.generic_element_state_boundaries,
         policy.migrated_element_states.states,
         drop_index,
     )
@@ -2987,6 +3148,13 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
         policy.removed_symbols,
     )
     violations.extend(removed_symbol_violations)
+    violations.extend(
+        _generic_element_state_boundary_violations(
+            root,
+            policy.generic_element_state_boundaries,
+            graph,
+        )
+    )
     (
         migrated_element_state_violations,
         migrated_element_state_file_count,
@@ -3169,6 +3337,7 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
         len(policy.removed_symbols.identifiers),
         migrated_element_state_file_count,
         len(policy.migrated_element_states.states),
+        len(policy.generic_element_state_boundaries),
         len(dict.fromkeys(owner.key for owner in policy.retained_owners)),
         tuple(sorted(accepted_owner_coverage_debts, key=lambda owner: owner.key)),
     )
@@ -3301,6 +3470,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{result.migrated_element_state_count} migrated element state(s) absent from legacy "
         f"generic access and TypeId dispatch with exact production reference inventories across "
         f"{result.migrated_element_state_file_count} production Rust file(s); "
+        f"{result.generic_element_state_boundary_count} generic element-state boundary(s); "
         f"{result.removed_identifier_count} removed identifier(s) absent from "
         f"{result.production_rust_file_count} production Rust file(s)"
     )
@@ -3325,6 +3495,7 @@ if __name__ == "__main__":
 __all__ = [
     "CheckResult",
     "Finding",
+    "GenericElementStateBoundary",
     "MigratedElementState",
     "MigratedElementStatePolicy",
     "Policy",

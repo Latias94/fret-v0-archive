@@ -298,7 +298,7 @@ point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance 
 removed file.
 
 The retention gate binds sixteen retained owners, analyzes 129 exact retained fields, scans 6,870
-Rust files, and rejects resurrection of twenty-six removed identifiers. Two exact field debts plus
+Rust files, and rejects resurrection of twenty-seven removed identifiers. Two exact field debts plus
 two owner-coverage debts remain, so zero-debt mode intentionally rejects four findings. Two
 migrated element-state families are additionally frozen against generic access and `TypeId`. The
 retained `TextInput` owner is fully recursively classified, including exact standard-library
@@ -325,9 +325,9 @@ external value type impersonation. The raw identity constructor is migration-onl
 erases `T`; U21/U22 replace it with a typed Entity-derived public input and keep only an internal
 code-free ID after lowering, so a wrong controlled-state type fails at compile time. Production
 `Node::widget` is gone; incomplete Node coverage and the retained
-`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,016 tests above its
+`Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,018 tests above its
 unchanged 995-test minimum and now has contract digest
-`e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`. The last
+`37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`. The last
 `compat-retained-widgets` feature and `FixedSplit` helper are deleted; the retained split probe and
 example now use the declarative `Flex` path.
 A follow-up proves that a Window rebind, active-input topology transition, handler panic, and
@@ -383,6 +383,20 @@ tests and all 1,315 `fret-ui` library tests remain green. The retention ledger r
 and four migrated state families while preserving the same four explicit debts. U9 remains partial;
 the generic maps, retained callbacks, static node dispatch, complete owner coverage, remaining
 scan-free indexes, and interaction snapshot stay open.
+
+U9 Pressable gesture-ownership checkpoint (2026-07-27): Pressable's default down-to-up transaction
+now uses the Window-scoped pointer gesture ledger rather than a private value in generic element
+state. The code-free snapshot contains exact down-time classification and owner-space position;
+pointer, button, and mounted-node ownership remain exact through ordinary rendered frames and active
+input-topology pruning. Red/green regressions prove that two intervening frames preserve pointer-up
+classification and the two-pixel activation tolerance but reject three-pixel movement, and that a
+direct PointerRegion/Pressable transition on one retained node cancels snapshot, capture, and pressed
+state in both directions. The deleted `PressablePressTracking` identifier is a retention tombstone;
+a semantic file boundary also rejects renamed generic transaction carriers and accessor aliases,
+while allowing only `PressableActionHooks`. The removed-identifier count remains twenty-seven. All
+1,317 `fret-ui` library tests remain green and the protected mechanism inventory grows to 1,018 tests
+with digest `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`.
+U9 remains partial with the same four declared retention debts.
 
 ## M3 - Renderers, hosts, and live adapter
 

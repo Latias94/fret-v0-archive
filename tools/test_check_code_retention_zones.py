@@ -141,6 +141,33 @@ def migrated_element_states(
     )
 
 
+def generic_element_state_boundary(
+    path: str = "src/pressable.rs",
+    allowed_state_path: str = "src/hooks.rs",
+    allowed_state_item: str = "PressableActionHooks",
+    allowed_state_rust_paths: tuple[str, ...] = (
+        "crate::hooks::PressableActionHooks",
+    ),
+    access_identifiers: tuple[str, ...] = (
+        "with_element_state",
+        "try_with_element_state",
+        "take_element_state",
+    ),
+) -> str:
+    rendered_paths = ", ".join(repr(value) for value in allowed_state_rust_paths)
+    rendered_identifiers = ", ".join(repr(value) for value in access_identifiers)
+    return textwrap.dedent(
+        f"""
+        [[generic_element_state_boundary]]
+        path = {path!r}
+        allowed_state_path = {allowed_state_path!r}
+        allowed_state_item = {allowed_state_item!r}
+        allowed_state_rust_paths = [{rendered_paths}]
+        access_identifiers = [{rendered_identifiers}]
+        """
+    )
+
+
 def retained_owner(
     path: str,
     item: str,
@@ -2221,6 +2248,80 @@ class RemovedProductionRustSymbolTests(unittest.TestCase):
 
             with self.assertRaisesRegex(CHECKER.PolicyError, "symlink escapes"):
                 fixture.check()
+
+
+class GenericElementStateBoundaryTests(unittest.TestCase):
+    POLICY = generic_element_state_boundary()
+
+    @staticmethod
+    def write_sources(fixture: Fixture, pressable_source: str) -> None:
+        fixture.write_source("mod access; mod hooks; mod pressable;")
+        fixture.write_source(
+            "pub fn with_element_state<S>(_: S) {}\n"
+            "pub fn try_with_element_state<S>(_: S) {}\n"
+            "pub fn take_element_state<S>(_: S) {}",
+            "src/access.rs",
+        )
+        fixture.write_source(
+            "#[derive(Default)] pub struct PressableActionHooks;\n"
+            "#[derive(Default)] pub struct RenamedPressTransaction;",
+            "src/hooks.rs",
+        )
+        fixture.write_source(pressable_source, "src/pressable.rs")
+        fixture.write_policy(GenericElementStateBoundaryTests.POLICY)
+
+    def test_renamed_transaction_carrier_cannot_use_generic_element_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_sources(
+                fixture,
+                "use crate::hooks::RenamedPressTransaction; "
+                "fn handle_pressable() { "
+                "crate::access::with_element_state(RenamedPressTransaction::default()); "
+                "}",
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_accessor_alias_cannot_hide_renamed_transaction_carrier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_sources(
+                fixture,
+                "use crate::access::with_element_state as hidden_state_slot; "
+                "use crate::hooks::RenamedPressTransaction; "
+                "fn handle_pressable() { "
+                "hidden_state_slot(RenamedPressTransaction::default()); "
+                "}",
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_allowed_hook_store_remains_available_through_generic_element_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_sources(
+                fixture,
+                "use crate::access::with_element_state as hidden_state_slot; "
+                "use crate::hooks::PressableActionHooks; "
+                "fn handle_pressable() { "
+                "hidden_state_slot(PressableActionHooks::default()); "
+                "}",
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
 
 
 class MigratedElementStateTests(unittest.TestCase):

@@ -740,6 +740,187 @@ fn pressable_pointer_up_payload_preserves_hit_is_pressable_from_pointer_down() {
 }
 
 #[test]
+fn pressable_pointer_up_snapshot_survives_multiple_rendered_frames() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    fn render_frame(
+        ui: &mut UiTree,
+        app: &mut TestHost,
+        services: &mut dyn fret_core::UiServices,
+        window: AppWindowId,
+        bounds: Rect,
+        seen_down_classification: Rc<Cell<bool>>,
+        activated: Rc<Cell<bool>>,
+    ) -> NodeId {
+        render_root(
+            ui,
+            app,
+            services,
+            window,
+            bounds,
+            "pressable-pointer-up-snapshot-across-frames",
+            move |cx| {
+                let seen_down_classification = seen_down_classification.clone();
+                let activated = activated.clone();
+                vec![cx.pressable(
+                    crate::element::PressableProps::default(),
+                    move |cx, _state| {
+                        let seen_down_classification = seen_down_classification.clone();
+                        cx.pressable_on_pointer_up(Arc::new(
+                            move |_action_cx: &mut crate::action::PointerActionCx<'_>,
+                                  up: crate::action::PointerUpCx| {
+                                seen_down_classification.set(up.down_hit_is_pressable);
+                                crate::action::PressablePointerUpResult::Continue
+                            },
+                        ));
+                        cx.pressable_on_activate(Arc::new(move |_action_cx, reason| {
+                            assert_eq!(reason, ActivateReason::Pointer);
+                            activated.set(true);
+                        }));
+                        vec![cx.text("button")]
+                    },
+                )]
+            },
+        )
+    }
+
+    let mut app = TestHost::new();
+    let mut ui: UiTree = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(160.0), Px(48.0)));
+    let mut services = FakeTextService::default();
+    let seen_down_classification = Rc::new(Cell::new(false));
+    let activated = Rc::new(Cell::new(false));
+
+    let mut root = render_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        seen_down_classification.clone(),
+        activated.clone(),
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    let button_node = ui.children(root)[0];
+    let button_bounds = ui.debug_node_bounds(button_node).expect("button bounds");
+    let down_position = Point::new(
+        Px(button_bounds.origin.x.0 + button_bounds.size.width.0 - 0.5),
+        Px(button_bounds.origin.y.0 + 1.0),
+    );
+    let up_position = Point::new(Px(down_position.x.0 + 1.0), down_position.y);
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position: down_position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+
+    for _ in 0..2 {
+        app.advance_frame();
+        root = render_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            seen_down_classification.clone(),
+            activated.clone(),
+        );
+        ui.set_root(root);
+        ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    }
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position: up_position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+
+    assert!(
+        seen_down_classification.get(),
+        "pointer-up must preserve pointer-down classification across rendered frames"
+    );
+    assert!(
+        activated.get(),
+        "the pointer-down position must preserve Pressable's two-pixel activation tolerance across rendered frames"
+    );
+
+    seen_down_classification.set(false);
+    activated.set(false);
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position: down_position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+
+    for _ in 0..2 {
+        app.advance_frame();
+        root = render_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            seen_down_classification.clone(),
+            activated.clone(),
+        );
+        ui.set_root(root);
+        ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    }
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position: Point::new(Px(down_position.x.0 + 3.0), down_position.y),
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+
+    assert!(
+        seen_down_classification.get(),
+        "the negative control must still preserve pointer-down classification"
+    );
+    assert!(
+        !activated.get(),
+        "movement beyond Pressable's two-pixel tolerance must not activate across rendered frames"
+    );
+}
+
+#[test]
 fn pressable_clipboard_write_completed_hook_handles_matching_success_token() {
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();

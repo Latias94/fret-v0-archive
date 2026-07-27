@@ -159,18 +159,23 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   metrics.
 - Pointer gesture classification is the first retained family moved into a Window-scoped sealed
   ledger rather than node state. Active snapshots are keyed by exact `(PointerId, MouseButton)` and
-  participating `NodeId`, and contain only four code-free hit classifications. Down records without
-  requiring a hook; matching Up takes one owner, real Up clears the exact key, and real Cancel clears
-  every button for that pointer. Top-level cleanup also survives capture-stop and a hook panic;
+  participating `NodeId`, and contain only four code-free hit classifications plus owner-space down
+  position. PointerRegion records classification and Pressable uses the same ledger for its default
+  down-to-up activation transaction instead of generic element state. Down records without requiring
+  a hook; matching Up takes one owner, real Up clears the exact key, and real Cancel clears every
+  button for that pointer. Top-level cleanup also survives capture-stop and a hook panic;
   the panic path clears stale capture for that terminal pointer while normal PointerUp keeps
   component-owned capture lifetime.
   Rebinding to a different Window clears every entry. Repeated `ViewCache` hits preserve outstanding
   entries, but an owner must remain continuously reachable from the active input forest: node-kind
   change, actual element rebind, node removal, child detachment, root replacement, visible or
-  hit-testable layer deactivation, and activation of a blocking overlay prune invalid ownership. The
-  node-kernel extraction guard restores the kernel before unwind resumes. The generic public
-  `PointerRegionState` is deleted. Material indication owns visual pointer-origin history in its
-  recipe-local runtime through explicit observers. Shadcn ContextMenu evaluates immediate opening
+  hit-testable layer deactivation, and activation of a blocking overlay prune invalid ownership.
+  Same-kind cache hits preserve the transaction; a direct PointerRegion/Pressable transition or
+  element rebind cancels the old snapshot and capture, and leaving Pressable clears its exact
+  Window pressed target. The node-kernel extraction guard restores the kernel before unwind resumes. The generic public
+  `PointerRegionState` and private `PressablePressTracking` are deleted. Material indication owns
+  visual pointer-origin history in its recipe-local runtime through explicit observers. Shadcn
+  ContextMenu evaluates immediate opening
   before it writes an anchor or arms touch long press; an accepted immediate open publishes its
   exact Window anchor before the shared open policy, while rejection rolls the anchor back and arms
   neither timer nor capture. Production `Node` now uses the sealed `NodeKernel::Element` carrier
@@ -240,6 +245,15 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   non-resurrection, view-cache and paint-cache replay, and retained-membership filtering without
   touching either generic map. Existing scrollbar drag behavior remains unchanged, and the exact
   production-reference gate rejects inferred factory and macro-wrapper bypasses.
+- Pressable's default pointer transaction now uses the Window gesture ledger rather than the generic
+  `Any` element-state maps. A down-time hit classification and position survive multiple ordinary
+  rendered frames, remain exact by pointer, button, and node owner, and are consumed once by the
+  matching Up. A focused regression preserves both pointer-up payload classification and the
+  two-pixel activation tolerance and rejects three-pixel movement. A second regression proves both
+  direct PointerRegion/Pressable transition directions cancel snapshot, capture, and pressed state
+  on one retained node. The source-retention gate keeps the deleted private
+  `PressablePressTracking` tombstone and permits generic element state in Pressable dispatch only
+  for `PressableActionHooks`, including through resolved accessor aliases.
 - The retained-state identity slice is now code-free and scan-free at its concrete boundary: state
   maps use the sealed `ElementStateKey { element, kind }`, where `kind` is a runtime-issued
   `LegacyGlobalId`; no retained key stores `TypeId` or type-name metadata. A current-frame access
@@ -254,8 +268,9 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
   reports two exact field debts plus two owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,870 Rust files. It also freezes four
-  migrated element-state families against generic access, `TypeId`, and production-reference drift;
+  of twenty-seven removed production identifiers while scanning 6,870 Rust files. It also freezes
+  four migrated element-state families against generic access, `TypeId`, and production-reference
+  drift, and enforces one Pressable file boundary that permits only the action-hook state family;
   its zero-debt mode
   rejects all four remaining debts. Every retained `TextInput` field is recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
@@ -290,12 +305,12 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   public Model doctrine and U22 migrates consumers to the final controlled-state contract.
   The production `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained
   `Widget` lifecycle remain visible debt. The mechanism
-  baseline protects 1,016 tests above its unchanged 995-test minimum and has contract digest
-  `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`. ADR 0342 binds the
-  panic-restoration access rename and the replacement of the retained split probe with the same
-  no-widget-fallback assertion on declarative `Flex`; the layout-query, action-route, cache-hit,
-  terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain
-  protected.
+  baseline protects 1,018 tests above its unchanged 995-test minimum and has contract digest
+  `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`. ADR 0342 binds the
+  panic-restoration access rename, the replacement of the retained split probe with the same
+  no-widget-fallback assertion on declarative `Flex`, and the additive Pressable cross-frame and
+  direct owner-kind cancellation regressions; the layout-query, action-route, cache-hit,
+  terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain protected.
 - U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, and retained
   `TextInput` are now fully classified code-free products; two explicitly partial owner graphs remain.
   The boundary-local scene product is not a complete Window frame manifest, so ordinary UI

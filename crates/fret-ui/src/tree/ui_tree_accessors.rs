@@ -1,6 +1,11 @@
 use super::*;
 
 impl UiTree {
+    fn cancel_node_pointer_gesture(&mut self, node: NodeId) {
+        self.pointer_gestures.remove_node(node);
+        self.captured.retain(|_, captured| *captured != node);
+    }
+
     pub(crate) fn paint_observed_deps_presence_contains(
         &self,
         element: GlobalElementId,
@@ -58,7 +63,7 @@ impl UiTree {
             return;
         };
 
-        self.pointer_gestures.remove_node(node);
+        self.cancel_node_pointer_gesture(node);
 
         if let Some(old_element) = old_element {
             self.unindex_node_element_binding(node, old_element);
@@ -70,9 +75,14 @@ impl UiTree {
         }
     }
 
-    pub(crate) fn sync_node_pointer_gesture_owner(&mut self, node: NodeId, present: bool) {
-        if !present {
-            self.pointer_gestures.remove_node(node);
+    pub(crate) fn sync_node_pointer_gesture_owner(
+        &mut self,
+        node: NodeId,
+        previous: Option<crate::tree::PointerGestureOwnerKind>,
+        current: Option<crate::tree::PointerGestureOwnerKind>,
+    ) {
+        if previous != current {
+            self.cancel_node_pointer_gesture(node);
         }
     }
 

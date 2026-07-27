@@ -2224,3 +2224,38 @@ declared debts, so this evidence does not claim U9 completion.
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: digest `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` | The protected mechanism inventory and contract digest are unchanged |
 | `python3 tools/check_workstream_catalog.py` and `python3 tools/check_adr_supersession.py` | Pass | Current workstream metadata and frozen ADR ownership graph remain coherent |
 | `cargo fmt --all -- --check`, `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`, and `git diff --check` | Pass | Rust formatting, workstream JSON syntax, and patch whitespace are clean |
+
+## U9 Pressable gesture ownership evidence (partial checkpoint 2026-07-27)
+
+U9 remains open. This slice removes `PressablePressTracking`, a private down-to-up transaction that
+was retained in the generic `Any` element-state maps. Pressable now records and consumes the same
+Window-scoped `PointerGestureLedger` used for pointer classification. Its code-free snapshot adds
+the owner-space down position needed for the default two-pixel activation tolerance, while exact
+pointer, button, and mounted-node ownership continues to govern cache replay, topology pruning, and
+terminal cleanup. Same-kind cache hits retain the transaction. A direct PointerRegion/Pressable
+transition or element rebind cancels the old snapshot and capture; leaving Pressable additionally
+clears its exact Window pressed target.
+
+The new regression was deliberately run against the old implementation first. Two ordinary
+render/layout frames between pointer down and pointer up erased the generic state, so the assertion
+that pointer-up preserved the down-time Pressable classification failed. After migration, the same
+journey preserves both the payload classification and default activation. The source-retention
+manifest retains `PressablePressTracking` as a tombstone. A new semantic boundary also rejects a
+renamed transaction carrier through direct or aliased generic element-state access, while preserving
+the legitimate `PressableActionHooks` store. Strict retention still reports the same four declared
+`WindowElementState`/`Node` debts, so this checkpoint does not claim U9 completion.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib pressable_pointer_up_snapshot_survives_multiple_rendered_frames --no-fail-fast` against the old generic-state implementation | Expected fail: 1/1 at the down-classification assertion after two rendered frames | The test distinguishes transient frame state from a real pointer transaction |
+| Direct kind-transition regression against the boolean owner-presence implementation | Expected fail: old snapshot count remained `Some(1)` after the retained node changed kind | A boolean cannot distinguish PointerRegion ownership from Pressable ownership |
+| Direct kind-transition regression after snapshot-only cleanup | Expected fail: leaving Pressable retained its global pressed target | The transaction proof covers snapshot, capture, and pressed state rather than only one carrier |
+| `cargo nextest run -p fret-ui --lib -E 'test(pointer_down_snapshot_resets_across_direct_gesture_owner_kind_transition) \| test(pressable_pointer_up_snapshot_survives_multiple_rendered_frames)'` | Pass: 2/2 | Two rendered frames preserve a 1px activation and reject 3px movement; both direct kind-transition directions cancel the prior full transaction on one retained node |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,317/1,317 | The ledger and owner-kind migration does not regress other `fret-ui` library mechanisms |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | Production and test targets remain warning-free |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 108/108 | Direct carrier rename, aliased accessor, and allowed-hook positive policy cases are covered |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 exact fields, 2 field debts, 16 owners, 2 coverage debts, 4 migrated element states, 1 generic element-state boundary, and 27 removed identifiers across 6,870 production Rust files | Pressable generic state can resolve only to `PressableActionHooks`; `PressablePressTracking` also cannot return |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 4 violations | The two declared field debts and two declared owner-coverage debts are unchanged |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: 1,018 protected tests, digest `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf` | Two additive protected tests and sixteen generated assertion fingerprints are bound by ADR 0342 |

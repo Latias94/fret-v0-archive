@@ -1,9 +1,17 @@
-use fret_core::{MouseButton, NodeId, PointerId};
+use fret_core::{MouseButton, NodeId, Point, PointerId};
 use smallvec::SmallVec;
 use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PointerGestureOwnerKind {
+    PointerRegion,
+    Pressable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct PointerDownSnapshot {
+    /// Pointer position in the owner's untransformed layout space at pointer down.
+    pub(crate) position: Point,
     pub(crate) hit_is_text_input: bool,
     pub(crate) hit_is_pressable: bool,
     pub(crate) hit_pressable_target: Option<crate::elements::GlobalElementId>,
@@ -13,6 +21,7 @@ pub(crate) struct PointerDownSnapshot {
 impl From<crate::action::PointerDownCx> for PointerDownSnapshot {
     fn from(down: crate::action::PointerDownCx) -> Self {
         Self {
+            position: down.position,
             hit_is_text_input: down.hit_is_text_input,
             hit_is_pressable: down.hit_is_pressable,
             hit_pressable_target: down.hit_pressable_target,
@@ -34,7 +43,7 @@ impl PointerGestureKey {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct PointerGestureOwner {
     node: NodeId,
     down: PointerDownSnapshot,
@@ -43,8 +52,9 @@ struct PointerGestureOwner {
 /// Short-lived pointer-down snapshots owned by the window interaction runtime.
 ///
 /// The ledger exists only while a pointer gesture is active. A key can have several owners because
-/// PointerRegion capture runs along the hit-test chain; terminal dispatch clears every owner even
-/// when a hook stops propagation before an inner owner receives the terminal event.
+/// PointerRegion capture runs along the hit-test chain and Pressable owns its default activation
+/// transaction. Terminal dispatch clears every owner even when a hook stops propagation before an
+/// inner owner receives the terminal event.
 #[derive(Debug, Default)]
 pub(crate) struct PointerGestureLedger {
     active: HashMap<PointerGestureKey, SmallVec<[PointerGestureOwner; 2]>>,

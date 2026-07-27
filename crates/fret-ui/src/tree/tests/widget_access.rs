@@ -2,6 +2,7 @@ use super::*;
 
 fn pointer_down_snapshot() -> PointerDownSnapshot {
     PointerDownSnapshot {
+        position: fret_core::Point::default(),
         hit_is_text_input: true,
         hit_is_pressable: false,
         hit_pressable_target: None,
@@ -25,6 +26,7 @@ fn terminal_cleanup_is_exact_by_button_and_pointer() {
         fret_core::PointerId(1),
         fret_core::MouseButton::Right,
         PointerDownSnapshot {
+            position: fret_core::Point::default(),
             hit_is_text_input: false,
             hit_is_pressable: true,
             hit_pressable_target: None,
@@ -36,6 +38,7 @@ fn terminal_cleanup_is_exact_by_button_and_pointer() {
         fret_core::PointerId(2),
         fret_core::MouseButton::Left,
         PointerDownSnapshot {
+            position: fret_core::Point::default(),
             hit_is_text_input: false,
             hit_is_pressable: true,
             hit_pressable_target: None,
@@ -87,6 +90,7 @@ fn removing_an_owner_preserves_other_owners_of_the_same_gesture() {
         fret_core::PointerId(3),
         fret_core::MouseButton::Left,
         PointerDownSnapshot {
+            position: fret_core::Point::default(),
             hit_is_text_input: false,
             hit_is_pressable: true,
             hit_pressable_target: None,

@@ -1859,10 +1859,31 @@ fn mount_element(
         ElementKind::Scrollbar(p) => ElementInstance::Scrollbar(p),
     };
 
+    let previous_record = window_frame.instances.get(node);
+    let previous_instance = previous_record.map(|record| &record.instance);
+    let pointer_gesture_owner_kind = |instance: &ElementInstance| match instance {
+        ElementInstance::PointerRegion(_) => {
+            Some(crate::tree::PointerGestureOwnerKind::PointerRegion)
+        }
+        ElementInstance::Pressable(_) => Some(crate::tree::PointerGestureOwnerKind::Pressable),
+        _ => None,
+    };
+    let previous_pointer_gesture_owner_kind =
+        previous_instance.and_then(pointer_gesture_owner_kind);
+    let current_pointer_gesture_owner_kind = pointer_gesture_owner_kind(&instance);
+    let pointer_gesture_owner_changed = previous_pointer_gesture_owner_kind
+        != current_pointer_gesture_owner_kind
+        || previous_record.is_some_and(|record| record.element != id);
     ui.sync_node_pointer_gesture_owner(
         node,
-        matches!(&instance, ElementInstance::PointerRegion(_)),
+        previous_pointer_gesture_owner_kind,
+        current_pointer_gesture_owner_kind,
     );
+    if previous_pointer_gesture_owner_kind == Some(crate::tree::PointerGestureOwnerKind::Pressable)
+        && pointer_gesture_owner_changed
+    {
+        window_state.clear_pressed_pressable_for_node(node);
+    }
 
     collect_scroll_handle_bindings(id, &instance, scroll_bindings);
     let interactivity_gate_state = match &instance {
@@ -1885,8 +1906,6 @@ fn mount_element(
     let accessibility_hook_stamp =
         current_accessibility_hook_stamp(window_state, accessibility_hook_kinds, id);
 
-    let previous_record = window_frame.instances.get(node);
-    let previous_instance = previous_record.map(|r| &r.instance);
     let previous_inherited_foreground = previous_record.and_then(|r| r.inherited_foreground);
     let previous_inherited_text_style =
         previous_record.and_then(|r| r.inherited_text_style.as_ref());

@@ -8,16 +8,6 @@ fn position_local(bounds: Rect, mapped: Point) -> Point {
     )
 }
 
-#[derive(Debug, Default, Clone, Copy)]
-struct PressablePressTracking {
-    pointer_id: Option<fret_core::PointerId>,
-    down_position: Option<Point>,
-    down_hit_is_text_input: bool,
-    down_hit_is_pressable: bool,
-    down_hit_pressable_target: Option<crate::GlobalElementId>,
-    down_hit_pressable_target_in_descendant_subtree: bool,
-}
-
 pub(super) fn handle_pressable(
     this: &mut ElementHostWidget,
     cx: &mut EventCx<'_>,
@@ -53,6 +43,7 @@ pub(super) fn handle_pressable(
                     && !buttons.left
                     && crate::elements::is_pressed_pressable(&mut *cx.app, window, this.element)
                 {
+                    let _ = cx.take_pointer_down(*pointer_id, MouseButton::Left);
                     cx.release_pointer_capture();
                     if let Some(prev_node) =
                         crate::elements::set_pressed_pressable(&mut *cx.app, window, None)
@@ -127,25 +118,25 @@ pub(super) fn handle_pressable(
                     |hooks| hooks.on_pointer_down.clone(),
                 );
 
-                if let Some(h) = hook {
-                    let down = action::PointerDownCx {
-                        pointer_id: *pointer_id,
-                        position: *position,
-                        position_local: position_local(cx.bounds, *position),
-                        position_window: cx.event_window_position,
-                        tick_id: cx.app.tick_id(),
-                        pixels_per_point,
-                        button: *button,
-                        modifiers: *modifiers,
-                        click_count: *click_count,
-                        pointer_type: *pointer_type,
-                        hit_is_text_input: cx.pointer_hit_is_text_input,
-                        hit_is_pressable: cx.pointer_hit_is_pressable,
-                        hit_pressable_target: cx.pointer_hit_pressable_target,
-                        hit_pressable_target_in_descendant_subtree: cx
-                            .pointer_hit_pressable_target_in_descendant_subtree,
-                    };
+                let down = action::PointerDownCx {
+                    pointer_id: *pointer_id,
+                    position: *position,
+                    position_local: position_local(cx.bounds, *position),
+                    position_window: cx.event_window_position,
+                    tick_id: cx.app.tick_id(),
+                    pixels_per_point,
+                    button: *button,
+                    modifiers: *modifiers,
+                    click_count: *click_count,
+                    pointer_type: *pointer_type,
+                    hit_is_text_input: cx.pointer_hit_is_text_input,
+                    hit_is_pressable: cx.pointer_hit_is_pressable,
+                    hit_pressable_target: cx.pointer_hit_pressable_target,
+                    hit_pressable_target_in_descendant_subtree: cx
+                        .pointer_hit_pressable_target_in_descendant_subtree,
+                };
 
+                if let Some(h) = hook {
                     let mut action_cx = action::PointerActionCx::new(
                         &mut *cx.app,
                         window,
@@ -191,21 +182,7 @@ pub(super) fn handle_pressable(
                 ) {
                     cx.invalidate(prev_node, Invalidation::Paint);
                 }
-                crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    PressablePressTracking::default,
-                    |st| {
-                        st.pointer_id = Some(*pointer_id);
-                        st.down_position = Some(*position);
-                        st.down_hit_is_text_input = cx.pointer_hit_is_text_input;
-                        st.down_hit_is_pressable = cx.pointer_hit_is_pressable;
-                        st.down_hit_pressable_target = cx.pointer_hit_pressable_target;
-                        st.down_hit_pressable_target_in_descendant_subtree =
-                            cx.pointer_hit_pressable_target_in_descendant_subtree;
-                    },
-                );
+                cx.record_pointer_down(down);
                 cx.invalidate_self(Invalidation::Paint);
                 cx.request_redraw();
                 cx.stop_propagation();
@@ -227,36 +204,7 @@ pub(super) fn handle_pressable(
                     |hooks| hooks.on_pointer_up.clone(),
                 );
 
-                let (
-                    down_pointer_id,
-                    down_position,
-                    down_hit_is_text_input,
-                    down_hit_is_pressable,
-                    down_hit_pressable_target,
-                    down_hit_pressable_target_in_descendant_subtree,
-                ) = crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    PressablePressTracking::default,
-                    |st| {
-                        let out = (
-                            st.pointer_id,
-                            st.down_position,
-                            st.down_hit_is_text_input,
-                            st.down_hit_is_pressable,
-                            st.down_hit_pressable_target,
-                            st.down_hit_pressable_target_in_descendant_subtree,
-                        );
-                        st.pointer_id = None;
-                        st.down_position = None;
-                        st.down_hit_is_text_input = false;
-                        st.down_hit_is_pressable = false;
-                        st.down_hit_pressable_target = None;
-                        st.down_hit_pressable_target_in_descendant_subtree = false;
-                        out
-                    },
-                );
+                let down = cx.take_pointer_down(*pointer_id, *button);
 
                 let mut skip_activate = false;
                 if let Some(h) = hook.clone() {
@@ -276,10 +224,11 @@ pub(super) fn handle_pressable(
                         is_click: *is_click,
                         click_count: *click_count,
                         pointer_type: *pointer_type,
-                        down_hit_pressable_target,
-                        down_hit_pressable_target_in_descendant_subtree,
-                        down_hit_is_text_input,
-                        down_hit_is_pressable,
+                        down_hit_pressable_target: down.and_then(|down| down.hit_pressable_target),
+                        down_hit_pressable_target_in_descendant_subtree: down
+                            .is_some_and(|down| down.hit_pressable_target_in_descendant_subtree),
+                        down_hit_is_text_input: down.is_some_and(|down| down.hit_is_text_input),
+                        down_hit_is_pressable: down.is_some_and(|down| down.hit_is_pressable),
                     };
 
                     let mut action_cx = action::PointerActionCx::new(
@@ -330,9 +279,7 @@ pub(super) fn handle_pressable(
                 //
                 // If the pointer did not move between down/up, treat the interaction as "hovered"
                 // even if the node moved (e.g. scroll-to-focus policies).
-                let moved = if down_pointer_id == Some(*pointer_id)
-                    && let Some(prev) = down_position
-                {
+                let moved = if let Some(prev) = down.map(|down| down.position) {
                     let dx = position.x.0 - prev.x.0;
                     let dy = position.y.0 - prev.y.0;
                     (dx * dx + dy * dy).sqrt()
@@ -342,7 +289,11 @@ pub(super) fn handle_pressable(
                 let hovered = cx.bounds.contains(*position) || moved <= 2.0;
 
                 let is_touch = *pointer_type == fret_core::PointerType::Touch;
-                if pressed && hovered && (!is_touch || *is_click) && !down_hit_is_text_input {
+                if pressed
+                    && hovered
+                    && (!is_touch || *is_click)
+                    && !down.is_some_and(|down| down.hit_is_text_input)
+                {
                     // Pointer interactions should move focus to the pressable even when
                     // activation is handled by component-owned pointer hooks. When the press
                     // started inside a text-input descendant, keep focus on that descendant so
@@ -398,20 +349,6 @@ pub(super) fn handle_pressable(
             if !crate::elements::is_pressed_pressable(&mut *cx.app, window, this.element) {
                 return;
             }
-            crate::elements::with_element_state(
-                &mut *cx.app,
-                window,
-                this.element,
-                PressablePressTracking::default,
-                |st| {
-                    st.pointer_id = None;
-                    st.down_position = None;
-                    st.down_hit_is_text_input = false;
-                    st.down_hit_is_pressable = false;
-                    st.down_hit_pressable_target = None;
-                    st.down_hit_pressable_target_in_descendant_subtree = false;
-                },
-            );
             if cx.captured == Some(cx.node) {
                 cx.release_pointer_capture();
             }

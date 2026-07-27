@@ -496,17 +496,23 @@ diagnostics and memory reports no longer expose the deleted lag implementation.
 Pointer gesture classification is the first concrete state family removed from the generic public
 element-state store without becoming retained node state. A Window-scoped, short-lived
 `UiTree::pointer_gestures` ledger owns code-free snapshots keyed by exact `(PointerId, MouseButton)`
-and participating `NodeId`. Down records classification without requiring a hook, matching Up takes
-one owner, and top-level real Up and Cancel cleanup remove every relevant owner even when capture
-stops dispatch or a hook panics. If a terminal handler panics, cleanup also removes capture for
-that pointer before unwind resumes; normal PointerUp keeps its explicit component-owned capture
-lifetime. Cancel clears every button only for that pointer; synthetic
-capture-switch Cancel does not end the physical gesture. Rebinding to a different Window clears the
-ledger. Owners remain valid only while continuously reachable from the active input forest, so child
-detachment, base-root replacement, visible or hit-testable layer deactivation, and a newly active
-blocking overlay prune invalid owners. Compatible PointerRegion cache hits preserve entries. The
-node-kernel extraction guard restores the kernel before a panic resumes. The public
-`PointerRegionState` carrier is deleted. Material indication keeps visual pointer origin in
+and participating `NodeId`. Each snapshot contains the four down-time hit classifications plus the
+owner-space down position required by gesture policy. Down records without requiring a hook,
+matching Up takes one owner, and top-level real Up and Cancel cleanup remove every relevant owner
+even when capture stops dispatch or a hook panics. `Pressable` uses this ledger for its default
+down-to-up activation transaction, including focus suppression and movement tolerance, instead of
+retaining the private `PressablePressTracking` value in generic element state. If a terminal handler
+panics, cleanup also removes capture for that pointer before unwind resumes; normal PointerUp keeps
+its explicit component-owned capture lifetime. Cancel clears every button only for that pointer;
+synthetic capture-switch Cancel does not end the physical gesture. Rebinding to a different Window
+clears the ledger. Owners remain valid only while continuously reachable from the active input
+forest, so child detachment, base-root replacement, visible or hit-testable layer deactivation, and
+a newly active blocking overlay prune invalid owners. Same-kind PointerRegion or Pressable cache
+hits preserve entries. A direct PointerRegion/Pressable kind transition or element-identity rebind
+cancels the old ledger owner and any pointer capture owned by that node; leaving Pressable also
+clears its exact Window pressed target. The node-kernel extraction guard restores the kernel before
+a panic resumes. The public `PointerRegionState` carrier is deleted. Material indication keeps
+visual pointer origin in
 recipe-owned `IndicationRuntime` and installs explicit PointerRegion observers instead of reading
 kernel state. This is a tracer, not final static dispatch: production `Node::widget` is replaced by
 the sealed `NodeKernel::Element` carrier, while `Widget`/`ElementHostWidget` and final
@@ -611,7 +617,7 @@ dependency freshness remains open under ADR 0343; this checkpoint does not claim
 post-prepaint callback path is the final virtualizer architecture.
 
 `tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
-owners, two exact temporary debts, two incomplete-owner coverage debts, and twenty-six removed
+owners, two exact temporary debts, two incomplete-owner coverage debts, and twenty-seven removed
 production identifiers across 6,870 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
 Zero-debt mode correctly rejects the four
@@ -754,9 +760,23 @@ name, lowers no minimum, and removes no prior assertion family. The previous com
 `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d` therefore advances to
 `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`.
 
+The Pressable gesture-ownership checkpoint adds
+`pressable_pointer_up_snapshot_survives_multiple_rendered_frames` and
+`pointer_down_snapshot_resets_across_direct_gesture_owner_kind_transition` without deleting or
+weakening a prior oracle. The first proves that down-time classification and the two-pixel activation
+tolerance survive two ordinary rendered frames, with a three-pixel negative control. The second
+proves both direct PointerRegion-to-Pressable and Pressable-to-PointerRegion transitions on one
+retained `NodeId`; the new kind inherits no snapshot, capture, or pressed target. The source gate
+retains the removed `PressablePressTracking` tombstone and additionally rejects every generic
+element-state access in Pressable dispatch unless the call resolves to `PressableActionHooks`, even
+through an accessor alias. The protected inventory grows by two tests and the contract digest
+advances from
+`e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` to
+`37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`.
+
 The branch-level mechanism baseline control remains bound from the U9 comparison point
 `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to
-`e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`. That binding carries the
+`37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`. That binding carries the
 Accepted `FixedSplit` compatibility removal and the later additive oracle refreshes across the
 branch instead of dropping their review trail when an individual follow-up commit changes only
 source fingerprints.
@@ -798,9 +818,10 @@ full alignment:
 - `crates/fret-ui/src/tree/pointer_gesture.rs` owns the Window-scoped sealed gesture ledger, while
   `crates/fret-ui/src/tree/node_storage.rs` retains production nodes through the sealed
   `NodeKernel::Element` carrier. `Node::widget` and its production `Box<dyn Widget>` no longer
-  exist; a `#[cfg(test)]` `TestWidget` branch preserves narrow mechanism probes. PointerRegion
-  dispatch accesses the ledger through a crate-private `EventCx` capability; the generic public
-  `PointerRegionState` no longer exists.
+  exist; a `#[cfg(test)]` `TestWidget` branch preserves narrow mechanism probes. PointerRegion and
+  Pressable dispatch access the ledger through a crate-private `EventCx` capability; the generic
+  public `PointerRegionState` and private `PressablePressTracking` carriers no longer exist. The
+  Pressable source boundary permits generic element state only for `PressableActionHooks`.
 - `crates/fret-ui/src/declarative/host_widget.rs` implements the universal dispatcher and
   `Widget::cleanup_resources`.
 - `crates/fret-ui/src/declarative/frame.rs` stores the current `ElementRecord`/`ElementInstance`

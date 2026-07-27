@@ -3203,6 +3203,13 @@ impl WindowElementState {
         }
     }
 
+    pub(crate) fn clear_pressed_pressable_for_node(&mut self, node: NodeId) {
+        if self.pressed_pressable_node == Some(node) {
+            self.pressed_pressable = None;
+            self.pressed_pressable_node = None;
+        }
+    }
+
     pub(crate) fn sync_interaction_target_nodes(
         &mut self,
         mut resolve: impl FnMut(GlobalElementId, Option<NodeId>) -> Option<NodeId>,
