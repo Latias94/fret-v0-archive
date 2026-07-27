@@ -773,13 +773,18 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
         list: crate::elements::GlobalElementId,
         key: crate::ItemKey,
     ) -> bool {
+        let Some(state_kind) = app.legacy_element_state_kind_id_if_registered::<
+            crate::windowed_surface_host::RetainedVirtualListKeepAliveState,
+        >() else {
+            return false;
+        };
         app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
             let window_state = runtime.for_window_mut(window);
             window_state
                 .try_with_state_mut::<
                     crate::windowed_surface_host::RetainedVirtualListKeepAliveState,
                     _,
-                >(list, |state| state.by_key.contains_key(&key))
+                >(list, state_kind, |state| state.by_key.contains_key(&key))
                 .unwrap_or(false)
         })
     }
@@ -814,15 +819,27 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
             crate::elements::action_route_fallback_roots(app, window).contains(&products.leaf),
             "{phase}: retained row fallback root must remain admitted"
         );
+        let boundary_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<u32>()
+            .expect("retained row boundary state kind");
+        let command_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<crate::action::CommandActionHooks>()
+            .expect("retained row command state kind");
+        let availability_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<
+                crate::action::CommandAvailabilityActionHooks,
+            >()
+            .expect("retained row command availability state kind");
         crate::elements::with_window_state(app, window, |window_state| {
             assert!(
-                window_state.has_current_frame_state::<u32>(products.boundary),
+                window_state.has_current_frame_state(products.boundary, boundary_state_kind),
                 "{phase}: retained row state for {:?} must remain in the current frame",
                 products.boundary
             );
             assert_eq!(
                 window_state.try_with_current_frame_state::<crate::action::CommandActionHooks, _>(
                     products.leaf,
+                    command_state_kind,
                     |hooks| hooks.on_command.is_some(),
                 ),
                 Some(true),
@@ -832,7 +849,11 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
                 window_state.try_with_current_frame_state::<
                     crate::action::CommandAvailabilityActionHooks,
                     _,
-                >(products.leaf, |hooks| hooks.on_command_availability.is_some()),
+                >(
+                    products.leaf,
+                    availability_state_kind,
+                    |hooks| hooks.on_command_availability.is_some(),
+                ),
                 Some(true),
                 "{phase}: retained row command-availability hook must remain live"
             );
@@ -877,17 +898,29 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
         products: RawRowProducts,
         phase: &str,
     ) {
+        let boundary_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<u32>()
+            .expect("raw boundary state kind");
+        let element_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<u64>()
+            .expect("raw element state kind");
+        let slot_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<u16>()
+            .expect("raw slot state kind");
+        let discarded_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<DropProbe>()
+            .expect("discarded raw state kind");
         crate::elements::with_window_state(app, window, |window_state| {
             assert!(
-                window_state.has_current_frame_state::<u32>(products.boundary),
+                window_state.has_current_frame_state(products.boundary, boundary_state_kind),
                 "{phase}: raw retained row boundary state must remain current"
             );
             assert!(
-                window_state.has_current_frame_state::<u64>(products.element),
+                window_state.has_current_frame_state(products.element, element_state_kind),
                 "{phase}: raw retained row element state must remain current"
             );
             assert!(
-                window_state.has_current_frame_state::<u16>(products.slot),
+                window_state.has_current_frame_state(products.slot, slot_state_kind),
                 "{phase}: raw retained row owner-scoped slot state must remain current"
             );
             for identity in [products.boundary, products.element] {
@@ -902,9 +935,10 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
                 "{phase}: raw retained row membership must remain exact"
             );
             assert!(
-                !window_state.retained_subtree_has_state_access::<DropProbe>(
+                !window_state.retained_subtree_has_state_access(
                     products.boundary,
                     products.discarded,
+                    discarded_state_kind,
                 ),
                 "{phase}: rejected raw element state must not enter the retained product"
             );
@@ -1662,11 +1696,9 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
     );
 
     assert!(
-        crate::elements::with_window_state(&mut app, window, |window_state| {
-            window_state.has_state::<crate::windowed_surface_host::RetainedVirtualListHostMarker>(
-                vlist_element,
-            )
-        }),
+        crate::elements::has_element_state::<
+            crate::windowed_surface_host::RetainedVirtualListHostMarker,
+        >(&mut app, window, vlist_element),
         "expected retained virtual list host marker state to exist"
     );
 

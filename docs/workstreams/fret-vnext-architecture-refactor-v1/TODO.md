@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-26
+Last updated: 2026-07-27
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -223,16 +223,23 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   no longer retains the callback-bearing
   `virtualizer::Virtualizer` options or depends directly on that crate. The remaining generic maps,
   hook carriers, and retained-row callbacks still keep U9 open.
+- The retained-state identity slice is now code-free and scan-free at its concrete boundary: state
+  maps use the sealed `ElementStateKey { element, kind }`, where `kind` is a runtime-issued
+  `LegacyGlobalId`; no retained key stores `TypeId` or type-name metadata. A current-frame access
+  index binds prebuilt declarative children to a cache boundary once exact `AnyElement` membership is
+  known, preserving child action hooks across cache hits without the deleted generic hook scan.
+  Miss-fast state queries still advance Window frame preparation before returning `None`, so unrelated
+  state expires on the declared two-frame schedule. Focused regressions cover both failure modes.
 - The obsolete declarative-only migration plan is deleted rather than amended: it taught
   the frozen aggregate kit, a direct legacy render entrypoint, and retained behavior objects as
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds sixteen retained owners, analyzes 129 exact retained fields,
-  reports four exact field debts plus three owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,869 Rust files. It also freezes two
+  reports two exact field debts plus two owner-coverage debts, and prevents resurrection
+  of twenty-six removed production identifiers while scanning 6,870 Rust files. It also freezes two
   migrated element-state families against generic access and `TypeId`; its zero-debt mode
-  rejects all seven remaining debts. Every retained `TextInput` field is recursively closed over
+  rejects all four remaining debts. Every retained `TextInput` field is recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
   `RefCell` only through non-shadowed standard-library provenance. Rendered and candidate
   legacy-global observations now retain
@@ -266,13 +273,13 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   The production `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained
   `Widget` lifecycle remain visible debt. The mechanism
   baseline protects 1,016 tests above its unchanged 995-test minimum and has contract digest
-  `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`. ADR 0342 binds the
+  `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`. ADR 0342 binds the
   panic-restoration access rename and the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`; the layout-query, action-route, cache-hit,
   terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain
   protected.
 - U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, and retained
-  `TextInput` are now fully classified code-free products; three explicitly partial owner graphs remain.
+  `TextInput` are now fully classified code-free products; two explicitly partial owner graphs remain.
   The boundary-local scene product is not a complete Window frame manifest, so ordinary UI
   intentionally remains on FlatCompat; U12/U18 own a complete Window-level producer and
   render-class closure. Docking still rebuilds one
@@ -283,4 +290,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   path and re-export resolver out of `tools/check_code_retention_zones.py`; do not trade the current
   definition-bound alias and UFCS coverage for a literal source prefilter. Cache, subtree, identity,
   and complete Window-product zero-scan gates, automatic retry interests, and interaction epoch
-  snapshots remain open.
+  snapshots remain open. Strict mode currently rejects only the two `WindowElementState` typed-any
+  fields and the incomplete `WindowElementState`/`Node` owner classifications; final
+  `Widget`/`ElementRecord` dispatch and the complete Window-frame product remain outside this
+  checkpoint.

@@ -802,23 +802,13 @@ impl UiTree {
                         inv = Invalidation::Layout;
                         detail = UiDebugInvalidationDetail::ScrollHandleLayout;
                     } else if requires_window_update {
-                        let retained_host = crate::elements::with_window_state(
-                            &mut *app,
-                            window,
-                            |window_state| {
-                                let retained = window_state.has_state::<
-                                    crate::windowed_surface_host::RetainedVirtualListHostMarker,
-                                >(record.element);
-                                if retained {
-                                    window_state
-                                        .mark_retained_virtual_list_needs_reconcile(
-                                            record.element,
-                                            crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
-                                        );
-                                }
-                                retained
-                            },
-                        );
+                        let retained_host =
+                            crate::elements::mark_retained_virtual_list_needs_reconcile_if_present(
+                                &mut *app,
+                                window,
+                                record.element,
+                                crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
+                            );
 
                         if retained_host {
                             // Retained-host virtual surfaces can update row membership without

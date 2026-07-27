@@ -721,11 +721,21 @@ replacement. The process-unique `LegacyGlobalId` allocation changes the contract
 `ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`; no prior protected test
 name or oracle assertion family is removed.
 
+The U9 cache-boundary checkpoint refreshes the assertion fingerprints for
+`cached_layout_query_region_replays_typed_membership_without_rebuilding`,
+`retained_virtual_list_host_updates_window_without_rerendering_view_cache_root`, and
+`retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back`. The refresh records
+the exact current source shape after the sealed membership/index implementation; it adds no test
+name, lowers no minimum, and removes no prior assertion family. The previous committed digest
+`ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d` therefore advances to
+`e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`.
+
 The branch-level mechanism baseline control remains bound from the U9 comparison point
 `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to
-`ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`. That binding carries the
-Accepted `FixedSplit` compatibility removal across later additive commits instead of dropping its
-review trail when an individual follow-up commit does not itself relax the baseline.
+`e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`. That binding carries the
+Accepted `FixedSplit` compatibility removal and the later additive oracle refreshes across the
+branch instead of dropping their review trail when an individual follow-up commit changes only
+source fingerprints.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
@@ -779,13 +789,18 @@ full alignment:
   transport, but still expose the broader managed-surface hook family that must be decomposed into
   focused protocols.
 - `crates/fret-ui/src/tree/view_boundary.rs` owns the sealed indexed boundary product and dedicated
-  VirtualList slot. `crates/fret-ui/src/elements/runtime.rs` still contains the wider element-local
-  typed-state/`TypeId` debts recorded by the retained-zone ledger, but no longer owns an
-  `AnyElement` vector pool or layout-query marker state. Its private typed layout-query store and
+  VirtualList slot. `crates/fret-ui/src/elements/runtime.rs` still contains the two declared
+  element-local typed-state fields and their incomplete owner coverage, but no longer owns an
+  `AnyElement` vector pool or layout-query marker state. `ElementStateKey` pairs an element identity
+  with a runtime-issued `LegacyGlobalId`; the view-cache boundary also indexes current-frame
+  `ElementStateAccess` records by exact element/owner identity so prebuilt declarative children can
+  be adopted when their concrete membership is known without restoring the deleted generic hook scan.
+  Miss-fast state queries prepare the Window frame before returning a non-registration miss, so
+  unrelated two-frame state still ages deterministically. Its private typed layout-query store and
   exact view-cache membership list are the replacement pattern for the remaining kernel families.
-  Rendered and candidate legacy-global observations retain only process-unique runtime-issued `LegacyGlobalId`;
-  their `TypeId`, type metadata, and typed values remain in the runtime compatibility arena until
-  U21/U23 replace that bridge with exact Resource dependencies.
+  Rendered and candidate legacy-global observations retain only process-unique runtime-issued
+  `LegacyGlobalId`; their `TypeId`, type metadata, and typed values remain in the runtime compatibility
+  arena until U21/U23 replace that bridge with exact Resource dependencies.
 - `ecosystem/fret-code-editor/src/editor/{state.rs,mod.rs,paint/}` provides the first production
   lowering and indexed replay consumer, including fail-closed recovery after Canvas resource
   eviction. Docking and node minimap consumers prove that generic output transport is no longer
@@ -796,9 +811,11 @@ full alignment:
   public kernel-state dependency but still uses legacy closure hooks pending HandlerId migration.
 
 Current tests around remaining Canvas callbacks, managed-surface phases, text editing, scrolling,
-semantics, and release behavior still need conversion into parity and deletion gates. The sealed
-boundary tests prove this slice only; they do not justify retaining the old execution doctrine or
-claim full U9 alignment.
+semantics, and release behavior still need conversion into parity and deletion gates. The focused
+U9 regressions cover unregistered-query aging, exact current-frame cache membership, and a synthesized
+cached overlay retaining a prebuilt child action hook across skipped frames. The sealed-boundary tests
+prove this slice only; they do not justify retaining the old execution doctrine or claim full U9
+alignment.
 
 ## References
 

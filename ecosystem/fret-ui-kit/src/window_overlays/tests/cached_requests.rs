@@ -997,12 +997,16 @@ fn owned_cached_modal_request_stays_visible_during_view_cache_reuse() {
 
     let modal_id = GlobalElementId(0x43);
     let renders = Arc::new(AtomicUsize::new(0));
+    let activated = app.models_mut().insert(false);
+    let action_element = Arc::new(Mutex::new(None::<GlobalElementId>));
     let mut modal_layer: Option<fret_ui::tree::UiLayerId> = None;
 
     for _frame in 0..4 {
         begin_frame(&mut app, window);
         let renders = renders.clone();
         let open_for_render = open.clone();
+        let activated = activated.clone();
+        let action_element = action_element.clone();
         let root = fret_ui::declarative::render_root(
             &mut ui,
             &mut app,
@@ -1015,6 +1019,24 @@ fn owned_cached_modal_request_stays_visible_during_view_cache_reuse() {
                     cx.view_cache(fret_ui::element::ViewCacheProps::default(), |cx| {
                         renders.fetch_add(1, Ordering::SeqCst);
                         vec![cx.keyed("owner", |cx| {
+                            let action = cx.pressable(
+                                PressableProps {
+                                    layout: {
+                                        let mut layout = LayoutStyle::default();
+                                        layout.size.width = Length::Px(Px(96.0));
+                                        layout.size.height = Length::Px(Px(44.0));
+                                        layout
+                                    },
+                                    enabled: true,
+                                    focusable: true,
+                                    ..Default::default()
+                                },
+                                |cx, _state| {
+                                    cx.pressable_toggle_bool(&activated);
+                                    Vec::new()
+                                },
+                            );
+                            *action_element.lock().expect("action element lock") = Some(action.id);
                             crate::OverlayController::request(
                                 cx,
                                 crate::OverlayRequest::modal(
@@ -1022,7 +1044,7 @@ fn owned_cached_modal_request_stays_visible_during_view_cache_reuse() {
                                     None,
                                     open_for_render.id(),
                                     crate::OverlayPresence::instant(true),
-                                    Vec::new(),
+                                    vec![action],
                                 ),
                             );
                             cx.text("owner")
@@ -1053,6 +1075,50 @@ fn owned_cached_modal_request_stays_visible_during_view_cache_reuse() {
         renders.load(Ordering::SeqCst),
         1,
         "cache-hit frames should reuse the producer subtree without rerendering it"
+    );
+
+    let action_element = action_element
+        .lock()
+        .expect("action element lock")
+        .expect("action element from the first producer render");
+    let action_node = fret_ui::elements::node_for_element(&mut app, window, action_element)
+        .expect("cached modal action should remain mounted");
+    let action_bounds = ui.debug_node_bounds(action_node).expect("action bounds");
+    let point = Point::new(
+        Px(action_bounds.origin.x.0 + 1.0),
+        Px(action_bounds.origin.y.0 + 1.0),
+    );
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &Event::Pointer(fret_core::PointerEvent::Down {
+            position: point,
+            button: fret_core::MouseButton::Left,
+            modifiers: fret_core::Modifiers::default(),
+            click_count: 1,
+            pointer_id: PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &Event::Pointer(fret_core::PointerEvent::Up {
+            position: point,
+            button: fret_core::MouseButton::Left,
+            modifiers: fret_core::Modifiers::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+
+    assert_eq!(
+        app.models().get_copied(&activated),
+        Some(true),
+        "a cached overlay child action hook must remain dispatchable after producer-skipped frames"
     );
 }
 

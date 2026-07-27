@@ -283,9 +283,12 @@ fn cached_layout_query_region_replays_typed_membership_without_rebuilding() {
             },
         );
 
+        let leaf_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<u32>()
+            .expect("leaf state kind");
         app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
             let window_state = runtime.for_window(window).expect("window state");
-            assert!(window_state.has_current_frame_state::<u32>(leaf));
+            assert!(window_state.has_current_frame_state(leaf, leaf_state_kind));
             assert!(window_state.authoring_identity_seen_in_current_frame(inner));
             assert!(window_state.authoring_identity_seen_in_current_frame(leaf));
             for cache_root in [outer, inner] {

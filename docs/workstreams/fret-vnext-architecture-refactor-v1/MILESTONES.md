@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-26
+Last updated: 2026-07-27
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -297,9 +297,9 @@ architecture even though ADRs 0338 and 0342 assign different final owners. Norma
 point directly to the vNext ADRs, and both legacy ledgers retain zero-allowance tombstones for the
 removed file.
 
-The retention gate binds sixteen retained owners, analyzes 129 exact retained fields, scans 6,869
-Rust files, and rejects resurrection of twenty-six removed identifiers. Four exact field debts plus
-three owner-coverage debts remain, so zero-debt mode intentionally rejects seven findings. Two
+The retention gate binds sixteen retained owners, analyzes 129 exact retained fields, scans 6,870
+Rust files, and rejects resurrection of twenty-six removed identifiers. Two exact field debts plus
+two owner-coverage debts remain, so zero-debt mode intentionally rejects four findings. Two
 migrated element-state families are additionally frozen against generic access and `TypeId`. The
 retained `TextInput` owner is fully recursively classified, including exact standard-library
 `RefCell` resolution that rejects local path impersonation. Rendered and candidate
@@ -327,7 +327,7 @@ code-free ID after lowering, so a wrong controlled-state type fails at compile t
 `Node::widget` is gone; incomplete Node coverage and the retained
 `Widget` lifecycle remain explicit debt. The mechanism baseline protects 1,016 tests above its
 unchanged 995-test minimum and now has contract digest
-`ff4ba7c56c5363bee2837085dfc092d73d1da8a353639aafa1dbf67cac94f58d`. The last
+`e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6`. The last
 `compat-retained-widgets` feature and `FixedSplit` helper are deleted; the retained split probe and
 example now use the declarative `Flex` path.
 A follow-up proves that a Window rebind, active-input topology transition, handler panic, and
@@ -346,6 +346,18 @@ incomplete.
 Docking's complete paint input is now built
 once per frame, but one paint-time `DockSpaceLayoutSnapshot` rebuild remains an explicit ADR 0342
 associated frame-state gap.
+
+U9 code-free identity and cache-boundary checkpoint (2026-07-27): the concrete element-state maps
+now use sealed `ElementStateKey` values composed from element identity and a runtime-issued
+`LegacyGlobalId`; retained keys no longer carry `TypeId` or type-name metadata. A current-frame
+`ElementStateAccess` index adopts exact accesses from prebuilt declarative children when a cache
+boundary records its concrete membership, preserving synthesized-overlay action hooks without the
+deleted generic hook scan. Miss-fast unregistered-state queries still prepare the Window frame, so
+two-frame aging cannot be delayed by a probe that never registers a kind. The three focused
+regressions and the 100-case retention-policy suite pass; ordinary retention has four declared
+debts and strict mode rejects exactly those four. U9 remains partial: final `WindowElementState` and
+`Node` owner classification, retained Widget/ElementRecord dispatch, the complete Window-frame
+product, and large-subtree performance evidence remain open.
 
 ## M3 - Renderers, hosts, and live adapter
 

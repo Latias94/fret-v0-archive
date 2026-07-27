@@ -60,11 +60,9 @@ impl UiTree {
             || inputs
                 .scroll_handle
                 .scroll_to_item_consumed_in_frame(app.frame_id());
-        let retained_host = crate::elements::with_window_state(&mut *app, window, |window_state| {
-            window_state.has_state::<crate::windowed_surface_host::RetainedVirtualListHostMarker>(
-                inputs.element,
-            )
-        });
+        let retained_host = crate::elements::has_element_state::<
+            crate::windowed_surface_host::RetainedVirtualListHostMarker,
+        >(&mut *app, window, inputs.element);
 
         let view_cache_active = self.view_cache_active();
         let update =

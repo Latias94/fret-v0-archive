@@ -117,6 +117,18 @@ item = "LegacyGlobalId"
 rust_paths = ["fret_runtime::LegacyGlobalId", "fret_runtime::application::LegacyGlobalId"]
 
 [[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ElementStateKey"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ElementStateAccess"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "ElementStateAccessKind"
+
+[[sealed_type]]
 path = "crates/fret-core/src/semantics.rs"
 item = "SemanticsRole"
 rust_paths = ["fret_core::SemanticsRole"]
@@ -675,7 +687,7 @@ fully_analyzed_fields = []
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "a010f175f59dcc84f9a9afe0291068ddf43589a39ae2147d1a2857ff6d1eba63"
+field_inventory_sha256 = "5e220e82f21d5967dc09979d32c84efbc0ed439ebd4b1fb00ce44c27e2bbe112"
 fully_analyzed_fields = []
 temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
 
@@ -706,8 +718,12 @@ fully_analyzed_fields = [
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
 field_inventory_sha256 = "154ce62d6cf37eaecb717bbade1f9c6ea03727a048cfc48735390df4824176fb"
-fully_analyzed_fields = ["identity_edges"]
-temporary_coverage_debt = "U9 must fully classify the remaining cached view-boundary membership fields"
+fully_analyzed_fields = [
+    "cache_key",
+    "authoring_identities",
+    "identity_edges",
+    "elements",
+]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/view_boundary.rs"
@@ -1375,30 +1391,24 @@ field = "layout_query_regions"
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field = "rendered_state"
-type_signature = "HashMap < ( GlobalElementId , TypeId ) , Box < dyn Any > >"
-hazards = ["trait-object", "type-id", "typed-any"]
+type_signature = "HashMap < ElementStateKey , Box < dyn Any > >"
+hazards = ["trait-object", "typed-any"]
 reason = "U9 must replace rendered element-local typed state with owner state or sealed kernel state"
 
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field = "next_state"
-type_signature = "HashMap < ( GlobalElementId , TypeId ) , Box < dyn Any > >"
-hazards = ["trait-object", "type-id", "typed-any"]
+type_signature = "HashMap < ElementStateKey , Box < dyn Any > >"
+hazards = ["trait-object", "typed-any"]
 reason = "U9 must prevent candidate frame state from becoming a cross-frame typed carrier"
 
-[[temporary_debt]]
+[[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "ViewCacheBuildBoundaryFrame"
 field = "state_accesses"
-type_signature = "Option < Vec < ElementStateAccess > >"
-hazards = ["type-id"]
-reason = "U9 must replace cached typed-state access provenance with sealed handler or state identifiers"
 
-[[temporary_debt]]
+[[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "RetainedSubtreeProductFrame"
 field = "state_accesses"
-type_signature = "Vec < ElementStateAccess >"
-hazards = ["type-id"]
-reason = "U9 must replace retained typed-state access provenance with sealed handler or state identifiers"

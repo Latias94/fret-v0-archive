@@ -8,6 +8,39 @@ use std::sync::Arc;
 
 use crate::tree::{UiDebugInvalidationDetail, UiDebugInvalidationSource};
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct AccessibilityHookKinds {
+    pressable: Option<fret_runtime::LegacyGlobalId>,
+    accessibility: Option<fret_runtime::LegacyGlobalId>,
+    text_input: Option<fret_runtime::LegacyGlobalId>,
+}
+
+impl AccessibilityHookKinds {
+    pub(crate) fn from_app(app: &Application) -> Self {
+        let mut kinds = Self::default();
+        kinds.refresh_missing(app);
+        kinds
+    }
+
+    fn refresh_missing(&mut self, app: &Application) {
+        if self.pressable.is_none() {
+            self.pressable = app
+                .legacy_element_state_kind_id_if_registered::<crate::action::PressableActionHooks>(
+                );
+        }
+        if self.accessibility.is_none() {
+            self.accessibility = app.legacy_element_state_kind_id_if_registered::<
+                crate::action::AccessibilityActionHooks,
+            >();
+        }
+        if self.text_input.is_none() {
+            self.text_input = app.legacy_element_state_kind_id_if_registered::<
+                crate::action::TextInputRegionActionHooks,
+            >();
+        }
+    }
+}
+
 fn keep_alive_view_cache_scratch_disabled() -> bool {
     crate::runtime_config::ui_runtime_config().keep_alive_view_cache_scratch_disabled
 }
@@ -514,6 +547,7 @@ where
             let mut scroll_bindings: Vec<crate::declarative::frame::ScrollHandleBinding> =
                 Vec::new();
             let theme = crate::Theme::global(&*app).snapshot();
+            let accessibility_hook_kinds = AccessibilityHookKinds::from_app(&*app);
 
             let seeded_root = window_state.node_entry(root_id).map(|e| e.node);
             let root_node = ui
@@ -595,6 +629,7 @@ where
                         root_id,
                         frame_id,
                         window_state,
+                        accessibility_hook_kinds,
                         window_frame,
                         child,
                         None,
@@ -1064,6 +1099,7 @@ where
             let root_id = crate::elements::global_root(window, root_name);
             let mut scroll_bindings: Vec<crate::declarative::frame::ScrollHandleBinding> =
                 Vec::new();
+            let accessibility_hook_kinds = AccessibilityHookKinds::from_app(&*app);
 
             let seeded_root = window_state.node_entry(root_id).map(|e| e.node);
             let root_node = ui
@@ -1138,6 +1174,7 @@ where
                         root_id,
                         frame_id,
                         window_state,
+                        accessibility_hook_kinds,
                         window_frame,
                         child,
                         None,
@@ -1474,6 +1511,7 @@ pub(crate) fn mount_detached_root(
     root_name: &str,
     frame_id: FrameId,
     window_state: &mut crate::elements::WindowElementState,
+    accessibility_hook_kinds: AccessibilityHookKinds,
     window_frame: &mut WindowFrame,
     mut children: Vec<AnyElement>,
     theme: &crate::ThemeSnapshot,
@@ -1539,6 +1577,7 @@ pub(crate) fn mount_detached_root(
             root_id,
             frame_id,
             window_state,
+            accessibility_hook_kinds,
             window_frame,
             child,
             None,
@@ -1564,6 +1603,7 @@ fn mount_element(
     root_id: GlobalElementId,
     frame_id: fret_runtime::FrameId,
     window_state: &mut crate::elements::WindowElementState,
+    accessibility_hook_kinds: AccessibilityHookKinds,
     window_frame: &mut WindowFrame,
     element: AnyElement,
     parent_inherited_text_style: Option<fret_core::TextStyleRefinement>,
@@ -1842,7 +1882,8 @@ fn mount_element(
         ElementInstance::VirtualList(props) if virtual_list_can_be_layout_barrier(props)
     );
 
-    let accessibility_hook_stamp = current_accessibility_hook_stamp(window_state, id);
+    let accessibility_hook_stamp =
+        current_accessibility_hook_stamp(window_state, accessibility_hook_kinds, id);
 
     let previous_record = window_frame.instances.get(node);
     let previous_instance = previous_record.map(|r| &r.instance);
@@ -1967,11 +2008,6 @@ fn mount_element(
                 "view-cache reuse skipped retained subtree membership touch because no build-time membership was recorded"
             );
         }
-        // View-cache reuse skips rerendering declarative closures, so component-owned action hooks
-        // (stored as element state) must be kept alive explicitly while the cached subtree
-        // remains interactive.
-        window_state.touch_view_cache_action_hook_state_for_subtree_elements(id);
-
         inherit_cached_products_for_existing_subtree(
             ui,
             window_state,
@@ -2021,6 +2057,7 @@ fn mount_element(
                 root_id,
                 frame_id,
                 window_state,
+                accessibility_hook_kinds,
                 window_frame,
                 child,
                 inherited_text_style.clone(),
@@ -2050,6 +2087,7 @@ fn mount_element(
                 root_id,
                 frame_id,
                 window_state,
+                accessibility_hook_kinds,
                 window_frame,
                 child,
                 inherited_text_style.clone(),
@@ -2093,6 +2131,15 @@ fn reconcile_retained_virtual_list_hosts(
     if elements.is_empty() {
         return;
     }
+    let Some(callbacks_kind) = app.legacy_element_state_kind_id_if_registered::<
+        crate::windowed_surface_host::RetainedVirtualListHostCallbacks,
+    >() else {
+        return;
+    };
+    let keep_alive_kind = app.legacy_element_state_kind_id::<
+        crate::windowed_surface_host::RetainedVirtualListKeepAliveState,
+    >();
+    let mut row_accessibility_hook_kinds = AccessibilityHookKinds::from_app(&*app);
 
     enum RetainedVirtualListReconcileItems {
         Ready(Vec<crate::virtual_list::VirtualItem>),
@@ -2168,6 +2215,7 @@ fn reconcile_retained_virtual_list_hosts(
                 _,
             >(
                 element,
+                callbacks_kind,
                 |st| (Arc::clone(&st.key_at), Arc::clone(&st.row), st.range_extractor),
             )
         else {
@@ -2327,6 +2375,7 @@ fn reconcile_retained_virtual_list_hosts(
 
         let mut keep_alive_state = window_state.with_state_mut(
             element,
+            keep_alive_kind,
             crate::windowed_surface_host::RetainedVirtualListKeepAliveState::default,
             std::mem::take,
         );
@@ -2394,6 +2443,7 @@ fn reconcile_retained_virtual_list_hosts(
                 cx.set_view_cache_should_reuse(&mut should_reuse_view_cache);
                 cx.retained_virtual_list_row_any_element(item.key, item.index, &row)
             };
+            row_accessibility_hook_kinds.refresh_missing(&*app);
 
             let child_node = mount_element(
                 ui,
@@ -2401,6 +2451,7 @@ fn reconcile_retained_virtual_list_hosts(
                 root_id,
                 frame_id,
                 window_state,
+                row_accessibility_hook_kinds,
                 window_frame,
                 child_element,
                 None,
@@ -2485,6 +2536,7 @@ fn reconcile_retained_virtual_list_hosts(
         keep_alive_state.order = keep_alive_order;
         window_state.with_state_mut(
             element,
+            keep_alive_kind,
             crate::windowed_surface_host::RetainedVirtualListKeepAliveState::default,
             |st| *st = keep_alive_state,
         );
@@ -2626,30 +2678,45 @@ const INVALIDATION_TEXT_CONTENT: u8 = 1 << 4;
 
 fn current_accessibility_hook_stamp(
     window_state: &crate::elements::WindowElementState,
+    kinds: AccessibilityHookKinds,
     element: GlobalElementId,
 ) -> crate::declarative::frame::AccessibilityHookStamp {
-    let invoke = window_state
-        .try_with_current_frame_state::<crate::action::PressableActionHooks, _>(element, |hooks| {
-            hooks.on_activate.is_some() || hooks.on_activate_focus.is_some()
+    let invoke = kinds
+        .pressable
+        .and_then(|kind| {
+            window_state.try_with_current_frame_state::<crate::action::PressableActionHooks, _>(
+                element,
+                kind,
+                |hooks| hooks.on_activate.is_some() || hooks.on_activate_focus.is_some(),
+            )
         })
         .unwrap_or(false);
-    let (set_numeric_value, increment, decrement) = window_state
-        .try_with_current_frame_state::<crate::action::AccessibilityActionHooks, _>(
-            element,
-            |hooks| {
-                (
-                    hooks.on_set_numeric_value.is_some(),
-                    hooks.on_increment.is_some(),
-                    hooks.on_decrement.is_some(),
-                )
-            },
-        )
+    let (set_numeric_value, increment, decrement) = kinds
+        .accessibility
+        .and_then(|kind| {
+            window_state.try_with_current_frame_state::<crate::action::AccessibilityActionHooks, _>(
+                element,
+                kind,
+                |hooks| {
+                    (
+                        hooks.on_set_numeric_value.is_some(),
+                        hooks.on_increment.is_some(),
+                        hooks.on_decrement.is_some(),
+                    )
+                },
+            )
+        })
         .unwrap_or_default();
-    let set_text_selection = window_state
-        .try_with_current_frame_state::<crate::action::TextInputRegionActionHooks, _>(
-            element,
-            |hooks| hooks.on_set_selection.is_some(),
-        )
+    let set_text_selection = kinds
+        .text_input
+        .and_then(|kind| {
+            window_state
+                .try_with_current_frame_state::<crate::action::TextInputRegionActionHooks, _>(
+                    element,
+                    kind,
+                    |hooks| hooks.on_set_selection.is_some(),
+                )
+        })
         .unwrap_or(false);
 
     crate::declarative::frame::AccessibilityHookStamp {

@@ -55,6 +55,7 @@ use crate::{CommandId, CommandRegistry};
 
 mod entity_subscription;
 mod entity_task;
+mod legacy_element_state;
 mod legacy_global_id;
 mod ui_services;
 
@@ -152,6 +153,7 @@ impl ChangedEntities {
 pub struct Application {
     // Drop unowned typed payloads while the runtime census is still alive.
     legacy_typed_state: ui_services::LegacyTypedState,
+    legacy_element_state_types: legacy_element_state::LegacyElementStateTypeRegistry,
     drag_registry: ui_services::DragRegistry,
     commands: CommandRegistry,
     ui_clock: ui_services::UiClock,
@@ -301,6 +303,8 @@ impl Application {
         let root_owner = owners.root();
         Self {
             legacy_typed_state: ui_services::LegacyTypedState::default(),
+            legacy_element_state_types:
+                legacy_element_state::LegacyElementStateTypeRegistry::default(),
             drag_registry: ui_services::DragRegistry::default(),
             commands: CommandRegistry::default(),
             ui_clock: ui_services::UiClock::default(),
@@ -629,6 +633,7 @@ impl Application {
             .owners
             .borrow_mut()
             .rebase_kernel_epoch(current, next);
+        self.legacy_element_state_types.advance_code_epoch();
         self.inner.epoch.set(next);
         Ok(next)
     }

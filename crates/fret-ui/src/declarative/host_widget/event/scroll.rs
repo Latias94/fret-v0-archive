@@ -382,20 +382,12 @@ pub(super) fn handle_virtual_list(
         // not force a layout pass.
         cx.invalidate_self(inv);
         if needs_visible_range_rerender {
-            let retained =
-                crate::elements::with_window_state(&mut *cx.app, window, |window_state| {
-                    let retained = window_state
-                        .has_state::<crate::windowed_surface_host::RetainedVirtualListHostMarker>(
-                        this.element,
-                    );
-                    if retained {
-                        window_state.mark_retained_virtual_list_needs_reconcile(
-                            this.element,
-                            crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
-                        );
-                    }
-                    retained
-                });
+            let retained = crate::elements::mark_retained_virtual_list_needs_reconcile_if_present(
+                &mut *cx.app,
+                window,
+                this.element,
+                crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
+            );
             if !retained {
                 cx.notify();
             }

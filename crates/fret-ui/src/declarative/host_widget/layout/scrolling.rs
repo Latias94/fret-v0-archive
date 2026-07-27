@@ -1907,13 +1907,9 @@ impl ElementHostWidget {
                 fret_core::Axis::Vertical => prev_viewport_h,
                 fret_core::Axis::Horizontal => prev_viewport_w,
             };
-            let retained_host =
-                crate::elements::with_window_state(&mut *cx.app, window, |window_state| {
-                    window_state
-                        .has_state::<crate::windowed_surface_host::RetainedVirtualListHostMarker>(
-                            self.element,
-                        )
-                });
+            let retained_host = crate::elements::has_element_state::<
+                crate::windowed_surface_host::RetainedVirtualListHostMarker,
+            >(&mut *cx.app, window, self.element);
             let render_input_change = render_window_range.map(|r| (r.count, r.overscan))
                 != window_range.map(|r| (r.count, r.overscan));
             let prev_input_change = prev_window_range.map(|r| (r.count, r.overscan))

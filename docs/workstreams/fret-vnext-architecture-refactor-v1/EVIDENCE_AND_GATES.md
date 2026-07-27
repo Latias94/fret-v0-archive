@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-23
+Last updated: 2026-07-27
 
 ## Baseline
 
@@ -2122,3 +2122,36 @@ remain explicit U9 debt.
 | `python3 tools/check_vnext_mechanism_baseline.py` and `--compare-ref 563d6ece00e03fe69201e544cfe82af763a82299` | Pass | Protected mechanism coverage and historical behavior oracles remain intact |
 | `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | Public state shrinks without adding a replacement legacy surface; one frozen UI-kit documentation callsite is removed monotonically |
 | `python3 tools/check_layering.py` | Pass: 104 package roles | The new code-free measurement engine remains inside the existing `fret-ui` mechanism boundary |
+
+## U9 code-free state identity and cache-boundary membership evidence (partial checkpoint 2026-07-27)
+
+U9 remains open. This checkpoint removes the remaining retained `TypeId` identity from the concrete
+element-state key and closes two review-found cache/aging regressions without restoring a generic
+subtree scan. `ElementStateKey` is a sealed `(GlobalElementId, LegacyGlobalId)` value issued by the
+runtime-owned legacy kind registry; type metadata and typed values remain in the temporary runtime
+compatibility arena. `ViewCacheBuildBoundaryStore` indexes current-frame `ElementStateAccess` values
+by exact element or owner identity and adopts only entries whose concrete `AnyElement` membership is
+accepted by the boundary. This covers children constructed before a synthesized overlay's keep-alive
+scope begins. Every miss-fast state helper prepares the Window frame before returning a missing
+unregistered kind, preserving the two-frame aging contract.
+
+The CE review found and validated both P1 regressions: skipped frame preparation on an unregistered
+kind and loss of prebuilt overlay child action hooks after cache hits. Both were fixed with red/green
+tests. The review found no API-contract, maintainability, or performance correctness defect; residual
+gaps are a large-subtree benchmark and a separate-crate integration fixture for the hidden runtime
+bridge. Strict retention mode still fails on exactly four declared debts, so this is not U9 closeout.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib unregistered_state_query_still_advances_two_frame_state_aging` | Pass: 1/1 | A never-registered probe no longer delays expiry of unrelated element state |
+| `cargo nextest run -p fret-ui --lib prebuilt_view_cache_membership_adopts_exact_state_accesses` | Pass: 1/1 | Exact current-frame membership adopts only accepted prebuilt accesses and drops discarded membership after the declared frame boundary |
+| `cargo nextest run -p fret-ui-kit --lib owned_cached_modal_request_stays_visible_during_view_cache_reuse` | Pass: 1/1 | A synthesized cached modal keeps a prebuilt child action hook alive across skipped frames and dispatches it successfully |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 100/100 | Retained-zone policy and migrated-state source gates remain green |
+| `python3 tools/check_code_retention_zones.py` | Pass: 129 exact fields, 2 field debts, 16 owners, 2 coverage debts, 2 migrated element states, and 26 removed identifiers across 6,870 production Rust files | The concrete identity/index slice adds no retained code carrier or legacy access |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 4 violations | `WindowElementState.next_state`, `WindowElementState.rendered_state`, and incomplete `WindowElementState`/`Node` owner coverage remain explicit U9 debt |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The runtime-issued kind bridge and cache membership index stay within declared crate boundaries |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The slice only shrinks the frozen legacy surface |
+| `python3 tools/generate_vnext_mechanism_oracles.py --write` | Pass: exactly three existing oracle entries refreshed | The generated baseline captures the strengthened layout-query and retained VirtualList assertions without changing the protected test inventory or minimum |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` | ADR 0342 binds the branch-level transition and preserves every protected test name and assertion family |

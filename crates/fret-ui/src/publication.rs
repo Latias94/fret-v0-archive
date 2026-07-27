@@ -222,6 +222,7 @@ impl WindowUiRuntime {
             pending_subscriptions,
             handler_advertisements,
         } = lowered;
+        let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
         let mut tree = UiTree::new();
         let mut frame = WindowFrame::default();
         let (mounted_root, scroll_bindings) = crate::declarative::mount_detached_root(
@@ -231,6 +232,7 @@ impl WindowUiRuntime {
             root_name,
             frame_id,
             &mut element_state,
+            accessibility_hook_kinds,
             &mut frame,
             lowered_elements,
             &theme,

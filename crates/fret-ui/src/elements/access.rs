@@ -1,4 +1,4 @@
-use std::any::{Any, TypeId};
+use std::any::Any;
 use std::collections::HashSet;
 
 use fret_core::{AppWindowId, NodeId};
@@ -91,10 +91,11 @@ pub(crate) fn with_element_state<S: Any, R>(
     f: impl FnOnce(&mut S) -> R,
 ) -> R {
     let frame_id = app.frame_id();
+    let state_kind = app.legacy_element_state_kind_id::<S>();
     app.with_global_mut_untracked(ElementRuntime::new, |runtime, _app| {
         runtime.prepare_window_for_frame(window, frame_id);
         let window_state = runtime.for_window_mut(window);
-        window_state.with_state_mut(element, init, f)
+        window_state.with_state_mut(element, state_kind, init, f)
     })
 }
 
@@ -127,10 +128,44 @@ pub(crate) fn try_with_element_state<S: Any, R>(
     f: impl FnOnce(&mut S) -> R,
 ) -> Option<R> {
     let frame_id = app.frame_id();
+    let state_kind = app.legacy_element_state_kind_id_if_registered::<S>();
     app.with_global_mut_untracked(ElementRuntime::new, |runtime, _app| {
         runtime.prepare_window_for_frame(window, frame_id);
+        let state_kind = state_kind?;
         let window_state = runtime.for_window_mut(window);
-        window_state.try_with_state_mut(element, f)
+        window_state.try_with_state_mut(element, state_kind, f)
+    })
+}
+
+pub(crate) fn has_element_state<S: Any>(
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+) -> bool {
+    let state_kind = app.legacy_element_state_kind_id_if_registered::<S>();
+    with_window_state(app, window, |state| {
+        state_kind.is_some_and(|state_kind| state.has_state(element, state_kind))
+    })
+}
+
+pub(crate) fn mark_retained_virtual_list_needs_reconcile_if_present(
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+    kind: crate::tree::UiDebugRetainedVirtualListReconcileKind,
+) -> bool {
+    let state_kind = app.legacy_element_state_kind_id_if_registered::<
+        crate::windowed_surface_host::RetainedVirtualListHostMarker,
+    >();
+    with_window_state(app, window, |state| {
+        let Some(state_kind) = state_kind else {
+            return false;
+        };
+        if !state.has_state(element, state_kind) {
+            return false;
+        }
+        state.mark_retained_virtual_list_needs_reconcile(element, kind);
+        true
     })
 }
 
@@ -387,9 +422,13 @@ pub fn layer_interaction_has_pointer_move_handler(
     window: AppWindowId,
     element: GlobalElementId,
 ) -> bool {
+    let state_kind =
+        app.legacy_element_state_kind_id_if_registered::<LayerInteractionActionHooks>();
     with_window_state(app, window, |st| {
-        let key = (element, TypeId::of::<LayerInteractionActionHooks>());
-        st.state_any_ref(&key)
+        let Some(state_kind) = state_kind else {
+            return false;
+        };
+        st.state_any_ref(element, state_kind)
             .and_then(|any| any.downcast_ref::<LayerInteractionActionHooks>())
             .is_some_and(|hooks| hooks.on_pointer_move.is_some())
     })
@@ -401,8 +440,6 @@ mod tests {
 
     use crate::strict_runtime::strict_runtime_enabled;
     use slotmap::KeyData;
-    use std::any::TypeId;
-
     #[test]
     fn with_element_state_recovers_from_type_mismatch_in_non_strict_mode() {
         if strict_runtime_enabled() {
@@ -412,12 +449,10 @@ mod tests {
         let mut app = crate::test_host::TestHost::new();
         let window = AppWindowId::default();
         let element = GlobalElementId(1);
+        let state_kind = app.legacy_element_state_kind_id::<u32>();
 
         with_window_state(&mut app, window, |st| {
-            st.insert_state_box(
-                (element, TypeId::of::<u32>()),
-                Box::new("corrupt".to_string()),
-            );
+            st.insert_test_state_box(element, state_kind, Box::new("corrupt".to_string()));
         });
 
         let out = with_element_state(
@@ -458,6 +493,53 @@ mod tests {
 
         let out = with_element_state(&mut app, window, element, || 0u32, |v| *v);
         assert_eq!(out, 2);
+    }
+
+    #[test]
+    fn try_with_element_state_miss_does_not_register_a_state_kind() {
+        let mut app = crate::test_host::TestHost::new();
+        let window = AppWindowId::default();
+        let element = GlobalElementId(3);
+
+        assert_eq!(
+            app.legacy_element_state_kind_id_if_registered::<u32>(),
+            None
+        );
+        assert_eq!(
+            try_with_element_state::<u32, _>(&mut app, window, element, |_| ()),
+            None
+        );
+        assert_eq!(
+            app.legacy_element_state_kind_id_if_registered::<u32>(),
+            None
+        );
+    }
+
+    #[test]
+    fn unregistered_state_query_still_advances_two_frame_state_aging() {
+        let mut app = crate::test_host::TestHost::new();
+        let window = AppWindowId::default();
+        let element = GlobalElementId(4);
+
+        with_element_state(&mut app, window, element, || 7_u32, |_| {});
+
+        app.advance_frame();
+        assert_eq!(
+            try_with_element_state::<u64, _>(&mut app, window, element, |_| ()),
+            None
+        );
+
+        app.advance_frame();
+        assert_eq!(
+            try_with_element_state::<u64, _>(&mut app, window, element, |_| ()),
+            None
+        );
+
+        assert_eq!(
+            try_with_element_state::<u32, _>(&mut app, window, element, |value| *value),
+            None,
+            "an unregistered probe must not delay unrelated element-state expiry"
+        );
     }
 
     #[test]

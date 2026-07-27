@@ -451,10 +451,9 @@ impl<'a> ElementContext<'a> {
     /// This is useful when a state entry remains allocated but temporarily holds no active value
     /// (e.g. an `Option<T>` that is `None` outside of a scope).
     pub fn inherited_state_where<S: Any>(&self, predicate: impl Fn(&S) -> bool) -> Option<&S> {
-        let ty = TypeId::of::<S>();
+        let state_kind = self.app.legacy_element_state_kind_id_if_registered::<S>()?;
         for &id in self.stack.iter().rev() {
-            let key = (id, ty);
-            let Some(any) = self.window_state.state_any_ref(&key) else {
+            let Some(any) = self.window_state.state_any_ref(id, state_kind) else {
                 continue;
             };
             let Some(state) = any.downcast_ref::<S>() else {
@@ -812,7 +811,8 @@ impl<'a> ElementContext<'a> {
     /// Component/internal identity lane: accesses root-scoped state stored under the current
     /// `root_id()`.
     ///
-    /// This is keyed by `(root_id, TypeId)`, so it is a shared slot per element root.
+    /// This is keyed by the root identity and a runtime-issued state kind, so it is a shared slot
+    /// per element root.
     /// Repeated calls with the same state type under the same root intentionally see the same
     /// state. If you need multiple independent slots of the same type, create a child scope first
     /// via [`Self::scope`], [`Self::keyed`], or another helper that allocates a distinct root id.
@@ -965,16 +965,17 @@ impl<'a> ElementContext<'a> {
         init: impl FnOnce() -> S,
         f: impl FnOnce(&mut S) -> R,
     ) -> R {
-        let key = (element, TypeId::of::<S>());
+        let state_kind = self.app.legacy_element_state_kind_id::<S>();
         let owner = self.root_id();
         if self.state_slot_owners.get(&element) == Some(&owner) {
             self.window_state
-                .record_owner_scoped_slot_state_access(key, owner);
+                .record_owner_scoped_slot_state_access(element, state_kind, owner);
         } else {
             self.window_state
-                .record_element_identity_state_access(key, owner);
+                .record_element_identity_state_access(element, state_kind, owner);
         }
-        self.window_state.with_state_mut(element, init, f)
+        self.window_state
+            .with_state_mut(element, state_kind, init, f)
     }
 
     /// Component/internal identity lane: returns a model handle stored under an explicit element
@@ -984,7 +985,8 @@ impl<'a> ElementContext<'a> {
     /// [`Self::local_model_keyed`]. Prefer it when a helper must bind a `Model<T>` to a stable
     /// overlay/portal/root id instead of a callsite-derived slot.
     ///
-    /// Like [`Self::state_for`], storage is keyed by `(element, TypeId)`. Different model value
+    /// Like [`Self::state_for`], storage is keyed by element identity and a runtime-issued kind.
+    /// Different model value
     /// types may therefore share one explicit element id, while multiple models of the same type
     /// still need distinct explicit ids.
     pub fn model_for<T: Any>(
@@ -5169,7 +5171,6 @@ impl<'a> ElementContext<'a> {
 
 #[cfg(test)]
 mod tests {
-    use std::any::TypeId;
 
     use super::ElementContext;
     use super::ElementRuntime;
@@ -5308,11 +5309,11 @@ mod tests {
             runtime: &ElementRuntime,
             window: AppWindowId,
             element: GlobalElementId,
+            state_kind: fret_runtime::LegacyGlobalId,
         ) -> crate::action::OnTimer {
-            let key = (element, TypeId::of::<TimerActionHooks>());
             runtime
                 .for_window(window)
-                .and_then(|state| state.state_any_ref(&key))
+                .and_then(|state| state.state_any_ref(element, state_kind))
                 .and_then(|state| state.downcast_ref::<TimerActionHooks>())
                 .and_then(|hooks| hooks.on_timer.clone())
                 .expect("timer handler")
@@ -5333,8 +5334,11 @@ mod tests {
             "frame0",
             calls.clone(),
         );
+        let timer_state_kind = app
+            .legacy_element_state_kind_id_if_registered::<TimerActionHooks>()
+            .expect("timer state kind");
         assert!(invoke_timer_handler(
-            &timer_handler(&runtime, window, element),
+            &timer_handler(&runtime, window, element, timer_state_kind),
             &mut app,
             window,
             element,
@@ -5355,7 +5359,7 @@ mod tests {
             calls.clone(),
         );
         assert!(invoke_timer_handler(
-            &timer_handler(&runtime, window, element),
+            &timer_handler(&runtime, window, element, timer_state_kind),
             &mut app,
             window,
             element,

@@ -1,4 +1,4 @@
-use std::any::{Any, TypeId};
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
 #[cfg(feature = "diagnostics")]
 use std::sync::Mutex;
@@ -240,6 +240,10 @@ struct ViewCacheBuildBoundaryStore {
     next: HashMap<GlobalElementId, ViewCacheBuildBoundaryFrame>,
     rendered_element_roots: HashMap<GlobalElementId, SmallVec<[GlobalElementId; 2]>>,
     next_element_roots: HashMap<GlobalElementId, SmallVec<[GlobalElementId; 2]>>,
+    // Prebuilt declarative children can install state before their eventual cache scope begins.
+    // This index binds those exact code-free accesses to the cache boundary once its concrete
+    // `AnyElement` membership is known; it is cleared at every frame boundary.
+    current_frame_state_accesses: HashMap<GlobalElementId, SmallVec<[ElementStateAccess; 2]>>,
     resolved_roots: HashSet<GlobalElementId>,
     key_mismatch_roots: HashSet<GlobalElementId>,
     reuse_roots: HashSet<GlobalElementId>,
@@ -257,9 +261,21 @@ struct ViewCacheBuildBoundaryFrame {
     elements: Option<Vec<GlobalElementId>>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(super) struct ElementStateKey {
+    element: GlobalElementId,
+    kind: LegacyGlobalId,
+}
+
+impl ElementStateKey {
+    const fn new(element: GlobalElementId, kind: LegacyGlobalId) -> Self {
+        Self { element, kind }
+    }
+}
+
 #[derive(Clone, Copy)]
 struct ElementStateAccess {
-    key: (GlobalElementId, TypeId),
+    key: ElementStateKey,
     owner: GlobalElementId,
     kind: ElementStateAccessKind,
 }
@@ -355,7 +371,9 @@ impl RetainedSubtreeProductFrame {
         self.identity_edges
             .retain(|edge| accepted_identities.contains(&edge.identity));
         self.state_accesses.retain(|access| match access.kind {
-            ElementStateAccessKind::ElementIdentity => accepted_identities.contains(&access.key.0),
+            ElementStateAccessKind::ElementIdentity => {
+                accepted_identities.contains(&access.key.element)
+            }
             ElementStateAccessKind::OwnerScopedSlot => accepted_identities.contains(&access.owner),
         });
         self.kernel_state_memberships
@@ -556,11 +574,7 @@ impl RetainedSubtreeBoundaryStore {
     }
 
     #[cfg(test)]
-    fn contains_state_access(
-        &self,
-        boundary: GlobalElementId,
-        key: (GlobalElementId, TypeId),
-    ) -> bool {
+    fn contains_state_access(&self, boundary: GlobalElementId, key: ElementStateKey) -> bool {
         self.next_products
             .get(&boundary)
             .or_else(|| self.rendered_products.get(&boundary))
@@ -656,6 +670,7 @@ impl ViewCacheBuildBoundaryStore {
             &mut self.next_element_roots,
         );
         self.next_element_roots.clear();
+        self.current_frame_state_accesses.clear();
         self.resolved_roots.clear();
         self.reuse_roots.clear();
         self.stack.clear();
@@ -701,6 +716,15 @@ impl ViewCacheBuildBoundaryStore {
     }
 
     fn record_state_access(&mut self, access: ElementStateAccess) {
+        let identity = match access.kind {
+            ElementStateAccessKind::ElementIdentity => access.key.element,
+            ElementStateAccessKind::OwnerScopedSlot => access.owner,
+        };
+        self.current_frame_state_accesses
+            .entry(identity)
+            .or_default()
+            .push(access);
+
         for idx in 0..self.stack.len() {
             let root = self.stack[idx];
             self.next
@@ -784,8 +808,7 @@ impl ViewCacheBuildBoundaryStore {
             return;
         };
         if let Some(accesses) = frame.state_accesses.as_mut() {
-            let mut seen: HashSet<(GlobalElementId, TypeId)> =
-                HashSet::with_capacity(accesses.len());
+            let mut seen: HashSet<ElementStateKey> = HashSet::with_capacity(accesses.len());
             accesses.retain(|access| seen.insert(access.key));
         }
         if let Some(regions) = frame.layout_query_regions.as_mut() {
@@ -1027,7 +1050,20 @@ impl ViewCacheBuildBoundaryStore {
             }
         }
 
+        let mut indexed_accesses = Vec::new();
+        for element in &exact_elements {
+            if let Some(accesses) = self.current_frame_state_accesses.get(element) {
+                indexed_accesses.extend(accesses.iter().copied());
+            }
+        }
+
         let frame = self.next.entry(root).or_default();
+        if !indexed_accesses.is_empty() {
+            frame
+                .state_accesses
+                .get_or_insert_with(Vec::new)
+                .extend(indexed_accesses);
+        }
         let accepted_identities = close_accepted_authoring_identities(
             accepted.clone(),
             frame.identity_edges.as_deref().unwrap_or(&[]),
@@ -1035,7 +1071,7 @@ impl ViewCacheBuildBoundaryStore {
         if let Some(accesses) = frame.state_accesses.as_mut() {
             accesses.retain(|access| match access.kind {
                 ElementStateAccessKind::ElementIdentity => {
-                    accepted_identities.contains(&access.key.0)
+                    accepted_identities.contains(&access.key.element)
                 }
                 ElementStateAccessKind::OwnerScopedSlot => {
                     accepted_identities.contains(&access.owner)
@@ -1459,8 +1495,8 @@ impl WindowCommandActionAvailabilityDemand {
 
 #[derive(Default)]
 pub struct WindowElementState {
-    pub(super) rendered_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
-    pub(super) next_state: HashMap<(GlobalElementId, TypeId), Box<dyn Any>>,
+    pub(super) rendered_state: HashMap<ElementStateKey, Box<dyn Any>>,
+    pub(super) next_state: HashMap<ElementStateKey, Box<dyn Any>>,
     selectable_text_state: TwoFrameKernelStateStore<crate::element::SelectableTextState>,
     virtual_list_state: TwoFrameKernelStateStore<crate::virtual_list::VirtualListState>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
@@ -1644,7 +1680,7 @@ struct LayoutQueryRegionRecord {
 ///
 /// A record survives only when authoring registers it in consecutive frames or a view-cache hit
 /// replays the region's explicit membership. This keeps region metadata code-free and prevents a
-/// generic `(GlobalElementId, TypeId)` state slot from becoming its hidden owner.
+/// generic element-local typed-state slot from becoming its hidden owner.
 #[derive(Default)]
 struct LayoutQueryRegionStore {
     rendered: HashMap<LayoutQueryRegionId, LayoutQueryRegionRecord>,
@@ -1966,8 +2002,13 @@ impl WindowElementState {
     }
 
     #[cfg(test)]
-    pub(crate) fn has_current_frame_state<S: Any>(&self, element: GlobalElementId) -> bool {
-        self.next_state.contains_key(&(element, TypeId::of::<S>()))
+    pub(crate) fn has_current_frame_state(
+        &self,
+        element: GlobalElementId,
+        kind: LegacyGlobalId,
+    ) -> bool {
+        self.next_state
+            .contains_key(&ElementStateKey::new(element, kind))
     }
 
     #[cfg(test)]
@@ -2006,11 +2047,16 @@ impl WindowElementState {
         self.next_state.clear();
     }
 
-    pub(super) fn state_any_ref(&self, key: &(GlobalElementId, TypeId)) -> Option<&dyn Any> {
-        if let Some(v) = self.next_state.get(key) {
+    pub(super) fn state_any_ref(
+        &self,
+        element: GlobalElementId,
+        kind: LegacyGlobalId,
+    ) -> Option<&dyn Any> {
+        let key = ElementStateKey::new(element, kind);
+        if let Some(v) = self.next_state.get(&key) {
             return Some(&**v);
         }
-        if let Some(v) = self.rendered_state.get(key) {
+        if let Some(v) = self.rendered_state.get(&key) {
             return Some(&**v);
         }
         None
@@ -2019,17 +2065,17 @@ impl WindowElementState {
     pub(crate) fn try_with_current_frame_state<S: Any, R>(
         &self,
         element: GlobalElementId,
+        kind: LegacyGlobalId,
         f: impl FnOnce(&S) -> R,
     ) -> Option<R> {
         self.next_state
-            .get(&(element, TypeId::of::<S>()))
+            .get(&ElementStateKey::new(element, kind))
             .and_then(|value| value.downcast_ref::<S>())
             .map(f)
     }
 
-    pub(crate) fn has_state<S: Any>(&self, element: GlobalElementId) -> bool {
-        let key = (element, TypeId::of::<S>());
-        self.state_any_ref(&key).is_some()
+    pub(crate) fn has_state(&self, element: GlobalElementId, kind: LegacyGlobalId) -> bool {
+        self.state_any_ref(element, kind).is_some()
     }
 
     pub(crate) fn register_layout_query_region(
@@ -2175,10 +2221,7 @@ impl WindowElementState {
             .record_kernel_state_membership(membership);
     }
 
-    pub(super) fn take_state_box(
-        &mut self,
-        key: &(GlobalElementId, TypeId),
-    ) -> Option<Box<dyn Any>> {
+    fn take_state_box(&mut self, key: &ElementStateKey) -> Option<Box<dyn Any>> {
         if let Some(v) = self.next_state.remove(key) {
             return Some(v);
         }
@@ -2188,19 +2231,30 @@ impl WindowElementState {
         None
     }
 
-    pub(super) fn insert_state_box(&mut self, key: (GlobalElementId, TypeId), value: Box<dyn Any>) {
+    fn insert_state_box(&mut self, key: ElementStateKey, value: Box<dyn Any>) {
         self.next_state.insert(key, value);
+    }
+
+    #[cfg(test)]
+    pub(super) fn insert_test_state_box(
+        &mut self,
+        element: GlobalElementId,
+        kind: LegacyGlobalId,
+        value: Box<dyn Any>,
+    ) {
+        self.insert_state_box(ElementStateKey::new(element, kind), value);
     }
 
     pub(crate) fn with_state_mut<S: Any, R>(
         &mut self,
         element: GlobalElementId,
+        kind: LegacyGlobalId,
         init: impl FnOnce() -> S,
         f: impl FnOnce(&mut S) -> R,
     ) -> R {
         struct StateBoxGuard<'a> {
             window_state: &'a mut WindowElementState,
-            key: (GlobalElementId, TypeId),
+            key: ElementStateKey,
             value: Option<Box<dyn Any>>,
         }
 
@@ -2213,7 +2267,7 @@ impl WindowElementState {
             }
         }
 
-        let key = (element, TypeId::of::<S>());
+        let key = ElementStateKey::new(element, kind);
         self.record_state_key_access(key);
 
         let mut init = Some(init);
@@ -2269,11 +2323,12 @@ impl WindowElementState {
     pub(crate) fn try_with_state_mut<S: Any, R>(
         &mut self,
         element: GlobalElementId,
+        kind: LegacyGlobalId,
         f: impl FnOnce(&mut S) -> R,
     ) -> Option<R> {
         struct StateBoxGuard<'a> {
             window_state: &'a mut WindowElementState,
-            key: (GlobalElementId, TypeId),
+            key: ElementStateKey,
             value: Option<Box<dyn Any>>,
         }
 
@@ -2286,7 +2341,7 @@ impl WindowElementState {
             }
         }
 
-        let key = (element, TypeId::of::<S>());
+        let key = ElementStateKey::new(element, kind);
         let value = self.take_state_box(&key)?;
         self.record_state_key_access(key);
         let mut guard = StateBoxGuard {
@@ -2358,21 +2413,21 @@ impl WindowElementState {
             .collect()
     }
 
-    pub(super) fn record_state_key_access(&mut self, key: (GlobalElementId, TypeId)) {
+    fn record_state_key_access(&mut self, key: ElementStateKey) {
         // Nested view-cache correctness: when entering a child view-cache scope, parent cache
         // roots still need to keep the child's state alive if the parent reuses without
         // re-rendering that subtree.
         self.view_cache_build_boundaries
             .record_state_access(ElementStateAccess {
                 key,
-                owner: key.0,
+                owner: key.element,
                 kind: ElementStateAccessKind::ElementIdentity,
             });
     }
 
     fn record_element_context_state_access(
         &mut self,
-        key: (GlobalElementId, TypeId),
+        key: ElementStateKey,
         owner: GlobalElementId,
         kind: ElementStateAccessKind,
     ) {
@@ -2384,11 +2439,12 @@ impl WindowElementState {
 
     pub(super) fn record_element_identity_state_access(
         &mut self,
-        key: (GlobalElementId, TypeId),
+        element: GlobalElementId,
+        state_kind: LegacyGlobalId,
         owner: GlobalElementId,
     ) {
         self.record_element_context_state_access(
-            key,
+            ElementStateKey::new(element, state_kind),
             owner,
             ElementStateAccessKind::ElementIdentity,
         );
@@ -2396,11 +2452,12 @@ impl WindowElementState {
 
     pub(super) fn record_owner_scoped_slot_state_access(
         &mut self,
-        key: (GlobalElementId, TypeId),
+        element: GlobalElementId,
+        state_kind: LegacyGlobalId,
         owner: GlobalElementId,
     ) {
         self.record_element_context_state_access(
-            key,
+            ElementStateKey::new(element, state_kind),
             owner,
             ElementStateAccessKind::OwnerScopedSlot,
         );
@@ -2584,7 +2641,7 @@ impl WindowElementState {
         self.view_cache_build_boundaries.key_mismatch(root)
     }
 
-    pub(super) fn touch_state_key(&mut self, key: (GlobalElementId, TypeId)) {
+    fn touch_state_key(&mut self, key: ElementStateKey) {
         let Some(value) = self.take_state_box(&key) else {
             return;
         };
@@ -2696,68 +2753,6 @@ impl WindowElementState {
         }
         self.view_cache_build_boundaries
             .set_next_authoring_identities(root, identities);
-    }
-
-    /// Keep action-hook state alive for a cached subtree, even when view-cache reuse skips the
-    /// declarative closures that normally re-register those hooks.
-    ///
-    /// `inherit_view_cache_state_if_recorded` is the primary mechanism, but action hooks can be
-    /// missed if they are installed outside the view-cache scope (or if a refactor temporarily
-    /// disrupts state-key recording). Touching known hook state types for all recorded subtree
-    /// elements provides a conservative fallback.
-    pub(crate) fn touch_view_cache_action_hook_state_for_subtree_elements(
-        &mut self,
-        root: GlobalElementId,
-    ) {
-        let Some(elements) = self.view_cache_elements_for_root(root) else {
-            return;
-        };
-        if elements.is_empty() {
-            return;
-        }
-
-        let elements = elements.to_vec();
-        for element in elements {
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::AccessibilityActionHooks>(),
-            ));
-            self.touch_state_key((element, TypeId::of::<crate::action::PressableActionHooks>()));
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::PressableHoverActionHooks>(),
-            ));
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::LayerInteractionActionHooks>(),
-            ));
-            self.touch_state_key((element, TypeId::of::<crate::action::PointerActionHooks>()));
-            self.touch_state_key((element, TypeId::of::<crate::action::KeyActionHooks>()));
-            self.touch_state_key((element, TypeId::of::<crate::action::ActionRouteHooks>()));
-            self.touch_state_key((element, TypeId::of::<crate::action::CommandActionHooks>()));
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::CommandAvailabilityActionHooks>(),
-            ));
-            self.touch_state_key((element, TypeId::of::<crate::action::TimerActionHooks>()));
-            self.touch_state_key((element, TypeId::of::<crate::action::RovingActionHooks>()));
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::SelectableTextActionHooks>(),
-            ));
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::TextInputRegionActionHooks>(),
-            ));
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::InternalDragActionHooks>(),
-            ));
-            self.touch_state_key((
-                element,
-                TypeId::of::<crate::action::ExternalDragActionHooks>(),
-            ));
-        }
     }
 
     #[cfg(test)]
@@ -3012,13 +3007,14 @@ impl WindowElementState {
     }
 
     #[cfg(test)]
-    pub(crate) fn retained_subtree_has_state_access<S: Any>(
+    pub(crate) fn retained_subtree_has_state_access(
         &self,
         boundary: GlobalElementId,
         element: GlobalElementId,
+        kind: LegacyGlobalId,
     ) -> bool {
         self.retained_subtree_boundaries
-            .contains_state_access(boundary, (element, TypeId::of::<S>()))
+            .contains_state_access(boundary, ElementStateKey::new(element, kind))
     }
 
     pub(crate) fn active_text_selection(&self) -> Option<ActiveTextSelection> {
@@ -4270,7 +4266,12 @@ impl DebugIdentitySegment {
 mod tests {
     use super::*;
     use fret_core::{Point, Px, Size};
+    use fret_runtime::Application;
     use slotmap::KeyData;
+
+    fn state_kind<S: Any>(app: &mut Application) -> LegacyGlobalId {
+        app.legacy_element_state_kind_id::<S>()
+    }
 
     #[test]
     fn element_runtime_default_preserves_the_node_gc_grace_period() {
@@ -4957,10 +4958,11 @@ mod tests {
 
     #[test]
     fn view_cache_build_boundary_store_advances_rendered_next_and_clears_frame_local_flags() {
+        let mut app = Application::new();
         let mut state = WindowElementState::default();
         let root = GlobalElementId(1);
         let child = GlobalElementId(2);
-        let state_key = (child, TypeId::of::<u32>());
+        let state_key = ElementStateKey::new(child, state_kind::<u32>(&mut app));
         let cache_key = 0xCAFE_BABE;
 
         state.prepare_for_frame(FrameId(1), 0);
@@ -5031,14 +5033,19 @@ mod tests {
 
     #[test]
     fn try_with_state_mut_only_records_existing_state_keys_for_view_cache() {
+        let mut app = Application::new();
         let mut state = WindowElementState::default();
         let root = GlobalElementId(1);
         let child = GlobalElementId(2);
-        let state_key = (child, TypeId::of::<u32>());
+        let kind = state_kind::<u32>(&mut app);
+        let state_key = ElementStateKey::new(child, kind);
 
         state.prepare_for_frame(FrameId(1), 0);
         state.begin_view_cache_scope(root);
-        assert_eq!(state.try_with_state_mut::<u32, _>(child, |_| ()), None);
+        assert_eq!(
+            state.try_with_state_mut::<u32, _>(child, kind, |_| ()),
+            None
+        );
         state.end_view_cache_scope(root);
 
         assert!(
@@ -5054,13 +5061,14 @@ mod tests {
         state.begin_view_cache_scope(root);
         state.with_state_mut(
             child,
+            kind,
             || 7u32,
             |value| {
                 assert_eq!(*value, 7);
             },
         );
         assert_eq!(
-            state.try_with_state_mut::<u32, _>(child, |value| *value),
+            state.try_with_state_mut::<u32, _>(child, kind, |value| *value),
             Some(7)
         );
         state.end_view_cache_scope(root);
@@ -5078,18 +5086,20 @@ mod tests {
 
     #[test]
     fn current_frame_state_query_does_not_promote_rendered_state() {
+        let mut app = Application::new();
         let mut state = WindowElementState::default();
         let element = GlobalElementId(1);
-        let key = (element, TypeId::of::<u32>());
+        let kind = state_kind::<u32>(&mut app);
+        let key = ElementStateKey::new(element, kind);
 
         state.prepare_for_frame(FrameId(1), 2);
-        state.with_state_mut(element, || 7_u32, |_| {});
+        state.with_state_mut(element, kind, || 7_u32, |_| {});
         state.prepare_for_frame(FrameId(2), 2);
 
         assert!(state.next_state.is_empty());
         assert!(state.rendered_state.contains_key(&key));
         assert_eq!(
-            state.try_with_current_frame_state::<u32, _>(element, |value| *value),
+            state.try_with_current_frame_state::<u32, _>(element, kind, |value| *value),
             None
         );
         assert!(state.next_state.is_empty());
@@ -5106,7 +5116,9 @@ mod tests {
             }
         }
 
+        let mut app = Application::new();
         let mut state = WindowElementState::default();
+        let state_kind = state_kind::<DropProbe>(&mut app);
         let cache_root = GlobalElementId(1);
         let accepted = GlobalElementId(2);
         let discarded = GlobalElementId(3);
@@ -5151,11 +5163,11 @@ mod tests {
             ),
         ] {
             state.record_element_context_state_access(
-                (element, TypeId::of::<DropProbe>()),
+                ElementStateKey::new(element, state_kind),
                 owner,
                 kind,
             );
-            state.with_state_mut(element, || DropProbe(drops), |_| {});
+            state.with_state_mut(element, state_kind, || DropProbe(drops), |_| {});
         }
         state.record_view_cache_subtree_membership(cache_root, vec![accepted], Vec::new());
         state.end_view_cache_scope(cache_root);
@@ -5169,7 +5181,7 @@ mod tests {
         assert_eq!(
             cached_accesses
                 .iter()
-                .map(|access| access.key.0)
+                .map(|access| access.key.element)
                 .collect::<Vec<_>>(),
             vec![cache_root, accepted, accepted_slot]
         );
@@ -5193,7 +5205,7 @@ mod tests {
         assert_eq!(
             retained_accesses
                 .iter()
-                .map(|access| access.key.0)
+                .map(|access| access.key.element)
                 .collect::<Vec<_>>(),
             vec![cache_root, accepted, accepted_slot]
         );
@@ -5224,7 +5236,9 @@ mod tests {
             }
         }
 
+        let mut app = Application::new();
         let mut state = WindowElementState::default();
+        let state_kind = state_kind::<DropProbe>(&mut app);
         let boundary = GlobalElementId(1);
         let accepted = GlobalElementId(2);
         let discarded = GlobalElementId(3);
@@ -5272,11 +5286,11 @@ mod tests {
             state
                 .retained_subtree_boundaries
                 .record_state_key_access(ElementStateAccess {
-                    key: (element, TypeId::of::<DropProbe>()),
+                    key: ElementStateKey::new(element, state_kind),
                     owner,
                     kind,
                 });
-            state.with_state_mut(element, || DropProbe(drops), |_| {});
+            state.with_state_mut(element, state_kind, || DropProbe(drops), |_| {});
         }
 
         state.record_retained_subtree_membership(boundary, vec![accepted], Vec::new());
@@ -5291,7 +5305,7 @@ mod tests {
             product
                 .state_accesses
                 .iter()
-                .map(|access| access.key.0)
+                .map(|access| access.key.element)
                 .collect::<Vec<_>>(),
             vec![boundary, accepted, accepted_slot]
         );
@@ -5318,12 +5332,12 @@ mod tests {
         assert!(
             state
                 .rendered_state
-                .contains_key(&(accepted, TypeId::of::<DropProbe>()))
+                .contains_key(&ElementStateKey::new(accepted, state_kind))
         );
         assert!(
             state
                 .rendered_state
-                .contains_key(&(accepted_slot, TypeId::of::<DropProbe>()))
+                .contains_key(&ElementStateKey::new(accepted_slot, state_kind))
         );
     }
 
@@ -5337,7 +5351,9 @@ mod tests {
             }
         }
 
+        let mut app = Application::new();
         let mut state = WindowElementState::default();
+        let state_kind = state_kind::<DropProbe>(&mut app);
         let boundary = GlobalElementId(1);
         let element = GlobalElementId(2);
         let drops = Arc::new(AtomicUsize::new(0));
@@ -5348,11 +5364,11 @@ mod tests {
             state
                 .retained_subtree_boundaries
                 .record_state_key_access(ElementStateAccess {
-                    key: (key, TypeId::of::<DropProbe>()),
+                    key: ElementStateKey::new(key, state_kind),
                     owner: boundary,
                     kind: ElementStateAccessKind::ElementIdentity,
                 });
-            state.with_state_mut(key, || DropProbe(Arc::clone(&drops)), |_| {});
+            state.with_state_mut(key, state_kind, || DropProbe(Arc::clone(&drops)), |_| {});
         }
         state.record_retained_subtree_membership(boundary, vec![element], Vec::new());
         state.end_retained_subtree_scope(boundary);
@@ -5370,24 +5386,23 @@ mod tests {
         assert!(
             !state
                 .rendered_state
-                .contains_key(&(boundary, TypeId::of::<DropProbe>()))
+                .contains_key(&ElementStateKey::new(boundary, state_kind))
         );
         assert!(
             !state
                 .rendered_state
-                .contains_key(&(element, TypeId::of::<DropProbe>()))
+                .contains_key(&ElementStateKey::new(element, state_kind))
         );
     }
 
     #[test]
-    fn view_cache_fallback_keeps_accessibility_hooks_current() {
+    fn view_cache_exact_state_access_replay_keeps_accessibility_hooks_current() {
+        let mut app = Application::new();
         let mut state = WindowElementState::default();
         let root = GlobalElementId(1);
         let child = GlobalElementId(2);
-        let hook_key = (
-            child,
-            TypeId::of::<crate::action::AccessibilityActionHooks>(),
-        );
+        let hook_kind = state_kind::<crate::action::AccessibilityActionHooks>(&mut app);
+        let hook_key = ElementStateKey::new(child, hook_kind);
 
         state.prepare_for_frame(FrameId(1), 2);
         state.set_node_entry(
@@ -5408,26 +5423,68 @@ mod tests {
         );
         state.begin_view_cache_scope(root);
         state.mark_authoring_identity_seen(child);
-        state.end_view_cache_scope(root);
         state.with_state_mut(
             child,
+            hook_kind,
             crate::action::AccessibilityActionHooks::default,
             |hooks| hooks.on_increment = Some(std::sync::Arc::new(|_| {})),
         );
+        state.end_view_cache_scope(root);
 
         state.prepare_for_frame(FrameId(2), 2);
         assert!(state.next_state.is_empty());
         assert!(state.rendered_state.contains_key(&hook_key));
 
-        state.touch_view_cache_action_hook_state_for_subtree_elements(root);
+        state.inherit_view_cache_state_if_recorded(root);
         assert!(state.next_state.contains_key(&hook_key));
         assert_eq!(
             state.try_with_current_frame_state::<crate::action::AccessibilityActionHooks, _>(
                 child,
+                hook_kind,
                 |hooks| hooks.on_increment.is_some(),
             ),
             Some(true)
         );
+    }
+
+    #[test]
+    fn prebuilt_view_cache_membership_adopts_exact_state_accesses() {
+        let mut app = Application::new();
+        let mut state = WindowElementState::default();
+        let root = GlobalElementId(1);
+        let accepted = GlobalElementId(2);
+        let discarded = GlobalElementId(3);
+        let state_kind = state_kind::<u32>(&mut app);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.with_state_mut(accepted, state_kind, || 11_u32, |_| {});
+        state.with_state_mut(discarded, state_kind, || 22_u32, |_| {});
+
+        state.begin_view_cache_scope(root);
+        state.record_view_cache_subtree_membership(root, vec![accepted], Vec::new());
+        state.end_view_cache_scope(root);
+
+        let accesses = state
+            .view_cache_build_boundaries
+            .next
+            .get(&root)
+            .and_then(|frame| frame.state_accesses.as_ref())
+            .expect("prebuilt state access product");
+        assert_eq!(
+            accesses
+                .iter()
+                .map(|access| access.key.element)
+                .collect::<Vec<_>>(),
+            vec![accepted]
+        );
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(root);
+        assert!(state.has_state(accepted, state_kind));
+
+        state.prepare_for_frame(FrameId(3), 0);
+        assert!(state.has_state(accepted, state_kind));
+        assert!(!state.has_state(discarded, state_kind));
     }
 
     #[test]
