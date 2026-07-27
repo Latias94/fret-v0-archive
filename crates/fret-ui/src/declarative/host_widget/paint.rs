@@ -1596,11 +1596,10 @@ impl ElementHostWidget {
                                 let handle = if let Some(handle) = props.scroll_handle.as_ref() {
                                     handle.clone()
                                 } else {
-                                    crate::elements::with_element_state(
+                                    crate::elements::with_scroll_state(
                                         &mut *cx.app,
                                         window,
                                         record.element,
-                                        crate::element::ScrollState::default,
                                         |state| state.scroll_handle.clone(),
                                     )
                                 };

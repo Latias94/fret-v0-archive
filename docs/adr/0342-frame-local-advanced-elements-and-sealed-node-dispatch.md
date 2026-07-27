@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-23
+Last amended: 2026-07-27
 
 Decision owner: advanced Element lifetime, layout/prepaint carrier state, Canvas execution,
 retained node representation, static kernel dispatch, code-free resource release, and frame-carrier
@@ -569,8 +569,21 @@ as a distinct provenance: entering measured mode clears fixed/known sizes, while
 reorders retain actual layout results. The former `virtualizer::Virtualizer` stored estimate and key
 callbacks inside cross-frame options, so `fret-ui` no longer depends on that callback-bearing
 carrier. Public `VirtualListOptions` may still accept frame-local author callbacks, but none enter
-`VirtualListState` or its cache membership. The source gate rejects every legacy generic access or
-`TypeId` path for both migrated state families.
+`VirtualListState` or its cache membership. At this checkpoint the source gate rejected every
+legacy generic access or `TypeId` path for the first two migrated state families.
+
+`ScrollState` is the third concrete kernel family. It is crate-private and lives in its own
+two-frame store, while every layout, paint, semantics, event, and retained replay path reaches it
+through one specialized accessor. `KernelStateMembership::Scroll` records only stable element
+identity, so accepted view-cache and retained-subtree products can promote the state without
+recovering `Any`, `TypeId`, or user code. The recursively sealed graph includes its intrinsic
+measurement cache and code-free `ScrollHandle` state. Focused regressions prove one-frame grace
+followed by deterministic eviction, non-resurrection, cache-hit replay, and retained-membership
+filtering. The source
+gate now rejects legacy generic access and `TypeId` dispatch for all three migrated state families.
+Each family also carries an exact production-reference inventory digest, so a helper factory,
+inferred generic, or macro wrapper cannot introduce a hidden legacy route without explicit policy
+review.
 
 Retained virtual-list rows use an independent rendered/candidate product store rather than borrowing
 the view-cache build stack. Candidate state accesses distinguish exact element identities from
@@ -587,10 +600,11 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates 129 exact retained fields, sixteen retained
-owners, four exact temporary debts, three incomplete-owner coverage debts, and twenty-six removed
-production identifiers across 6,869 Rust files. It additionally freezes two migrated element-state
-families against legacy generic access and `TypeId` dispatch. Zero-debt mode correctly rejects the seven
+`tools/check_code_retention_zones.py` now validates 130 exact retained fields, sixteen retained
+owners, two exact temporary debts, two incomplete-owner coverage debts, and twenty-six removed
+production identifiers across 6,870 Rust files. It additionally freezes three migrated element-state
+families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
+Zero-debt mode correctly rejects the four
 remaining debts. The `SceneChunk` graph and all fifty retained `TextInput` fields are fully
 recursively classified. Exact standard-library container resolution accepts `RefCell` and public
 collection defining-module spellings without allowing a local `std` module or a qualified
@@ -790,14 +804,15 @@ full alignment:
   focused protocols.
 - `crates/fret-ui/src/tree/view_boundary.rs` owns the sealed indexed boundary product and dedicated
   VirtualList slot. `crates/fret-ui/src/elements/runtime.rs` still contains the two declared
-  element-local typed-state fields and their incomplete owner coverage, but no longer owns an
+  generic element-state maps and their incomplete owner coverage, but no longer owns an
   `AnyElement` vector pool or layout-query marker state. `ElementStateKey` pairs an element identity
   with a runtime-issued `LegacyGlobalId`; the view-cache boundary also indexes current-frame
   `ElementStateAccess` records by exact element/owner identity so prebuilt declarative children can
   be adopted when their concrete membership is known without restoring the deleted generic hook scan.
   Miss-fast state queries prepare the Window frame before returning a non-registration miss, so
-  unrelated two-frame state still ages deterministically. Its private typed layout-query store and
-  exact view-cache membership list are the replacement pattern for the remaining kernel families.
+  unrelated two-frame state still ages deterministically. Its private SelectableText, VirtualList,
+  and Scroll stores plus exact view-cache membership lists are the replacement pattern for the
+  remaining kernel families.
   Rendered and candidate legacy-global observations retain only process-unique runtime-issued
   `LegacyGlobalId`; their `TypeId`, type metadata, and typed values remain in the runtime compatibility
   arena until U21/U23 replace that bridge with exact Resource dependencies.
@@ -813,7 +828,9 @@ full alignment:
 Current tests around remaining Canvas callbacks, managed-surface phases, text editing, scrolling,
 semantics, and release behavior still need conversion into parity and deletion gates. The focused
 U9 regressions cover unregistered-query aging, exact current-frame cache membership, and a synthesized
-cached overlay retaining a prebuilt child action hook across skipped frames. The sealed-boundary tests
+cached overlay retaining a prebuilt child action hook across skipped frames. Scroll-state regressions
+also prove deterministic two-frame eviction and exact cache-membership replay without generic access.
+The sealed-boundary tests
 prove this slice only; they do not justify retaining the old execution doctrine or claim full U9
 alignment.
 

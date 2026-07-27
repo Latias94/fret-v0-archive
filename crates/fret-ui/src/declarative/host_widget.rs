@@ -883,11 +883,10 @@ impl Widget for ElementHostWidget {
         match instance {
             ElementInstance::Scroll(props) => {
                 let external_handle = props.scroll_handle.clone();
-                let handle = crate::elements::with_element_state(
+                let handle = crate::elements::with_scroll_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::ScrollState::default,
                     |state| {
                         external_handle
                             .as_ref()
@@ -962,11 +961,10 @@ impl Widget for ElementHostWidget {
                 let handle = if let Some(handle) = props.scroll_handle.as_ref() {
                     handle.clone()
                 } else {
-                    crate::elements::with_element_state(
+                    crate::elements::with_scroll_state(
                         &mut *cx.app,
                         window,
                         self.element,
-                        crate::element::ScrollState::default,
                         |state| state.scroll_handle.clone(),
                     )
                 };

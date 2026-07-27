@@ -121,6 +121,15 @@ pub(crate) fn with_virtual_list_state<R>(
     })
 }
 
+pub(crate) fn with_scroll_state<R>(
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+    f: impl FnOnce(&mut crate::element::ScrollState) -> R,
+) -> R {
+    with_window_state(app, window, |state| state.with_scroll_state(element, f))
+}
+
 pub(crate) fn try_with_element_state<S: Any, R>(
     app: &mut Application,
     window: AppWindowId,

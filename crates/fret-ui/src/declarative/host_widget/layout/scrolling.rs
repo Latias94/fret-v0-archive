@@ -416,17 +416,11 @@ fn maybe_schedule_extent_probe_after_observation_budget_hit(
         return false;
     }
 
-    let first_set = crate::elements::with_element_state(
-        app,
-        window,
-        element,
-        crate::element::ScrollState::default,
-        |state| {
-            let prev = state.pending_extent_probe;
-            state.pending_extent_probe = true;
-            !prev
-        },
-    );
+    let first_set = crate::elements::with_scroll_state(app, window, element, |state| {
+        let prev = state.pending_extent_probe;
+        state.pending_extent_probe = true;
+        !prev
+    });
     if !first_set {
         return false;
     }
@@ -1311,24 +1305,18 @@ fn commit_scroll_authoritative_extent(
         );
     }
 
-    crate::elements::with_element_state(
-        app,
-        window,
-        element,
-        crate::element::ScrollState::default,
-        |state| {
-            if commit.clear_pending_extent_probe {
-                state.pending_extent_probe = false;
-            }
-            state.intrinsic_measure_cache =
-                commit
-                    .intrinsic_cache_key
-                    .map(|key| crate::element::ScrollIntrinsicMeasureCache {
-                        key,
-                        max_child: commit.max_child,
-                    });
-        },
-    );
+    crate::elements::with_scroll_state(app, window, element, |state| {
+        if commit.clear_pending_extent_probe {
+            state.pending_extent_probe = false;
+        }
+        state.intrinsic_measure_cache =
+            commit
+                .intrinsic_cache_key
+                .map(|key| crate::element::ScrollIntrinsicMeasureCache {
+                    key,
+                    max_child: commit.max_child,
+                });
+    });
 }
 
 impl ElementHostWidget {
@@ -2107,22 +2095,16 @@ impl ElementHostWidget {
         // "infinite window" layouts (e.g. text reflowing as a single long line) during probes.
         let external_handle = props.scroll_handle.clone();
         let (handle, intrinsic_measure_cache, pending_extent_probe) =
-            crate::elements::with_element_state(
-                &mut *cx.app,
-                window,
-                self.element,
-                crate::element::ScrollState::default,
-                |state| {
-                    (
-                        external_handle
-                            .as_ref()
-                            .unwrap_or(&state.scroll_handle)
-                            .clone(),
-                        state.intrinsic_measure_cache,
-                        state.pending_extent_probe,
-                    )
-                },
-            );
+            crate::elements::with_scroll_state(&mut *cx.app, window, self.element, |state| {
+                (
+                    external_handle
+                        .as_ref()
+                        .unwrap_or(&state.scroll_handle)
+                        .clone(),
+                    state.intrinsic_measure_cache,
+                    state.pending_extent_probe,
+                )
+            });
 
         let available = if is_probe_layout {
             let last = handle.viewport_size();
@@ -3083,15 +3065,9 @@ impl ElementHostWidget {
                 cx.request_redraw();
             }
             if observed_growth_gated_by_post_layout_policy {
-                crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    self.element,
-                    crate::element::ScrollState::default,
-                    |state| {
-                        state.pending_extent_probe = true;
-                    },
-                );
+                crate::elements::with_scroll_state(&mut *cx.app, window, self.element, |state| {
+                    state.pending_extent_probe = true;
+                });
                 cx.request_redraw();
             }
 
@@ -3845,20 +3821,14 @@ mod budget_probe_tests {
             "expected both scroll nodes to be scheduled for barrier relayout, got={pending:?}"
         );
 
-        let pending_probe_peel = crate::elements::with_element_state(
-            &mut app,
-            window,
-            element_peel,
-            crate::element::ScrollState::default,
-            |state| state.pending_extent_probe,
-        );
-        let pending_probe_deep = crate::elements::with_element_state(
-            &mut app,
-            window,
-            element_deep,
-            crate::element::ScrollState::default,
-            |state| state.pending_extent_probe,
-        );
+        let pending_probe_peel =
+            crate::elements::with_scroll_state(&mut app, window, element_peel, |state| {
+                state.pending_extent_probe
+            });
+        let pending_probe_deep =
+            crate::elements::with_scroll_state(&mut app, window, element_deep, |state| {
+                state.pending_extent_probe
+            });
         assert!(
             pending_probe_peel && pending_probe_deep,
             "expected budget-hit scheduling to set pending_extent_probe"
@@ -3911,13 +3881,10 @@ mod budget_probe_tests {
             "expected resolved wrapper budget hit to avoid scheduling a barrier relayout"
         );
 
-        let pending_probe = crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            crate::element::ScrollState::default,
-            |state| state.pending_extent_probe,
-        );
+        let pending_probe =
+            crate::elements::with_scroll_state(&mut app, window, element, |state| {
+                state.pending_extent_probe
+            });
         assert!(
             !pending_probe,
             "expected resolved wrapper budget hit to leave pending_extent_probe cleared"
@@ -3953,13 +3920,10 @@ mod budget_probe_tests {
             "expected non-edge budget hit to still schedule a barrier relayout, got={pending:?}"
         );
 
-        let pending_probe = crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            crate::element::ScrollState::default,
-            |state| state.pending_extent_probe,
-        );
+        let pending_probe =
+            crate::elements::with_scroll_state(&mut app, window, element, |state| {
+                state.pending_extent_probe
+            });
         assert!(
             pending_probe,
             "expected budget hit to set pending_extent_probe before edge"

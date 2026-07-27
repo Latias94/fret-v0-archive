@@ -223,6 +223,15 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   no longer retains the callback-bearing
   `virtualizer::Virtualizer` options or depends directly on that crate. The remaining generic maps,
   hook carriers, and retained-row callbacks still keep U9 open.
+- `ScrollState` is now the third sealed two-frame kernel family. Layout, paint, semantics, pointer
+  and wheel events, cache replay, and retained-subtree replay use one specialized accessor and
+  exact `KernelStateMembership::Scroll` values. Its crate-private sealed graph includes intrinsic
+  measurement cache keys and the code-free `ScrollHandle` state. Focused regressions prove that a
+  skipped frame grants exactly one generation of grace, a second skip drops the state without
+  resurrection, and accepted cache or retained membership preserves only authoritative state
+  without touching either generic map.
+  Exact production-reference fingerprints also reject inferred factory and macro-wrapper bypasses.
+  Scroll behavior is unchanged; `ScrollbarState` and the remaining generic families stay open.
 - The retained-state identity slice is now code-free and scan-free at its concrete boundary: state
   maps use the sealed `ElementStateKey { element, kind }`, where `kind` is a runtime-issued
   `LegacyGlobalId`; no retained key stores `TypeId` or type-name metadata. A current-frame access
@@ -235,10 +244,11 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds sixteen retained owners, analyzes 129 exact retained fields,
+- The exact retention gate now binds sixteen retained owners, analyzes 130 exact retained fields,
   reports two exact field debts plus two owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,870 Rust files. It also freezes two
-  migrated element-state families against generic access and `TypeId`; its zero-debt mode
+  of twenty-six removed production identifiers while scanning 6,870 Rust files. It also freezes three
+  migrated element-state families against generic access, `TypeId`, and production-reference drift;
+  its zero-debt mode
   rejects all four remaining debts. Every retained `TextInput` field is recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
   `RefCell` only through non-shadowed standard-library provenance. Rendered and candidate

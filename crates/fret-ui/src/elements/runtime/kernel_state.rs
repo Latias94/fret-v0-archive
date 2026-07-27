@@ -73,6 +73,7 @@ impl<T> TwoFrameKernelStateStore<T> {
 pub(super) enum KernelStateMembership {
     SelectableText(GlobalElementId),
     VirtualList(GlobalElementId),
+    Scroll(GlobalElementId),
 }
 
 impl KernelStateMembership {
@@ -80,6 +81,7 @@ impl KernelStateMembership {
         match self {
             Self::SelectableText(element) => element,
             Self::VirtualList(element) => element,
+            Self::Scroll(element) => element,
         }
     }
 }

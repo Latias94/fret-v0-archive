@@ -1277,18 +1277,12 @@ fn scroll_deferred_invalidation_uses_intrinsic_cache_seed_before_measure() {
         probe_unbounded: true,
         scale_bits: 1.0f32.to_bits(),
     };
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| {
-            state.intrinsic_measure_cache = Some(crate::element::ScrollIntrinsicMeasureCache {
-                key: intrinsic_key,
-                max_child: Size::new(Px(120.0), Px(160.0)),
-            });
-        },
-    );
+    crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+        state.intrinsic_measure_cache = Some(crate::element::ScrollIntrinsicMeasureCache {
+            key: intrinsic_key,
+            max_child: Size::new(Px(120.0), Px(160.0)),
+        });
+    });
 
     layout_frame(&mut ui, &mut app, &mut text, bounds);
 
@@ -1405,18 +1399,12 @@ fn scroll_authoritative_observation_same_extent_clears_deferred_invalidation_pen
         probe_unbounded: true,
         scale_bits: 1.0f32.to_bits(),
     };
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| {
-            state.intrinsic_measure_cache = Some(crate::element::ScrollIntrinsicMeasureCache {
-                key: intrinsic_key,
-                max_child: Size::new(Px(120.0), Px(160.0)),
-            });
-        },
-    );
+    crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+        state.intrinsic_measure_cache = Some(crate::element::ScrollIntrinsicMeasureCache {
+            key: intrinsic_key,
+            max_child: Size::new(Px(120.0), Px(160.0)),
+        });
+    });
 
     layout_frame(&mut ui, &mut app, &mut text, bounds);
 
@@ -7117,13 +7105,10 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
     let scroll_element = ui
         .node_element(scroll_node0)
         .expect("expected scroll host node to carry an element id");
-    let pending_probe0 = crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| state.pending_extent_probe,
-    );
+    let pending_probe0 =
+        crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+            state.pending_extent_probe
+        });
     assert!(
         !pending_probe0,
         "expected small initial tree to avoid pre-seeding a pending extent probe"
@@ -7147,13 +7132,10 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         "expected first post-layout frame to avoid falsely growing range before pending probe runs: before={max0:?} after={max1:?}"
     );
 
-    let pending_probe = crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| state.pending_extent_probe,
-    );
+    let pending_probe =
+        crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+            state.pending_extent_probe
+        });
     assert!(
         pending_probe,
         "expected observation budget hit to schedule a pending extent probe for the next frame"
@@ -7176,13 +7158,10 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         "expected max offset to converge after the pending probe frame: content={content2:?} max={max2:?}"
     );
 
-    let pending_probe_after = crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| state.pending_extent_probe,
-    );
+    let pending_probe_after =
+        crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+            state.pending_extent_probe
+        });
     assert!(
         !pending_probe_after,
         "expected pending extent probe to clear after the converged follow-up frame"
@@ -7370,13 +7349,10 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
     let scroll_element = ui
         .node_element(scroll_node0)
         .expect("expected scroll host node to carry an element id");
-    let pending_probe0 = crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| state.pending_extent_probe,
-    );
+    let pending_probe0 =
+        crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+            state.pending_extent_probe
+        });
     assert!(
         !pending_probe0,
         "expected small initial tree to avoid pre-seeding a pending extent probe"
@@ -7405,13 +7381,10 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         "expected offset to stay clamped within the stale range before shrink recovery: offset={off1:?} max={max1:?} content={content1:?}"
     );
 
-    let pending_probe = crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| state.pending_extent_probe,
-    );
+    let pending_probe =
+        crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+            state.pending_extent_probe
+        });
     assert!(
         pending_probe,
         "expected shrink-side observation budget hit to schedule a pending extent probe for the next frame"
@@ -7439,13 +7412,10 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         "expected offset to clamp after shrink recovery: offset={off2:?} max={max2:?} content={content2:?}"
     );
 
-    let pending_probe_after = crate::elements::with_element_state(
-        &mut app,
-        window,
-        scroll_element,
-        crate::element::ScrollState::default,
-        |state| state.pending_extent_probe,
-    );
+    let pending_probe_after =
+        crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
+            state.pending_extent_probe
+        });
     assert!(
         !pending_probe_after,
         "expected pending extent probe to clear after the shrink recovery frame"

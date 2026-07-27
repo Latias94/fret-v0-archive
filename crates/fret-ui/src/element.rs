@@ -3155,7 +3155,7 @@ impl ScrollAxis {
 
 /// Cross-frame element-local state for scroll containers.
 #[derive(Debug, Default, Clone)]
-pub struct ScrollState {
+pub(crate) struct ScrollState {
     pub scroll_handle: crate::scroll::ScrollHandle,
     pub(crate) intrinsic_measure_cache: Option<ScrollIntrinsicMeasureCache>,
     pub(crate) pending_extent_probe: bool,

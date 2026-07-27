@@ -34,10 +34,13 @@ identifiers = [
 [migrated_element_states]
 production_rust_roots = ["crates", "ecosystem", "apps"]
 
+# Each digest freezes the resolved production references and their local token context. Refresh it
+# only after auditing every changed reference with --print-migrated-state-reference-inventory.
 [[migrated_element_state]]
 path = "crates/fret-ui/src/element.rs"
 item = "SelectableTextState"
 rust_paths = ["crate::element::SelectableTextState"]
+reference_inventory_sha256 = "e6c0042485cbd0eedd5a5749da8b399c66c4a5bec467524034dc090262e054c7"
 legacy_access_identifiers = [
     "with_element_state",
     "try_with_element_state",
@@ -54,12 +57,42 @@ legacy_access_identifiers = [
     "state_for",
     "with_state",
     "with_state_for",
+    "has_element_state",
+    "legacy_element_state_kind_id",
+    "legacy_element_state_kind_id_if_registered",
+]
+
+[[migrated_element_state]]
+path = "crates/fret-ui/src/element.rs"
+item = "ScrollState"
+rust_paths = ["crate::element::ScrollState"]
+reference_inventory_sha256 = "8fb15c2554260c336442abbefa6e31907cd355a26db5c54d3aa3c44195afecd6"
+legacy_access_identifiers = [
+    "with_element_state",
+    "try_with_element_state",
+    "take_element_state",
+    "has_current_frame_state",
+    "try_with_current_frame_state",
+    "has_state",
+    "with_state_mut",
+    "try_with_state_mut",
+    "retained_subtree_has_state_access",
+    "root_state",
+    "slot_state",
+    "keyed_slot_state",
+    "state_for",
+    "with_state",
+    "with_state_for",
+    "has_element_state",
+    "legacy_element_state_kind_id",
+    "legacy_element_state_kind_id_if_registered",
 ]
 
 [[migrated_element_state]]
 path = "crates/fret-ui/src/virtual_list/state.rs"
 item = "VirtualListState"
 rust_paths = ["crate::virtual_list::VirtualListState"]
+reference_inventory_sha256 = "c353b0d1ef47c4946a3b9aafdb21811684b1ce6fa7399d36d100c9d9844d5021"
 legacy_access_identifiers = [
     "with_element_state",
     "try_with_element_state",
@@ -76,6 +109,9 @@ legacy_access_identifiers = [
     "state_for",
     "with_state",
     "with_state_for",
+    "has_element_state",
+    "legacy_element_state_kind_id",
+    "legacy_element_state_kind_id_if_registered",
 ]
 
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
@@ -249,6 +285,28 @@ item = "AuthoringIdentityEdge"
 path = "crates/fret-ui/src/element.rs"
 item = "SelectableTextState"
 rust_paths = ["crate::element::SelectableTextState"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/element.rs"
+item = "ScrollState"
+rust_paths = ["crate::element::ScrollState"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/element.rs"
+item = "ScrollIntrinsicMeasureCacheKey"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/element.rs"
+item = "ScrollIntrinsicMeasureCache"
+
+[[sealed_type]]
+path = "crates/fret-ui/src/scroll/mod.rs"
+item = "ScrollHandle"
+rust_paths = ["crate::scroll::ScrollHandle"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/scroll/mod.rs"
+item = "ScrollHandleState"
 
 [[sealed_type]]
 path = "crates/fret-ui/src/virtual_list/state.rs"
@@ -687,7 +745,7 @@ fully_analyzed_fields = []
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "5e220e82f21d5967dc09979d32c84efbc0ed439ebd4b1fb00ce44c27e2bbe112"
+field_inventory_sha256 = "e64d0b9e9ee94ab3104cca50ec36fde3e8685b6392e484406e83bf1ea5b0d8fb"
 fully_analyzed_fields = []
 temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
 
@@ -1346,6 +1404,11 @@ field = "selectable_text_state"
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field = "virtual_list_state"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
+field = "scroll_state"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"

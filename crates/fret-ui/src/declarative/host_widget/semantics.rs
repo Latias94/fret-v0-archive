@@ -484,11 +484,10 @@ impl ElementHostWidget {
                 });
 
                 let external_handle = props.scroll_handle.clone();
-                let handle = crate::elements::with_element_state(
+                let handle = crate::elements::with_scroll_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::ScrollState::default,
                     |state| {
                         external_handle
                             .as_ref()

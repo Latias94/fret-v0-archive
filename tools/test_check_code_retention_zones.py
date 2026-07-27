@@ -122,6 +122,7 @@ def migrated_element_states(
             path = {path!r}
             item = {item!r}
             rust_paths = [{", ".join(repr(value) for value in rust_paths)}]
+            reference_inventory_sha256 = "AUTO"
             legacy_access_identifiers = [
                 {", ".join(repr(value) for value in access_identifiers)}
             ]
@@ -221,7 +222,35 @@ class Fixture:
                 CHECKER.retained_owner_inventory_sha256(item),
                 ("marker",),
             )
-        self.policy_path.write_text("schema_version = 1\n" + body, encoding="utf-8")
+        rendered = "schema_version = 1\n" + body
+        placeholders: list[str] = []
+        while 'reference_inventory_sha256 = "AUTO"' in rendered:
+            placeholder = f"{len(placeholders) + 1:064x}"
+            placeholders.append(placeholder)
+            rendered = rendered.replace(
+                'reference_inventory_sha256 = "AUTO"',
+                f'reference_inventory_sha256 = "{placeholder}"',
+                1,
+            )
+        if placeholders:
+            self.policy_path.write_text(rendered, encoding="utf-8")
+            try:
+                provisional = CHECKER.load_policy(self.policy_path)
+                inventories = CHECKER.migrated_element_state_reference_inventory_sha256(
+                    self.root,
+                    provisional,
+                )
+            except (CHECKER.PolicyError, CHECKER.RustParseError):
+                return
+            for state in provisional.migrated_element_states.states:
+                if state.reference_inventory_sha256 not in placeholders:
+                    continue
+                rendered = rendered.replace(
+                    state.reference_inventory_sha256,
+                    inventories[state.key],
+                    1,
+                )
+        self.policy_path.write_text(rendered, encoding="utf-8")
 
     def check(self, *, zero: bool = False):
         policy = CHECKER.load_policy(self.policy_path)
@@ -2210,6 +2239,9 @@ class MigratedElementStateTests(unittest.TestCase):
                     "root_state",
                     "slot_state",
                     "keyed_slot_state",
+                    "has_element_state",
+                    "legacy_element_state_kind_id",
+                    "legacy_element_state_kind_id_if_registered",
                 ),
             ),
         )
@@ -2240,6 +2272,79 @@ class MigratedElementStateTests(unittest.TestCase):
                     ["migrated-element-state-legacy-access"],
                     [violation.rule for violation in result.violations],
                 )
+
+    def test_live_generic_state_probes_are_rejected(self) -> None:
+        sources = (
+            "has_element_state::<SelectableTextState>(app, window, element);",
+            "app.legacy_element_state_kind_id::<SelectableTextState>();",
+            "app.legacy_element_state_kind_id_if_registered::<SelectableTextState>();",
+        )
+        for source in sources:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                self.write_state(fixture)
+                fixture.write_source(
+                    "mod state; use crate::state::SelectableTextState; " + source
+                )
+                fixture.write_policy(self.POLICY)
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["migrated-element-state-legacy-access"],
+                    [violation.rule for violation in result.violations],
+                )
+
+    def test_reference_inventory_rejects_factory_inferred_legacy_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; use crate::state::SelectableTextState; "
+                "fn production() { with_selectable_text_state(element, update); }"
+            )
+            fixture.write_policy(self.POLICY)
+            fixture.write_source(
+                "mod state; use crate::state::SelectableTextState; "
+                "fn make_state() -> SelectableTextState { panic!() } "
+                "fn production() { with_element_state(element, make_state, update); }"
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_reference_inventory_rejects_macro_wrapped_legacy_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; use crate::state::SelectableTextState; "
+                "fn production() { with_selectable_text_state(element, update); }"
+            )
+            fixture.write_policy(self.POLICY)
+            fixture.write_source(
+                r'''
+                mod state;
+                use crate::state::SelectableTextState;
+                macro_rules! legacy_state {
+                    ($init:expr) => { with_element_state(element, $init, update) };
+                }
+                fn production() {
+                    legacy_state!(SelectableTextState::default);
+                }
+                ''',
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
 
     def test_type_id_dispatch_for_migrated_state_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -2586,6 +2691,76 @@ class PolicyAndCliTests(unittest.TestCase):
                 f"{owner_inventory(source, path='src/lib.rs', item='Owner')}\n",
                 stdout.getvalue(),
             )
+
+    def test_cli_prints_migrated_state_reference_inventory(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("pub struct MigratedState;", "src/state.rs")
+            fixture.write_source(
+                "mod state; use crate::state::MigratedState; "
+                "fn dedicated(_: &mut MigratedState) {}"
+            )
+            fixture.write_policy(
+                migrated_element_states(
+                    states=(
+                        (
+                            "src/state.rs",
+                            "MigratedState",
+                            ("crate::state::MigratedState",),
+                            ("legacy_state",),
+                        ),
+                    )
+                )
+            )
+            policy = CHECKER.load_policy(fixture.policy_path)
+            expected = policy.migrated_element_states.states[0]
+            stdout = io.StringIO()
+
+            with contextlib.redirect_stdout(stdout):
+                result = CHECKER.main(
+                    [
+                        "--root",
+                        str(fixture.root),
+                        "--print-migrated-state-reference-inventory",
+                        "src/state.rs:MigratedState",
+                    ]
+                )
+
+            self.assertEqual(0, result)
+            self.assertEqual(
+                f"src/state.rs:MigratedState {expected.reference_inventory_sha256}\n",
+                stdout.getvalue(),
+            )
+
+    def test_migrated_state_reference_inventory_digest_is_required(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            body = migrated_element_states().replace(
+                'reference_inventory_sha256 = "AUTO"\n',
+                "",
+            )
+            fixture.policy_path.write_text(
+                "schema_version = 1\n"
+                + body
+                + removed_symbols(("production",))
+                + retained_owner(
+                    "production/src/owner.rs",
+                    "FixtureOwner",
+                    owner_inventory(
+                        "struct FixtureOwner { marker: u64 }",
+                        path="production/src/owner.rs",
+                        item="FixtureOwner",
+                    ),
+                    ("marker",),
+                ),
+                encoding="utf-8",
+            )
+
+            with self.assertRaisesRegex(
+                CHECKER.PolicyError,
+                "reference_inventory_sha256",
+            ):
+                CHECKER.load_policy(fixture.policy_path)
 
     def test_removed_symbol_policy_table_is_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

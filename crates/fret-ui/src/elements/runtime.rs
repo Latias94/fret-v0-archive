@@ -1499,6 +1499,7 @@ pub struct WindowElementState {
     pub(super) next_state: HashMap<ElementStateKey, Box<dyn Any>>,
     selectable_text_state: TwoFrameKernelStateStore<crate::element::SelectableTextState>,
     virtual_list_state: TwoFrameKernelStateStore<crate::virtual_list::VirtualListState>,
+    scroll_state: TwoFrameKernelStateStore<crate::element::ScrollState>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
     action_route_fallback_roots: ActionRouteFallbackRootStore,
     retained_subtree_boundaries: RetainedSubtreeBoundaryStore,
@@ -1851,6 +1852,7 @@ impl WindowElementState {
         self.advance_element_state_buffers();
         self.selectable_text_state.prepare_for_frame();
         self.virtual_list_state.prepare_for_frame();
+        self.scroll_state.prepare_for_frame();
         self.layout_query_regions.prepare_for_frame();
 
         let cutoff = frame_id.0.saturating_sub(1);
@@ -2197,6 +2199,17 @@ impl WindowElementState {
             .with_mut(element, crate::virtual_list::VirtualListState::default, f)
     }
 
+    pub(crate) fn with_scroll_state<R>(
+        &mut self,
+        element: GlobalElementId,
+        f: impl FnOnce(&mut crate::element::ScrollState) -> R,
+    ) -> R {
+        let membership = KernelStateMembership::Scroll(element);
+        self.record_kernel_state_membership(membership);
+        self.scroll_state
+            .with_mut(element, crate::element::ScrollState::default, f)
+    }
+
     #[cfg(any(test, feature = "diagnostics"))]
     pub(crate) fn selectable_text_state(
         &self,
@@ -2211,6 +2224,7 @@ impl WindowElementState {
                 self.selectable_text_state.touch(element)
             }
             KernelStateMembership::VirtualList(element) => self.virtual_list_state.touch(element),
+            KernelStateMembership::Scroll(element) => self.scroll_state.touch(element),
         }
     }
 
@@ -3858,12 +3872,14 @@ impl WindowElementState {
             self.rendered_state
                 .len()
                 .saturating_add(self.selectable_text_state.rendered_len())
-                .saturating_add(self.virtual_list_state.rendered_len()) as u64;
-        let next_state_entries =
-            self.next_state
-                .len()
-                .saturating_add(self.selectable_text_state.next_len())
-                .saturating_add(self.virtual_list_state.next_len()) as u64;
+                .saturating_add(self.virtual_list_state.rendered_len())
+                .saturating_add(self.scroll_state.rendered_len()) as u64;
+        let next_state_entries = self
+            .next_state
+            .len()
+            .saturating_add(self.selectable_text_state.next_len())
+            .saturating_add(self.virtual_list_state.next_len())
+            .saturating_add(self.scroll_state.next_len()) as u64;
         let state_entries_total = rendered_state_entries.saturating_add(next_state_entries);
         let nodes_count = self.nodes.len() as u64;
         let bounds_entries_total = (self.root_bounds.len() as u64)
@@ -4562,6 +4578,129 @@ mod tests {
             runtime.selectable_text_interactive_span_bounds_for_element(window, element),
             Some(vec![expected])
         );
+    }
+
+    #[test]
+    fn scroll_state_drops_after_one_unaccessed_frame_and_does_not_resurrect() {
+        let mut state = WindowElementState::default();
+        let element = GlobalElementId(122);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.with_scroll_state(element, |scroll| {
+            scroll.pending_extent_probe = true;
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.with_scroll_state(element, |scroll| {
+            assert!(
+                !scroll.pending_extent_probe,
+                "a recreated scroll state must not recover a dropped generation"
+            );
+        });
+    }
+
+    #[test]
+    fn scroll_state_view_cache_membership_replays_without_generic_state_access() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let element = GlobalElementId(2);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.with_scroll_state(element, |scroll| {
+            scroll.pending_extent_probe = true;
+        });
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&cache_root)
+                .and_then(|frame| frame.kernel_state_memberships.as_ref())
+                .is_some_and(|memberships| {
+                    memberships.len() == 1
+                        && memberships.contains(&KernelStateMembership::Scroll(element))
+                })
+        );
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        assert!(
+            state.revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
+                cache_root,
+                FrameId(2),
+                cache_root,
+                |candidate, _| {
+                    matches!(candidate, root if root == cache_root || root == element)
+                        .then_some(NodeId::default())
+                },
+            )
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.with_scroll_state(element, |scroll| {
+            assert!(
+                scroll.pending_extent_probe,
+                "accepted cached membership must retain the concrete scroll state"
+            );
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+    }
+
+    #[test]
+    fn scroll_state_retained_membership_preserves_only_accepted_state() {
+        let mut state = WindowElementState::default();
+        let boundary = GlobalElementId(1);
+        let accepted = GlobalElementId(2);
+        let discarded = GlobalElementId(3);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_retained_subtree_scope(boundary);
+        for element in [accepted, discarded] {
+            state.with_scroll_state(element, |scroll| {
+                scroll.pending_extent_probe = true;
+            });
+        }
+        state.record_retained_subtree_membership(boundary, vec![accepted], Vec::new());
+        state.end_retained_subtree_scope(boundary);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert!(state.touch_retained_subtree_products_if_recorded(
+            boundary,
+            FrameId(2),
+            boundary,
+            |element, _| {
+                matches!(element, candidate if candidate == boundary || candidate == accepted)
+                    .then_some(NodeId::default())
+            },
+        ));
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.with_scroll_state(accepted, |scroll| {
+            assert!(
+                scroll.pending_extent_probe,
+                "accepted retained membership must preserve scroll state"
+            );
+        });
+        state.with_scroll_state(discarded, |scroll| {
+            assert!(
+                !scroll.pending_extent_probe,
+                "discarded retained membership must not resurrect scroll state"
+            );
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
     }
 
     #[test]

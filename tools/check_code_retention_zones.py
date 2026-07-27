@@ -236,6 +236,7 @@ class RemovedSymbolPolicy:
 class MigratedElementState:
     key: RetainedOwnerKey
     rust_paths: tuple[tuple[str, ...], ...]
+    reference_inventory_sha256: str
     legacy_access_identifiers: tuple[str, ...]
 
     @property
@@ -579,6 +580,15 @@ def load_policy(path: Path) -> Policy:
         )
         if not rust_paths:
             raise PolicyError(f"{context}.rust_paths must bind at least one canonical Rust path")
+        reference_inventory_digest = _required_string(
+            entry,
+            "reference_inventory_sha256",
+            context=context,
+        )
+        if _SHA256_RE.fullmatch(reference_inventory_digest) is None:
+            raise PolicyError(
+                f"{context}.reference_inventory_sha256 must be lowercase SHA-256"
+            )
         legacy_access_identifiers = _string_array(
             entry,
             "legacy_access_identifiers",
@@ -594,6 +604,7 @@ def load_policy(path: Path) -> Policy:
             MigratedElementState(
                 RetainedOwnerKey(source_path, item),
                 rust_paths,
+                reference_inventory_digest,
                 legacy_access_identifiers,
             )
         )
@@ -2401,6 +2412,49 @@ def _call_mentions_definition(
     return False
 
 
+def _token_mentions_definition(
+    tokens: Sequence[Token],
+    index: int,
+    unit: RustUnit,
+    graph: TypeGraph,
+    definition: TypeDefinition,
+    cache: dict[tuple[RetainedOwnerKey, tuple[str, ...]], bool],
+) -> bool:
+    token = tokens[index]
+    if _IDENTIFIER_RE.fullmatch(token.text) is None:
+        return False
+    identifier = token.text.removeprefix("r#")
+    # Alias declarations contain the canonical item token and are therefore inventoried at their
+    # introduction point. Legacy calls through an alias remain covered by the call-site resolver.
+    if identifier != definition.key.item:
+        return False
+    return _call_mentions_definition(
+        tokens,
+        index,
+        index + 1,
+        unit,
+        graph,
+        definition,
+        cache,
+    )
+
+
+def _reference_inventory_entry(
+    path: str,
+    tokens: Sequence[Token],
+    index: int,
+) -> str:
+    start = max(0, index - 12)
+    end = min(len(tokens), index + 13)
+    context = " ".join(token.text for token in tokens[start:end])
+    return f"{path}\0{context}"
+
+
+def _reference_inventory_sha256(entries: Sequence[str]) -> str:
+    payload = "\n".join(sorted(entries))
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _resolved_terminal_matches(
     tokens: Sequence[Token],
     index: int,
@@ -2490,13 +2544,16 @@ def _migrated_element_state_violations(
     root: Path,
     policy: MigratedElementStatePolicy,
     graph: TypeGraph,
-) -> tuple[tuple[Violation, ...], int]:
+) -> tuple[tuple[Violation, ...], int, dict[RetainedOwnerKey, str]]:
     files = _production_rust_files(root, policy.production_rust_roots)
     definitions, definition_violations = _migrated_element_state_definitions(
         graph,
         policy,
     )
     violations = list(definition_violations)
+    reference_entries: dict[RetainedOwnerKey, list[str]] = {
+        state.key: [] for state in policy.states
+    }
     root = root.resolve()
 
     for path in files:
@@ -2539,6 +2596,18 @@ def _migrated_element_state_violations(
                 is_identifier = _IDENTIFIER_RE.fullmatch(token.text) is not None
                 if not is_identifier:
                     continue
+
+                if _token_mentions_definition(
+                    tokens,
+                    index,
+                    unit,
+                    graph,
+                    definition,
+                    reference_cache,
+                ):
+                    reference_entries[state.key].append(
+                        _reference_inventory_entry(relative, tokens, index)
+                    )
 
                 call_end = _call_end(
                     tokens,
@@ -2608,7 +2677,28 @@ def _migrated_element_state_violations(
                             )
                         )
 
-    return tuple(violations), len(files)
+    reference_inventories = {
+        state.key: _reference_inventory_sha256(reference_entries[state.key])
+        for state in policy.states
+    }
+    for state in policy.states:
+        definition = definitions.get(state.key)
+        if definition is None:
+            continue
+        observed = reference_inventories[state.key]
+        if observed == state.reference_inventory_sha256:
+            continue
+        violations.append(
+            Violation(
+                "migrated-element-state-reference-inventory-drift",
+                f"migrated element state {state.label} reference inventory drifted: "
+                f"expected {state.reference_inventory_sha256}, observed {observed}",
+                state.key.path,
+                definition.item.line,
+            )
+        )
+
+    return tuple(violations), len(files), reference_inventories
 
 
 def _load_units(root: Path, policy: Policy) -> dict[str, RustUnit]:
@@ -2624,6 +2714,28 @@ def _load_units(root: Path, policy: Policy) -> dict[str, RustUnit]:
         source = path.read_text(encoding="utf-8")
         units[relative] = parse_rust(relative, source)
     return units
+
+
+def migrated_element_state_reference_inventory_sha256(
+    root: Path,
+    policy: Policy,
+) -> dict[RetainedOwnerKey, str]:
+    units = _load_units(root, policy)
+    drop_index = _load_drop_index(root, units)
+    graph = TypeGraph(
+        root,
+        units,
+        policy.sealed_types,
+        policy.retained_owners,
+        policy.migrated_element_states.states,
+        drop_index,
+    )
+    _, _, inventories = _migrated_element_state_violations(
+        root,
+        policy.migrated_element_states,
+        graph,
+    )
+    return inventories
 
 
 def _field_for(
@@ -2878,6 +2990,7 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
     (
         migrated_element_state_violations,
         migrated_element_state_file_count,
+        _migrated_element_state_reference_inventories,
     ) = _migrated_element_state_violations(
         root,
         policy.migrated_element_states,
@@ -3083,6 +3196,13 @@ def _parser() -> argparse.ArgumentParser:
         help="Print the exact retained-owner field inventory digest and exit.",
     )
     parser.add_argument(
+        "--print-migrated-state-reference-inventory",
+        action="append",
+        default=[],
+        metavar="PATH:ITEM",
+        help="Print the exact migrated-state production-reference digest and exit.",
+    )
+    parser.add_argument(
         "--require-zero-debt",
         action="store_true",
         help="Fail while any exact temporary debt entry still matches production source.",
@@ -3113,6 +3233,34 @@ def _print_owner_inventories(root: Path, coordinates: Sequence[str]) -> None:
         )
 
 
+def _print_migrated_state_reference_inventories(
+    root: Path,
+    policy: Policy,
+    coordinates: Sequence[str],
+) -> None:
+    inventories = migrated_element_state_reference_inventory_sha256(root, policy)
+    by_label = {key.label: digest for key, digest in inventories.items()}
+    for coordinate in coordinates:
+        path_value, separator, item_value = coordinate.rpartition(":")
+        if not separator or not path_value or _IDENTIFIER_RE.fullmatch(item_value) is None:
+            raise PolicyError(
+                "--print-migrated-state-reference-inventory must use canonical "
+                "PATH:ITEM coordinates"
+            )
+        relative = _exact_repo_path(
+            path_value,
+            field="--print-migrated-state-reference-inventory path",
+        )
+        label = f"{relative}:{item_value.removeprefix('r#')}"
+        digest = by_label.get(label)
+        if digest is None:
+            raise PolicyError(
+                "--print-migrated-state-reference-inventory must name one configured "
+                f"migrated state: {label}"
+            )
+        print(f"{label} {digest}")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     root = args.root.resolve()
@@ -3123,6 +3271,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         policy_relative = _exact_repo_path(args.policy, field="--policy")
         policy_path = _resolve_inside_root(root, policy_relative)
         policy = load_policy(policy_path)
+        if args.print_migrated_state_reference_inventory:
+            _print_migrated_state_reference_inventories(
+                root,
+                policy,
+                args.print_migrated_state_reference_inventory,
+            )
+            return 0
         result = check_repository(root, policy, require_zero_debt=args.require_zero_debt)
     except (OSError, PolicyError, RustParseError, tomllib.TOMLDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -3144,7 +3299,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{len(result.accepted_owner_coverage_debts)} owner coverage debt item(s); "
         f"{result.frame_local_allowance_count} exact frame-local panic allowance(s); "
         f"{result.migrated_element_state_count} migrated element state(s) absent from legacy "
-        f"generic access and TypeId dispatch across "
+        f"generic access and TypeId dispatch with exact production reference inventories across "
         f"{result.migrated_element_state_file_count} production Rust file(s); "
         f"{result.removed_identifier_count} removed identifier(s) absent from "
         f"{result.production_rust_file_count} production Rust file(s)"
@@ -3181,6 +3336,7 @@ __all__ = [
     "check_repository",
     "load_policy",
     "main",
+    "migrated_element_state_reference_inventory_sha256",
     "parse_rust",
     "retained_owner_inventory_sha256",
 ]

@@ -359,6 +359,19 @@ debts and strict mode rejects exactly those four. U9 remains partial: final `Win
 `Node` owner classification, retained Widget/ElementRecord dispatch, the complete Window-frame
 product, and large-subtree performance evidence remain open.
 
+U9 ScrollState sealed-state checkpoint (2026-07-27): `ScrollState` is the third generic
+element-state family migrated into a crate-private `TwoFrameKernelStateStore`. One specialized
+accessor now owns every production scroll-state access, and exact
+`KernelStateMembership::Scroll` values participate in view-cache and retained-subtree replay. Its
+intrinsic measurement cache and `ScrollHandle` graph are recursively sealed as code-free. Focused
+tests prove deterministic eviction after one unaccessed generation, non-resurrection, and accepted
+cache-hit replay. Exact production-reference fingerprints close direct-probe, inferred-factory, and
+macro-wrapper source-gate bypasses; the 173-test scroll suite and all 1,311 `fret-ui` library tests
+remain green. The
+retention ledger now records 130 exact fields and three migrated state families while preserving the
+same four explicit debts. U9 remains partial; this checkpoint does not close `ScrollbarState`, the
+generic maps, retained callbacks, static node dispatch, or complete owner coverage.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

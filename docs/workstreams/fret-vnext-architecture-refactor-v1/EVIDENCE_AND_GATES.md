@@ -2155,3 +2155,35 @@ bridge. Strict retention mode still fails on exactly four declared debts, so thi
 | `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The slice only shrinks the frozen legacy surface |
 | `python3 tools/generate_vnext_mechanism_oracles.py --write` | Pass: exactly three existing oracle entries refreshed | The generated baseline captures the strengthened layout-query and retained VirtualList assertions without changing the protected test inventory or minimum |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` | ADR 0342 binds the branch-level transition and preserves every protected test name and assertion family |
+
+## U9 ScrollState sealed-state evidence (partial checkpoint 2026-07-27)
+
+U9 remains open. This checkpoint moves `ScrollState` out of the legacy `Any`/`TypeId` maps and
+into the existing private two-frame kernel-state protocol. All production scroll-state consumers
+use one typed accessor; exact `KernelStateMembership::Scroll` values carry only stable element
+identity through accepted view-cache and retained-subtree products. The retention checker seals the
+complete `ScrollState` graph, including intrinsic measurement cache values and code-free
+`ScrollHandle` storage, and rejects any return to a generic state accessor or `TypeId` dispatch.
+An exact inventory digest covers every resolved production reference and its local token context,
+closing inferred factory and macro-wrapper paths that do not spell the type inside the legacy call.
+
+The focused lifecycle regressions prove both sides of the contract: state disappears after one
+fully unaccessed generation and cannot resurrect, while accepted cache and retained-subtree
+membership preserve only the authoritative state without writing either generic map. Existing scroll behavior remains unchanged across
+the complete scroll-named suite and the full `fret-ui` library suite. Strict retention mode still
+fails on exactly the same four declared debts, so this evidence does not claim U9 completion.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib -E 'test(scroll_state_drops_after_one_unaccessed_frame_and_does_not_resurrect) or test(scroll_state_view_cache_membership_replays_without_generic_state_access) or test(scroll_state_retained_membership_preserves_only_accepted_state)'` | Pass: 3/3 | Eviction, non-resurrection, generic-map exclusion, cache replay, and retained membership filtering are executable contracts |
+| `cargo nextest run -p fret-ui --lib -E 'test(/scroll/)'` | Pass: 173/173 | Existing scrolling, extent-probe, input, layout, paint, cache, and retained behavior remains green |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,311/1,311 | The concrete store does not regress other `fret-ui` library mechanisms |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | The affected crate and tests remain warning-free under strict Clippy |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 105/105 | The migrated-state policy rejects direct probes, inferred factory routes, macro wrappers, stale reference inventories, and recursively unsealed graphs |
+| `python3 tools/check_code_retention_zones.py` | Pass: 130 exact fields, 2 field debts, 16 owners, 2 coverage debts, 3 migrated element states, and 26 removed identifiers across 6,870 production Rust files | `ScrollState` is the third source-gated concrete family and adds no undeclared retained-code debt |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 4 violations | Only both generic maps and incomplete `WindowElementState`/`Node` owner coverage remain |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The specialized state path remains inside the `fret-ui` mechanism boundary |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | Making `ScrollState` crate-private shrinks rather than expands the frozen public surface |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` | The protected mechanism inventory and contract digest are unchanged |
