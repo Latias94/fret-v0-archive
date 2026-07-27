@@ -125,7 +125,7 @@ pub(crate) fn with_scroll_state<R>(
     app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
-    f: impl FnOnce(&mut crate::element::ScrollState) -> R,
+    f: impl FnOnce(&mut crate::scroll::ScrollState) -> R,
 ) -> R {
     with_window_state(app, window, |state| state.with_scroll_state(element, f))
 }

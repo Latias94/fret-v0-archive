@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-27
+Last updated: 2026-07-28
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -432,6 +432,21 @@ spelled `Drop` implementation. All 136 retention-policy tests and all
 a new allowance: the two typed-`Any` fields plus incomplete `Node` owner coverage. U9 remains partial
 until those debts, retained `Widget`/static `ElementRecord` dispatch, remaining scans and interaction
 snapshots, and the complete Window product are closed.
+
+### U9 Scroll auxiliary-state closure checkpoint (2026-07-28)
+
+The third sealed family now owns its complete scroll-local mechanism graph in private
+`scroll/state.rs`. The independent generic `ScrollMeasureCacheState`,
+`ScrollLayoutProbeCacheState`, and `ScrollDeferredUnboundedProbeState` kinds are deleted; their
+frame caches, last authoritative extent, and deferral DTO are concrete `ScrollState` fields renewed
+by the same `KernelStateMembership::Scroll`. A red/green lifecycle regression proves that accepted
+view-cache replay preserves the necessary cross-frame values, expires per-frame probe entries, and
+never writes either typed-`Any` map. Direct regressions freeze exact cache-key identity, bounded
+replacement, and next-frame extent seeding. All 181 scroll-named tests pass. The retention gate
+reports 131 exact fields, two field debts, sixteen owners, one coverage debt, four migrated families, two
+generic boundaries, and thirty-four removed identifiers across 6,871 Rust files. U9 remains
+partial: the two generic maps, hook/user state carriers, Node/Widget closure, remaining scans and
+interaction snapshots, and the complete Window product are still open.
 
 ## M3 - Renderers, hosts, and live adapter
 

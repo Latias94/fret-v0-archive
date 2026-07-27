@@ -2,6 +2,13 @@ use std::{cell::RefCell, ops::Deref, rc::Rc};
 
 use fret_core::{FrameId, Point, Px, Size};
 
+mod state;
+
+pub(crate) use state::{
+    ScrollIntrinsicMeasureCache, ScrollIntrinsicMeasureCacheKey, ScrollProbeCacheKey,
+    ScrollProbeDeferral, ScrollProbeDeferralKind, ScrollState,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScrollStrategy {
     Start,

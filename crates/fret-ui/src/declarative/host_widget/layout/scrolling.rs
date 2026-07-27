@@ -4,6 +4,10 @@ use crate::declarative::prelude::*;
 
 use crate::cache_key::CacheKeyBuilder;
 use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
+use crate::scroll::{
+    ScrollIntrinsicMeasureCache, ScrollIntrinsicMeasureCacheKey, ScrollProbeCacheKey,
+    ScrollProbeDeferral, ScrollProbeDeferralKind,
+};
 use crate::tree::{
     UiDebugInvalidationDetail, UiDebugInvalidationSource, UiDebugScrollAxis,
     UiDebugScrollLayoutKindProfile, UiDebugScrollLayoutPassKind, UiDebugScrollLayoutPhaseProfile,
@@ -344,27 +348,6 @@ impl ScrollChildLayoutProfile {
             total_us,
             element_path,
         }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ScrollLayoutProbeKey {
-    avail_w: u64,
-    avail_h: u64,
-}
-
-#[derive(Debug, Default, Clone)]
-struct ScrollLayoutProbeCacheState {
-    frame_id: FrameId,
-    entries: Vec<(ScrollLayoutProbeKey, Size)>,
-    last_max_child: Size,
-}
-
-fn available_space_cache_key(space: AvailableSpace) -> u64 {
-    match space {
-        AvailableSpace::Definite(px) => px.0.to_bits() as u64,
-        AvailableSpace::MinContent => 1 << 62,
-        AvailableSpace::MaxContent => 2 << 62,
     }
 }
 
@@ -993,21 +976,6 @@ fn observe_scroll_overflow_extents<T: ScrollOverflowTree>(
     )
 }
 
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-enum ScrollDeferredUnboundedProbeKind {
-    #[default]
-    None,
-    Invalidation,
-    Resize,
-}
-
-#[derive(Debug, Default, Clone, Copy)]
-struct ScrollDeferredUnboundedProbeState {
-    kind: ScrollDeferredUnboundedProbeKind,
-    stable_frames: u8,
-    pending_invalidation_probe: bool,
-}
-
 fn non_default_size(size: Size) -> Option<Size> {
     (size != Size::default()).then_some(size)
 }
@@ -1046,24 +1014,8 @@ fn scroll_intrinsic_measure_cache_key(
     axis: crate::element::ScrollAxis,
     child_constraints: LayoutConstraints,
     scale_factor: f32,
-) -> crate::element::ScrollIntrinsicMeasureCacheKey {
-    crate::element::ScrollIntrinsicMeasureCacheKey {
-        avail_w: available_space_cache_key(child_constraints.available.width),
-        avail_h: available_space_cache_key(child_constraints.available.height),
-        axis: match axis {
-            crate::element::ScrollAxis::X => 0,
-            crate::element::ScrollAxis::Y => 1,
-            crate::element::ScrollAxis::Both => 2,
-        },
-        probe_unbounded: matches!(
-            child_constraints.available.width,
-            AvailableSpace::MaxContent
-        ) || matches!(
-            child_constraints.available.height,
-            AvailableSpace::MaxContent
-        ),
-        scale_bits: scale_factor.to_bits(),
-    }
+) -> ScrollIntrinsicMeasureCacheKey {
+    ScrollIntrinsicMeasureCacheKey::from_layout(axis, child_constraints, scale_factor)
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -1104,8 +1056,8 @@ fn resolve_retained_measured_max_child(cx: &LayoutCx<'_>) -> Option<Size> {
 
 fn resolve_scroll_probe_seed(
     cx: &LayoutCx<'_>,
-    intrinsic_measure_cache: Option<crate::element::ScrollIntrinsicMeasureCache>,
-    intrinsic_cache_key: Option<crate::element::ScrollIntrinsicMeasureCacheKey>,
+    intrinsic_measure_cache: Option<ScrollIntrinsicMeasureCache>,
+    intrinsic_cache_key: Option<ScrollIntrinsicMeasureCacheKey>,
     retained_measured_max_child: Option<Size>,
     last_max_child: Option<Size>,
     at_end_with_invalidated_child: bool,
@@ -1192,14 +1144,14 @@ struct ScrollDeferredProbeInputs {
     stable_frames_required: u8,
 }
 
-fn clear_scroll_deferred_probe_state(state: &mut ScrollDeferredUnboundedProbeState) {
-    state.kind = ScrollDeferredUnboundedProbeKind::None;
+fn clear_scroll_deferred_probe_state(state: &mut ScrollProbeDeferral) {
+    state.kind = ScrollProbeDeferralKind::None;
     state.stable_frames = 0;
     state.pending_invalidation_probe = false;
 }
 
 fn update_scroll_deferred_probe_state(
-    state: &mut ScrollDeferredUnboundedProbeState,
+    state: &mut ScrollProbeDeferral,
     inputs: ScrollDeferredProbeInputs,
 ) -> bool {
     let mut defer_this_frame = false;
@@ -1211,13 +1163,13 @@ fn update_scroll_deferred_probe_state(
 
     if inputs.should_defer_on_resize {
         defer_this_frame = true;
-        state.kind = ScrollDeferredUnboundedProbeKind::Resize;
+        state.kind = ScrollProbeDeferralKind::Resize;
         state.stable_frames = 0;
         return defer_this_frame;
     }
 
     match state.kind {
-        ScrollDeferredUnboundedProbeKind::Resize => {
+        ScrollProbeDeferralKind::Resize => {
             if inputs.stable_frames_required == 0 {
                 clear_scroll_deferred_probe_state(state);
             } else {
@@ -1229,7 +1181,7 @@ fn update_scroll_deferred_probe_state(
                 }
             }
         }
-        ScrollDeferredUnboundedProbeKind::Invalidation => {
+        ScrollProbeDeferralKind::Invalidation => {
             // Under view-cache reconciliation, descendants can remain layout-invalidated for
             // multiple frames. Keep deferring while invalidated, and only allow the expensive
             // unbounded probe once the subtree stabilizes for a few frames.
@@ -1250,10 +1202,10 @@ fn update_scroll_deferred_probe_state(
                 }
             }
         }
-        ScrollDeferredUnboundedProbeKind::None => {
+        ScrollProbeDeferralKind::None => {
             if inputs.should_defer_on_invalidation {
                 defer_this_frame = true;
-                state.kind = ScrollDeferredUnboundedProbeKind::Invalidation;
+                state.kind = ScrollProbeDeferralKind::Invalidation;
                 state.pending_invalidation_probe = true;
                 state.stable_frames = 0;
             }
@@ -1266,8 +1218,8 @@ fn update_scroll_deferred_probe_state(
 #[derive(Debug, Clone, Copy)]
 struct ScrollAuthoritativeExtentCommit {
     max_child: Size,
-    intrinsic_cache_key: Option<crate::element::ScrollIntrinsicMeasureCacheKey>,
-    probe_cache_key: Option<(FrameId, ScrollLayoutProbeKey)>,
+    intrinsic_cache_key: Option<ScrollIntrinsicMeasureCacheKey>,
+    probe_cache_key: Option<(FrameId, ScrollProbeCacheKey)>,
     clear_pending_invalidation_probe: bool,
     clear_pending_extent_probe: bool,
 }
@@ -1278,41 +1230,18 @@ fn commit_scroll_authoritative_extent(
     element: GlobalElementId,
     commit: ScrollAuthoritativeExtentCommit,
 ) {
-    crate::elements::with_element_state(
-        app,
-        window,
-        element,
-        ScrollLayoutProbeCacheState::default,
-        |state| {
-            if let Some((frame_id, key)) = commit.probe_cache_key {
-                if state.frame_id != frame_id {
-                    state.frame_id = frame_id;
-                    state.entries.clear();
-                }
-                state.entries.push((key, commit.max_child));
-            }
-            state.last_max_child = commit.max_child;
-        },
-    );
-
-    if commit.clear_pending_invalidation_probe {
-        crate::elements::with_element_state(
-            app,
-            window,
-            element,
-            ScrollDeferredUnboundedProbeState::default,
-            clear_scroll_deferred_probe_state,
-        );
-    }
-
     crate::elements::with_scroll_state(app, window, element, |state| {
+        state.commit_layout_probe(commit.probe_cache_key, commit.max_child);
+        if commit.clear_pending_invalidation_probe {
+            clear_scroll_deferred_probe_state(state.probe_deferral_mut());
+        }
         if commit.clear_pending_extent_probe {
             state.pending_extent_probe = false;
         }
         state.intrinsic_measure_cache =
             commit
                 .intrinsic_cache_key
-                .map(|key| crate::element::ScrollIntrinsicMeasureCache {
+                .map(|key| ScrollIntrinsicMeasureCache {
                     key,
                     max_child: commit.max_child,
                 });
@@ -2180,19 +2109,10 @@ impl ElementHostWidget {
             .known_content_size
             .map(|size| Size::new(Px(size.width.0.max(0.0)), Px(size.height.0.max(0.0))));
         let retained_measured_max_child = resolve_retained_measured_max_child(cx);
-        let last_max_child = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.element,
-            ScrollLayoutProbeCacheState::default,
-            |state| {
-                if state.frame_id != frame_id {
-                    state.frame_id = frame_id;
-                    state.entries.clear();
-                }
-                non_default_size(state.last_max_child)
-            },
-        );
+        let last_max_child =
+            crate::elements::with_scroll_state(&mut *cx.app, window, self.element, |state| {
+                state.last_layout_probe(frame_id)
+            });
         let wants_unbounded_probe = props.probe_unbounded
             && known_content_size.is_none()
             && (props.axis.scroll_x() || props.axis.scroll_y())
@@ -2244,14 +2164,10 @@ impl ElementHostWidget {
             && !at_scroll_extent_edge;
 
         let stable_frames_required = scroll_defer_unbounded_probe_stable_frames();
-        let (defer_state, defer_this_frame) = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.element,
-            ScrollDeferredUnboundedProbeState::default,
-            |state| {
+        let (defer_state, defer_this_frame) =
+            crate::elements::with_scroll_state(&mut *cx.app, window, self.element, |state| {
                 let defer_this_frame = update_scroll_deferred_probe_state(
-                    state,
+                    state.probe_deferral_mut(),
                     ScrollDeferredProbeInputs {
                         force_probe_now: pending_extent_probe,
                         wants_unbounded_probe,
@@ -2264,15 +2180,14 @@ impl ElementHostWidget {
                         stable_frames_required,
                     },
                 );
-                (*state, defer_this_frame)
-            },
-        );
+                (state.probe_deferral(), defer_this_frame)
+            });
 
         if defer_this_frame {
             let schedule_follow_up = match defer_state.kind {
-                ScrollDeferredUnboundedProbeKind::Invalidation => true,
-                ScrollDeferredUnboundedProbeKind::Resize => !viewport_changed,
-                ScrollDeferredUnboundedProbeKind::None => false,
+                ScrollProbeDeferralKind::Invalidation => true,
+                ScrollProbeDeferralKind::Resize => !viewport_changed,
+                ScrollProbeDeferralKind::None => false,
             };
             if schedule_follow_up {
                 cx.tree.schedule_barrier_relayout_with_source_and_detail(
@@ -2331,30 +2246,11 @@ impl ElementHostWidget {
 
         // Avoid recomputing the unbounded scroll probe twice in a single frame when the runtime
         // performs probe+final layout passes (e.g. view-cache reconciliation).
-        let key = ScrollLayoutProbeKey {
-            avail_w: available_space_cache_key(child_constraints.available.width),
-            avail_h: available_space_cache_key(child_constraints.available.height),
-        };
-        let cached = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.element,
-            ScrollLayoutProbeCacheState::default,
-            |state| {
-                if state.frame_id != frame_id {
-                    state.frame_id = frame_id;
-                    state.entries.clear();
-                }
-                let cached = state
-                    .entries
-                    .iter()
-                    .find_map(|(k, v)| (*k == key).then_some(*v));
-                if let Some(cached) = cached {
-                    state.last_max_child = cached;
-                }
-                cached
-            },
-        );
+        let key = ScrollProbeCacheKey::from_available(child_constraints.available);
+        let cached =
+            crate::elements::with_scroll_state(&mut *cx.app, window, self.element, |state| {
+                state.layout_probe(frame_id, key)
+            });
         if let Some(started) = probe_cache_started {
             phase_profiles.record("probe_cache_lookup", started.elapsed());
         }
@@ -3432,7 +3328,7 @@ impl ElementHostWidget {
             }
 
             let deferred_probe_state_still_armed =
-                defer_state.kind != ScrollDeferredUnboundedProbeKind::None || pending_extent_probe;
+                defer_state.kind != ScrollProbeDeferralKind::None || pending_extent_probe;
             let authoritative_observation_completed_without_extent_change =
                 !authoritative_observation_cleared_pending
                     && scroll_overflow_observation_is_authoritative(observation)
@@ -3448,7 +3344,7 @@ impl ElementHostWidget {
                         intrinsic_cache_key,
                         probe_cache_key: None,
                         clear_pending_invalidation_probe: defer_state.kind
-                            != ScrollDeferredUnboundedProbeKind::None,
+                            != ScrollProbeDeferralKind::None,
                         clear_pending_extent_probe: pending_extent_probe,
                     },
                 );
@@ -4519,17 +4415,12 @@ mod tests {
         let window = AppWindowId::default();
         let element = GlobalElementId(9001);
 
-        crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            ScrollDeferredUnboundedProbeState::default,
-            |state| {
-                state.kind = ScrollDeferredUnboundedProbeKind::Invalidation;
-                state.stable_frames = 2;
-                state.pending_invalidation_probe = true;
-            },
-        );
+        crate::elements::with_scroll_state(&mut app, window, element, |state| {
+            let deferral = state.probe_deferral_mut();
+            deferral.kind = ScrollProbeDeferralKind::Invalidation;
+            deferral.stable_frames = 2;
+            deferral.pending_invalidation_probe = true;
+        });
 
         commit_scroll_authoritative_extent(
             &mut app,
@@ -4544,16 +4435,12 @@ mod tests {
             },
         );
 
-        let state = crate::elements::with_element_state(
-            &mut app,
-            window,
-            element,
-            ScrollDeferredUnboundedProbeState::default,
-            |state| *state,
-        );
+        let state = crate::elements::with_scroll_state(&mut app, window, element, |state| {
+            state.probe_deferral()
+        });
         assert_eq!(
             state.kind,
-            ScrollDeferredUnboundedProbeKind::None,
+            ScrollProbeDeferralKind::None,
             "authoritative extent commit should end deferred probe mode instead of leaving the state machine armed"
         );
         assert_eq!(

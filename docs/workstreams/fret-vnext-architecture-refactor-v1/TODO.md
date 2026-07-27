@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-27
+Last updated: 2026-07-28
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -237,13 +237,18 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   hook carriers, and retained-row callbacks still keep U9 open.
 - `ScrollState` is now the third sealed two-frame kernel family. Layout, paint, semantics, pointer
   and wheel events, cache replay, and retained-subtree replay use one specialized accessor and
-  exact `KernelStateMembership::Scroll` values. Its crate-private sealed graph includes intrinsic
-  measurement cache keys and the code-free `ScrollHandle` state. Focused regressions prove that a
-  skipped frame grants exactly one generation of grace, a second skip drops the state without
-  resurrection, and accepted cache or retained membership preserves only authoritative state
-  without touching either generic map.
+  exact `KernelStateMembership::Scroll` values. Its crate-private owner now lives in
+  `scroll/state.rs`; the former generic `ScrollMeasureCacheState`, `ScrollLayoutProbeCacheState`,
+  and `ScrollDeferredUnboundedProbeState` are concrete fields in that same sealed graph alongside
+  intrinsic measurement keys and the code-free `ScrollHandle` state. Measure, layout, cache replay,
+  and retained replay therefore renew one lifecycle rather than four independently keyed values.
+  Focused regressions prove that a skipped frame grants exactly one generation of grace, a second
+  skip drops the state without resurrection, accepted cache or retained membership preserves only
+  authoritative state, per-frame probes still expire, and neither generic map is touched.
   Exact production-reference fingerprints also reject inferred factory and macro-wrapper bypasses.
-  Scroll behavior is unchanged; the remaining generic families stay open.
+  Direct regressions freeze exact cache-key identity, bounded replacement, and next-frame extent
+  seeding. The removed-symbol manifest freezes all six deleted auxiliary state/key names. All 181
+  scroll-named behavior tests remain green; the remaining generic families stay open.
 - `ScrollbarState` is now the fourth sealed two-frame kernel family. Pointer-event and paint paths
   use one specialized accessor, while exact `KernelStateMembership::Scrollbar` values preserve
   only accepted cache and retained-subtree membership. Its crate-private hover and thumb-drag data
@@ -285,7 +290,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
   reports two exact field debts plus one owner-coverage debt, and prevents resurrection
-  of twenty-eight removed production identifiers while scanning 6,870 Rust files. It also freezes
+  of thirty-four removed production identifiers while scanning 6,871 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
   enforces one Scroll file boundary that permits no generic element state;

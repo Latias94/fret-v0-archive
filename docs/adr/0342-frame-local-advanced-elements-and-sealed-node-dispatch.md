@@ -583,9 +583,12 @@ two-frame store, while every layout, paint, semantics, event, and retained repla
 through one specialized accessor. `KernelStateMembership::Scroll` records only stable element
 identity, so accepted view-cache and retained-subtree products can promote the state without
 recovering `Any`, `TypeId`, or user code. The recursively sealed graph includes its intrinsic
-measurement cache and code-free `ScrollHandle` state. Focused regressions prove one-frame grace
-followed by deterministic eviction, non-resurrection, cache-hit replay, and retained-membership
-filtering. The source
+measurement cache and code-free `ScrollHandle` state. It now lives in private `scroll/state.rs` and
+also owns the former generic measure cache, layout probe cache, last authoritative extent, and
+deferred-probe DTO. Those values share the one Scroll membership instead of registering three more
+legacy type kinds. Focused regressions prove one-frame grace followed by deterministic eviction,
+non-resurrection, cache-hit replay, retained-membership filtering, and per-frame probe expiry while
+both generic maps remain empty. The source
 gate now rejects legacy generic access and `TypeId` dispatch for all three migrated state families.
 Each family also carries an exact production-reference inventory digest, so a helper factory,
 inferred generic, or macro wrapper cannot introduce a hidden legacy route without explicit policy
@@ -617,8 +620,8 @@ dependency freshness remains open under ADR 0343; this checkpoint does not claim
 post-prepaint callback path is the final virtualizer architecture.
 
 `tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
-owners, two exact temporary debts, one incomplete-owner coverage debt, and twenty-eight removed
-production identifiers across 6,870 Rust files. It additionally freezes four migrated element-state
+owners, two exact temporary debts, one incomplete-owner coverage debt, and thirty-four removed
+production identifiers across 6,871 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
 Zero-debt mode correctly rejects the three remaining debts. The `SceneChunk` graph and all fifty
 retained `TextInput` fields are fully recursively classified. All 76 `WindowElementState` fields now

@@ -1499,7 +1499,7 @@ pub struct WindowElementState {
     pub(super) next_state: HashMap<ElementStateKey, Box<dyn Any>>,
     selectable_text_state: TwoFrameKernelStateStore<crate::element::SelectableTextState>,
     virtual_list_state: TwoFrameKernelStateStore<crate::virtual_list::VirtualListState>,
-    scroll_state: TwoFrameKernelStateStore<crate::element::ScrollState>,
+    scroll_state: TwoFrameKernelStateStore<crate::scroll::ScrollState>,
     scrollbar_state: TwoFrameKernelStateStore<crate::element::ScrollbarState>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
     action_route_fallback_roots: ActionRouteFallbackRootStore,
@@ -2204,12 +2204,12 @@ impl WindowElementState {
     pub(crate) fn with_scroll_state<R>(
         &mut self,
         element: GlobalElementId,
-        f: impl FnOnce(&mut crate::element::ScrollState) -> R,
+        f: impl FnOnce(&mut crate::scroll::ScrollState) -> R,
     ) -> R {
         let membership = KernelStateMembership::Scroll(element);
         self.record_kernel_state_membership(membership);
         self.scroll_state
-            .with_mut(element, crate::element::ScrollState::default, f)
+            .with_mut(element, crate::scroll::ScrollState::default, f)
     }
 
     pub(crate) fn with_scrollbar_state<R>(
@@ -4734,6 +4734,83 @@ mod tests {
                 scroll.pending_extent_probe,
                 "accepted cached membership must retain the concrete scroll state"
             );
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+    }
+
+    #[test]
+    fn scroll_probe_state_replays_through_one_sealed_scroll_membership() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(10);
+        let element = GlobalElementId(11);
+        let frame = FrameId(1);
+        let key = crate::scroll::ScrollProbeCacheKey::from_available(
+            crate::layout_constraints::LayoutSize::new(
+                crate::layout_constraints::AvailableSpace::Definite(Px(20.0)),
+                crate::layout_constraints::AvailableSpace::Definite(Px(30.0)),
+            ),
+        );
+        let measured = Size::new(Px(120.0), Px(240.0));
+
+        state.prepare_for_frame(frame, 0);
+        state.begin_view_cache_scope(cache_root);
+        state.with_scroll_state(element, |scroll| {
+            scroll.cache_measure_probe(frame, key, measured);
+            assert_eq!(scroll.measure_probe(frame, key), Some(measured));
+
+            scroll.commit_layout_probe(Some((frame, key)), measured);
+            assert_eq!(scroll.layout_probe(frame, key), Some(measured));
+
+            let deferral = scroll.probe_deferral_mut();
+            deferral.kind = crate::scroll::ScrollProbeDeferralKind::Invalidation;
+            deferral.stable_frames = 2;
+            deferral.pending_invalidation_probe = true;
+        });
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&cache_root)
+                .and_then(|frame| frame.kernel_state_memberships.as_ref())
+                .is_some_and(|memberships| {
+                    memberships.len() == 1
+                        && memberships.contains(&KernelStateMembership::Scroll(element))
+                })
+        );
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        assert!(
+            state.revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
+                cache_root,
+                FrameId(2),
+                cache_root,
+                |candidate, _| {
+                    matches!(candidate, root if root == cache_root || root == element)
+                        .then_some(NodeId::default())
+                },
+            )
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.with_scroll_state(element, |scroll| {
+            assert_eq!(scroll.measure_probe(FrameId(3), key), None);
+            assert_eq!(scroll.layout_probe(FrameId(3), key), None);
+            assert_eq!(scroll.last_layout_probe(FrameId(3)), Some(measured));
+
+            let deferral = scroll.probe_deferral();
+            assert_eq!(
+                deferral.kind,
+                crate::scroll::ScrollProbeDeferralKind::Invalidation
+            );
+            assert_eq!(deferral.stable_frames, 2);
+            assert!(deferral.pending_invalidation_probe);
         });
         assert!(state.next_state.is_empty());
         assert!(state.rendered_state.is_empty());

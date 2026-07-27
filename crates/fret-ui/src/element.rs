@@ -3153,29 +3153,6 @@ impl ScrollAxis {
     }
 }
 
-/// Cross-frame element-local state for scroll containers.
-#[derive(Debug, Default, Clone)]
-pub(crate) struct ScrollState {
-    pub scroll_handle: crate::scroll::ScrollHandle,
-    pub(crate) intrinsic_measure_cache: Option<ScrollIntrinsicMeasureCache>,
-    pub(crate) pending_extent_probe: bool,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct ScrollIntrinsicMeasureCacheKey {
-    pub avail_w: u64,
-    pub avail_h: u64,
-    pub axis: u8,
-    pub probe_unbounded: bool,
-    pub scale_bits: u32,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct ScrollIntrinsicMeasureCache {
-    pub key: ScrollIntrinsicMeasureCacheKey,
-    pub max_child: Size,
-}
-
 #[derive(Debug, Clone, Copy)]
 pub struct ScrollbarStyle {
     pub thumb: Color,

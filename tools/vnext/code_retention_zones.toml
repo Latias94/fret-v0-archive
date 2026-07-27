@@ -31,6 +31,12 @@ identifiers = [
     "PointerRegionState",
     "PressablePressTracking",
     "TouchPanScrollTracking",
+    "ScrollMeasureKey",
+    "ScrollMeasureCacheState",
+    "ScrollLayoutProbeKey",
+    "ScrollLayoutProbeCacheState",
+    "ScrollDeferredUnboundedProbeKind",
+    "ScrollDeferredUnboundedProbeState",
 ]
 
 [migrated_element_states]
@@ -65,10 +71,10 @@ legacy_access_identifiers = [
 ]
 
 [[migrated_element_state]]
-path = "crates/fret-ui/src/element.rs"
+path = "crates/fret-ui/src/scroll/state.rs"
 item = "ScrollState"
-rust_paths = ["crate::element::ScrollState"]
-reference_inventory_sha256 = "a7fb568762256435d088b0cb75abda8c8bb8dddb2ecc42badfd61caf9a762767"
+rust_paths = ["crate::scroll::ScrollState"]
+reference_inventory_sha256 = "b623d5f0c566844cfafb9da38f994c7b8839af7729a2da59c9a88b0064a3b8ad"
 legacy_access_identifiers = [
     "with_element_state",
     "try_with_element_state",
@@ -120,7 +126,7 @@ legacy_access_identifiers = [
 path = "crates/fret-ui/src/virtual_list/state.rs"
 item = "VirtualListState"
 rust_paths = ["crate::virtual_list::VirtualListState"]
-reference_inventory_sha256 = "c353b0d1ef47c4946a3b9aafdb21811684b1ce6fa7399d36d100c9d9844d5021"
+reference_inventory_sha256 = "4c191d618094bf5666d91ba9716683219206627a4dd7d824258d09f2d7d19d47"
 legacy_access_identifiers = [
     "with_element_state",
     "try_with_element_state",
@@ -148,7 +154,7 @@ legacy_access_identifiers = [
 # explicit policy review.
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "a5db158595fcef5741ebb246d12d4fc6d7e4f58e888624b53d815bb8dafb3194"
+reference_inventory_sha256 = "d7a5668c96fb24585bb04a7443e36129daa1529e0332b337631f222440b4f3af"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the
@@ -428,9 +434,9 @@ item = "SelectableTextState"
 rust_paths = ["crate::element::SelectableTextState"]
 
 [[sealed_type]]
-path = "crates/fret-ui/src/element.rs"
+path = "crates/fret-ui/src/scroll/state.rs"
 item = "ScrollState"
-rust_paths = ["crate::element::ScrollState"]
+rust_paths = ["crate::scroll::ScrollState"]
 
 [[sealed_type]]
 path = "crates/fret-ui/src/element.rs"
@@ -438,11 +444,11 @@ item = "ScrollbarState"
 rust_paths = ["crate::element::ScrollbarState"]
 
 [[sealed_type]]
-path = "crates/fret-ui/src/element.rs"
+path = "crates/fret-ui/src/scroll/state.rs"
 item = "ScrollIntrinsicMeasureCacheKey"
 
 [[sealed_type]]
-path = "crates/fret-ui/src/element.rs"
+path = "crates/fret-ui/src/scroll/state.rs"
 item = "ScrollIntrinsicMeasureCache"
 
 [[sealed_type]]
@@ -891,7 +897,7 @@ fully_analyzed_fields = []
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "bd02f0538d7427e77e7c834f16c7237bb37b3677ae5f648647c718f75f3ce43b"
+field_inventory_sha256 = "0336643bf91c298fa9f18ef1958f59a6c837cf116b2cfe58c10f3e2388eb9550"
 fully_analyzed_fields = [
     "view_cache_build_boundaries",
     "raf_notify_roots",

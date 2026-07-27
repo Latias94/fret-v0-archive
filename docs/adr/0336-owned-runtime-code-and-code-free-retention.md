@@ -846,6 +846,14 @@ the next frame boundary destroys it. This removes one cross-frame user-vtable/dr
 does not bless the remaining `rendered_state` and `next_state` maps. Those maps remain exact U9 debt
 until Entity/View, Resource, or sealed kernel state owns every value.
 
+The sealed Scroll family now demonstrates the latter route for its complete mechanism graph.
+`ScrollState` lives in private `scroll/state.rs` and concretely owns the measure probe cache, layout
+probe cache, last authoritative extent, and deferred-probe DTO that previously occupied three
+additional generic element-state kinds. All are code-free, share the exact Scroll membership, and
+retain their existing per-frame cache expiry. The six removed auxiliary state/key identifiers are
+tombstoned by the retention policy. This reduces generic access production references but does not
+relax or reclassify either remaining typed-`Any` field debt.
+
 Pointer transactions are a Window-scoped, short-lived `UiTree::pointer_gestures` ledger, not
 retained node state. `PointerGestureLedger` owns entries keyed by exact `(PointerId, MouseButton)`
 and by each participating `NodeId`. PointerRegion and Pressable entries carry only four code-free

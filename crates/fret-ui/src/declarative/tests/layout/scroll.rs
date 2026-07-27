@@ -1264,21 +1264,14 @@ fn scroll_deferred_invalidation_uses_intrinsic_cache_seed_before_measure() {
             AvailableSpace::MaxContent,
         ),
     );
-    let intrinsic_key = crate::element::ScrollIntrinsicMeasureCacheKey {
-        avail_w: child_constraints
-            .available
-            .width
-            .definite()
-            .unwrap()
-            .0
-            .to_bits() as u64,
-        avail_h: 2u64 << 62,
-        axis: 1,
-        probe_unbounded: true,
-        scale_bits: 1.0f32.to_bits(),
-    };
+    let _definite_seed_width = child_constraints.available.width.definite().unwrap();
+    let intrinsic_key = crate::scroll::ScrollIntrinsicMeasureCacheKey::from_layout(
+        crate::element::ScrollAxis::Y,
+        child_constraints,
+        1.0,
+    );
     crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
-        state.intrinsic_measure_cache = Some(crate::element::ScrollIntrinsicMeasureCache {
+        state.intrinsic_measure_cache = Some(crate::scroll::ScrollIntrinsicMeasureCache {
             key: intrinsic_key,
             max_child: Size::new(Px(120.0), Px(160.0)),
         });
@@ -1386,21 +1379,14 @@ fn scroll_authoritative_observation_same_extent_clears_deferred_invalidation_pen
             AvailableSpace::MaxContent,
         ),
     );
-    let intrinsic_key = crate::element::ScrollIntrinsicMeasureCacheKey {
-        avail_w: child_constraints
-            .available
-            .width
-            .definite()
-            .unwrap()
-            .0
-            .to_bits() as u64,
-        avail_h: 2u64 << 62,
-        axis: 1,
-        probe_unbounded: true,
-        scale_bits: 1.0f32.to_bits(),
-    };
+    let _definite_seed_width = child_constraints.available.width.definite().unwrap();
+    let intrinsic_key = crate::scroll::ScrollIntrinsicMeasureCacheKey::from_layout(
+        crate::element::ScrollAxis::Y,
+        child_constraints,
+        1.0,
+    );
     crate::elements::with_scroll_state(&mut app, window, scroll_element, |state| {
-        state.intrinsic_measure_cache = Some(crate::element::ScrollIntrinsicMeasureCache {
+        state.intrinsic_measure_cache = Some(crate::scroll::ScrollIntrinsicMeasureCache {
             key: intrinsic_key,
             max_child: Size::new(Px(120.0), Px(160.0)),
         });

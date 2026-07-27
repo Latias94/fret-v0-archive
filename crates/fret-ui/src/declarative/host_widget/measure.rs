@@ -10,7 +10,7 @@ use super::ElementHostWidget;
 use crate::element::SizeStyle;
 use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 use crate::widget::MeasureCx;
-use fret_core::{FrameId, TextWrap};
+use fret_core::TextWrap;
 use std::collections::HashSet;
 use std::sync::{Mutex, OnceLock};
 
@@ -572,26 +572,6 @@ fn taffy_available_space_to_runtime(space: TaffyAvailableSpace) -> AvailableSpac
         TaffyAvailableSpace::Definite(v) => AvailableSpace::Definite(Px(v)),
         TaffyAvailableSpace::MinContent => AvailableSpace::MinContent,
         TaffyAvailableSpace::MaxContent => AvailableSpace::MaxContent,
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct ScrollMeasureKey {
-    avail_w: u64,
-    avail_h: u64,
-}
-
-#[derive(Debug, Default, Clone)]
-struct ScrollMeasureCacheState {
-    frame_id: FrameId,
-    entries: Vec<(ScrollMeasureKey, Size)>,
-}
-
-fn available_space_cache_key(space: AvailableSpace) -> u64 {
-    match space {
-        AvailableSpace::Definite(px) => px.0.to_bits() as u64,
-        AvailableSpace::MinContent => 1 << 62,
-        AvailableSpace::MaxContent => 2 << 62,
     }
 }
 
@@ -1726,28 +1706,13 @@ impl ElementHostWidget {
                 },
             ),
         );
-        let key = ScrollMeasureKey {
-            avail_w: available_space_cache_key(child_constraints.available.width),
-            avail_h: available_space_cache_key(child_constraints.available.height),
-        };
+        let key = crate::scroll::ScrollProbeCacheKey::from_available(child_constraints.available);
         let frame_id = cx.app.frame_id();
 
-        let cached = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.element,
-            ScrollMeasureCacheState::default,
-            |state| {
-                if state.frame_id != frame_id {
-                    state.frame_id = frame_id;
-                    state.entries.clear();
-                }
-                state
-                    .entries
-                    .iter()
-                    .find_map(|(k, v)| (*k == key).then_some(*v))
-            },
-        );
+        let cached =
+            crate::elements::with_scroll_state(&mut *cx.app, window, self.element, |state| {
+                state.measure_probe(frame_id, key)
+            });
         let max_child = if let Some(cached) = cached {
             tracing::trace!(cache_hit = true, "scroll probe cached");
             cached
@@ -1759,26 +1724,9 @@ impl ElementHostWidget {
                 probe_time_us = started.elapsed().as_micros() as u64,
                 "scroll probe measured"
             );
-            crate::elements::with_element_state(
-                &mut *cx.app,
-                window,
-                self.element,
-                ScrollMeasureCacheState::default,
-                |state| {
-                    if state.frame_id != frame_id {
-                        state.frame_id = frame_id;
-                        state.entries.clear();
-                    }
-                    if let Some((_k, v)) = state.entries.iter_mut().find(|(k, _)| *k == key) {
-                        *v = measured;
-                    } else {
-                        if state.entries.len() >= 8 {
-                            state.entries.remove(0);
-                        }
-                        state.entries.push((key, measured));
-                    }
-                },
-            );
+            crate::elements::with_scroll_state(&mut *cx.app, window, self.element, |state| {
+                state.cache_measure_probe(frame_id, key, measured)
+            });
             measured
         };
 

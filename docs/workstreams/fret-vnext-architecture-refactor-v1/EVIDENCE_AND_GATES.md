@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-27
+Last updated: 2026-07-28
 
 ## Baseline
 
@@ -2348,5 +2348,46 @@ owners are separately analyzed and globally debt-accounted.
 | `python3 tools/check_surface_policy.py --compare-ref 7e5944bc8e165f21561de639adb0af574135404f` | Pass | The diagnostics-only ownership correction does not expand the frozen authoring surface |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 7e5944bc8e165f21561de639adb0af574135404f --print-contract-digest` | Pass: digest `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25` | The protected mechanism inventory and digest are unchanged |
 | `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,231 lines | The existing owner runtime remains an explicit U9 decomposition target rather than an untracked module-size regression |
+| `python3 tools/check_workstream_catalog.py` and `python3 tools/check_adr_supersession.py` | Pass | Workstream metadata and frozen ADR ownership remain coherent |
+| `cargo fmt --all -- --check`, `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`, and `git diff --check` | Pass | Rust formatting, workstream JSON syntax, and patch whitespace are clean |
+
+## U9 Scroll auxiliary-state closure evidence (partial checkpoint 2026-07-28)
+
+U9 remains open. This slice removes three code-free but generically retained scroll state kinds.
+The measure probe cache, layout probe cache, last authoritative extent, and deferred-probe state now
+belong to the private sealed `ScrollState` graph in `scroll/state.rs`. One
+`KernelStateMembership::Scroll` renews that graph through accepted view-cache and retained-subtree
+replay; per-frame probe entries still expire by exact `FrameId`. The old measure/layout/deferred
+state and key identifiers are removed and tombstoned rather than preserved as aliases.
+
+The lifecycle proof was run before the new state API existed and failed to compile on the missing
+sealed key, deferral DTO, and cache methods. After migration, it proves that one accepted cache
+membership preserves the last authoritative extent and deferral state, clears stale per-frame probe
+entries, and leaves both generic maps empty. Direct cache regressions additionally freeze complete
+layout-key identity, duplicate replacement, the eight-entry per-frame bound, and the rule that a
+cache hit becomes the next frame's authoritative extent seed. The complete scroll-named behavior
+suite remains green.
+The exact policy count increases only because the six deleted names become tombstones and the new
+private Rust module joins the scanned corpus; the two typed-`Any` field debts and `Node` coverage debt
+remain unchanged.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui --lib scroll_probe_state_replays_through_one_sealed_scroll_membership` before implementation | Expected compile failure: 12 missing type/method errors | The test names the intended sealed owner API before production code exists |
+| `cargo check -p fret-ui --lib` | Pass | The private `scroll/state.rs` boundary and crate-only re-exports type-check |
+| `cargo nextest run -p fret-ui --lib -E 'test(cache_keys_encode_the_complete_layout_identity) \| test(probe_caches_replace_duplicates_and_evict_the_oldest_ninth_key) \| test(layout_cache_hit_becomes_the_next_frame_extent_seed) \| test(scroll_probe_state_replays_through_one_sealed_scroll_membership) \| test(authoritative_extent_commit_clears_deferred_probe_state)'` | Pass: 5/5 | Complete key identity, bounded replacement, next-frame extent seeding, cache replay, per-frame expiry, generic-map exclusion, and authoritative deferral cleanup are executable contracts |
+| `cargo nextest run -p fret-ui --lib -E 'test(scroll_deferred_invalidation_uses_intrinsic_cache_seed_before_measure) \| test(scroll_authoritative_observation_same_extent_clears_deferred_invalidation_pending_state)'` | Pass: 2/2 | The production cache-key constructor preserves both frozen deferred-invalidation oracles |
+| `cargo nextest run -p fret-ui --lib -E 'test(/scroll/)' --no-fail-fast` | Pass: 181/181 | Scroll measurement, layout, cache, wheel, drag, accessibility, and VirtualList behavior remains green |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,324/1,324 | The complete `fret-ui` library behavior corpus remains green after the sealed-owner consolidation |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | Production and test targets remain warning-free |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 136/136 | The retention analyzer's parser, resolver, ownership, and bypass regressions remain green |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 16 owners, 1 coverage debt, 4 migrated states, 2 generic boundaries, 34 removed identifiers, 6,871 Rust files | The auxiliary states are code-free members of the sealed Scroll graph and cannot return through legacy generic access |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 3 violations | Only `rendered_state`, `next_state`, and incomplete `Node` coverage remain |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The private Scroll owner adds no cross-crate dependency edge |
+| `python3 tools/check_surface_policy.py --compare-ref 2307534629` | Pass | The checkpoint does not expand the frozen public authoring surface |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 2307534629 --print-contract-digest` | Pass: digest `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25` | The protected mechanism inventory and oracle contract remain unchanged |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,308 lines | The remaining owner runtime is still an explicit U9 decomposition target |
 | `python3 tools/check_workstream_catalog.py` and `python3 tools/check_adr_supersession.py` | Pass | Workstream metadata and frozen ADR ownership remain coherent |
 | `cargo fmt --all -- --check`, `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`, and `git diff --check` | Pass | Rust formatting, workstream JSON syntax, and patch whitespace are clean |
