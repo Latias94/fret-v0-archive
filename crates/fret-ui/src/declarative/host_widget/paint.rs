@@ -2116,11 +2116,10 @@ impl ElementHostWidget {
             }
             ElementInstance::Scrollbar(props) => {
                 let handle = props.scroll_handle.clone();
-                let (hovered, dragging) = crate::elements::with_element_state(
+                let (hovered, dragging) = crate::elements::with_scrollbar_state(
                     &mut *cx.app,
                     window,
                     self.element,
-                    crate::element::ScrollbarState::default,
                     |state| (state.hovered, state.dragging_thumb),
                 );
 

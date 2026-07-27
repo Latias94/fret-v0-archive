@@ -67,107 +67,99 @@ pub(super) fn handle_scrollbar(
             let position = *position;
             let is_horizontal = matches!(props.axis, crate::element::ScrollbarAxis::Horizontal);
 
-            crate::elements::with_element_state(
-                &mut *cx.app,
-                window,
-                this.element,
-                crate::element::ScrollbarState::default,
-                |state| {
-                    let (viewport_now, content_now) = if is_horizontal {
-                        (
-                            Px(handle.viewport_size().width.0.max(0.0)),
-                            Px(handle.content_size().width.0.max(0.0)),
+            crate::elements::with_scrollbar_state(&mut *cx.app, window, this.element, |state| {
+                let (viewport_now, content_now) = if is_horizontal {
+                    (
+                        Px(handle.viewport_size().width.0.max(0.0)),
+                        Px(handle.content_size().width.0.max(0.0)),
+                    )
+                } else {
+                    (
+                        Px(handle.viewport_size().height.0.max(0.0)),
+                        Px(handle.content_size().height.0.max(0.0)),
+                    )
+                };
+                let viewport = if state.dragging_thumb {
+                    state.drag_baseline_viewport.unwrap_or(viewport_now)
+                } else {
+                    viewport_now
+                };
+                let content = if state.dragging_thumb {
+                    state.drag_baseline_content.unwrap_or(content_now)
+                } else {
+                    content_now
+                };
+                let max_offset = Px((content.0 - viewport.0).max(0.0));
+
+                let hovered = bounds.contains(position);
+                if state.hovered != hovered && !state.dragging_thumb {
+                    state.hovered = hovered;
+                    needs_paint = true;
+                }
+
+                if state.dragging_thumb
+                    && max_offset.0 > 0.0
+                    && let Some(thumb) = (if is_horizontal {
+                        scrollbar_thumb_rect_horizontal(
+                            bounds,
+                            viewport,
+                            content,
+                            state.drag_start_offset,
+                            props.style.track_padding,
                         )
                     } else {
-                        (
-                            Px(handle.viewport_size().height.0.max(0.0)),
-                            Px(handle.content_size().height.0.max(0.0)),
+                        scrollbar_thumb_rect(
+                            bounds,
+                            viewport,
+                            content,
+                            state.drag_start_offset,
+                            props.style.track_padding,
                         )
-                    };
-                    let viewport = if state.dragging_thumb {
-                        state.drag_baseline_viewport.unwrap_or(viewport_now)
-                    } else {
-                        viewport_now
-                    };
-                    let content = if state.dragging_thumb {
-                        state.drag_baseline_content.unwrap_or(content_now)
-                    } else {
-                        content_now
-                    };
-                    let max_offset = Px((content.0 - viewport.0).max(0.0));
-
-                    let hovered = bounds.contains(position);
-                    if state.hovered != hovered && !state.dragging_thumb {
-                        state.hovered = hovered;
-                        needs_paint = true;
-                    }
-
-                    if state.dragging_thumb
-                        && max_offset.0 > 0.0
-                        && let Some(thumb) = (if is_horizontal {
-                            scrollbar_thumb_rect_horizontal(
-                                bounds,
-                                viewport,
-                                content,
-                                state.drag_start_offset,
-                                props.style.track_padding,
-                            )
-                        } else {
-                            scrollbar_thumb_rect(
-                                bounds,
-                                viewport,
-                                content,
-                                state.drag_start_offset,
-                                props.style.track_padding,
-                            )
-                        })
-                    {
-                        if is_horizontal {
-                            let pad = scrollbar_track_padding_px(
-                                bounds.size.width.0,
-                                props.style.track_padding,
-                            );
-                            let inner = (bounds.size.width.0 - pad * 2.0).max(0.0);
-                            let max_thumb_x = (inner - thumb.size.width.0).max(0.0);
-                            if max_thumb_x > 0.0 {
-                                let delta_x = position.x.0 - state.drag_start_pointer.0;
-                                let scale = max_offset.0 / max_thumb_x;
-                                let next =
-                                    Px((state.drag_start_offset.0 + delta_x * scale).max(0.0));
-                                let next = Px(next.0.min(max_offset.0));
-                                if (handle.offset().x.0 - next.0).abs() > 0.01 {
-                                    let prev = handle.offset();
-                                    handle.set_offset(Point::new(next, prev.y));
-                                    did_change_offset = true;
-                                    needs_paint = true;
-                                }
-                                state.hovered = true;
+                    })
+                {
+                    if is_horizontal {
+                        let pad = scrollbar_track_padding_px(
+                            bounds.size.width.0,
+                            props.style.track_padding,
+                        );
+                        let inner = (bounds.size.width.0 - pad * 2.0).max(0.0);
+                        let max_thumb_x = (inner - thumb.size.width.0).max(0.0);
+                        if max_thumb_x > 0.0 {
+                            let delta_x = position.x.0 - state.drag_start_pointer.0;
+                            let scale = max_offset.0 / max_thumb_x;
+                            let next = Px((state.drag_start_offset.0 + delta_x * scale).max(0.0));
+                            let next = Px(next.0.min(max_offset.0));
+                            if (handle.offset().x.0 - next.0).abs() > 0.01 {
+                                let prev = handle.offset();
+                                handle.set_offset(Point::new(next, prev.y));
+                                did_change_offset = true;
+                                needs_paint = true;
                             }
-                        } else {
-                            let pad = scrollbar_track_padding_px(
-                                bounds.size.height.0,
-                                props.style.track_padding,
-                            );
-                            let inner = (bounds.size.height.0 - pad * 2.0).max(0.0);
-                            let max_thumb_y = (inner - thumb.size.height.0).max(0.0);
-                            if max_thumb_y > 0.0 {
-                                let delta_y = position.y.0 - state.drag_start_pointer.0;
-                                let scale = max_offset.0 / max_thumb_y;
-                                let next =
-                                    Px((state.drag_start_offset.0 + delta_y * scale).max(0.0));
-                                let next = Px(next.0.min(max_offset.0));
-                                if (handle.offset().y.0 - next.0).abs() > 0.01 {
-                                    let prev = handle.offset();
-                                    handle.set_offset(Point::new(prev.x, next));
-                                    did_change_offset = true;
-                                    needs_paint = true;
-                                }
-                                state.hovered = true;
+                            state.hovered = true;
+                        }
+                    } else {
+                        let pad = scrollbar_track_padding_px(
+                            bounds.size.height.0,
+                            props.style.track_padding,
+                        );
+                        let inner = (bounds.size.height.0 - pad * 2.0).max(0.0);
+                        let max_thumb_y = (inner - thumb.size.height.0).max(0.0);
+                        if max_thumb_y > 0.0 {
+                            let delta_y = position.y.0 - state.drag_start_pointer.0;
+                            let scale = max_offset.0 / max_thumb_y;
+                            let next = Px((state.drag_start_offset.0 + delta_y * scale).max(0.0));
+                            let next = Px(next.0.min(max_offset.0));
+                            if (handle.offset().y.0 - next.0).abs() > 0.01 {
+                                let prev = handle.offset();
+                                handle.set_offset(Point::new(prev.x, next));
+                                did_change_offset = true;
+                                needs_paint = true;
                             }
+                            state.hovered = true;
                         }
                     }
-                },
-            );
+                }
+            });
 
             if did_change_offset {
                 super::invalidate_scroll_handle_bindings(
@@ -197,110 +189,104 @@ pub(super) fn handle_scrollbar(
             let position = *position;
             let is_horizontal = matches!(props.axis, crate::element::ScrollbarAxis::Horizontal);
 
-            crate::elements::with_element_state(
-                &mut *cx.app,
-                window,
-                this.element,
-                crate::element::ScrollbarState::default,
-                |state| {
-                    let (viewport, content, max_offset) = if is_horizontal {
-                        let viewport = Px(handle.viewport_size().width.0.max(0.0));
-                        let content = Px(handle.content_size().width.0.max(0.0));
-                        (viewport, content, Px((content.0 - viewport.0).max(0.0)))
-                    } else {
-                        let viewport = Px(handle.viewport_size().height.0.max(0.0));
-                        let content = Px(handle.content_size().height.0.max(0.0));
-                        (viewport, content, Px((content.0 - viewport.0).max(0.0)))
-                    };
+            crate::elements::with_scrollbar_state(&mut *cx.app, window, this.element, |state| {
+                let (viewport, content, max_offset) = if is_horizontal {
+                    let viewport = Px(handle.viewport_size().width.0.max(0.0));
+                    let content = Px(handle.content_size().width.0.max(0.0));
+                    (viewport, content, Px((content.0 - viewport.0).max(0.0)))
+                } else {
+                    let viewport = Px(handle.viewport_size().height.0.max(0.0));
+                    let content = Px(handle.content_size().height.0.max(0.0));
+                    (viewport, content, Px((content.0 - viewport.0).max(0.0)))
+                };
 
-                    if max_offset.0 <= 0.0 {
-                        return;
-                    }
+                if max_offset.0 <= 0.0 {
+                    return;
+                }
 
-                    let current_offset = if is_horizontal {
-                        handle.offset().x
+                let current_offset = if is_horizontal {
+                    handle.offset().x
+                } else {
+                    handle.offset().y
+                };
+                let thumb = if is_horizontal {
+                    scrollbar_thumb_rect_horizontal(
+                        bounds,
+                        viewport,
+                        content,
+                        current_offset,
+                        props.style.track_padding,
+                    )
+                } else {
+                    scrollbar_thumb_rect(
+                        bounds,
+                        viewport,
+                        content,
+                        current_offset,
+                        props.style.track_padding,
+                    )
+                };
+                let Some(thumb) = thumb else {
+                    return;
+                };
+
+                did_handle = true;
+                state.hovered = true;
+
+                if thumb.contains(position) {
+                    state.dragging_thumb = true;
+                    state.drag_baseline_viewport = Some(viewport);
+                    state.drag_baseline_content = Some(content);
+                    state.drag_start_pointer = if is_horizontal {
+                        position.x
                     } else {
-                        handle.offset().y
+                        position.y
                     };
-                    let thumb = if is_horizontal {
-                        scrollbar_thumb_rect_horizontal(
-                            bounds,
-                            viewport,
-                            content,
-                            current_offset,
+                    state.drag_start_offset = current_offset;
+                    did_start_drag = true;
+                } else if bounds.contains(position) {
+                    // Page to the click position (center the thumb on the pointer).
+                    if is_horizontal {
+                        let pad = scrollbar_track_padding_px(
+                            bounds.size.width.0,
                             props.style.track_padding,
-                        )
-                    } else {
-                        scrollbar_thumb_rect(
-                            bounds,
-                            viewport,
-                            content,
-                            current_offset,
-                            props.style.track_padding,
-                        )
-                    };
-                    let Some(thumb) = thumb else {
-                        return;
-                    };
-
-                    did_handle = true;
-                    state.hovered = true;
-
-                    if thumb.contains(position) {
-                        state.dragging_thumb = true;
-                        state.drag_baseline_viewport = Some(viewport);
-                        state.drag_baseline_content = Some(content);
-                        state.drag_start_pointer = if is_horizontal {
-                            position.x
-                        } else {
-                            position.y
-                        };
-                        state.drag_start_offset = current_offset;
-                        did_start_drag = true;
-                    } else if bounds.contains(position) {
-                        // Page to the click position (center the thumb on the pointer).
-                        if is_horizontal {
-                            let pad = scrollbar_track_padding_px(
-                                bounds.size.width.0,
-                                props.style.track_padding,
-                            );
-                            let inner = (bounds.size.width.0 - pad * 2.0).max(0.0);
-                            let max_thumb_x = (inner - thumb.size.width.0).max(0.0);
-                            if max_thumb_x > 0.0 {
-                                let click_x =
-                                    (position.x.0 - bounds.origin.x.0 - pad).clamp(0.0, inner);
-                                let thumb_left =
-                                    (click_x - thumb.size.width.0 * 0.5).clamp(0.0, max_thumb_x);
-                                let t = thumb_left / max_thumb_x;
-                                let next = Px((max_offset.0 * t).clamp(0.0, max_offset.0));
-                                let prev = handle.offset();
-                                handle.set_offset(Point::new(next, prev.y));
-                                did_change_offset = true;
-                            }
-                        } else {
-                            let pad = scrollbar_track_padding_px(
-                                bounds.size.height.0,
-                                props.style.track_padding,
-                            );
-                            let inner = (bounds.size.height.0 - pad * 2.0).max(0.0);
-                            let max_thumb_y = (inner - thumb.size.height.0).max(0.0);
-                            if max_thumb_y > 0.0 {
-                                let click_y =
-                                    (position.y.0 - bounds.origin.y.0 - pad).clamp(0.0, inner);
-                                let thumb_top =
-                                    (click_y - thumb.size.height.0 * 0.5).clamp(0.0, max_thumb_y);
-                                let t = thumb_top / max_thumb_y;
-                                let next = Px((max_offset.0 * t).clamp(0.0, max_offset.0));
-                                let prev = handle.offset();
-                                handle.set_offset(Point::new(prev.x, next));
-                                did_change_offset = true;
-                            }
+                        );
+                        let inner = (bounds.size.width.0 - pad * 2.0).max(0.0);
+                        let max_thumb_x = (inner - thumb.size.width.0).max(0.0);
+                        if max_thumb_x > 0.0 {
+                            let click_x =
+                                (position.x.0 - bounds.origin.x.0 - pad).clamp(0.0, inner);
+                            let thumb_left =
+                                (click_x - thumb.size.width.0 * 0.5).clamp(0.0, max_thumb_x);
+                            let t = thumb_left / max_thumb_x;
+                            let next = Px((max_offset.0 * t).clamp(0.0, max_offset.0));
+                            let prev = handle.offset();
+                            handle.set_offset(Point::new(next, prev.y));
+                            did_change_offset = true;
                         }
                     } else {
-                        did_handle = false;
+                        let pad = scrollbar_track_padding_px(
+                            bounds.size.height.0,
+                            props.style.track_padding,
+                        );
+                        let inner = (bounds.size.height.0 - pad * 2.0).max(0.0);
+                        let max_thumb_y = (inner - thumb.size.height.0).max(0.0);
+                        if max_thumb_y > 0.0 {
+                            let click_y =
+                                (position.y.0 - bounds.origin.y.0 - pad).clamp(0.0, inner);
+                            let thumb_top =
+                                (click_y - thumb.size.height.0 * 0.5).clamp(0.0, max_thumb_y);
+                            let t = thumb_top / max_thumb_y;
+                            let next = Px((max_offset.0 * t).clamp(0.0, max_offset.0));
+                            let prev = handle.offset();
+                            handle.set_offset(Point::new(prev.x, next));
+                            did_change_offset = true;
+                        }
                     }
-                },
-            );
+                } else {
+                    did_handle = false;
+                }
+            });
 
             if did_handle {
                 if did_start_drag {
@@ -326,20 +312,14 @@ pub(super) fn handle_scrollbar(
             }
 
             let mut did_handle = false;
-            crate::elements::with_element_state(
-                &mut *cx.app,
-                window,
-                this.element,
-                crate::element::ScrollbarState::default,
-                |state| {
-                    if state.dragging_thumb {
-                        did_handle = true;
-                        state.dragging_thumb = false;
-                        state.drag_baseline_viewport = None;
-                        state.drag_baseline_content = None;
-                    }
-                },
-            );
+            crate::elements::with_scrollbar_state(&mut *cx.app, window, this.element, |state| {
+                if state.dragging_thumb {
+                    did_handle = true;
+                    state.dragging_thumb = false;
+                    state.drag_baseline_viewport = None;
+                    state.drag_baseline_content = None;
+                }
+            });
             if did_handle {
                 cx.release_pointer_capture();
                 cx.invalidate_self(Invalidation::Paint);

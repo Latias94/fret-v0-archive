@@ -1500,6 +1500,7 @@ pub struct WindowElementState {
     selectable_text_state: TwoFrameKernelStateStore<crate::element::SelectableTextState>,
     virtual_list_state: TwoFrameKernelStateStore<crate::virtual_list::VirtualListState>,
     scroll_state: TwoFrameKernelStateStore<crate::element::ScrollState>,
+    scrollbar_state: TwoFrameKernelStateStore<crate::element::ScrollbarState>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
     action_route_fallback_roots: ActionRouteFallbackRootStore,
     retained_subtree_boundaries: RetainedSubtreeBoundaryStore,
@@ -1853,6 +1854,7 @@ impl WindowElementState {
         self.selectable_text_state.prepare_for_frame();
         self.virtual_list_state.prepare_for_frame();
         self.scroll_state.prepare_for_frame();
+        self.scrollbar_state.prepare_for_frame();
         self.layout_query_regions.prepare_for_frame();
 
         let cutoff = frame_id.0.saturating_sub(1);
@@ -2210,6 +2212,17 @@ impl WindowElementState {
             .with_mut(element, crate::element::ScrollState::default, f)
     }
 
+    pub(crate) fn with_scrollbar_state<R>(
+        &mut self,
+        element: GlobalElementId,
+        f: impl FnOnce(&mut crate::element::ScrollbarState) -> R,
+    ) -> R {
+        let membership = KernelStateMembership::Scrollbar(element);
+        self.record_kernel_state_membership(membership);
+        self.scrollbar_state
+            .with_mut(element, crate::element::ScrollbarState::default, f)
+    }
+
     #[cfg(any(test, feature = "diagnostics"))]
     pub(crate) fn selectable_text_state(
         &self,
@@ -2225,6 +2238,7 @@ impl WindowElementState {
             }
             KernelStateMembership::VirtualList(element) => self.virtual_list_state.touch(element),
             KernelStateMembership::Scroll(element) => self.scroll_state.touch(element),
+            KernelStateMembership::Scrollbar(element) => self.scrollbar_state.touch(element),
         }
     }
 
@@ -2663,9 +2677,13 @@ impl WindowElementState {
     }
 
     pub(crate) fn touch_paint_cache_replay_state_for_element(&mut self, element: GlobalElementId) {
-        let membership = KernelStateMembership::SelectableText(element);
-        if self.touch_kernel_state(membership) {
-            self.record_kernel_state_membership(membership);
+        for membership in [
+            KernelStateMembership::SelectableText(element),
+            KernelStateMembership::Scrollbar(element),
+        ] {
+            if self.touch_kernel_state(membership) {
+                self.record_kernel_state_membership(membership);
+            }
         }
     }
 
@@ -3873,13 +3891,15 @@ impl WindowElementState {
                 .len()
                 .saturating_add(self.selectable_text_state.rendered_len())
                 .saturating_add(self.virtual_list_state.rendered_len())
-                .saturating_add(self.scroll_state.rendered_len()) as u64;
-        let next_state_entries = self
-            .next_state
-            .len()
-            .saturating_add(self.selectable_text_state.next_len())
-            .saturating_add(self.virtual_list_state.next_len())
-            .saturating_add(self.scroll_state.next_len()) as u64;
+                .saturating_add(self.scroll_state.rendered_len())
+                .saturating_add(self.scrollbar_state.rendered_len()) as u64;
+        let next_state_entries =
+            self.next_state
+                .len()
+                .saturating_add(self.selectable_text_state.next_len())
+                .saturating_add(self.virtual_list_state.next_len())
+                .saturating_add(self.scroll_state.next_len())
+                .saturating_add(self.scrollbar_state.next_len()) as u64;
         let state_entries_total = rendered_state_entries.saturating_add(next_state_entries);
         let nodes_count = self.nodes.len() as u64;
         let bounds_entries_total = (self.root_bounds.len() as u64)
@@ -4704,6 +4724,129 @@ mod tests {
     }
 
     #[test]
+    fn scrollbar_state_drops_after_one_unaccessed_frame_and_does_not_resurrect() {
+        let mut state = WindowElementState::default();
+        let element = GlobalElementId(132);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.with_scrollbar_state(element, |scrollbar| {
+            scrollbar.hovered = true;
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.with_scrollbar_state(element, |scrollbar| {
+            assert!(
+                !scrollbar.hovered,
+                "a recreated scrollbar state must not recover a dropped generation"
+            );
+        });
+    }
+
+    #[test]
+    fn scrollbar_state_view_cache_membership_replays_without_generic_state_access() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let element = GlobalElementId(2);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.with_scrollbar_state(element, |scrollbar| {
+            scrollbar.hovered = true;
+        });
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&cache_root)
+                .and_then(|frame| frame.kernel_state_memberships.as_ref())
+                .is_some_and(|memberships| {
+                    memberships.len() == 1
+                        && memberships.contains(&KernelStateMembership::Scrollbar(element))
+                })
+        );
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        assert!(
+            state.revalidate_view_cache_subtree_and_touch_kernel_state_if_recorded(
+                cache_root,
+                FrameId(2),
+                cache_root,
+                |candidate, _| {
+                    matches!(candidate, root if root == cache_root || root == element)
+                        .then_some(NodeId::default())
+                },
+            )
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.with_scrollbar_state(element, |scrollbar| {
+            assert!(
+                scrollbar.hovered,
+                "accepted cached membership must retain the concrete scrollbar state"
+            );
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+    }
+
+    #[test]
+    fn scrollbar_state_retained_membership_preserves_only_accepted_state() {
+        let mut state = WindowElementState::default();
+        let boundary = GlobalElementId(1);
+        let accepted = GlobalElementId(2);
+        let discarded = GlobalElementId(3);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_retained_subtree_scope(boundary);
+        for element in [accepted, discarded] {
+            state.with_scrollbar_state(element, |scrollbar| {
+                scrollbar.hovered = true;
+            });
+        }
+        state.record_retained_subtree_membership(boundary, vec![accepted], Vec::new());
+        state.end_retained_subtree_scope(boundary);
+
+        state.prepare_for_frame(FrameId(2), 0);
+        assert!(state.touch_retained_subtree_products_if_recorded(
+            boundary,
+            FrameId(2),
+            boundary,
+            |element, _| {
+                matches!(element, candidate if candidate == boundary || candidate == accepted)
+                    .then_some(NodeId::default())
+            },
+        ));
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.with_scrollbar_state(accepted, |scrollbar| {
+            assert!(
+                scrollbar.hovered,
+                "accepted retained membership must preserve scrollbar state"
+            );
+        });
+        state.with_scrollbar_state(discarded, |scrollbar| {
+            assert!(
+                !scrollbar.hovered,
+                "discarded retained membership must not resurrect scrollbar state"
+            );
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
+    }
+
+    #[test]
     fn selectable_text_state_drops_after_one_unaccessed_frame_and_does_not_resurrect() {
         let mut state = WindowElementState::default();
         let element = GlobalElementId(123);
@@ -5061,6 +5204,53 @@ mod tests {
                         && memberships.contains(&KernelStateMembership::SelectableText(element))
                 })
         );
+    }
+
+    #[test]
+    fn scrollbar_state_paint_cache_replay_preserves_drag_and_joins_current_cache_membership() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let element = GlobalElementId(2);
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.with_scrollbar_state(element, |scrollbar| {
+            scrollbar.dragging_thumb = true;
+            scrollbar.hovered = true;
+        });
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+        state.touch_paint_cache_replay_state_for_element(element);
+
+        assert!(
+            state
+                .view_cache_build_boundaries
+                .next
+                .get(&cache_root)
+                .and_then(|frame| frame.kernel_state_memberships.as_ref())
+                .is_some_and(|memberships| {
+                    memberships.len() == 1
+                        && memberships.contains(&KernelStateMembership::Scrollbar(element))
+                })
+        );
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.touch_paint_cache_replay_state_for_element(element);
+        state.prepare_for_frame(FrameId(4), 0);
+        state.with_scrollbar_state(element, |scrollbar| {
+            assert!(
+                scrollbar.dragging_thumb,
+                "paint-cache replay must preserve an active scrollbar drag"
+            );
+            assert!(
+                scrollbar.hovered,
+                "paint-cache replay must preserve the scrollbar hover state"
+            );
+        });
+        assert!(state.next_state.is_empty());
+        assert!(state.rendered_state.is_empty());
     }
 
     #[test]

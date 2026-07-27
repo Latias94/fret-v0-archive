@@ -585,6 +585,16 @@ Each family also carries an exact production-reference inventory digest, so a he
 inferred generic, or macro wrapper cannot introduce a hidden legacy route without explicit policy
 review.
 
+`ScrollbarState` is the fourth concrete kernel family. It is crate-private and stores only
+per-element hover and thumb-drag values in its own two-frame store. Pointer event and paint paths
+use one specialized accessor, while `KernelStateMembership::Scrollbar` lets accepted view-cache
+and retained-subtree products preserve ordinary-frame interaction continuity without touching the
+generic maps. These values are intentionally distinct from shared scroll offset and measurement
+state: they do not enter the R34 interaction snapshot and must reset during a structural epoch
+rebuild. Focused regressions prove deterministic eviction, non-resurrection, cache replay, and
+retained-membership filtering. The production-reference inventory and legacy-access gate apply to
+all four migrated state families.
+
 Retained virtual-list rows use an independent rendered/candidate product store rather than borrowing
 the view-cache build stack. Candidate state accesses distinguish exact element identities from
 owner-scoped slots, and candidate identities carry parent edges. Final element membership commits
@@ -600,9 +610,9 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates 130 exact retained fields, sixteen retained
+`tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
 owners, two exact temporary debts, two incomplete-owner coverage debts, and twenty-six removed
-production identifiers across 6,870 Rust files. It additionally freezes three migrated element-state
+production identifiers across 6,870 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
 Zero-debt mode correctly rejects the four
 remaining debts. The `SceneChunk` graph and all fifty retained `TextInput` fields are fully
@@ -811,8 +821,8 @@ full alignment:
   be adopted when their concrete membership is known without restoring the deleted generic hook scan.
   Miss-fast state queries prepare the Window frame before returning a non-registration miss, so
   unrelated two-frame state still ages deterministically. Its private SelectableText, VirtualList,
-  and Scroll stores plus exact view-cache membership lists are the replacement pattern for the
-  remaining kernel families.
+  Scroll, and Scrollbar stores plus exact view-cache membership lists are the replacement pattern
+  for the remaining kernel families.
   Rendered and candidate legacy-global observations retain only process-unique runtime-issued
   `LegacyGlobalId`; their `TypeId`, type metadata, and typed values remain in the runtime compatibility
   arena until U21/U23 replace that bridge with exact Resource dependencies.
@@ -828,8 +838,9 @@ full alignment:
 Current tests around remaining Canvas callbacks, managed-surface phases, text editing, scrolling,
 semantics, and release behavior still need conversion into parity and deletion gates. The focused
 U9 regressions cover unregistered-query aging, exact current-frame cache membership, and a synthesized
-cached overlay retaining a prebuilt child action hook across skipped frames. Scroll-state regressions
-also prove deterministic two-frame eviction and exact cache-membership replay without generic access.
+cached overlay retaining a prebuilt child action hook across skipped frames. Scroll and scrollbar
+state regressions also prove deterministic two-frame eviction and exact cache/retained membership
+without generic access.
 The sealed-boundary tests
 prove this slice only; they do not justify retaining the old execution doctrine or claim full U9
 alignment.

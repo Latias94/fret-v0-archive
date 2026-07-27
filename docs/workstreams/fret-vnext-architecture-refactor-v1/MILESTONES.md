@@ -372,6 +372,18 @@ retention ledger now records 130 exact fields and three migrated state families 
 same four explicit debts. U9 remains partial; this checkpoint does not close `ScrollbarState`, the
 generic maps, retained callbacks, static node dispatch, or complete owner coverage.
 
+U9 ScrollbarState sealed-state checkpoint (2026-07-27): `ScrollbarState` is the fourth generic
+element-state family migrated into a crate-private `TwoFrameKernelStateStore`. Pointer event and
+paint paths use one specialized accessor, and exact `KernelStateMembership::Scrollbar` values
+participate in accepted view-cache, paint-cache, and retained-subtree replay. Hover and thumb-drag
+values remain ordinary-frame interaction state rather than R34 structural-epoch snapshot data.
+Focused tests prove deterministic eviction, non-resurrection, cache replay, and retained-membership
+filtering; the source gate binds the complete production-reference inventory. All 177 scroll-named
+tests and all 1,315 `fret-ui` library tests remain green. The retention ledger records 131 exact fields
+and four migrated state families while preserving the same four explicit debts. U9 remains partial;
+the generic maps, retained callbacks, static node dispatch, complete owner coverage, remaining
+scan-free indexes, and interaction snapshot stay open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

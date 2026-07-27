@@ -2187,3 +2187,40 @@ fails on exactly the same four declared debts, so this evidence does not claim U
 | `python3 tools/check_layering.py` | Pass: 104 package roles | The specialized state path remains inside the `fret-ui` mechanism boundary |
 | `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | Making `ScrollState` crate-private shrinks rather than expands the frozen public surface |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: 1,016 protected tests, 995 minimum, digest `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` | The protected mechanism inventory and contract digest are unchanged |
+
+## U9 ScrollbarState sealed-state evidence (partial checkpoint 2026-07-27)
+
+U9 remains open. This checkpoint moves `ScrollbarState` out of the legacy `Any`/`TypeId` maps and
+into a dedicated private two-frame kernel-state store. Pointer event and paint paths use one typed
+accessor; exact `KernelStateMembership::Scrollbar` values carry only stable element identity
+through accepted view-cache, paint-cache, and retained-subtree products. The hover and thumb-drag
+values are ordinary-frame interaction continuity, not shared scroll offset or measurement state,
+and are intentionally excluded from the R34 structural-epoch interaction snapshot.
+
+Before implementation, the focused lifecycle tests failed to compile on eight missing accessor,
+store, and membership symbols. After migration, they prove eviction, non-resurrection, accepted
+cache replay, and retained-membership filtering without writing either generic map. Review then
+exposed a missing paint-cache membership touch: repeated replay evicted an active thumb drag before
+pointer-up cleanup. A focused regression failed on the absent `Scrollbar` membership, and the typed
+replay path now renews and records that exact membership. Existing thumb drag behavior, including
+baseline metrics during mid-drag content growth, remains unchanged. The source gate seals the state
+graph and exact production-reference inventory. Strict mode still rejects exactly the same four
+declared debts, so this evidence does not claim U9 completion.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `scrollbar_state_paint_cache_replay_preserves_drag_and_joins_current_cache_membership` before and after the replay fix | Red: missing `KernelStateMembership::Scrollbar`; green: 1/1 | Review-found paint-cache replay eviction is locked as an exact membership and active-drag continuity contract |
+| `cargo nextest run -p fret-ui --lib scrollbar_state_ --no-fail-fast` | Pass: 4/4 | Eviction, non-resurrection, generic-map exclusion, view/paint-cache replay, and retained-membership filtering are executable contracts |
+| `cargo nextest run -p fret-ui --lib -E 'test(/scroll/)' --no-fail-fast` | Pass: 177/177 | Existing scroll, scrollbar drag, layout, paint, cache, retained, and virtual-list behavior remains green |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,315/1,315 | The fourth concrete store does not regress other `fret-ui` library mechanisms |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | The affected crate and tests remain warning-free under strict Clippy |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 105/105 | Migrated-state policy, sealed recursion, aliases, inferred factories, macro wrappers, and stale inventories remain covered |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 exact fields, 2 field debts, 16 owners, 2 coverage debts, 4 migrated element states, and 26 removed identifiers across 6,870 production Rust files | `ScrollbarState` is the fourth source-gated concrete family and adds no undeclared retained-code debt |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 4 violations | Only both generic maps and incomplete `WindowElementState`/`Node` owner coverage remain |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The specialized state path remains inside the `fret-ui` mechanism boundary |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | Making `ScrollbarState` crate-private shrinks rather than expands the frozen public surface |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: digest `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` | The protected mechanism inventory and contract digest are unchanged |
+| `python3 tools/check_workstream_catalog.py` and `python3 tools/check_adr_supersession.py` | Pass | Current workstream metadata and frozen ADR ownership graph remain coherent |
+| `cargo fmt --all -- --check`, `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`, and `git diff --check` | Pass | Rust formatting, workstream JSON syntax, and patch whitespace are clean |

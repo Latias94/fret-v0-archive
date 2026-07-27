@@ -32,7 +32,8 @@ pub(crate) use access::{
     update_hovered_hover_region, update_hovered_hover_region_with_node, update_hovered_pressable,
     update_hovered_pressable_raw_below_barrier_with_node, update_hovered_pressable_raw_with_node,
     update_hovered_pressable_with_node, with_element_state, with_observed_deps_for_element,
-    with_scroll_state, with_selectable_text_state, with_virtual_list_state, with_window_state,
+    with_scroll_state, with_scrollbar_state, with_selectable_text_state, with_virtual_list_state,
+    with_window_state,
 };
 pub(crate) use queries::{record_bounds_for_element, record_visual_bounds_for_element};
 pub(crate) use runtime::{

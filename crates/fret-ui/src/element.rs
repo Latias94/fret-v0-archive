@@ -3237,13 +3237,13 @@ pub struct ScrollbarProps {
 
 /// Cross-frame element-local state for scrollbars.
 #[derive(Debug, Default, Clone)]
-pub struct ScrollbarState {
-    pub dragging_thumb: bool,
-    pub drag_start_pointer: Px,
-    pub drag_start_offset: Px,
-    pub drag_baseline_viewport: Option<Px>,
-    pub drag_baseline_content: Option<Px>,
-    pub hovered: bool,
+pub(crate) struct ScrollbarState {
+    pub(crate) dragging_thumb: bool,
+    pub(crate) drag_start_pointer: Px,
+    pub(crate) drag_start_offset: Px,
+    pub(crate) drag_baseline_viewport: Option<Px>,
+    pub(crate) drag_baseline_content: Option<Px>,
+    pub(crate) hovered: bool,
 }
 
 /// A small owned collection wrapper for element lists.

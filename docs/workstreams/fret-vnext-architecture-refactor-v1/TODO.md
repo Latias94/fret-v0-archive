@@ -231,7 +231,15 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   resurrection, and accepted cache or retained membership preserves only authoritative state
   without touching either generic map.
   Exact production-reference fingerprints also reject inferred factory and macro-wrapper bypasses.
-  Scroll behavior is unchanged; `ScrollbarState` and the remaining generic families stay open.
+  Scroll behavior is unchanged; the remaining generic families stay open.
+- `ScrollbarState` is now the fourth sealed two-frame kernel family. Pointer-event and paint paths
+  use one specialized accessor, while exact `KernelStateMembership::Scrollbar` values preserve
+  only accepted cache and retained-subtree membership. Its crate-private hover and thumb-drag data
+  remain ordinary-frame interaction state, intentionally stay outside the R34 structural-epoch
+  snapshot, and reset on an epoch rebuild. Four focused regressions prove eviction,
+  non-resurrection, view-cache and paint-cache replay, and retained-membership filtering without
+  touching either generic map. Existing scrollbar drag behavior remains unchanged, and the exact
+  production-reference gate rejects inferred factory and macro-wrapper bypasses.
 - The retained-state identity slice is now code-free and scan-free at its concrete boundary: state
   maps use the sealed `ElementStateKey { element, kind }`, where `kind` is a runtime-issued
   `LegacyGlobalId`; no retained key stores `TypeId` or type-name metadata. A current-frame access
@@ -244,9 +252,9 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
-- The exact retention gate now binds sixteen retained owners, analyzes 130 exact retained fields,
+- The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
   reports two exact field debts plus two owner-coverage debts, and prevents resurrection
-  of twenty-six removed production identifiers while scanning 6,870 Rust files. It also freezes three
+  of twenty-six removed production identifiers while scanning 6,870 Rust files. It also freezes four
   migrated element-state families against generic access, `TypeId`, and production-reference drift;
   its zero-debt mode
   rejects all four remaining debts. Every retained `TextInput` field is recursively closed over

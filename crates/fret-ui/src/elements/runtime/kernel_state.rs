@@ -74,6 +74,7 @@ pub(super) enum KernelStateMembership {
     SelectableText(GlobalElementId),
     VirtualList(GlobalElementId),
     Scroll(GlobalElementId),
+    Scrollbar(GlobalElementId),
 }
 
 impl KernelStateMembership {
@@ -82,6 +83,7 @@ impl KernelStateMembership {
             Self::SelectableText(element) => element,
             Self::VirtualList(element) => element,
             Self::Scroll(element) => element,
+            Self::Scrollbar(element) => element,
         }
     }
 }

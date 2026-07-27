@@ -130,6 +130,15 @@ pub(crate) fn with_scroll_state<R>(
     with_window_state(app, window, |state| state.with_scroll_state(element, f))
 }
 
+pub(crate) fn with_scrollbar_state<R>(
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+    f: impl FnOnce(&mut crate::element::ScrollbarState) -> R,
+) -> R {
+    with_window_state(app, window, |state| state.with_scrollbar_state(element, f))
+}
+
 pub(crate) fn try_with_element_state<S: Any, R>(
     app: &mut Application,
     window: AppWindowId,
