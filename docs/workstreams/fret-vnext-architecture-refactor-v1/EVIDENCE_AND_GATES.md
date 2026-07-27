@@ -2259,3 +2259,38 @@ the legitimate `PressableActionHooks` store. Strict retention still reports the 
 | `python3 tools/check_code_retention_zones.py` | Pass: 131 exact fields, 2 field debts, 16 owners, 2 coverage debts, 4 migrated element states, 1 generic element-state boundary, and 27 removed identifiers across 6,870 production Rust files | Pressable generic state can resolve only to `PressableActionHooks`; `PressablePressTracking` also cannot return |
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 4 violations | The two declared field debts and two declared owner-coverage debts are unchanged |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 563d6ece00e03fe69201e544cfe82af763a82299 --print-contract-digest` | Pass: 1,018 protected tests, digest `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf` | Two additive protected tests and sixteen generated assertion fingerprints are bound by ADR 0342 |
+
+## U9 TouchPan gesture ownership evidence (partial checkpoint 2026-07-27)
+
+U9 remains open. This slice removes `TouchPanScrollTracking`, a private Scroll/VirtualList gesture
+transaction retained in the generic `Any` element-state maps. Both element kinds now own an explicit
+Window pointer-gesture ledger entry containing only code-free coordinates and booleans. The ledger
+preserves exact pointer, left-button, and mounted-node ownership across ordinary rendered frames;
+same-kind remounts preserve an active transaction, while direct Scroll/VirtualList transitions,
+terminal events, topology pruning, element rebind, and Window rebind cancel it.
+
+The regression was first run against the old generic-state implementation. Two complete
+render/layout frames between touch Down and Move erased the state, leaving the parent scroll offset
+at zero. After migration, the same journey crosses both frames, passes the six-pixel threshold,
+uses the previous move position for its delta, steals pointer capture from the Pressable, and clears
+the Pressable state. A dedicated VirtualList journey also survives two intervening frames, advances
+the offset and visible range, preserves capture through the following render, and clears both
+capture and the ledger on Cancel. Existing axis-mismatch journeys remain green. The retention
+manifest keeps the deleted identifier as a tombstone; a second semantic boundary rejects direct or
+aliased generic element-state access anywhere in scroll dispatch; and an exact production-wide
+accessor-reference inventory prevents moving that access into an unlisted sibling helper. Strict
+retention still reports the same four
+declared `WindowElementState`/`Node` debts, so this checkpoint does not claim U9 completion.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui touch_pan_scroll_steals_capture_from_pressable_and_clears_pressed_state` against the old generic-state implementation | Expected fail: 1/1 with scroll offset `0.0` after two rendered frames | The test distinguishes an active pointer transaction from two-frame element state |
+| `cargo nextest run -p fret-ui touch_pan_` | Pass: 8/8 | Cross-frame Scroll and VirtualList behavior, axis mismatch, live target resolution, threshold/delta, capture cleanup, and direct owner-kind cancellation remain coherent |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,320/1,320 | The typed transaction ledger does not regress other `fret-ui` library mechanisms |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | Production and test targets remain warning-free |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 116/116 | Fully forbidden boundaries reject direct, aliased, parenthesized, and function-item access; the global inventory rejects sibling-helper extraction; and forbidden boundaries add no null type key |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 exact fields, 2 field debts, 16 owners, 2 coverage debts, 4 migrated element states, 2 generic element-state boundaries with exact global access inventory, and 28 removed identifiers across 6,870 production Rust files | Scroll dispatch and unlisted helpers cannot retain generic element state; `TouchPanScrollTracking` cannot return |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 4 violations | The two declared field debts and two declared owner-coverage debts are unchanged |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref cf3f71f0df074b87471a611505245ea868af993d --print-contract-digest` | Pass: 1,021 protected tests, digest `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25` | The two low-level gesture-ledger tests, cross-frame VirtualList journey, and generated assertion fingerprints are additive |

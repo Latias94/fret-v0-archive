@@ -106,6 +106,162 @@ fn virtual_list_computes_visible_range_after_first_layout() {
 }
 
 #[test]
+fn virtual_list_touch_pan_survives_rerenders_and_cancel_clears_capture() {
+    fn render_frame(
+        ui: &mut UiTree,
+        app: &mut TestHost,
+        text: &mut FakeTextService,
+        window: AppWindowId,
+        bounds: Rect,
+        scroll_handle: &crate::scroll::VirtualListScrollHandle,
+    ) -> NodeId {
+        render_root(
+            ui,
+            app,
+            text,
+            window,
+            bounds,
+            "virtual-list-touch-pan-across-frames",
+            |cx| {
+                let mut layout = crate::element::LayoutStyle::default();
+                layout.size.width = crate::element::Length::Fill;
+                layout.size.height = crate::element::Length::Fill;
+                layout.overflow = crate::element::Overflow::Clip;
+                vec![cx.virtual_list_with_layout(
+                    layout,
+                    100,
+                    crate::element::VirtualListOptions::new(Px(10.0), 0),
+                    scroll_handle,
+                    |cx, items| {
+                        items
+                            .iter()
+                            .copied()
+                            .map(|item| cx.keyed(item.key, |cx| cx.text("row")))
+                            .collect::<Vec<_>>()
+                    },
+                )]
+            },
+        )
+    }
+
+    let mut app = TestHost::new();
+    let mut ui = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(200.0), Px(60.0)));
+    let mut text = FakeTextService::default();
+    let scroll_handle = crate::scroll::VirtualListScrollHandle::new();
+
+    let mut root = render_frame(&mut ui, &mut app, &mut text, window, bounds, &scroll_handle);
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+
+    app.advance_frame();
+    root = render_frame(&mut ui, &mut app, &mut text, window, bounds, &scroll_handle);
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+    let list_node = ui.children(root)[0];
+    assert_eq!(ui.children(list_node).len(), 6);
+
+    let pointer_id = fret_core::PointerId(41);
+    let down = Point::new(Px(10.0), Px(45.0));
+    let moved = Point::new(Px(10.0), Px(15.0));
+    ui.dispatch_event(
+        &mut app,
+        &mut text,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            pointer_id,
+            position: down,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_type: fret_core::PointerType::Touch,
+        }),
+    );
+
+    for _ in 0..2 {
+        app.advance_frame();
+        root = render_frame(&mut ui, &mut app, &mut text, window, bounds, &scroll_handle);
+        ui.set_root(root);
+        ui.layout_all(&mut app, &mut text, bounds, 1.0);
+        assert_eq!(ui.children(root)[0], list_node);
+    }
+
+    ui.dispatch_event(
+        &mut app,
+        &mut text,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Move {
+            pointer_id,
+            position: moved,
+            buttons: MouseButtons {
+                left: true,
+                ..Default::default()
+            },
+            modifiers: Modifiers::default(),
+            pointer_type: fret_core::PointerType::Touch,
+        }),
+    );
+
+    assert!(
+        scroll_handle.offset().y.0 > 0.01,
+        "touch pan should advance the virtual-list offset: {:?}",
+        scroll_handle.offset()
+    );
+    assert_eq!(ui.captured_for(pointer_id), Some(list_node));
+
+    app.advance_frame();
+    root = render_frame(&mut ui, &mut app, &mut text, window, bounds, &scroll_handle);
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut text, bounds, 1.0);
+    assert_eq!(ui.children(root)[0], list_node);
+    assert_eq!(ui.captured_for(pointer_id), Some(list_node));
+
+    let props = app.with_global_mut(
+        crate::declarative::frame::ElementFrame::default,
+        |frame, _app| {
+            frame
+                .windows
+                .get(&window)
+                .and_then(|window| window.instances.get(list_node))
+                .cloned()
+        },
+    );
+    let crate::declarative::ElementInstance::VirtualList(props) =
+        props.expect("list instance exists").instance
+    else {
+        panic!("expected VirtualList instance");
+    };
+    assert!(
+        props
+            .visible_items
+            .first()
+            .is_some_and(|item| item.index > 0),
+        "touch pan should rerender a later visible range: {:?}",
+        props
+            .visible_items
+            .iter()
+            .map(|item| item.index)
+            .collect::<Vec<_>>()
+    );
+
+    ui.dispatch_event(
+        &mut app,
+        &mut text,
+        &fret_core::Event::PointerCancel(fret_core::PointerCancelEvent {
+            pointer_id,
+            position: Some(moved),
+            buttons: MouseButtons::default(),
+            modifiers: Modifiers::default(),
+            pointer_type: fret_core::PointerType::Touch,
+            reason: fret_core::PointerCancelReason::LeftWindow,
+        }),
+    );
+
+    assert_eq!(ui.captured_for(pointer_id), None);
+    assert_eq!(ui.debug_pointer_gesture_down_count(list_node), Some(0));
+}
+
+#[test]
 fn virtual_list_visible_only_fixed_defers_first_viewport_overscan() {
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();

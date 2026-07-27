@@ -398,6 +398,22 @@ while allowing only `PressableActionHooks`. The removed-identifier count remains
 with digest `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`.
 U9 remains partial with the same four declared retention debts.
 
+U9 TouchPan gesture-ownership checkpoint (2026-07-27): Scroll and VirtualList no longer retain
+`TouchPanScrollTracking` in the generic element-state maps. Their active touch-pan transactions use
+the Window pointer-gesture ledger with explicit Scroll and VirtualList owner kinds, code-free start
+and previous positions, threshold state, and capture ownership. A red/green regression proves that
+Down survives two complete rendered frames before Move and still scrolls the parent while clearing
+the Pressable state. A separate VirtualList journey proves the same two-frame survival, offset and
+visible-range movement, capture continuity, and Cancel cleanup. Low-level regressions lock
+threshold/delta behavior, capture reporting, terminal cleanup, same-kind preservation, and direct
+Scroll/VirtualList transition cancellation. An alias-aware source boundary forbids every generic
+element-state accessor in scroll dispatch; an exact production-wide accessor inventory prevents a
+sibling-helper bypass; and the deleted carrier is the twenty-eighth removed-symbol tombstone. All
+1,320 `fret-ui` library tests and 116 retention-policy tests pass; the protected mechanism inventory
+grows additively to 1,021 tests with digest
+`4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25`.
+U9 remains partial with the same four declared retention debts.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

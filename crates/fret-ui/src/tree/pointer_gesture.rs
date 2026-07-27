@@ -6,6 +6,8 @@ use std::collections::HashMap;
 pub(crate) enum PointerGestureOwnerKind {
     PointerRegion,
     Pressable,
+    Scroll,
+    VirtualList,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -46,15 +48,26 @@ impl PointerGestureKey {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct PointerGestureOwner {
     node: NodeId,
-    down: PointerDownSnapshot,
+    state: PointerGestureState,
 }
 
-/// Short-lived pointer-down snapshots owned by the window interaction runtime.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum PointerGestureState {
+    PointerDown(PointerDownSnapshot),
+    TouchPan {
+        start: Point,
+        last: Point,
+        panning: bool,
+        captured_for_pan: bool,
+    },
+}
+
+/// Short-lived pointer transactions owned by the window interaction runtime.
 ///
 /// The ledger exists only while a pointer gesture is active. A key can have several owners because
-/// PointerRegion capture runs along the hit-test chain and Pressable owns its default activation
-/// transaction. Terminal dispatch clears every owner even when a hook stops propagation before an
-/// inner owner receives the terminal event.
+/// PointerRegion capture and scroll arbitration run along the hit-test chain while Pressable owns
+/// its default activation transaction. Terminal dispatch clears every owner even when a hook stops
+/// propagation before an inner owner receives the terminal event.
 #[derive(Debug, Default)]
 pub(crate) struct PointerGestureLedger {
     active: HashMap<PointerGestureKey, SmallVec<[PointerGestureOwner; 2]>>,
@@ -77,9 +90,12 @@ impl PointerGestureLedger {
             .entry(PointerGestureKey::new(pointer_id, button))
             .or_default();
         if let Some(existing) = owners.iter_mut().find(|owner| owner.node == node) {
-            existing.down = down;
+            existing.state = PointerGestureState::PointerDown(down);
         } else {
-            owners.push(PointerGestureOwner { node, down });
+            owners.push(PointerGestureOwner {
+                node,
+                state: PointerGestureState::PointerDown(down),
+            });
         }
     }
 
@@ -92,14 +108,105 @@ impl PointerGestureLedger {
         let key = PointerGestureKey::new(pointer_id, button);
         let (owner, empty) = {
             let owners = self.active.get_mut(&key)?;
-            let index = owners.iter().position(|owner| owner.node == node)?;
+            let index = owners.iter().position(|owner| {
+                owner.node == node && matches!(owner.state, PointerGestureState::PointerDown(_))
+            })?;
             let owner = owners.swap_remove(index);
             (owner, owners.is_empty())
         };
         if empty {
             self.active.remove(&key);
         }
-        Some(owner.down)
+        let PointerGestureState::PointerDown(down) = owner.state else {
+            unreachable!("pointer-down owner was selected by state kind")
+        };
+        Some(down)
+    }
+
+    pub(crate) fn begin_touch_pan(&mut self, node: NodeId, pointer_id: PointerId, position: Point) {
+        let owners = self
+            .active
+            .entry(PointerGestureKey::new(pointer_id, MouseButton::Left))
+            .or_default();
+        let state = PointerGestureState::TouchPan {
+            start: position,
+            last: position,
+            panning: false,
+            captured_for_pan: false,
+        };
+        if let Some(existing) = owners.iter_mut().find(|owner| owner.node == node) {
+            existing.state = state;
+        } else {
+            owners.push(PointerGestureOwner { node, state });
+        }
+    }
+
+    pub(crate) fn update_touch_pan(
+        &mut self,
+        node: NodeId,
+        pointer_id: PointerId,
+        position: Point,
+        threshold_px: f32,
+    ) -> Option<Point> {
+        let state = self.owner_state_mut(node, pointer_id, MouseButton::Left)?;
+        let PointerGestureState::TouchPan {
+            start,
+            last,
+            panning,
+            ..
+        } = state
+        else {
+            return None;
+        };
+
+        if !*panning {
+            let total_dx = position.x.0 - start.x.0;
+            let total_dy = position.y.0 - start.y.0;
+            if total_dx * total_dx + total_dy * total_dy > threshold_px * threshold_px {
+                *panning = true;
+            }
+        }
+
+        let previous = *last;
+        *last = position;
+        (*panning).then_some(Point::new(
+            fret_core::Px(position.x.0 - previous.x.0),
+            fret_core::Px(position.y.0 - previous.y.0),
+        ))
+    }
+
+    pub(crate) fn mark_touch_pan_captured(&mut self, node: NodeId, pointer_id: PointerId) {
+        let Some(PointerGestureState::TouchPan {
+            captured_for_pan, ..
+        }) = self.owner_state_mut(node, pointer_id, MouseButton::Left)
+        else {
+            return;
+        };
+        *captured_for_pan = true;
+    }
+
+    pub(crate) fn finish_touch_pan(&mut self, node: NodeId, pointer_id: PointerId) -> bool {
+        let key = PointerGestureKey::new(pointer_id, MouseButton::Left);
+        let Some(owners) = self.active.get_mut(&key) else {
+            return false;
+        };
+        let Some(index) = owners.iter().position(|owner| {
+            owner.node == node && matches!(owner.state, PointerGestureState::TouchPan { .. })
+        }) else {
+            return false;
+        };
+        let owner = owners.swap_remove(index);
+        let empty = owners.is_empty();
+        if empty {
+            self.active.remove(&key);
+        }
+        let PointerGestureState::TouchPan {
+            captured_for_pan, ..
+        } = owner.state
+        else {
+            unreachable!("touch-pan owner was selected by state kind")
+        };
+        captured_for_pan
     }
 
     pub(crate) fn finish_up(&mut self, pointer_id: PointerId, button: MouseButton) {
@@ -124,6 +231,19 @@ impl PointerGestureLedger {
             owners.retain(|owner| retain(owner.node));
             !owners.is_empty()
         });
+    }
+
+    fn owner_state_mut(
+        &mut self,
+        node: NodeId,
+        pointer_id: PointerId,
+        button: MouseButton,
+    ) -> Option<&mut PointerGestureState> {
+        self.active
+            .get_mut(&PointerGestureKey::new(pointer_id, button))?
+            .iter_mut()
+            .find(|owner| owner.node == node)
+            .map(|owner| &mut owner.state)
     }
 
     #[cfg(test)]

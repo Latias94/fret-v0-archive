@@ -1866,6 +1866,8 @@ fn mount_element(
             Some(crate::tree::PointerGestureOwnerKind::PointerRegion)
         }
         ElementInstance::Pressable(_) => Some(crate::tree::PointerGestureOwnerKind::Pressable),
+        ElementInstance::Scroll(_) => Some(crate::tree::PointerGestureOwnerKind::Scroll),
+        ElementInstance::VirtualList(_) => Some(crate::tree::PointerGestureOwnerKind::VirtualList),
         _ => None,
     };
     let previous_pointer_gesture_owner_kind =

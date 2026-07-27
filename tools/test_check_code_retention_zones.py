@@ -168,6 +168,37 @@ def generic_element_state_boundary(
     )
 
 
+def forbidden_generic_element_state_boundary(
+    path: str = "src/scroll.rs",
+    access_identifiers: tuple[str, ...] = (
+        "with_element_state",
+        "try_with_element_state",
+        "take_element_state",
+    ),
+) -> str:
+    rendered_identifiers = ", ".join(repr(value) for value in access_identifiers)
+    return textwrap.dedent(
+        f"""
+        [[generic_element_state_boundary]]
+        path = {path!r}
+        access_identifiers = [{rendered_identifiers}]
+        """
+    )
+
+
+def generic_element_state_access(
+    roots: tuple[str, ...] = ("src",),
+) -> str:
+    rendered_roots = ", ".join(repr(value) for value in roots)
+    return textwrap.dedent(
+        f"""
+        [generic_element_state_access]
+        production_rust_roots = [{rendered_roots}]
+        reference_inventory_sha256 = "AUTO"
+        """
+    )
+
+
 def retained_owner(
     path: str,
     item: str,
@@ -239,6 +270,8 @@ class Fixture:
             body += removed_symbols(("production",))
         if "[migrated_element_states]" not in body:
             body += migrated_element_states(("production",))
+        if "[generic_element_state_access]" not in body:
+            body += generic_element_state_access()
         if "[[retained_owner]]" not in body:
             source = (self.root / "production/src/owner.rs").read_text(encoding="utf-8")
             unit = CHECKER.parse_rust("production/src/owner.rs", source)
@@ -267,6 +300,12 @@ class Fixture:
                     self.root,
                     provisional,
                 )
+                generic_inventory = (
+                    CHECKER.generic_element_state_access_reference_inventory_sha256(
+                        self.root,
+                        provisional,
+                    )
+                )
             except (CHECKER.PolicyError, CHECKER.RustParseError):
                 return
             for state in provisional.migrated_element_states.states:
@@ -275,6 +314,15 @@ class Fixture:
                 rendered = rendered.replace(
                     state.reference_inventory_sha256,
                     inventories[state.key],
+                    1,
+                )
+            generic_placeholder = (
+                provisional.generic_element_state_access.reference_inventory_sha256
+            )
+            if generic_placeholder in placeholders:
+                rendered = rendered.replace(
+                    generic_placeholder,
+                    generic_inventory,
                     1,
                 )
         self.policy_path.write_text(rendered, encoding="utf-8")
@@ -2322,6 +2370,179 @@ class GenericElementStateBoundaryTests(unittest.TestCase):
             result = fixture.check()
 
             self.assertEqual((), result.violations)
+
+    def test_boundary_without_allowed_state_rejects_direct_generic_access(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "struct RenamedTouchTransaction; "
+                "fn handle_scroll() { "
+                "crate::access::with_element_state(RenamedTouchTransaction); "
+                "}",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(forbidden_generic_element_state_boundary())
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_boundary_without_allowed_state_rejects_aliased_generic_access(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "use crate::access::with_element_state as hidden_state_slot; "
+                "struct RenamedTouchTransaction; "
+                "fn handle_scroll() { hidden_state_slot(RenamedTouchTransaction); }",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(forbidden_generic_element_state_boundary())
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_boundary_without_allowed_state_rejects_function_item_binding(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "struct RenamedTouchTransaction; "
+                "fn handle_scroll() { "
+                "let hidden_state_slot = crate::access::with_element_state; "
+                "hidden_state_slot(RenamedTouchTransaction); "
+                "}",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(forbidden_generic_element_state_boundary())
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_boundary_without_allowed_state_rejects_parenthesized_alias_call(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "use crate::access::with_element_state as hidden_state_slot; "
+                "struct RenamedTouchTransaction; "
+                "fn handle_scroll() { (hidden_state_slot)(RenamedTouchTransaction); }",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(forbidden_generic_element_state_boundary())
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_global_inventory_rejects_generic_access_moved_into_sibling_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod helper; mod scroll;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source("pub fn update_touch_pan() {}", "src/helper.rs")
+            fixture.write_source(
+                "fn handle_scroll() { crate::helper::update_touch_pan(); }",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(forbidden_generic_element_state_boundary())
+            fixture.write_source(
+                "struct RenamedTouchTransaction; "
+                "pub fn update_touch_pan() { "
+                "crate::access::with_element_state(RenamedTouchTransaction); "
+                "}",
+                "src/helper.rs",
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_forbidden_boundary_does_not_declare_a_none_type_graph_key(self) -> None:
+        boundary = CHECKER.GenericElementStateBoundary(
+            "src/scroll.rs",
+            None,
+            (),
+            ("with_element_state",),
+        )
+
+        declared_paths = CHECKER._declared_rust_paths((), (), (boundary,), ())
+
+        self.assertEqual({}, declared_paths)
+        self.assertNotIn(None, declared_paths)
+
+    def test_boundary_without_allowed_state_accepts_code_free_dispatch(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod scroll;")
+            fixture.write_source(
+                "fn handle_scroll() { let _transaction = 1_u64; }",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(forbidden_generic_element_state_boundary())
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_partial_allowed_state_contract_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod scroll;")
+            fixture.write_source("fn handle_scroll() {}", "src/scroll.rs")
+            fixture.write_policy(
+                textwrap.dedent(
+                    """
+                    [[generic_element_state_boundary]]
+                    path = "src/scroll.rs"
+                    allowed_state_item = "SomeState"
+                    access_identifiers = ["with_element_state"]
+                    """
+                )
+            )
+
+            with self.assertRaisesRegex(
+                CHECKER.PolicyError,
+                "all allowed_state_\\* fields or omit all",
+            ):
+                fixture.check()
 
 
 class MigratedElementStateTests(unittest.TestCase):

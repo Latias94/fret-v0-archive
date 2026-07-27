@@ -8,104 +8,6 @@ const TOUCH_PAN_SCROLL_THRESHOLD_PX: f32 = 6.0;
 static DEBUG_VLIST_WHEEL_PRINTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
-#[derive(Debug, Default, Clone, Copy)]
-struct TouchPanScrollTracking {
-    pointer_id: Option<fret_core::PointerId>,
-    start: Option<Point>,
-    last: Option<Point>,
-    panning: bool,
-    captured_for_pan: bool,
-}
-
-fn touch_pan_delta_for_move(
-    cx: &mut EventCx<'_>,
-    window: AppWindowId,
-    element: crate::GlobalElementId,
-    pointer_id: fret_core::PointerId,
-    position: Point,
-) -> Option<Point> {
-    let mut out: Option<Point> = None;
-    crate::elements::with_element_state(
-        &mut *cx.app,
-        window,
-        element,
-        TouchPanScrollTracking::default,
-        |st| {
-            if st.pointer_id != Some(pointer_id) {
-                return;
-            }
-            let Some(prev) = st.last else {
-                st.last = Some(position);
-                return;
-            };
-            let Some(start) = st.start else {
-                st.start = Some(position);
-                st.last = Some(position);
-                return;
-            };
-
-            let total_dx = position.x.0 - start.x.0;
-            let total_dy = position.y.0 - start.y.0;
-            if !st.panning {
-                let dist = (total_dx * total_dx + total_dy * total_dy).sqrt();
-                if dist > TOUCH_PAN_SCROLL_THRESHOLD_PX {
-                    st.panning = true;
-                }
-            }
-
-            st.last = Some(position);
-            if st.panning {
-                out = Some(Point::new(
-                    Px(position.x.0 - prev.x.0),
-                    Px(position.y.0 - prev.y.0),
-                ));
-            }
-        },
-    );
-    out
-}
-
-fn clear_touch_pan_tracking(
-    cx: &mut EventCx<'_>,
-    window: AppWindowId,
-    element: crate::GlobalElementId,
-    pointer_id: fret_core::PointerId,
-) -> bool {
-    let mut captured_for_pan = false;
-    crate::elements::with_element_state(
-        &mut *cx.app,
-        window,
-        element,
-        TouchPanScrollTracking::default,
-        |st| {
-            if st.pointer_id == Some(pointer_id) {
-                captured_for_pan = st.captured_for_pan;
-                *st = TouchPanScrollTracking::default();
-            }
-        },
-    );
-    captured_for_pan
-}
-
-fn mark_touch_pan_captured(
-    cx: &mut EventCx<'_>,
-    window: AppWindowId,
-    element: crate::GlobalElementId,
-    pointer_id: fret_core::PointerId,
-) {
-    crate::elements::with_element_state(
-        &mut *cx.app,
-        window,
-        element,
-        TouchPanScrollTracking::default,
-        |st| {
-            if st.pointer_id == Some(pointer_id) {
-                st.captured_for_pan = true;
-            }
-        },
-    );
-}
-
 fn clear_pressed_pressable_if_any(cx: &mut EventCx<'_>, window: AppWindowId) {
     if let Some(prev_node) = crate::elements::set_pressed_pressable(&mut *cx.app, window, None) {
         cx.invalidate(prev_node, Invalidation::Paint);
@@ -284,19 +186,7 @@ pub(super) fn handle_virtual_list(
                 cx.request_focus(cx.node);
             }
             if *pointer_type == fret_core::PointerType::Touch && *button == MouseButton::Left {
-                crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    TouchPanScrollTracking::default,
-                    |st| {
-                        st.pointer_id = Some(*pointer_id);
-                        st.start = Some(*position);
-                        st.last = Some(*position);
-                        st.panning = false;
-                        st.captured_for_pan = false;
-                    },
-                );
+                cx.begin_touch_pan(*pointer_id, *position);
             }
         }
         Event::Pointer(fret_core::PointerEvent::Move {
@@ -327,7 +217,7 @@ pub(super) fn handle_virtual_list(
 
             if *pointer_type == fret_core::PointerType::Touch
                 && let Some(delta) =
-                    touch_pan_delta_for_move(cx, window, this.element, *pointer_id, *position)
+                    cx.update_touch_pan(*pointer_id, *position, TOUCH_PAN_SCROLL_THRESHOLD_PX)
             {
                 (consumed, needs_visible_range_rerender) = apply_virtual_list_scroll_delta(
                     cx,
@@ -339,7 +229,7 @@ pub(super) fn handle_virtual_list(
                 );
                 if consumed && cx.captured != Some(cx.node) {
                     cx.capture_pointer(cx.node);
-                    mark_touch_pan_captured(cx, window, this.element, *pointer_id);
+                    cx.mark_touch_pan_captured(*pointer_id);
                     clear_pressed_pressable_if_any(cx, window);
                 }
             }
@@ -350,8 +240,7 @@ pub(super) fn handle_virtual_list(
             ..
         }) => {
             if *pointer_type == fret_core::PointerType::Touch {
-                let captured_for_pan =
-                    clear_touch_pan_tracking(cx, window, this.element, *pointer_id);
+                let captured_for_pan = cx.finish_touch_pan(*pointer_id);
                 if captured_for_pan && cx.captured == Some(cx.node) {
                     cx.release_pointer_capture();
                 }
@@ -359,8 +248,7 @@ pub(super) fn handle_virtual_list(
         }
         Event::PointerCancel(e) => {
             if e.pointer_type == fret_core::PointerType::Touch {
-                let captured_for_pan =
-                    clear_touch_pan_tracking(cx, window, this.element, e.pointer_id);
+                let captured_for_pan = cx.finish_touch_pan(e.pointer_id);
                 if captured_for_pan && cx.captured == Some(cx.node) {
                     cx.release_pointer_capture();
                 }
@@ -564,19 +452,7 @@ pub(super) fn handle_scroll(
             ..
         }) => {
             if *pointer_type == fret_core::PointerType::Touch && *button == MouseButton::Left {
-                crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    TouchPanScrollTracking::default,
-                    |st| {
-                        st.pointer_id = Some(*pointer_id);
-                        st.start = Some(*position);
-                        st.last = Some(*position);
-                        st.panning = false;
-                        st.captured_for_pan = false;
-                    },
-                );
+                cx.begin_touch_pan(*pointer_id, *position);
             }
         }
         Event::Pointer(fret_core::PointerEvent::Move {
@@ -605,7 +481,7 @@ pub(super) fn handle_scroll(
                 _ => {}
             }
             let Some(delta) =
-                touch_pan_delta_for_move(cx, window, this.element, *pointer_id, *position)
+                cx.update_touch_pan(*pointer_id, *position, TOUCH_PAN_SCROLL_THRESHOLD_PX)
             else {
                 return true;
             };
@@ -642,7 +518,7 @@ pub(super) fn handle_scroll(
             if consumed {
                 if cx.captured != Some(cx.node) {
                     cx.capture_pointer(cx.node);
-                    mark_touch_pan_captured(cx, window, this.element, *pointer_id);
+                    cx.mark_touch_pan_captured(*pointer_id);
                     clear_pressed_pressable_if_any(cx, window);
                 }
                 if let Some(handle) = props.scroll_handle.as_ref() {
@@ -664,8 +540,7 @@ pub(super) fn handle_scroll(
             ..
         }) => {
             if *pointer_type == fret_core::PointerType::Touch {
-                let captured_for_pan =
-                    clear_touch_pan_tracking(cx, window, this.element, *pointer_id);
+                let captured_for_pan = cx.finish_touch_pan(*pointer_id);
                 if captured_for_pan && cx.captured == Some(cx.node) {
                     cx.release_pointer_capture();
                 }
@@ -673,8 +548,7 @@ pub(super) fn handle_scroll(
         }
         Event::PointerCancel(e) => {
             if e.pointer_type == fret_core::PointerType::Touch {
-                let captured_for_pan =
-                    clear_touch_pan_tracking(cx, window, this.element, e.pointer_id);
+                let captured_for_pan = cx.finish_touch_pan(e.pointer_id);
                 if captured_for_pan && cx.captured == Some(cx.node) {
                     cx.release_pointer_capture();
                 }

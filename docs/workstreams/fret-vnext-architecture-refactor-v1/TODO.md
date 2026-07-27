@@ -157,23 +157,30 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   it drops at the next frame boundary and cannot resurrect by key. Node/debug-identity reclamation
   remains a separate `node_gc_lag_frames` policy, and current diagnostics no longer publish lag
   metrics.
-- Pointer gesture classification is the first retained family moved into a Window-scoped sealed
-  ledger rather than node state. Active snapshots are keyed by exact `(PointerId, MouseButton)` and
-  participating `NodeId`, and contain only four code-free hit classifications plus owner-space down
-  position. PointerRegion records classification and Pressable uses the same ledger for its default
-  down-to-up activation transaction instead of generic element state. Down records without requiring
-  a hook; matching Up takes one owner, real Up clears the exact key, and real Cancel clears every
-  button for that pointer. Top-level cleanup also survives capture-stop and a hook panic;
+- Pointer transactions are the first retained family moved into a Window-scoped sealed ledger
+  rather than node state. Active transactions are keyed by exact `(PointerId, MouseButton)` and
+  participating `NodeId`. PointerRegion and Pressable entries contain only four code-free hit
+  classifications plus owner-space down position; Scroll and VirtualList entries contain only
+  code-free touch-pan coordinates and capture flags. PointerRegion records classification,
+  Pressable uses the ledger for its default down-to-up activation transaction, and both scroll
+  owners use it for touch-pan arbitration instead of generic element state. Down records without
+  requiring a hook; matching Up takes one owner, real Up clears the exact key, and real Cancel
+  clears every button for that pointer. Top-level cleanup also survives capture-stop and a hook panic;
   the panic path clears stale capture for that terminal pointer while normal PointerUp keeps
   component-owned capture lifetime.
   Rebinding to a different Window clears every entry. Repeated `ViewCache` hits preserve outstanding
   entries, but an owner must remain continuously reachable from the active input forest: node-kind
   change, actual element rebind, node removal, child detachment, root replacement, visible or
   hit-testable layer deactivation, and activation of a blocking overlay prune invalid ownership.
-  Same-kind cache hits preserve the transaction; a direct PointerRegion/Pressable transition or
-  element rebind cancels the old snapshot and capture, and leaving Pressable clears its exact
-  Window pressed target. The node-kernel extraction guard restores the kernel before unwind resumes. The generic public
-  `PointerRegionState` and private `PressablePressTracking` are deleted. Material indication owns
+  Same-kind cache hits preserve the transaction; a direct PointerRegion/Pressable or
+  Scroll/VirtualList transition and an element rebind cancel the old transaction and capture, and
+  leaving Pressable clears its exact Window pressed target. Touch-pan threshold, delta, capture,
+  terminal cleanup, and survival through two ordinary rendered frames are locked by focused
+  Scroll and VirtualList regressions. A production-wide exact reference inventory prevents generic
+  accessor use from moving into an unlisted helper, while semantic file boundaries retain their
+  state-specific constraints. The node-kernel extraction guard restores the kernel before unwind resumes. The
+  generic public `PointerRegionState` and private `PressablePressTracking` and
+  `TouchPanScrollTracking` carriers are deleted. Material indication owns
   visual pointer-origin history in its recipe-local runtime through explicit observers. Shadcn
   ContextMenu evaluates immediate opening
   before it writes an anchor or arms touch long press; an accepted immediate open publishes its
@@ -254,6 +261,16 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   on one retained node. The source-retention gate keeps the deleted private
   `PressablePressTracking` tombstone and permits generic element state in Pressable dispatch only
   for `PressableActionHooks`, including through resolved accessor aliases.
+- Scroll and VirtualList touch-pan transactions now use the same Window gesture ledger rather than
+  `TouchPanScrollTracking` in the generic `Any` maps. A touch Down survives two complete rendered
+  frames before Move, then preserves the six-pixel threshold, previous-position delta, capture
+  takeover, Pressable-state cancellation, and axis-mismatch bubbling behavior. Same-kind remounts
+  retain the transaction; a direct Scroll/VirtualList transition, terminal Up/Cancel, owner removal,
+  topology pruning, element rebind, or Window rebind clears it. The removed-symbol gate keeps the
+  old carrier as a tombstone, and an alias-aware file boundary forbids every generic element-state
+  accessor in scroll dispatch. A production-wide exact accessor-reference inventory rejects helper
+  extraction outside that listed file unless the policy and its review evidence are deliberately
+  refreshed.
 - The retained-state identity slice is now code-free and scan-free at its concrete boundary: state
   maps use the sealed `ElementStateKey { element, kind }`, where `kind` is a runtime-issued
   `LegacyGlobalId`; no retained key stores `TypeId` or type-name metadata. A current-frame access
@@ -268,9 +285,10 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
   reports two exact field debts plus two owner-coverage debts, and prevents resurrection
-  of twenty-seven removed production identifiers while scanning 6,870 Rust files. It also freezes
+  of twenty-eight removed production identifiers while scanning 6,870 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
-  drift, and enforces one Pressable file boundary that permits only the action-hook state family;
+  drift, enforces one Pressable file boundary that permits only the action-hook state family, and
+  enforces one Scroll file boundary that permits no generic element state;
   its zero-debt mode
   rejects all four remaining debts. Every retained `TextInput` field is recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts

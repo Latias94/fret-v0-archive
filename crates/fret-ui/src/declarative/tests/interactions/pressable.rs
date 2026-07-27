@@ -1609,28 +1609,22 @@ fn touch_pan_scroll_steals_capture_from_pressable_and_clears_pressed_state() {
     use std::cell::Cell;
     use std::rc::Rc;
 
-    let mut app = TestHost::new();
-    let mut ui: UiTree = UiTree::new();
-    let window = AppWindowId::default();
-    ui.set_window(window);
-
-    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(120.0), Px(60.0)));
-    let mut services = FakeTextService::default();
-
-    let handle = crate::scroll::ScrollHandle::default();
-    let handle_for_ui = handle.clone();
-    let pressed_element: Rc<Cell<Option<crate::elements::GlobalElementId>>> =
-        Rc::new(Cell::new(None));
-
-    let root = render_root(
-        &mut ui,
-        &mut app,
-        &mut services,
-        window,
-        bounds,
-        "touch-pan-steals-capture-from-pressable",
-        {
-            let pressed_element = pressed_element.clone();
+    fn render_frame(
+        ui: &mut UiTree,
+        app: &mut TestHost,
+        services: &mut dyn fret_core::UiServices,
+        window: AppWindowId,
+        bounds: Rect,
+        handle: crate::scroll::ScrollHandle,
+        pressed_element: Rc<Cell<Option<crate::elements::GlobalElementId>>>,
+    ) -> NodeId {
+        render_root(
+            ui,
+            app,
+            services,
+            window,
+            bounds,
+            "touch-pan-steals-capture-from-pressable",
             move |cx| {
                 let scroll = cx.scroll(
                     crate::element::ScrollProps {
@@ -1642,7 +1636,7 @@ fn touch_pan_scroll_steals_capture_from_pressable_and_clears_pressed_state() {
                             layout
                         },
                         axis: crate::element::ScrollAxis::Y,
-                        scroll_handle: Some(handle_for_ui.clone()),
+                        scroll_handle: Some(handle.clone()),
                         ..Default::default()
                     },
                     move |cx| {
@@ -1677,8 +1671,30 @@ fn touch_pan_scroll_steals_capture_from_pressable_and_clears_pressed_state() {
                     },
                 );
                 vec![scroll]
-            }
-        },
+            },
+        )
+    }
+
+    let mut app = TestHost::new();
+    let mut ui: UiTree = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(120.0), Px(60.0)));
+    let mut services = FakeTextService::default();
+
+    let handle = crate::scroll::ScrollHandle::default();
+    let pressed_element: Rc<Cell<Option<crate::elements::GlobalElementId>>> =
+        Rc::new(Cell::new(None));
+
+    let mut root = render_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        handle.clone(),
+        pressed_element.clone(),
     );
     ui.set_root(root);
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
@@ -1712,6 +1728,21 @@ fn touch_pan_scroll_steals_capture_from_pressable_and_clears_pressed_state() {
             pointer_type: fret_core::PointerType::Touch,
         }),
     );
+
+    for _ in 0..2 {
+        app.advance_frame();
+        root = render_frame(
+            &mut ui,
+            &mut app,
+            &mut services,
+            window,
+            bounds,
+            handle.clone(),
+            pressed_element.clone(),
+        );
+        ui.set_root(root);
+        ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    }
 
     ui.dispatch_event(
         &mut app,

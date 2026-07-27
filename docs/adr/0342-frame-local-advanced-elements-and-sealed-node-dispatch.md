@@ -774,12 +774,27 @@ advances from
 `e6990ccf8ccb7a79caf3a1a1f8a6f54dc4f0515d9bbd5e8c670e8fb44e4d71b6` to
 `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`.
 
-The branch-level mechanism baseline control remains bound from the U9 comparison point
-`72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to
-`37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`. That binding carries the
-Accepted `FixedSplit` compatibility removal and the later additive oracle refreshes across the
-branch instead of dropping their review trail when an individual follow-up commit changes only
-source fingerprints.
+The TouchPan gesture-ownership checkpoint adds
+`touch_pan_tracks_threshold_delta_capture_and_terminal_cleanup` and
+`touch_pan_survives_same_owner_kind_and_cancels_on_direct_kind_transition`, while the integration
+inventory adds `virtual_list_touch_pan_survives_rerenders_and_cancel_clears_capture`, without
+deleting or weakening a prior oracle. Together with the strengthened Scroll journey, these tests
+prove that typed Scroll/VirtualList ledger entries survive ordinary rendered frames, preserve
+threshold and delta semantics, report capture ownership, rerender the VirtualList visible range,
+clear on physical terminals, and cannot cross a direct owner-kind transition. The source gate
+retains the removed `TouchPanScrollTracking` tombstone, prohibits every direct or aliased generic
+element-state access in scroll dispatch, and fingerprints every production reference to the generic
+accessor family so a sibling helper cannot bypass the file boundary. The protected inventory grows
+from 1,018 to 1,021 tests and the contract digest advances from
+`37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf` to
+`4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25`.
+
+The earlier branch-level `[change_control]` entry historically bound the U9 comparison point
+`72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to the Accepted
+`FixedSplit` compatibility removal. This additive checkpoint intentionally contains no current
+`[change_control]` table: it removes or relaxes no protected test, assertion, or threshold, while
+the new digest records only additive or strengthened evidence. The historical text above preserves
+the prior review trail.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 

@@ -30,6 +30,7 @@ identifiers = [
     "layout_query_regions_changed_this_frame",
     "PointerRegionState",
     "PressablePressTracking",
+    "TouchPanScrollTracking",
 ]
 
 [migrated_element_states]
@@ -141,6 +142,13 @@ legacy_access_identifiers = [
     "legacy_element_state_kind_id_if_registered",
 ]
 
+# Every production reference to a generic element-state accessor is fingerprinted. File-level
+# boundaries below constrain selected dispatch paths; this global inventory prevents moving the
+# same access into an unlisted sibling helper without an explicit policy review.
+[generic_element_state_access]
+production_rust_roots = ["crates", "ecosystem", "apps"]
+reference_inventory_sha256 = "a5db158595fcef5741ebb246d12d4fc6d7e4f58e888624b53d815bb8dafb3194"
+
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the
 # transaction carrier's name or the generic accessor's local alias.
@@ -152,6 +160,31 @@ allowed_state_rust_paths = [
     "crate::action::PressableActionHooks",
     "crate::action::interaction_hooks::PressableActionHooks",
 ]
+access_identifiers = [
+    "with_element_state",
+    "try_with_element_state",
+    "take_element_state",
+    "has_current_frame_state",
+    "try_with_current_frame_state",
+    "has_state",
+    "with_state_mut",
+    "try_with_state_mut",
+    "retained_subtree_has_state_access",
+    "root_state",
+    "slot_state",
+    "keyed_slot_state",
+    "state_for",
+    "with_state",
+    "with_state_for",
+    "has_element_state",
+    "legacy_element_state_kind_id",
+    "legacy_element_state_kind_id_if_registered",
+]
+
+# Touch-pan transactions belong to the Window-owned pointer gesture ledger. Scroll dispatch must
+# not retain any generic element state, regardless of a private carrier's name or an accessor alias.
+[[generic_element_state_boundary]]
+path = "crates/fret-ui/src/declarative/host_widget/event/scroll.rs"
 access_identifiers = [
     "with_element_state",
     "try_with_element_state",

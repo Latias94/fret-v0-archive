@@ -109,6 +109,100 @@ fn removing_an_owner_preserves_other_owners_of_the_same_gesture() {
 }
 
 #[test]
+fn touch_pan_tracks_threshold_delta_capture_and_terminal_cleanup() {
+    let mut ui = UiTree::new();
+    let outer = ui.create_node(TestStack);
+    let inner = ui.create_node(TestStack);
+    let pointer_id = fret_core::PointerId(4);
+
+    ui.pointer_gestures.begin_touch_pan(
+        outer,
+        pointer_id,
+        fret_core::Point::new(fret_core::Px(10.0), fret_core::Px(10.0)),
+    );
+    ui.pointer_gestures.begin_touch_pan(
+        inner,
+        pointer_id,
+        fret_core::Point::new(fret_core::Px(10.0), fret_core::Px(10.0)),
+    );
+
+    assert_eq!(
+        ui.pointer_gestures.update_touch_pan(
+            inner,
+            pointer_id,
+            fret_core::Point::new(fret_core::Px(15.0), fret_core::Px(10.0)),
+            6.0,
+        ),
+        None,
+        "movement below the threshold must not start panning"
+    );
+    assert_eq!(
+        ui.pointer_gestures.update_touch_pan(
+            inner,
+            pointer_id,
+            fret_core::Point::new(fret_core::Px(18.0), fret_core::Px(10.0)),
+            6.0,
+        ),
+        Some(fret_core::Point::new(
+            fret_core::Px(3.0),
+            fret_core::Px(0.0),
+        )),
+        "the first pan delta must start at the previous move position"
+    );
+    ui.pointer_gestures
+        .mark_touch_pan_captured(inner, pointer_id);
+    assert!(
+        ui.pointer_gestures.finish_touch_pan(inner, pointer_id),
+        "finishing an owner must report whether it acquired pointer capture"
+    );
+    assert_eq!(ui.pointer_gestures.active_entry_count_for_node(outer), 1);
+    assert_eq!(ui.pointer_gestures.active_entry_count_for_node(inner), 0);
+
+    ui.pointer_gestures.begin_touch_pan(
+        inner,
+        pointer_id,
+        fret_core::Point::new(fret_core::Px(18.0), fret_core::Px(10.0)),
+    );
+    ui.pointer_gestures
+        .mark_touch_pan_captured(inner, pointer_id);
+
+    ui.pointer_gestures
+        .finish_up(pointer_id, fret_core::MouseButton::Left);
+    assert_eq!(ui.pointer_gestures.active_entry_count_for_node(outer), 0);
+    assert_eq!(ui.pointer_gestures.active_entry_count_for_node(inner), 0);
+    assert!(
+        !ui.pointer_gestures.finish_touch_pan(inner, pointer_id),
+        "terminal cleanup must remove captured touch-pan state even if an owner handler is skipped"
+    );
+}
+
+#[test]
+fn touch_pan_survives_same_owner_kind_and_cancels_on_direct_kind_transition() {
+    let mut ui = UiTree::new();
+    let node = ui.create_node(TestStack);
+    let pointer_id = fret_core::PointerId(5);
+
+    ui.pointer_gestures.begin_touch_pan(
+        node,
+        pointer_id,
+        fret_core::Point::new(fret_core::Px(4.0), fret_core::Px(8.0)),
+    );
+    ui.sync_node_pointer_gesture_owner(
+        node,
+        Some(PointerGestureOwnerKind::Scroll),
+        Some(PointerGestureOwnerKind::Scroll),
+    );
+    assert_eq!(ui.pointer_gestures.active_entry_count_for_node(node), 1);
+
+    ui.sync_node_pointer_gesture_owner(
+        node,
+        Some(PointerGestureOwnerKind::Scroll),
+        Some(PointerGestureOwnerKind::VirtualList),
+    );
+    assert_eq!(ui.pointer_gestures.active_entry_count_for_node(node), 0);
+}
+
+#[test]
 fn widget_restores_before_panic_resumes() {
     let mut ui = UiTree::new();
     let node = ui.create_node(TestStack);

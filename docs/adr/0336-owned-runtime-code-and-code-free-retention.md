@@ -820,20 +820,28 @@ the next frame boundary destroys it. This removes one cross-frame user-vtable/dr
 does not bless the remaining `rendered_state` and `next_state` maps. Those maps remain exact U9 debt
 until Entity/View, Resource, or sealed kernel state owns every value.
 
-Pointer gesture classification is a Window-scoped, short-lived `UiTree::pointer_gestures` ledger,
-not retained node state. `PointerGestureLedger` owns entries keyed by exact `(PointerId,
-MouseButton)` and by each participating `NodeId`; every entry carries only four code-free hit
-classifications. Pointer Down records even without a user hook. Matching Up takes the individual
-owner, while top-level real Up and Cancel cleanup removes every remaining owner before a stopped
-capture hook or a panic can strand it; Cancel removes all buttons only for the matching pointer.
-Rebinding a tree to a different Window clears the ledger. An entry remains valid only while its
-owner is continuously reachable from the active input forest: child detachment, base-root
-replacement, visible or hit-testable layer deactivation, and activation of a blocking overlay prune
-invalid owners. Compatible PointerRegion cache hits preserve entries. Synthetic capture-switch
-Cancel does not end the physical gesture. The widget extraction guard restores the extracted kernel
-before a hook panic resumes. The generic public `PointerRegionState` carrier is deleted, and
-Material indication owns visual pointer-origin history in recipe-local `IndicationRuntime` through
-an explicit observer. The later sealed `NodeKernel::Element` carrier removes the production
+Pointer transactions are a Window-scoped, short-lived `UiTree::pointer_gestures` ledger, not
+retained node state. `PointerGestureLedger` owns entries keyed by exact `(PointerId, MouseButton)`
+and by each participating `NodeId`. PointerRegion and Pressable entries carry only four code-free
+hit classifications plus owner-space down position. Scroll and VirtualList entries carry only
+code-free touch-pan start/previous positions, threshold state, and capture ownership. Pointer Down
+records even without a user hook. Matching Up takes the individual owner, while top-level real Up
+and Cancel cleanup removes every remaining owner before a stopped capture hook or a panic can strand
+it; Cancel removes all buttons only for the matching pointer. Rebinding a tree to a different Window
+clears the ledger. An entry remains valid only while its owner is continuously reachable from the
+active input forest: child detachment, base-root replacement, visible or hit-testable layer
+deactivation, and activation of a blocking overlay prune invalid owners. Compatible same-kind cache
+hits preserve entries, while a direct participating-kind transition cancels the former transaction.
+A touch-pan Down remains live across ordinary rendered frames until Move crosses the threshold or a
+physical terminal/topology event ends it. Synthetic capture-switch Cancel does not end the physical
+gesture. The widget extraction guard restores the extracted kernel before a hook panic resumes. The
+generic public `PointerRegionState` and private `PressablePressTracking` and
+`TouchPanScrollTracking` carriers are deleted. Alias-aware source boundaries permit only
+`PressableActionHooks` in Pressable dispatch and prohibit every generic element-state access in
+scroll dispatch. An exact production-wide reference inventory additionally rejects moving a generic
+accessor into an unlisted sibling helper. Material indication owns visual pointer-origin history in recipe-local
+`IndicationRuntime` through an explicit observer. The later sealed `NodeKernel::Element` carrier
+removes the production
 `Node::widget` trait object; its test-only probe branch does not enter the shipping graph.
 The compatibility-only `FixedSplit` surface and `compat-retained-widgets` feature are deleted, and
 the remaining in-tree example now lowers the same split through declarative `Flex` elements.

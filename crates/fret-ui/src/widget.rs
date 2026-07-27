@@ -184,6 +184,39 @@ impl<'a> EventCx<'a> {
             .and_then(|gestures| gestures.take(node, pointer_id, button))
     }
 
+    pub(crate) fn begin_touch_pan(&mut self, pointer_id: fret_core::PointerId, position: Point) {
+        let node = self.node;
+        if let Some(gestures) = self.pointer_gestures.as_deref_mut() {
+            gestures.begin_touch_pan(node, pointer_id, position);
+        }
+    }
+
+    pub(crate) fn update_touch_pan(
+        &mut self,
+        pointer_id: fret_core::PointerId,
+        position: Point,
+        threshold_px: f32,
+    ) -> Option<Point> {
+        let node = self.node;
+        self.pointer_gestures.as_deref_mut().and_then(|gestures| {
+            gestures.update_touch_pan(node, pointer_id, position, threshold_px)
+        })
+    }
+
+    pub(crate) fn mark_touch_pan_captured(&mut self, pointer_id: fret_core::PointerId) {
+        let node = self.node;
+        if let Some(gestures) = self.pointer_gestures.as_deref_mut() {
+            gestures.mark_touch_pan_captured(node, pointer_id);
+        }
+    }
+
+    pub(crate) fn finish_touch_pan(&mut self, pointer_id: fret_core::PointerId) -> bool {
+        let node = self.node;
+        self.pointer_gestures
+            .as_deref_mut()
+            .is_some_and(|gestures| gestures.finish_touch_pan(node, pointer_id))
+    }
+
     /// Returns the pointer position in the current widget's local coordinate space (origin at
     /// `(0, 0)`), derived from the mapped event position.
     ///
