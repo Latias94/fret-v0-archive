@@ -284,13 +284,13 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
-  reports two exact field debts plus two owner-coverage debts, and prevents resurrection
+  reports two exact field debts plus one owner-coverage debt, and prevents resurrection
   of twenty-eight removed production identifiers while scanning 6,870 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
   enforces one Scroll file boundary that permits no generic element state;
-  its zero-debt mode
-  rejects all four remaining debts. Every retained `TextInput` field is recursively closed over
+  its zero-debt mode rejects all three remaining debts. Every retained `TextInput` field is
+  recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
   `RefCell` only through non-shadowed standard-library provenance. Rendered and candidate
   legacy-global observations now retain
@@ -321,16 +321,24 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   The frozen v3 legacy-surface checkpoint has been monotonically reduced by 29 rows and 110
   callsites (38,039 to 37,929). No allowance was expanded or replaced. U21 removes the remaining
   public Model doctrine and U22 migrates consumers to the final controlled-state contract.
-  The production `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained
-  `Widget` lifecycle remain visible debt. The mechanism
-  baseline protects 1,018 tests above its unchanged 995-test minimum and has contract digest
-  `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf`. ADR 0342 binds the
+  Every one of the 76 `WindowElementState` fields is now classified in the owner ledger: 74 recurse
+  to code-free values, while `rendered_state` and `next_state` remain explicit exact debts. The
+  checker rejects borrowed references in retained graphs, and identity diagnostics copy source
+  filenames into `Arc<str>` at their retention boundaries. Exact standard `Mutex` and `AtomicUsize`
+  paths are accepted only as recursively inspected closed-value containers. Standard `Cow` remains
+  forbidden through exact path resolution, and import provenance is isolated per item and lexical
+  scope so a function or sibling module cannot authorize unrelated retained state. The production
+  `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained `Widget`
+  lifecycle remain visible debt. The mechanism
+  baseline protects 1,021 tests above its unchanged 995-test minimum and has contract digest
+  `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25`. ADR 0342 binds the
   panic-restoration access rename, the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`, and the additive Pressable cross-frame and
   direct owner-kind cancellation regressions; the layout-query, action-route, cache-hit,
   terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain protected.
 - U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, and retained
-  `TextInput` are now fully classified code-free products; two explicitly partial owner graphs remain.
+  `TextInput` are now fully classified code-free products; only the `Node` owner graph remains
+  explicitly incomplete.
   The boundary-local scene product is not a complete Window frame manifest, so ordinary UI
   intentionally remains on FlatCompat; U12/U18 own a complete Window-level producer and
   render-class closure. Docking still rebuilds one
@@ -339,9 +347,17 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   has a kernel-owned empty-to-ready source index, visits no source records while idle, and cannot
   strand a late wake-panic accounting failure. Before U9 closes, split the now-stable migrated-state
   path and re-export resolver out of `tools/check_code_retention_zones.py`; do not trade the current
-  definition-bound alias and UFCS coverage for a literal source prefilter. Cache, subtree, identity,
-  and complete Window-product zero-scan gates, automatic retry interests, and interaction epoch
-  snapshots remain open. Strict mode currently rejects only the two `WindowElementState` typed-any
-  fields and the incomplete `WindowElementState`/`Node` owner classifications; final
+  definition-bound alias and UFCS coverage for a literal source prefilter. Build one immutable
+  production-source index shared by Drop, removed-symbol, migrated-state, and generic-state passes;
+  normal and strict policy runs must not repeatedly lex and parse the same 6,870-file corpus.
+  Promote the global generic-access inventory from direct identifiers and explicit lexical aliases
+  to exact accessor-definition identities before claiming arbitrary renamed re-export/glob
+  coverage. The 6,231-line `elements/runtime.rs` also remains a visible decomposition target: split
+  stable retained-product, identity-diagnostics, and owner-ledger responsibilities only as the two
+  typed-state maps leave, rather than moving those debts behind another module boundary. Cache,
+  subtree, identity, and complete Window-product zero-scan gates, automatic retry interests, and
+  interaction epoch snapshots remain open. Strict mode currently rejects only the two
+  `WindowElementState` typed-any fields and
+  the incomplete `Node` owner classification; final
   `Widget`/`ElementRecord` dispatch and the complete Window-frame product remain outside this
   checkpoint.

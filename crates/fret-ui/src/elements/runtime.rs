@@ -1608,7 +1608,7 @@ pub(crate) struct ElementRootBounds {
 }
 
 #[cfg(feature = "diagnostics")]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct NodeEntryRootOverwrite {
     pub frame_id: FrameId,
     pub element: GlobalElementId,
@@ -1616,7 +1616,7 @@ pub struct NodeEntryRootOverwrite {
     pub new_root: GlobalElementId,
     pub old_node: NodeId,
     pub new_node: NodeId,
-    pub file: &'static str,
+    pub file: StdArc<str>,
     pub line: u32,
     pub column: u32,
 }
@@ -1631,7 +1631,7 @@ pub enum IdentityDiagnosticsRecord {
         key_hash: u64,
         first_index: usize,
         second_index: usize,
-        file: &'static str,
+        file: StdArc<str>,
         line: u32,
         column: u32,
     },
@@ -1641,7 +1641,7 @@ pub enum IdentityDiagnosticsRecord {
         list_id: u64,
         previous_len: usize,
         next_len: usize,
-        file: &'static str,
+        file: StdArc<str>,
         line: u32,
         column: u32,
     },
@@ -3128,7 +3128,7 @@ impl WindowElementState {
                     new_root: entry.root,
                     old_node: prev.node,
                     new_node: entry.node,
-                    file: location.file(),
+                    file: StdArc::<str>::from(location.file()),
                     line: location.line(),
                     column: location.column(),
                 });
@@ -4161,7 +4161,7 @@ impl WindowElementState {
             DebugIdentityEntry {
                 parent: Some(parent),
                 segment: DebugIdentitySegment::Child {
-                    file,
+                    file: StdArc::<str>::from(file),
                     line,
                     column,
                     key_hash,
@@ -4271,7 +4271,7 @@ enum DebugIdentitySegment {
         name: StdArc<str>,
     },
     Child {
-        file: &'static str,
+        file: StdArc<str>,
         line: u32,
         column: u32,
         key_hash: Option<u64>,
@@ -4562,6 +4562,60 @@ mod tests {
                 root: GlobalElementId(2),
             },
         );
+    }
+
+    #[cfg(feature = "diagnostics")]
+    #[test]
+    fn diagnostics_snapshot_records_owned_source_for_non_strict_root_overwrite() {
+        let window = AppWindowId::default();
+        let element = GlobalElementId(123);
+        let old_root = GlobalElementId(1);
+        let new_root = GlobalElementId(2);
+        let old_node = NodeId::from(KeyData::from_ffi(11));
+        let new_node = NodeId::from(KeyData::from_ffi(22));
+        let mut runtime = ElementRuntime::new();
+
+        runtime.prepare_window_for_frame(window, FrameId(7));
+        {
+            let state = runtime.for_window_mut(window);
+            state.set_strict_ownership(false);
+            state.set_node_entry(
+                element,
+                NodeEntry {
+                    node: old_node,
+                    last_seen_frame: FrameId(7),
+                    root: old_root,
+                },
+            );
+        }
+
+        runtime.prepare_window_for_frame(window, FrameId(8));
+        runtime.for_window_mut(window).set_node_entry(
+            element,
+            NodeEntry {
+                node: new_node,
+                last_seen_frame: FrameId(8),
+                root: new_root,
+            },
+        );
+
+        let snapshot = runtime
+            .diagnostics_snapshot(window)
+            .expect("window diagnostics snapshot");
+        let [overwrite] = snapshot.node_entry_root_overwrites.as_slice() else {
+            panic!("expected exactly one root-overwrite diagnostic record");
+        };
+        assert_eq!(overwrite.frame_id, FrameId(8));
+        assert_eq!(overwrite.element, element);
+        assert_eq!(overwrite.old_root, old_root);
+        assert_eq!(overwrite.new_root, new_root);
+        assert_eq!(overwrite.old_node, old_node);
+        assert_eq!(overwrite.new_node, new_node);
+
+        let owned_source_file: StdArc<str> = StdArc::clone(&overwrite.file);
+        drop(snapshot);
+        drop(runtime);
+        assert_eq!(owned_source_file.as_ref(), file!());
     }
 
     #[test]

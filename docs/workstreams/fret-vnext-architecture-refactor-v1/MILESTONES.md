@@ -414,6 +414,25 @@ grows additively to 1,021 tests with digest
 `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25`.
 U9 remains partial with the same four declared retention debts.
 
+### U9 Window retained-owner closure checkpoint (2026-07-27)
+
+`WindowElementState` now has complete ledger coverage across all 76 fields. Seventy-four fields
+recursively close over code-free values; `rendered_state` and `next_state` remain the two explicit
+field debts. The checker rejects borrowed references in retained graphs, so retained identity
+diagnostics copy source filenames into `Arc<str>`. Exact standard `Mutex` and `AtomicUsize` paths
+are accepted only with recursive generic analysis. Review hardened the checker against standard
+`Cow` borrowing and file-wide import-provenance leakage: imports now resolve per item and lexical
+scope, including scoped `Drop` aliases, without polluting siblings. The real root-overwrite snapshot
+also proves its filename remains owned after runtime release. Follow-up validation binds inner-glob
+precedence, scoped glob-resolved `Drop` targets, block-local generic-state aliases, and unrelated
+block-local shadow isolation to the same resolver. `Drop` trait aliases and cross-module re-exports
+are resolved by identity rather than spelling, and an unresolved glob cannot hide a directly
+spelled `Drop` implementation. All 136 retention-policy tests and all
+1,329 diagnostics-enabled `fret-ui` library tests pass. Strict debt drops from four to three without
+a new allowance: the two typed-`Any` fields plus incomplete `Node` owner coverage. U9 remains partial
+until those debts, retained `Widget`/static `ElementRecord` dispatch, remaining scans and interaction
+snapshots, and the complete Window product are closed.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

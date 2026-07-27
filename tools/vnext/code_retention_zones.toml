@@ -142,9 +142,10 @@ legacy_access_identifiers = [
     "legacy_element_state_kind_id_if_registered",
 ]
 
-# Every production reference to a generic element-state accessor is fingerprinted. File-level
-# boundaries below constrain selected dispatch paths; this global inventory prevents moving the
-# same access into an unlisted sibling helper without an explicit policy review.
+# Every direct production identifier and explicit lexical alias of a generic element-state accessor
+# is fingerprinted. File-level boundaries below constrain selected dispatch paths; this global
+# inventory prevents moving the same named access into an unlisted sibling helper without an
+# explicit policy review.
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
 reference_inventory_sha256 = "a5db158595fcef5741ebb246d12d4fc6d7e4f58e888624b53d815bb8dafb3194"
@@ -304,6 +305,54 @@ rust_paths = ["fret_runtime::TickId"]
 path = "crates/fret-core/src/ids.rs"
 item = "TimerToken"
 rust_paths = ["fret_core::TimerToken", "fret_runtime::TimerToken"]
+
+# Complete WindowElementState's retained code-free graph. Cross-crate values remain nominally
+# bound to their definitions so aliases or same-name local types cannot impersonate them.
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "FrameId"
+rust_paths = ["fret_core::FrameId", "fret_runtime::FrameId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/window.rs"
+item = "ColorScheme"
+rust_paths = ["fret_core::ColorScheme"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/window.rs"
+item = "ContrastPreference"
+rust_paths = ["fret_core::ContrastPreference"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/window.rs"
+item = "ForcedColorsMode"
+rust_paths = ["fret_core::ForcedColorsMode"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/input/mod.rs"
+item = "PointerType"
+rust_paths = ["fret_core::PointerType"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/layout_direction.rs"
+item = "LayoutDirection"
+rust_paths = ["fret_core::LayoutDirection"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/tree/debug/virtual_list.rs"
+item = "UiDebugRetainedVirtualListReconcileKind"
+rust_paths = ["crate::tree::UiDebugRetainedVirtualListReconcileKind"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/overlay_placement/types.rs"
+item = "Side"
+rust_paths = ["crate::overlay_placement::Side"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/overlay_placement/types.rs"
+item = "AnchoredPanelLayoutTrace"
+rust_paths = ["crate::overlay_placement::AnchoredPanelLayoutTrace"]
 
 [[sealed_type]]
 path = "crates/fret-core/src/ids.rs"
@@ -843,8 +892,73 @@ fully_analyzed_fields = []
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field_inventory_sha256 = "bd02f0538d7427e77e7c834f16c7237bb37b3677ae5f648647c718f75f3ce43b"
-fully_analyzed_fields = []
-temporary_coverage_debt = "U9 must fully classify every remaining WindowElementState cache, index, and interaction product"
+fully_analyzed_fields = [
+    "view_cache_build_boundaries",
+    "raf_notify_roots",
+    "raf_notify_roots_debug",
+    "pending_retained_virtual_list_reconciles",
+    "command_action_availability_demand",
+    "retained_virtual_list_keep_alive_roots",
+    "prepared_frame",
+    "strict_ownership",
+    "prev_unkeyed_fingerprints",
+    "cur_unkeyed_fingerprints",
+    "observed_models_rendered",
+    "observed_models_next",
+    "observed_deps_rendered",
+    "observed_deps_next",
+    "observed_layout_queries_rendered",
+    "observed_layout_queries_next",
+    "observed_environment_rendered",
+    "observed_environment_next",
+    "environment_revisions",
+    "environment_changed_this_frame",
+    "timer_targets",
+    "scratch_view_cache_keep_alive_elements",
+    "scratch_view_cache_keep_alive_visited_roots",
+    "scratch_view_cache_keep_alive_stack",
+    "transient_events",
+    "authoring_identities_current_frame",
+    "nodes",
+    "root_bounds",
+    "element_root_bounds",
+    "prev_bounds",
+    "cur_bounds",
+    "prev_visual_bounds",
+    "cur_visual_bounds",
+    "prev_effective_opacity",
+    "cur_effective_opacity",
+    "committed_viewport_bounds",
+    "committed_scale_factor",
+    "committed_color_scheme",
+    "committed_prefers_reduced_motion",
+    "committed_text_scale_factor",
+    "committed_prefers_reduced_transparency",
+    "committed_accent_color",
+    "committed_contrast_preference",
+    "committed_forced_colors_mode",
+    "committed_primary_pointer_type",
+    "committed_safe_area_insets",
+    "committed_occlusion_insets",
+    "focused_element",
+    "active_text_selection",
+    "hovered_pressable",
+    "hovered_pressable_node",
+    "hovered_pressable_raw",
+    "hovered_pressable_raw_node",
+    "hovered_pressable_raw_below_barrier",
+    "hovered_pressable_raw_below_barrier_node",
+    "pressed_pressable",
+    "pressed_pressable_node",
+    "hovered_hover_region",
+    "hovered_hover_region_node",
+    "continuous_frames",
+    "continuous_frame_owners",
+    "debug_identity",
+    "debug_node_entry_root_overwrites",
+    "identity_warnings",
+    "overlay_placement",
+]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"

@@ -386,6 +386,148 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
             )
             self.assertIn("callback", result.violations[0].message)
 
+    def test_standard_sync_state_of_closed_values_passes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                use std::collections::HashMap;
+                use std::sync::{Arc, Mutex};
+                use std::sync::atomic::AtomicUsize;
+                struct Retained {
+                    state: (
+                        String,
+                        Arc<AtomicUsize>,
+                        Arc<Mutex<HashMap<u64, u32>>>,
+                        std::sync::Mutex<String>,
+                    ),
+                }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_block_local_standard_import_cannot_authorize_outer_local_mutex(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                struct Mutex<T> {
+                    value: T,
+                    callback: Box<dyn Fn()>,
+                }
+                struct Retained { state: Mutex<u64> }
+                fn unrelated() {
+                    use std::sync::Mutex;
+                    let _standard = Mutex::new(7_u64);
+                }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
+    def test_imported_and_qualified_standard_mutexes_remain_code_free(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                use std::sync::Mutex as ImportedMutex;
+                struct Retained {
+                    state: (ImportedMutex<String>, std::sync::Mutex<String>),
+                }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_inline_module_standard_mutex_import_remains_code_free(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                mod retained {
+                    use std::sync::Mutex;
+                    struct Retained { state: Mutex<String> }
+                }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_inner_glob_shadows_outer_explicit_import(self) -> None:
+        source = """
+            use std::sync::Mutex;
+            mod local {
+                pub struct Mutex { callback: Box<dyn Fn()> }
+            }
+            fn scope() {
+                use crate::local::*;
+                struct Owner { value: Mutex }
+            }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(retained("src/lib.rs", "Owner", "value"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
+    def test_block_local_std_name_does_not_shadow_owner_std(self) -> None:
+        source = """
+            struct Owner { value: std::sync::Mutex<String> }
+            fn unrelated() { struct std; }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(retained("src/lib.rs", "Owner", "value"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_mutex_cannot_hide_callback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                struct Retained {
+                    state: std::sync::Mutex<Box<dyn Fn()>>,
+                }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "state"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("callback", result.violations[0].message)
+
     def test_public_standard_collection_module_paths_pass(self) -> None:
         type_paths = (
             "alloc::collections::binary_heap::BinaryHeap<u64>",
@@ -432,7 +574,7 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
                 ["unclassified-retained-code"],
                 [violation.rule for violation in result.violations],
             )
-            self.assertIn("unknown-type", result.violations[0].message)
+            self.assertIn("callback", result.violations[0].message)
 
     def test_local_std_collection_path_cannot_impersonate_standard_container(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -461,7 +603,7 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
                 ["unclassified-retained-code"],
                 [violation.rule for violation in result.violations],
             )
-            self.assertIn("unknown-type", result.violations[0].message)
+            self.assertIn("callback", result.violations[0].message)
 
     def test_all_forbidden_carrier_families_are_classified(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -510,6 +652,99 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
             self.assertEqual((), result.violations)
             self.assertEqual(tuple(hazards), result.accepted_debts[0].hazards)
 
+    def test_retained_borrowed_reference_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                "struct Retained { source_file: &'static str }"
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "source_file"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("borrowed-reference", result.violations[0].message)
+
+    def test_imported_cow_is_rejected_as_a_borrowed_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                use std::borrow::Cow;
+                struct Retained { text: Cow<'static, str> }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "text"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("borrowed-reference", result.violations[0].message)
+
+    def test_glob_imported_cow_is_rejected_as_a_borrowed_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                use std::borrow::*;
+                struct Retained { text: Cow<'static, str> }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "text"))
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["unclassified-retained-code"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("borrowed-reference", result.violations[0].message)
+
+    def test_renamed_and_qualified_nested_cow_are_rejected(self) -> None:
+        cases = (
+            (
+                "use std::borrow::Cow as BorrowingText;",
+                "Option<BorrowingText<'static, str>>",
+            ),
+            ("", "Option<std::borrow::Cow<'static, [u8]>>"),
+        )
+        for imported, type_name in cases:
+            with self.subTest(type_name=type_name), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source(
+                    f"{imported}\nstruct Retained {{ value: {type_name} }}"
+                )
+                fixture.write_policy(retained("src/lib.rs", "Retained", "value"))
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["unclassified-retained-code"],
+                    [violation.rule for violation in result.violations],
+                )
+                self.assertIn("borrowed-reference", result.violations[0].message)
+
+    def test_local_type_named_cow_is_analyzed_by_identity(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                struct Cow(String);
+                struct Retained { text: Cow }
+                """
+            )
+            fixture.write_policy(retained("src/lib.rs", "Retained", "text"))
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
     def test_multiline_nested_alias_cannot_hide_callback(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
@@ -531,7 +766,7 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
                     "Retained",
                     "callback",
                     "Nested",
-                    ["callback", "trait-object"],
+                    ["borrowed-reference", "callback", "trait-object"],
                 )
             )
 
@@ -1920,6 +2155,33 @@ class NominalTypeResolutionTests(unittest.TestCase):
             )
             self.assertIn("ambiguous-import", result.violations[0].message)
 
+    def test_sibling_module_glob_does_not_pollute_retained_owner_scope(self) -> None:
+        source = """
+            mod unrelated {
+                use super::custom::*;
+                struct Local { values: Vec }
+            }
+            mod custom { pub struct Vec; }
+            mod retained {
+                struct Owner { values: Vec<u64> }
+            }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("values",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
     def test_qualified_type_named_like_auto_trait_is_analyzed(self) -> None:
         source = """
             struct Send { callback: Box<dyn Fn()> }
@@ -2166,6 +2428,180 @@ class DropGlueAnalysisTests(unittest.TestCase):
             self.assertEqual(1, len(sealed_violations))
             self.assertIn("drop-glue", sealed_violations[0].message)
 
+    def test_inline_module_drop_alias_uses_its_lexical_imports(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::SealedProduct }"
+        sealed_source = "struct SealedProduct(u64);"
+        impl_source = """
+            mod drop_scope {
+                use crate::sealed::SealedProduct as Product;
+                impl Drop for Product { fn drop(&mut self) {} }
+            }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source(sealed_source, "src/sealed.rs")
+            fixture.write_source(impl_source, "src/drop_impl.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "SealedProduct")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(owner_source, path="src/owner.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
+    def test_drop_target_uses_nearest_glob_scope(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::Product }"
+        drop_impl_source = """
+            use crate::other::Product;
+            const _: () = {
+                use crate::sealed::*;
+                impl Drop for Product { fn drop(&mut self) {} }
+            };
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod sealed; mod other; mod owner; mod drop_impl;")
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_source("pub struct Product;", "src/sealed.rs")
+            fixture.write_source("pub struct Product;", "src/other.rs")
+            fixture.write_source(drop_impl_source, "src/drop_impl.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "Product")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(
+                        owner_source,
+                        path="src/owner.rs",
+                        item="Owner",
+                    ),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
+    def test_drop_trait_alias_is_resolved_by_identity(self) -> None:
+        source = """
+            use std::ops::Drop as Destruct;
+            struct Product;
+            impl Destruct for Product { fn drop(&mut self) {} }
+            struct Owner { product: Product }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                sealed_type("src/lib.rs", "Product")
+                + retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
+    def test_cross_module_drop_trait_reexport_is_resolved_by_identity(self) -> None:
+        owner_source = "struct Owner { product: crate::sealed::Product }"
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod sealed; mod prelude; mod drop_impl; mod owner;")
+            fixture.write_source("pub struct Product;", "src/sealed.rs")
+            fixture.write_source(
+                "pub use std::ops::Drop as Destruct;",
+                "src/prelude.rs",
+            )
+            fixture.write_source(
+                "use crate::prelude::Destruct; "
+                "impl Destruct for crate::sealed::Product { fn drop(&mut self) {} }",
+                "src/drop_impl.rs",
+            )
+            fixture.write_source(owner_source, "src/owner.rs")
+            fixture.write_policy(
+                sealed_type("src/sealed.rs", "Product")
+                + retained_owner(
+                    "src/owner.rs",
+                    "Owner",
+                    owner_inventory(
+                        owner_source,
+                        path="src/owner.rs",
+                        item="Owner",
+                    ),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
+    def test_unresolved_glob_cannot_hide_spelled_drop(self) -> None:
+        source = """
+            use unknown_external::*;
+            struct Product;
+            impl Drop for Product { fn drop(&mut self) {} }
+            struct Owner { product: Product }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(source)
+            fixture.write_policy(
+                sealed_type("src/lib.rs", "Product")
+                + retained_owner(
+                    "src/lib.rs",
+                    "Owner",
+                    owner_inventory(source, path="src/lib.rs", item="Owner"),
+                    ("product",),
+                )
+            )
+
+            result = fixture.check()
+
+            sealed_violations = [
+                violation
+                for violation in result.violations
+                if violation.rule == "sealed-type-code-bearing"
+            ]
+            self.assertEqual(1, len(sealed_violations))
+            self.assertIn("drop-glue", sealed_violations[0].message)
+
     def test_retained_owner_drop_impl_is_rejected(self) -> None:
         source = """
             struct Owner { stable: u64 }
@@ -2355,6 +2791,27 @@ class GenericElementStateBoundaryTests(unittest.TestCase):
                 [violation.rule for violation in result.violations],
             )
 
+    def test_block_local_accessor_alias_cannot_hide_wrong_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_sources(
+                fixture,
+                """
+                fn handle_pressable() {
+                    use crate::access::with_element_state as hidden_state_slot;
+                    use crate::hooks::RenamedPressTransaction;
+                    hidden_state_slot(RenamedPressTransaction::default());
+                }
+                """,
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
     def test_allowed_hook_store_remains_available_through_generic_element_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
@@ -2494,6 +2951,24 @@ class GenericElementStateBoundaryTests(unittest.TestCase):
                 ["generic-element-state-access-reference-inventory-drift"],
                 [violation.rule for violation in result.violations],
             )
+
+    def test_global_inventory_accepts_non_src_rust_entrypoints(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_sources(fixture, "fn handle_pressable() {}")
+            fixture.write_source(
+                "use std::prelude::v1::*; "
+                "use fret_ui::with_element_state as hidden_state_slot; "
+                "fn example_entrypoint() { let _ = hidden_state_slot; }",
+                "examples/example_entrypoint.rs",
+            )
+            fixture.write_policy(
+                self.POLICY + generic_element_state_access(("src", "examples"))
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
 
     def test_forbidden_boundary_does_not_declare_a_none_type_graph_key(self) -> None:
         boundary = CHECKER.GenericElementStateBoundary(

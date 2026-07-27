@@ -617,21 +617,34 @@ dependency freshness remains open under ADR 0343; this checkpoint does not claim
 post-prepaint callback path is the final virtualizer architecture.
 
 `tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
-owners, two exact temporary debts, two incomplete-owner coverage debts, and twenty-seven removed
+owners, two exact temporary debts, one incomplete-owner coverage debt, and twenty-eight removed
 production identifiers across 6,870 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
-Zero-debt mode correctly rejects the four
-remaining debts. The `SceneChunk` graph and all fifty retained `TextInput` fields are fully
-recursively classified. Exact standard-library container resolution accepts `RefCell` and public
-collection defining-module spellings without allowing a local `std` module or a qualified
-non-standard path to impersonate them. Trusted container names are derived from that exact export
-registry instead of maintained in a second list. Exact zones/debts also classify their retained-owner
-field automatically, and the resulting recursive analysis is reused once. Production `Node` now
-retains a sealed `NodeKernel::Element` containing the concrete `ElementHostWidget` rather than a
-`Box<dyn Widget>` field; the only trait-object branch is `#[cfg(test)]` support for focused mechanism
-probes. `Node` coverage remains an explicit debt because its field graph, the retained `Widget`
-lifecycle, and the `ElementHostWidget` state have not yet been decomposed into final sealed kernel
-products.
+Zero-debt mode correctly rejects the three remaining debts. The `SceneChunk` graph and all fifty
+retained `TextInput` fields are fully recursively classified. All 76 `WindowElementState` fields now
+have exact owner-ledger coverage: 74 close over code-free values and the remaining `rendered_state`
+and `next_state` fields stay visible as the two exact temporary debts. Retained borrowed references
+are rejected, so identity-diagnostic source filenames are copied into `Arc<str>` at the retention
+boundary instead of preserving `&'static str`. Exact standard-library container resolution accepts
+`RefCell`, `Mutex`, `AtomicUsize`, and public collection defining-module spellings without allowing a
+local `std` module or a qualified non-standard path to impersonate them; generic arguments remain
+recursively analyzed, so a trusted container cannot hide a callback. `Cow` is resolved through
+exact, aliased, glob, and qualified standard-library paths and rejected as borrowing; same-named local
+types are analyzed by nominal identity. Import provenance is item- and brace-scope-aware, so imports
+inside a function, sibling module, or nested module cannot authorize an unrelated field, while valid
+inline-module imports and aliased `Drop` implementations retain their own scope. Trusted container
+names are derived from the exact export registry instead of maintained in a second list. Lookup
+proceeds from the innermost lexical layer outward, including glob-before-outer-import
+precedence, and the same scoped resolver protects generic-state aliases and migrated-state
+references. Inline module declarations contribute nominal surfaces, while a declaration in an
+unrelated block cannot shadow a retained owner. `Drop` implementations are indexed by resolved
+trait identity through local aliases and cross-module re-exports. Exact zones/debts also classify
+their retained-owner field automatically, and the resulting recursive analysis is reused once.
+Production `Node` now retains a sealed `NodeKernel::Element` containing the
+concrete `ElementHostWidget` rather than a `Box<dyn Widget>` field; the only trait-object branch is
+`#[cfg(test)]` support for focused mechanism probes. `Node` coverage remains the sole owner-coverage
+debt because its field graph, the retained `Widget` lifecycle, and the `ElementHostWidget` state have
+not yet been decomposed into final sealed kernel products.
 This justifies partial alignment only: retained `Widget` and `ElementHostWidget`, `CanvasPaintHooks`,
 the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
 and a complete Window-level render product remain open.

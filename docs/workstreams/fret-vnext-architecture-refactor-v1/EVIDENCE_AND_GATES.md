@@ -2294,3 +2294,59 @@ declared `WindowElementState`/`Node` debts, so this checkpoint does not claim U9
 | `python3 tools/check_code_retention_zones.py` | Pass: 131 exact fields, 2 field debts, 16 owners, 2 coverage debts, 4 migrated element states, 2 generic element-state boundaries with exact global access inventory, and 28 removed identifiers across 6,870 production Rust files | Scroll dispatch and unlisted helpers cannot retain generic element state; `TouchPanScrollTracking` cannot return |
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 4 violations | The two declared field debts and two declared owner-coverage debts are unchanged |
 | `python3 tools/check_vnext_mechanism_baseline.py --compare-ref cf3f71f0df074b87471a611505245ea868af993d --print-contract-digest` | Pass: 1,021 protected tests, digest `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25` | The two low-level gesture-ledger tests, cross-frame VirtualList journey, and generated assertion fingerprints are additive |
+
+## U9 Window retained-owner closure evidence (partial checkpoint 2026-07-27)
+
+U9 remains open. This slice closes the `WindowElementState` owner inventory without hiding its two
+remaining typed-`Any` fields. Every one of its 76 fields is now assigned to either recursive
+code-free analysis or an exact temporary debt. Borrowed references are forbidden throughout retained
+type graphs, so the identity-diagnostic overwrite and duplicate-key records copy their source
+filenames into `Arc<str>` at the retention boundary. Exact standard `Mutex` and `AtomicUsize`
+spellings join the closed-value registry, while recursive generic analysis still rejects a callback
+inside a trusted container. Standard `Cow` remains forbidden through exact, renamed, glob, and
+qualified paths. The checker resolves imports per retained item and lexical scope, so a function or
+sibling module cannot lend standard-library provenance to another type; valid inline-module imports
+and aliased `Drop` implementations retain their own scope.
+
+Follow-up validation then proved four more scope-resolution cases against the pre-fix checker:
+an inner glob could not shadow an outer explicit import, a scoped glob could hide the true `Drop`
+target, a block-local generic-state accessor alias escaped its boundary, and an unrelated block-local
+`std` declaration polluted a retained owner. Final guard review also proved that a locally aliased or
+cross-module re-exported `Drop` trait could hide destructor glue. The resolver now walks lexical
+layers from inner to outer, gives declarations and explicit imports precedence within one layer,
+resolves that layer's
+globs before consulting an outer layer, and carries the same scope into retained-type, `Drop`,
+migrated-state, and generic-state reference analysis; `Drop` is identified by resolved trait
+identity rather than its local spelling. Inline modules expose their actual nominal
+surface rather than degrading every local glob to terminal-name guessing.
+
+The borrowed-reference regression was first run against the previous analyzer and failed because
+`&'static str` produced no violation. After the rule and ownership conversion, the full policy suite
+passes. Normal production policy reports complete `WindowElementState` coverage; strict mode now
+fails on exactly the two declared fields and incomplete `Node` coverage. This is a debt reduction,
+not U9 completion. Structured review then exposed two silent-pass holes and one missing ownership
+regression: file-wide import aggregation, `Cow` borrowing, and the root-overwrite diagnostics path.
+All three are closed; an independently validated nested-owner concern was rejected because nested
+owners are separately analyzed and globally debt-accounted.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `python3 tools/test_check_code_retention_zones.py RetentionZoneAnalysisTests.test_retained_borrowed_reference_is_rejected` against the previous analyzer | Expected fail: 1/1 because no violation was reported | The test proves that a static borrow is still a cross-frame pointer and must not count as code-free data |
+| Block-local `Mutex` provenance and standard `Cow` fixtures against the pre-review analyzer | Expected fail: both were silently accepted | The review reproductions prove the import-provenance and borrowing holes before their fixes |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 136/136 | Borrowed references and standard `Cow` paths fail; exact standard sync paths pass; nearest lexical imports and globs follow Rust shadowing order without crossing module/block boundaries; `Mutex<Box<dyn Fn()>>` still fails through recursive generic analysis; scoped target aliases, local/cross-module `Drop` trait aliases, unresolved-glob fail-closed behavior, and non-`src` Rust entrypoints remain covered |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 exact fields, 2 field debts, 16 owners, 1 coverage debt, 4 migrated element states, 2 generic boundaries, and 28 removed identifiers across 6,870 production Rust files | All 76 `WindowElementState` fields are classified; only `Node` retains owner-coverage debt |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 3 violations | Only `WindowElementState.rendered_state`, `WindowElementState.next_state`, and incomplete `Node` coverage remain |
+| `cargo nextest run -p fret-ui --features diagnostics identity_diagnostics_record_` | Pass: 2/2 | Owned filename data preserves runtime overwrite and duplicate-key callsite diagnostics |
+| `cargo nextest run -p fret-imui --features diagnostics identity_diagnostics_record_imui_` | Pass: 2/2 | The immediate-mode diagnostics consumer accepts the owned record contract |
+| `cargo nextest run -p fret-ui --lib --features diagnostics diagnostics_snapshot_records_owned_source_for_non_strict_root_overwrite` | Pass: 1/1 | The real runtime snapshot owns the overwrite source after both snapshot and runtime are dropped |
+| `cargo nextest run -p fret-ui --lib --features diagnostics --no-fail-fast` | Pass: 1,329/1,329 | The diagnostics ownership change and root-overwrite regression do not regress the full mechanism library |
+| `cargo clippy -p fret-ui --all-targets --features diagnostics -- -D warnings` | Pass | The core diagnostics-enabled crate remains warning-free |
+| `cargo clippy -p fret-imui --all-targets --features diagnostics -- -D warnings` | Pass | The downstream diagnostics consumer remains warning-free |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The ownership conversion stays inside the existing mechanism and ecosystem boundaries |
+| `python3 tools/check_surface_policy.py --compare-ref 7e5944bc8e165f21561de639adb0af574135404f` | Pass | The diagnostics-only ownership correction does not expand the frozen authoring surface |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 7e5944bc8e165f21561de639adb0af574135404f --print-contract-digest` | Pass: digest `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25` | The protected mechanism inventory and digest are unchanged |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,231 lines | The existing owner runtime remains an explicit U9 decomposition target rather than an untracked module-size regression |
+| `python3 tools/check_workstream_catalog.py` and `python3 tools/check_adr_supersession.py` | Pass | Workstream metadata and frozen ADR ownership remain coherent |
+| `cargo fmt --all -- --check`, `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`, and `git diff --check` | Pass | Rust formatting, workstream JSON syntax, and patch whitespace are clean |

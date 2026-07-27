@@ -348,7 +348,7 @@ fn identity_diagnostics_record_unkeyed_list_reorder() {
             next_len,
             file,
             ..
-        } => Some((*previous_len, *next_len, *file)),
+        } => Some((*previous_len, *next_len, file.as_ref())),
         _ => None,
     }) else {
         panic!("expected unkeyed reorder identity warning, got {warnings:#?}");
@@ -413,7 +413,7 @@ fn identity_diagnostics_record_duplicate_keyed_list_item_hash() {
             second_index,
             file,
             ..
-        } => Some((*key_hash, *first_index, *second_index, *file)),
+        } => Some((*key_hash, *first_index, *second_index, file.as_ref())),
         _ => None,
     }) else {
         panic!("expected duplicate keyed-list identity warning, got {warnings:#?}");

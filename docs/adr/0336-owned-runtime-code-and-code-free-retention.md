@@ -808,6 +808,32 @@ the sealed `NodeKernel::Element` variant, while the trait-object probe branch is
 tests. Full Node coverage and decomposition of the retained `Widget` lifecycle remain open. This is
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
 
+The latest owner-closure checkpoint raises the ledger to 131 exact retained fields, sixteen retained
+owners, two exact field debts, one owner-coverage debt, twenty-eight removed identifiers, four
+migrated element-state families, and two generic-state boundaries across 6,870 production Rust
+files. All 76 `WindowElementState` fields are now accounted for: 74 recursively close over code-free
+values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
+rejected anywhere in a recursively analyzed retained graph; the three identity-diagnostic source
+filename carriers therefore own `Arc<str>` values copied at their retention boundaries. Exact
+standard-library `Mutex` and `AtomicUsize` paths are recognized as closed-value containers, but
+their generic arguments still recurse and cannot conceal a callback. Standard `Cow` remains a
+borrowing carrier and is rejected through exact import, alias, glob, or qualified-path resolution;
+a local type merely named `Cow` receives normal nominal analysis. Import provenance is resolved per
+item and lexical brace scope, with inline-module boundaries preventing a block or sibling import from
+authorizing an unrelated retained field. The same scope model binds aliased `Drop` implementations.
+Name lookup walks from the innermost visible layer outward: a layer's declaration or explicit import
+wins within that layer, its glob is resolved before any outer import, and unrelated block-local names
+cannot shadow a retained owner. Retained-type analysis, `Drop` indexing, migrated-state references,
+and generic-state boundary calls all consume this one resolver. Inline module surfaces carry their
+nominal module path, so a local glob resolves the actual definition instead of borrowing an outer
+standard-library provenance or relying on terminal-name guessing. Destructor indexing resolves the
+implemented trait identity, so local aliases and cross-module re-exports of `Drop` cannot hide drop
+glue.
+
+Strict mode now rejects exactly those two field debts and the incomplete `Node` owner graph. This
+remains partial evidence: the retained `Widget` lifecycle, static `ElementRecord` dispatch, and
+complete Window product are still open.
+
 The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
 Element child vectors now die with the active frame path instead of crossing frames solely to reuse
 capacity. Retired diagnostics and parsers for that pool are not compatibility contracts. A future
