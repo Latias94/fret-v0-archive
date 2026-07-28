@@ -8,6 +8,7 @@ identifiers = [
     "ResizableSplit",
     "resizable_split",
     "resizable_split_log",
+    "dispatch_node_kernel",
     "TextInputInsertFilter",
     "InputTextCustomFilter",
     "BoundaryTypedOutputs",
@@ -51,6 +52,13 @@ identifiers = [
 path = "crates/fret-ui/src/declarative/mount.rs"
 tokens = [".", "instances", ".", "iter", "(", ")"]
 reason = "WindowFrame identity resolution must use ElementRecordStore's authoritative reverse index"
+
+# Every retained node lifecycle entry must enumerate the sealed NodeKernel variants. A wildcard arm
+# would turn a future kernel kind into an implicit no-review path.
+[[forbidden_token_sequence]]
+path = "crates/fret-ui/src/tree/node_storage.rs"
+tokens = ["_", "=>"]
+reason = "NodeKernel lifecycle routing must remain exhaustive without wildcard arms"
 
 [migrated_element_states]
 production_rust_roots = ["crates", "ecosystem", "apps"]

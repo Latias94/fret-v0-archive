@@ -620,7 +620,7 @@ dependency freshness remains open under ADR 0343; this checkpoint does not claim
 post-prepaint callback path is the final virtualizer architecture.
 
 `tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
-owners, two exact temporary debts, zero incomplete-owner coverage debts, and forty removed
+owners, two exact temporary debts, zero incomplete-owner coverage debts, and forty-one removed
 production identifiers across 6,869 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
 Zero-debt mode correctly rejects the two remaining debts. The code-free
@@ -655,10 +655,13 @@ The independent `#[cfg(test)] TestNodeBehavior` trait keeps focused mechanism pr
 shipping graph. All 26 `Node` fields and the complete `ElementKernelState` data graph are recursively
 classified, so owner coverage is zero. The old `ElementHostWidget`, production `Widget`, and
 zero-consumer `ResizableSplit` identifiers are tombstoned, and focused command routing is named
-`CommandScope::FocusedNode`.
+`CommandScope::FocusedNode`. Every production `NodeKernel` phase entry now enumerates its sealed
+variant explicitly. The deleted `dispatch_node_kernel` macro is a production tombstone, and a
+token-aware source rule rejects wildcard arms in the kernel owner so a future variant cannot inherit
+implicit lifecycle behavior.
 This still justifies partial alignment only: `ElementKernelState` remains a universal retained
-phase dispatcher rather than the target record/local/products topology. Static exhaustive
-`ElementRecord` phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook carrier,
+phase dispatcher behind those explicit entry matches rather than the target record/local/products
+topology. Static exhaustive `ElementRecord`-kind phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook carrier,
 element-local `Any` state, code-free release batches, and a complete Window-level render product
 remain open.
 
@@ -876,7 +879,9 @@ full alignment:
 - `crates/fret-ui/src/tree/pointer_gesture.rs` owns the Window-scoped sealed gesture ledger, while
   `crates/fret-ui/src/tree/node_storage.rs` retains production nodes through the sealed
   `NodeKernel::Element` carrier. `Node::widget` and production dynamic behavior no longer exist; a
-  `#[cfg(test)] TestBehavior` branch preserves narrow mechanism probes. PointerRegion and
+  `#[cfg(test)] TestBehavior` branch preserves narrow mechanism probes. Each lifecycle method uses
+  an explicit exhaustive variant match, while the retention policy forbids both the deleted
+  forwarding macro and wildcard arms in this owner. PointerRegion and
   Pressable dispatch access the ledger through a crate-private `EventCx` capability; the generic
   public `PointerRegionState` and private `PressablePressTracking` carriers no longer exist. The
   Pressable source boundary permits generic element state only for `PressableActionHooks`.

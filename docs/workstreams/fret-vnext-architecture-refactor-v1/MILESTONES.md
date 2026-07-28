@@ -529,6 +529,25 @@ U9 remains partial: `WindowElementState::{rendered_state,next_state}`, the unive
 record/local/products decomposition, code-free release batches, remaining scans and interaction
 snapshots, and the complete Window product remain open.
 
+### U9 exhaustive NodeKernel phase-routing checkpoint (2026-07-29)
+
+The production `dispatch_node_kernel!` macro is deleted. All 41 retained lifecycle entry methods on
+`NodeKernel` now use explicit exhaustive matches over the sealed production variant and the
+`cfg(test)` behavior-probe variant. No wildcard arm is present: adding another production kernel
+variant therefore makes every unimplemented phase a compile error. The retention policy tombstones
+the deleted macro and rejects `_ =>` in the kernel owner, so a future change cannot collapse that
+review boundary into an implicit fallback.
+
+The focused all-target build and Clippy pass, and the complete `fret-ui` library suite passes
+1,330/1,330. Retention validation passes all 140 checker tests and reports 131 exact fields, two
+field debts, sixteen owners, zero coverage debts, four migrated state families, two generic-state
+boundaries, forty-one removed identifiers, and 6,869 production Rust files.
+
+This is still a partial U9 checkpoint. Every production match currently delegates to the same
+universal `ElementKernelState`; exhaustive `ElementRecord`-kind phase routing, the
+record/local/products split, code-free release batches, remaining scans and interaction snapshots,
+and the complete Window product remain open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

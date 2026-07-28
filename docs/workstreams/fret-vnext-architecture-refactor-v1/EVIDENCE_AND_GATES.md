@@ -2457,8 +2457,8 @@ tombstones therefore forbid exact production reintroduction of `Widget`, `Elemen
 `"focused_node"` for the renamed scope and report `ElementKernelState` for the concrete retained
 type.
 
-This is not the final ADR 0342 phase topology. `ElementKernelState` remains a universal retained
-dispatcher and `dispatch_node_kernel!` still forwards each phase to it. Static exhaustive
+At this checkpoint, `ElementKernelState` remained a universal retained dispatcher and
+`dispatch_node_kernel!` still forwarded each phase to it. Static exhaustive
 `ElementRecord` matching, the record/local/products split, code-free release batches, both
 element-local typed-state maps, and the complete Window product remain explicit follow-up work.
 
@@ -2490,6 +2490,35 @@ element-local typed-state maps, and the complete Window product remain explicit 
 | `cargo check --offline` for the three affected fixture manifests, then their locked authoring/UI-boundary gates | Pass | Each fixture lock removes only the deleted direct `fret-ui -> virtualizer` edge; offline locked reproducibility remains enforced |
 | Focused diff review | Pass after one applied P1 fix | The review found and corrected stale live diagnostic expectations; active layout/parity guidance no longer names deleted `ResizableSplit` paths |
 | `cargo fmt` | Pass | Rust sources are formatted after the production/test behavior split and command-scope migration |
+
+## U9 exhaustive NodeKernel phase-routing evidence (partial checkpoint 2026-07-29)
+
+U9 remains open. This follow-up removes the universal forwarding macro at the sealed node boundary.
+Each of the 41 `NodeKernel` lifecycle methods now spells an exhaustive match over
+`NodeKernel::Element` and the `cfg(test)`-only `NodeKernel::TestBehavior`; none uses a wildcard arm.
+The compiler therefore exposes every phase that a future production variant must implement. The
+retention policy separately tombstones `dispatch_node_kernel` and rejects `_ =>` in the kernel
+owner, preventing a later macro or wildcard fallback from erasing that review point.
+
+This does not yet implement ADR 0342's final static phase topology. Every production arm still
+delegates to one `ElementKernelState`, whose inherent methods recover and match the current
+`ElementInstance`. The next structural slice must make retained record, local state, and phase
+products distinct owners and dispatch exhaustively by sealed `ElementRecord` kind.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `python3 tools/check_code_retention_zones.py` after adding the tombstone and before deleting the macro | Expected fail: exactly 42 violations | The red phase names one macro definition and all 41 forwarding calls; no unrelated retention finding is hidden |
+| `cargo check -p fret-ui --all-targets` | Pass | Production single-variant and test dual-variant builds both satisfy every explicit match |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | Exhaustive production routing adds no lint or ownership workaround |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,330/1,330 | Input, command, accessibility, layout, prepaint, paint, semantics, text, cache, panic-restoration, and stack-safety behavior remains unchanged |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 140/140 | Removed-symbol and token-sequence policy behavior remains covered |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 16 owners, 0 coverage debts, 4 migrated states, 2 generic boundaries, 41 removed identifiers, and 6,869 Rust files | The forwarding macro is absent; the only retained debts remain `WindowElementState.next_state` and `rendered_state` |
+| `python3 tools/test_vnext_mechanism_rust_tests.py` and `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 7468e877ab --print-contract-digest` | Pass: 6/6; digest remains `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` | Production-only routing changes do not alter or weaken the protected behavior corpus |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` and `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: allowance unchanged; surface gate passes | The private kernel routing change neither expands legacy callsites nor public responsibility |
+| `python3 tools/check_workstream_catalog.py`, `python3 tools/check_adr_supersession.py`, `python3 tools/check_layering.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass: 544 workstream directories, 47 standalone docs, 104 package roles, valid JSON | Evidence, ADR ownership, package boundaries, and workstream metadata remain coherent |
+| `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |
 
 ## U9 WindowFrame reverse-index evidence (partial checkpoint 2026-07-28)
 

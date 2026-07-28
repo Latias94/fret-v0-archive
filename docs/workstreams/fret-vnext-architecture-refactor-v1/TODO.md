@@ -311,7 +311,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   validation and scanning share the same Rust lexer. This closes one U9 identity scan, not the
   retained row callback or transactional virtual-list membership work.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
-  reports two exact field debts and zero owner-coverage debts, and prevents resurrection of forty
+  reports two exact field debts and zero owner-coverage debts, and prevents resurrection of forty-one
   removed production identifiers while scanning 6,869 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
@@ -357,8 +357,11 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   scope so a function or sibling module cannot authorize unrelated retained state. The production
   `Node::widget` trait object and behavior trait are gone. All 26 `Node` fields and the recursively
   sealed `ElementKernelState` graph are classified, so owner coverage debt is zero. Focused test
-  probes use `#[cfg(test)] TestNodeBehavior`; the universal inherent-method `ElementKernelState`
-  phase dispatcher still requires the ADR 0342 record/local/products split. The mechanism
+  probes use `#[cfg(test)] TestNodeBehavior`. Every `NodeKernel` lifecycle entry now uses an
+  explicit exhaustive match with no wildcard arm; `dispatch_node_kernel` is deleted and tombstoned,
+  and the source gate rejects a future wildcard bypass in the sealed kernel owner. Production arms
+  still delegate to the universal inherent-method `ElementKernelState`, so ADR 0342's
+  `ElementRecord`-kind routing and record/local/products split remain open. The mechanism
   baseline protects 1,030 tests above its unchanged 995-test minimum and has contract digest
   `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d`. ADR 0342 binds the exact
   229-test full-body fingerprint transition caused by moving focused probes onto the test-only
