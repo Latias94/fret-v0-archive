@@ -1,4 +1,4 @@
-use super::super::ElementHostWidget;
+use super::super::ElementKernelState;
 use crate::declarative::frame::{
     layout_direction_for_node, layout_style_for_node, ordered_flex_children,
 };
@@ -7,7 +7,7 @@ use crate::declarative::prelude::*;
 use crate::layout_constraints::AvailableSpace as RuntimeAvailableSpace;
 use crate::widget::MeasureCx;
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn layout_flex_impl(
         &mut self,
         cx: &mut LayoutCx<'_>,

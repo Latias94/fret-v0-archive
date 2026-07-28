@@ -144,7 +144,7 @@ enum SvgCacheKey {
     Bytes { ptr: usize, len: usize },
 }
 
-pub(crate) struct ElementHostWidget {
+pub(crate) struct ElementKernelState {
     element: GlobalElementId,
     text_cache: TextCache,
     deferred_paint_text_blobs: Vec<fret_core::TextBlobId>,
@@ -182,7 +182,7 @@ struct ScrollChildTransform {
     axis: crate::element::ScrollAxis,
 }
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(crate) fn new(element: GlobalElementId) -> Self {
         Self {
             element,
@@ -208,6 +208,19 @@ impl ElementHostWidget {
             text_area: None,
             resizable_panel_group: None,
         }
+    }
+
+    pub(crate) fn debug_type_name(&self) -> &'static str {
+        std::any::type_name::<Self>()
+    }
+
+    pub(crate) fn cursor_icon_at(
+        &self,
+        _bounds: Rect,
+        _position: Point,
+        _input_ctx: &fret_runtime::InputContext,
+    ) -> Option<fret_core::CursorIcon> {
+        None
     }
 
     fn text_input_for_model(
@@ -305,12 +318,12 @@ impl ElementHostWidget {
     }
 }
 
-impl Widget for ElementHostWidget {
-    fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+impl ElementKernelState {
+    pub(crate) fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         self.event_capture_impl(cx, event);
     }
 
-    fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
+    pub(crate) fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
         let Some(window) = cx.window else {
             return false;
         };
@@ -480,7 +493,7 @@ impl Widget for ElementHostWidget {
                 input.set_text_change_invalidation(text_change_invalidation);
                 input.set_submit_command(props.submit_command);
                 input.set_cancel_command(props.cancel_command);
-                <crate::text_input::BoundTextInput as Widget>::command(input, cx, command)
+                crate::text_input::BoundTextInput::command(input, cx, command)
             }
             ElementInstance::TextArea(props) => {
                 let area = self.text_area_for_model(cx.app, cx.window, props.model_id());
@@ -492,7 +505,7 @@ impl Widget for ElementHostWidget {
                 area.set_text_style(props.text_style);
                 area.set_min_height(props.min_height);
                 area.set_max_height(props.max_height);
-                <crate::text_area::BoundTextArea as Widget>::command(area, cx, command)
+                crate::text_area::BoundTextArea::command(area, cx, command)
             }
             ElementInstance::FocusScope(props) if props.trap_focus => {
                 let forward = match command.as_str() {
@@ -513,7 +526,7 @@ impl Widget for ElementHostWidget {
         }
     }
 
-    fn command_availability(
+    pub(crate) fn command_availability(
         &self,
         cx: &mut CommandAvailabilityCx<'_>,
         command: &CommandId,
@@ -627,18 +640,14 @@ impl Widget for ElementHostWidget {
                 .text_input
                 .as_ref()
                 .map(|input| {
-                    <crate::text_input::BoundTextInput as Widget>::command_availability(
-                        input, cx, command,
-                    )
+                    crate::text_input::BoundTextInput::command_availability(input, cx, command)
                 })
                 .unwrap_or(CommandAvailability::NotHandled),
             ElementInstance::TextArea(_props) => self
                 .text_area
                 .as_ref()
                 .map(|area| {
-                    <crate::text_area::BoundTextArea as Widget>::command_availability(
-                        area, cx, command,
-                    )
+                    crate::text_area::BoundTextArea::command_availability(area, cx, command)
                 })
                 .unwrap_or(CommandAvailability::NotHandled),
             ElementInstance::FocusScope(props) if props.trap_focus => match command.as_str() {
@@ -649,15 +658,18 @@ impl Widget for ElementHostWidget {
         }
     }
 
-    fn clips_hit_test(&self, _bounds: Rect) -> bool {
+    pub(crate) fn clips_hit_test(&self, _bounds: Rect) -> bool {
         self.clips_hit_test
     }
 
-    fn render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
+    pub(crate) fn render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
         self.render_transform
     }
 
-    fn children_render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
+    pub(crate) fn children_render_transform(
+        &self,
+        _bounds: Rect,
+    ) -> Option<fret_core::Transform2D> {
         let scroll = self.scroll_child_transform.as_ref()?;
         let offset = scroll.handle.offset();
         let offset_x = if scroll.axis.scroll_x() {
@@ -675,11 +687,11 @@ impl Widget for ElementHostWidget {
         (transform != fret_core::Transform2D::IDENTITY).then_some(transform)
     }
 
-    fn clip_hit_test_corner_radii(&self, _bounds: Rect) -> Option<fret_core::Corners> {
+    pub(crate) fn clip_hit_test_corner_radii(&self, _bounds: Rect) -> Option<fret_core::Corners> {
         self.clip_hit_test_corner_radii
     }
 
-    fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
+    pub(crate) fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         self.hit_testable
             && self
                 .managed_surface_hit_test_mask
@@ -687,7 +699,7 @@ impl Widget for ElementHostWidget {
                 .is_none_or(|mask| mask.hit_test(_position))
     }
 
-    fn hit_test_children(&self, _bounds: Rect, _position: Point) -> bool {
+    pub(crate) fn hit_test_children(&self, _bounds: Rect, _position: Point) -> bool {
         if !self.hit_test_children {
             return false;
         }
@@ -696,19 +708,19 @@ impl Widget for ElementHostWidget {
             .is_none_or(|mask| mask.hit_test(_position))
     }
 
-    fn focus_traversal_children(&self) -> bool {
+    pub(crate) fn focus_traversal_children(&self) -> bool {
         self.focus_traversal_children
     }
 
-    fn semantics_present(&self) -> bool {
+    pub(crate) fn semantics_present(&self) -> bool {
         self.semantics_present
     }
 
-    fn semantics_children(&self) -> bool {
+    pub(crate) fn semantics_children(&self) -> bool {
         self.semantics_children
     }
 
-    fn sync_interactivity_gate(&mut self, present: bool, interactive: bool) {
+    pub(crate) fn sync_interactivity_gate(&mut self, present: bool, interactive: bool) {
         // Keep gate-derived traversal flags in sync even if layout is skipped for display-none
         // subtrees.
         self.hit_testable = false;
@@ -721,39 +733,39 @@ impl Widget for ElementHostWidget {
         self.is_text_input = false;
     }
 
-    fn sync_hit_test_gate(&mut self, hit_test: bool) {
+    pub(crate) fn sync_hit_test_gate(&mut self, hit_test: bool) {
         self.hit_testable = false;
         self.hit_test_children = hit_test;
     }
 
-    fn sync_focus_traversal_gate(&mut self, traverse: bool) {
+    pub(crate) fn sync_focus_traversal_gate(&mut self, traverse: bool) {
         self.hit_testable = false;
         self.focus_traversal_children = traverse;
     }
 
-    fn is_focusable(&self) -> bool {
+    pub(crate) fn is_focusable(&self) -> bool {
         self.is_focusable
     }
 
-    fn is_text_input(&self) -> bool {
+    pub(crate) fn is_text_input(&self) -> bool {
         self.is_text_input
     }
 
-    fn accessibility_action_capabilities(
+    pub(crate) fn accessibility_action_capabilities(
         &self,
         cx: &mut crate::accessibility::AccessibilityActionQueryCx<'_>,
     ) -> crate::accessibility::AccessibilityActionCapabilities {
         self.accessibility_action_capabilities_impl(cx)
     }
 
-    fn validate_accessibility_action(
+    pub(crate) fn validate_accessibility_action(
         &self,
         action: &fret_core::SemanticsAction,
     ) -> Result<(), fret_core::SemanticsActionRejectReason> {
         self.validate_accessibility_action_impl(action)
     }
 
-    fn accessibility_action(
+    pub(crate) fn accessibility_action(
         &mut self,
         cx: &mut crate::accessibility::AccessibilityActionCx<'_>,
         action: &fret_core::SemanticsAction,
@@ -761,93 +773,107 @@ impl Widget for ElementHostWidget {
         self.accessibility_action_impl(cx, action);
     }
 
-    fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
+    pub(crate) fn platform_text_input_snapshot(
+        &self,
+    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_snapshot(input);
+            return BoundTextInput::platform_text_input_snapshot(input);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_snapshot(area);
+            return crate::text_area::BoundTextArea::platform_text_input_snapshot(area);
         }
         None
     }
 
-    fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(crate) fn platform_text_input_selected_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_selected_range_utf16(input);
+            return BoundTextInput::platform_text_input_selected_range_utf16(input);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_selected_range_utf16(area);
+            return crate::text_area::BoundTextArea::platform_text_input_selected_range_utf16(area);
         }
         None
     }
 
-    fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(crate) fn platform_text_input_marked_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_marked_range_utf16(input);
+            return BoundTextInput::platform_text_input_marked_range_utf16(input);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_marked_range_utf16(area);
+            return crate::text_area::BoundTextArea::platform_text_input_marked_range_utf16(area);
         }
         None
     }
 
-    fn platform_text_input_text_for_range_utf16(
+    pub(crate) fn platform_text_input_text_for_range_utf16(
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
         if let Some(input) = self.text_input.as_ref() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_text_for_range_utf16(input, range);
+            return BoundTextInput::platform_text_input_text_for_range_utf16(input, range);
         }
         if let Some(area) = self.text_area.as_ref() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_text_for_range_utf16(area, range);
+            return crate::text_area::BoundTextArea::platform_text_input_text_for_range_utf16(
+                area, range,
+            );
         }
         None
     }
 
-    fn platform_text_input_bounds_for_range_utf16(
+    pub(crate) fn platform_text_input_bounds_for_range_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_bounds_for_range_utf16(input, cx, range);
+            return BoundTextInput::platform_text_input_bounds_for_range_utf16(input, cx, range);
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_bounds_for_range_utf16(area, cx, range);
+            return crate::text_area::BoundTextArea::platform_text_input_bounds_for_range_utf16(
+                area, cx, range,
+            );
         }
         None
     }
 
-    fn platform_text_input_character_index_for_point_utf16(
+    pub(crate) fn platform_text_input_character_index_for_point_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_character_index_for_point_utf16(input, cx, point);
+            return BoundTextInput::platform_text_input_character_index_for_point_utf16(
+                input, cx, point,
+            );
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_character_index_for_point_utf16(area, cx, point);
+            return crate::text_area::BoundTextArea::platform_text_input_character_index_for_point_utf16(area, cx, point);
         }
         None
     }
 
-    fn platform_text_input_replace_text_in_range_utf16(
+    pub(crate) fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_replace_text_in_range_utf16(input, cx, range, text);
+            return BoundTextInput::platform_text_input_replace_text_in_range_utf16(
+                input, cx, range, text,
+            );
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_replace_text_in_range_utf16(area, cx, range, text);
+            return crate::text_area::BoundTextArea::platform_text_input_replace_text_in_range_utf16(area, cx, range, text);
         }
         false
     }
 
-    fn platform_text_input_replace_and_mark_text_in_range_utf16(
+    pub(crate) fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -856,19 +882,17 @@ impl Widget for ElementHostWidget {
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
         if let Some(input) = self.text_input.as_mut() {
-            return <BoundTextInput as crate::widget::Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(input, cx, range, text, marked, selected);
+            return BoundTextInput::platform_text_input_replace_and_mark_text_in_range_utf16(
+                input, cx, range, text, marked, selected,
+            );
         }
         if let Some(area) = self.text_area.as_mut() {
-            return <crate::text_area::BoundTextArea as crate::widget::Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(area, cx, range, text, marked, selected);
+            return crate::text_area::BoundTextArea::platform_text_input_replace_and_mark_text_in_range_utf16(area, cx, range, text, marked, selected);
         }
         false
     }
 
-    fn can_scroll_by(&self) -> bool {
-        self.can_scroll_descendant
-    }
-
-    fn scroll_by(
+    pub(crate) fn scroll_by(
         &mut self,
         cx: &mut crate::widget::ScrollByCx<'_>,
         delta: Point,
@@ -940,11 +964,11 @@ impl Widget for ElementHostWidget {
         }
     }
 
-    fn can_scroll_descendant_into_view(&self) -> bool {
+    pub(crate) fn can_scroll_descendant_into_view(&self) -> bool {
         self.can_scroll_descendant
     }
 
-    fn scroll_descendant_into_view(
+    pub(crate) fn scroll_descendant_into_view(
         &mut self,
         cx: &mut crate::widget::ScrollIntoViewCx<'_>,
         descendant_bounds: Rect,
@@ -1015,15 +1039,15 @@ impl Widget for ElementHostWidget {
         }
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+    pub(crate) fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         self.event_impl(cx, event);
     }
 
-    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
+    pub(crate) fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         self.event_observer_impl(cx, event);
     }
 
-    fn prepaint(&mut self, cx: &mut PrepaintCx<'_>) {
+    pub(crate) fn prepaint(&mut self, cx: &mut PrepaintCx<'_>) {
         let Some(window) = cx.window else {
             return;
         };
@@ -1075,7 +1099,7 @@ impl Widget for ElementHostWidget {
         (on_prepaint)(&mut canvas_cx);
     }
 
-    fn cleanup_resources(&mut self, services: &mut dyn fret_core::UiServices) {
+    pub(crate) fn cleanup_resources(&mut self, services: &mut dyn fret_core::UiServices) {
         for blob in self.deferred_paint_text_blobs.drain(..) {
             services.text().release(blob);
         }
@@ -1103,7 +1127,7 @@ impl Widget for ElementHostWidget {
         }
     }
 
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
+    pub(crate) fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         let role = *cx.role;
         if !self.should_run_semantics_hook_for_role(role) {
             return;
@@ -1111,15 +1135,15 @@ impl Widget for ElementHostWidget {
         self.semantics_impl(cx);
     }
 
-    fn measure(&mut self, cx: &mut MeasureCx<'_>) -> Size {
+    pub(crate) fn measure(&mut self, cx: &mut MeasureCx<'_>) -> Size {
         self.measure_impl(cx)
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+    pub(crate) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.layout_impl(cx)
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+    pub(crate) fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.paint_impl(cx);
     }
 }

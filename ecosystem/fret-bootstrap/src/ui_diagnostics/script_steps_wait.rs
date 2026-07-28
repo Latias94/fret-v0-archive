@@ -1839,7 +1839,7 @@ mod tests {
         query.source_kind = Some("keyboard".to_string());
         query.source_test_id = Some("palette-trigger".to_string());
         query.handled = Some(true);
-        query.handled_by_scope = Some("widget".to_string());
+        query.handled_by_scope = Some("focused_node".to_string());
         query.handled_by_driver = Some(false);
         query.handled_by_test_id = Some("menu-button".to_string());
         query.started_from_focus = Some(true);
@@ -1911,7 +1911,7 @@ mod tests {
             UiScriptCommandDispatchTraceEntryV1::for_command(12, 300, "workspace.tab.close");
         fallback.handled = true;
         fallback.used_default_root_fallback = true;
-        fallback.handled_by_scope = Some("widget".to_string());
+        fallback.handled_by_scope = Some("focused_node".to_string());
 
         let trace = [driver, fallback];
         let mut driver_query =

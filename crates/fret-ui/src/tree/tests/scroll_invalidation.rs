@@ -5,7 +5,7 @@ struct ScrollHandleInvalidationRequester {
     handle_key: usize,
 }
 
-impl Widget for ScrollHandleInvalidationRequester {
+impl TestNodeBehavior for ScrollHandleInvalidationRequester {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
@@ -32,7 +32,7 @@ struct ScrollTargetInvalidationRequester {
     target: crate::GlobalElementId,
 }
 
-impl Widget for ScrollTargetInvalidationRequester {
+impl TestNodeBehavior for ScrollTargetInvalidationRequester {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }

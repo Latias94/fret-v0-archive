@@ -155,7 +155,6 @@ code should follow these rules:
 
    Allowed call sites:
    - Scroll / VirtualList: `crates/fret-ui/src/declarative/host_widget/layout/scrolling.rs`
-   - ResizableSplit: `crates/fret-ui/src/resizable_split/widget.rs`
    The `_if_needed` helper skips work when the subtree is clean, and avoids engine solves for translation-only changes
    (size stable, origin shifts).
 2. Keep solve stats per-call and use them to detect regressions.

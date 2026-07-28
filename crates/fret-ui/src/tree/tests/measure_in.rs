@@ -7,7 +7,7 @@ use crate::widget::MeasureCx;
 struct ReentrantMeasureWidget;
 
 #[cfg(debug_assertions)]
-impl Widget for ReentrantMeasureWidget {
+impl TestNodeBehavior for ReentrantMeasureWidget {
     fn measure(&mut self, cx: &mut MeasureCx<'_>) -> Size {
         cx.measure_in(cx.node, cx.constraints)
     }

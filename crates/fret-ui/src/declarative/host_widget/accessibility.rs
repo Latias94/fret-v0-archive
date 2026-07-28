@@ -1,10 +1,10 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::accessibility::{
     AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
 };
 use crate::action::{AccessibilityActionHooks, ActivateReason, PressableActionHooks};
 use crate::declarative::ElementInstance;
-use crate::widget::{Invalidation, Widget};
+use crate::widget::Invalidation;
 use fret_core::{SemanticsAction, SemanticsActionRejectReason};
 
 #[derive(Clone, Copy)]
@@ -44,7 +44,7 @@ impl AccessibilityInstanceDescriptor {
     }
 }
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn accessibility_action_capabilities_impl(
         &self,
         cx: &mut AccessibilityActionQueryCx<'_>,
@@ -261,7 +261,9 @@ impl ElementHostWidget {
                     cx.request_redraw();
                 }
             }
-            _ => cx.perform_default_widget_action(self, action),
+            _ => cx.perform_default_scroll_action(action, |scroll_cx, delta| {
+                self.scroll_by(scroll_cx, delta)
+            }),
         }
     }
 }

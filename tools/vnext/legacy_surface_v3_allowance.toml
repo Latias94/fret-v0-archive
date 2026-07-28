@@ -42207,12 +42207,11 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/declarative/tests/interactions/layer_interaction.rs"
 rule = "state.model"
 baseline = 1
-allowance = 1
+allowance = 0
 baseline_fingerprints = [
   "439973f4ab07f02fe76d2028eb8665c1b86f1c52e4939144c1657adde0289da7",
 ]
 allowance_fingerprints = [
-  "439973f4ab07f02fe76d2028eb8665c1b86f1c52e4939144c1657adde0289da7",
 ]
 
 [[allowances]]
@@ -42581,14 +42580,12 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/resizable_split/tests.rs"
 rule = "state.global-api"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "28072967783451ec172bfd99842943b969c5d30dec78f28e1b5ff7c7bfac3f1a",
   "cd83a185b37c7705be78cc6e6fdf5a79966574fa04f9398514c712174a11830a",
 ]
 allowance_fingerprints = [
-  "28072967783451ec172bfd99842943b969c5d30dec78f28e1b5ff7c7bfac3f1a",
-  "cd83a185b37c7705be78cc6e6fdf5a79966574fa04f9398514c712174a11830a",
 ]
 
 [[allowances]]
@@ -42596,14 +42593,12 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/resizable_split/widget.rs"
 rule = "state.model"
 baseline = 2
-allowance = 2
+allowance = 0
 baseline_fingerprints = [
   "5206cecdac31268c3df98ad1bdd4a11519204f95589dcfd7d1c167af3bc8aaa6",
   "533da068f37a2374a807700b4b8596d2ee537375fb975a4cb060ae59dd24f0e8",
 ]
 allowance_fingerprints = [
-  "5206cecdac31268c3df98ad1bdd4a11519204f95589dcfd7d1c167af3bc8aaa6",
-  "533da068f37a2374a807700b4b8596d2ee537375fb975a4cb060ae59dd24f0e8",
 ]
 
 [[allowances]]
@@ -42990,7 +42985,7 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/tree/tests/hit_test.rs"
 rule = "state.model"
 baseline = 8
-allowance = 8
+allowance = 2
 baseline_fingerprints = [
   "005f2c0b98907a1e80a90457bfb732a3bf4016148515e002ce0f8b1ee246928a",
   "4ccb1ea00fa48b552bd8b25ea1c33063767cd8522e3be47c2c105f6f185a835a",
@@ -43002,14 +42997,8 @@ baseline_fingerprints = [
   "e957be5de86fd237ffb48491c19efc3b37300fc92fdf3d9a32bc3e51123d4594",
 ]
 allowance_fingerprints = [
-  "005f2c0b98907a1e80a90457bfb732a3bf4016148515e002ce0f8b1ee246928a",
-  "4ccb1ea00fa48b552bd8b25ea1c33063767cd8522e3be47c2c105f6f185a835a",
-  "58be541d7a218f79b712ecd6af20158eb8b48d585fe7dd556cda3ef46855a7f3",
-  "7c2c7dba0ee23cac826aa5d01beba233ca13874a15e80f91a6fa7062eaaecf74",
   "8e2c78805e76860487b0356bd57a3abff01c78d1b8916f0361f3228b998ccadc",
   "c5e96ebcf72d7832f4981decb0edb156b3f7a2d3f3de2441214fa1501cff41ca",
-  "c811c08c05e3d8f64ff8c90e3e66fd771c7095720d9389f8605e2c1615a8280a",
-  "e957be5de86fd237ffb48491c19efc3b37300fc92fdf3d9a32bc3e51123d4594",
 ]
 
 [[allowances]]
@@ -43066,7 +43055,7 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/tree/tests/mod.rs"
 rule = "state.model"
 baseline = 4
-allowance = 4
+allowance = 1
 baseline_fingerprints = [
   "5f72f383a5ce75712794a119b82fa0fa7da99c8966f7518dea9b8f84fb40e04b",
   "6f20d96d8d19ca4c3ff1c8a9db05adfb68a2ae083bd85f1a6c415ac3eb6f770e",
@@ -43074,10 +43063,7 @@ baseline_fingerprints = [
   "ddc9629029c2dc890ac0b76b6faa57460b5d841525e835ff065ed6630820daec",
 ]
 allowance_fingerprints = [
-  "5f72f383a5ce75712794a119b82fa0fa7da99c8966f7518dea9b8f84fb40e04b",
   "6f20d96d8d19ca4c3ff1c8a9db05adfb68a2ae083bd85f1a6c415ac3eb6f770e",
-  "b0dcfd914a0c6f70aa6fba377f8814dc414c37eb221a614c4b32d19ef98a0efd",
-  "ddc9629029c2dc890ac0b76b6faa57460b5d841525e835ff065ed6630820daec",
 ]
 
 [[allowances]]
@@ -43085,7 +43071,7 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/tree/tests/outside_press.rs"
 rule = "state.model"
 baseline = 21
-allowance = 21
+allowance = 2
 baseline_fingerprints = [
   "02aceedaabc7d0cad0094a3f96ef7de7a619d15ecae7f8599d0bc1dd9874b17a",
   "3d41efdedf48a16a9300cfe216840f1ab175d25740d033713b5e25a0d28c99b6",
@@ -43111,26 +43097,7 @@ baseline_fingerprints = [
 ]
 allowance_fingerprints = [
   "02aceedaabc7d0cad0094a3f96ef7de7a619d15ecae7f8599d0bc1dd9874b17a",
-  "3d41efdedf48a16a9300cfe216840f1ab175d25740d033713b5e25a0d28c99b6",
   "42926304382760d6026e6dfbc63995cdeb6025afefe04779cd6efb45ae9b8232",
-  "4b122c3eea2cfad41233da0c6c71505d9a70822a91ff6210a702bd45be4f8b72",
-  "4b122c3eea2cfad41233da0c6c71505d9a70822a91ff6210a702bd45be4f8b72",
-  "78bf116a6f2ba8de149965eba19bab4b4b27dfb2e94394c88173baf307d1fe13",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "7c390cc3490f503287451329521362dfc88760b71a1ef9cd9ebc6bfb377a6df5",
-  "d6405c1cd75a6a9c61f916cd5678115ed5190d27f4ad50f25cdf83b7a254a242",
-  "d6405c1cd75a6a9c61f916cd5678115ed5190d27f4ad50f25cdf83b7a254a242",
-  "de4120a9f2f67f89dbab3fca8eec3ed527cc17d894a8f993f3106916fe96bb8d",
-  "ee05452b56b9daf034dba52005f0e9681d92429513064019fb5df97f6254aa43",
-  "f84c0c759e308ed83cfef10069e94a36b2142bf4f5a92612c950c19c4d1c45dc",
 ]
 
 [[allowances]]
@@ -43170,7 +43137,7 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/tree/tests/pointer_occlusion.rs"
 rule = "state.model"
 baseline = 8
-allowance = 8
+allowance = 3
 baseline_fingerprints = [
   "2afe4e0485ec6c9ff32609899592a49ba97b2fc1a41a00e7d2028a17cb3821fc",
   "6837e2aa6db6aeb5ef0a858f8915e93c3c8b524a6eabb2e7b1bee9334cdaf786",
@@ -43182,13 +43149,8 @@ baseline_fingerprints = [
   "ca3fd0c887dac2c3a987b9a467ed68c1378af0500f504a1ae164e64ed5ea5deb",
 ]
 allowance_fingerprints = [
-  "2afe4e0485ec6c9ff32609899592a49ba97b2fc1a41a00e7d2028a17cb3821fc",
-  "6837e2aa6db6aeb5ef0a858f8915e93c3c8b524a6eabb2e7b1bee9334cdaf786",
   "7123dc4416f46838825baa56b116050b8baf5091f952106371cc705bb5c45cd8",
   "7c27835cc1692ff88c8c509db0db00bd962ca4f1c7eb4c2e3f0122dc5376b498",
-  "a1cd7454360e160d635ddec0562cbc30dfdda97e0ebcfffba7d90f393124b912",
-  "afa9086b75611f74269e4174262b1d5478e8122b17de1605a4e2660562602f4d",
-  "b3b6ace242f20432cf2bd0a0bb4a6511482b03fc914e7f08f78b5f47bc489902",
   "ca3fd0c887dac2c3a987b9a467ed68c1378af0500f504a1ae164e64ed5ea5deb",
 ]
 
@@ -43331,7 +43293,7 @@ root = "crates/fret-ui"
 path = "crates/fret-ui/src/tree/tests/transforms.rs"
 rule = "state.model"
 baseline = 8
-allowance = 8
+allowance = 0
 baseline_fingerprints = [
   "0f780671f451cf3301a4a3125bd0cc072b95e6911eaf93d9eaf7de778bdae120",
   "11846cd8e4d1699fdd4ad9cc470e84c49f3167acc0c286ea15a9b5ecae741836",
@@ -43343,14 +43305,6 @@ baseline_fingerprints = [
   "e6f220d4d5b8ed85eea6491e9498b5853baf7d5fc8afc516ebeab0d003f404c1",
 ]
 allowance_fingerprints = [
-  "0f780671f451cf3301a4a3125bd0cc072b95e6911eaf93d9eaf7de778bdae120",
-  "11846cd8e4d1699fdd4ad9cc470e84c49f3167acc0c286ea15a9b5ecae741836",
-  "2c502d79f93714e364f8b6caa322419f483924749e8f169c6b4a12c8cd6e86b1",
-  "33bf65239b35e0800aed4530db11a53308e7681088b8ec47f10182cb8c98af81",
-  "351f8109a83323d2a585d7328dee55741ea5b00286f237a2f61e70481bc09d4c",
-  "82fdb71a824c81d382f74e5fd68442bf20bd0301e4a201d8bb13cc09265dc634",
-  "9dfcacb628706133f20a10edd5d4a3946684a7024de5f6cf22f68a70add5d596",
-  "e6f220d4d5b8ed85eea6491e9498b5853baf7d5fc8afc516ebeab0d003f404c1",
 ]
 
 [[allowances]]

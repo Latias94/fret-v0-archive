@@ -33,7 +33,7 @@ const CMD_ACTIVATE_CONSOLE: &str = "cookbook.docking.activate_console";
 const PANEL_DESCRIPTION: &str = "Dock content is app-owned, while reusable panel contributions aggregate through fret_docking::DockPanelElementRegistry over the fret-docking ecosystem layer.";
 
 fn install_commands(app: &mut Application) {
-    let scope = CommandScope::Widget;
+    let scope = CommandScope::FocusedNode;
 
     app.commands_mut().register(
         CommandId::from(CMD_RESET_LAYOUT),

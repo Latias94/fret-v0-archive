@@ -731,7 +731,6 @@
         "docs/audits/shadcn-resizable.md",
         "docs/adr/0077-resizable-panel-groups-and-docking-split-sizing.md",
         "crates/fret-ui/src/resizable_panel_group",
-        "crates/fret-ui/src/resizable_split",
         "ecosystem/fret-ui-shadcn/src/resizable.rs",
         "ecosystem/fret-ui-shadcn/tests/resizable_panel_group_layout.rs",
         "ecosystem/fret-ui-shadcn/tests/fixtures/layout_resizable_cases_v1.json",

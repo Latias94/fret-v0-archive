@@ -246,9 +246,7 @@ fn paint_observation_only_invalidates_paint() {
     let mut ui = UiTree::new();
     ui.set_window(AppWindowId::default());
 
-    let node = ui.create_node(PaintObservingWidget {
-        model: model.clone(),
-    });
+    let node = ui.create_node(PaintObservingWidget { model: model.id() });
     ui.set_root(node);
 
     let mut services = FakeUiServices;
@@ -279,9 +277,7 @@ fn hit_test_observation_escalates_to_layout_and_paint() {
     let mut ui = UiTree::new();
     ui.set_window(AppWindowId::default());
 
-    let node = ui.create_node(HitTestObservingWidget {
-        model: model.clone(),
-    });
+    let node = ui.create_node(HitTestObservingWidget { model: model.id() });
     ui.set_root(node);
 
     let mut services = FakeUiServices;
@@ -320,9 +316,7 @@ fn model_change_requests_redraw_for_each_invalidated_window() {
 
     let mut ui_a = UiTree::new();
     ui_a.set_window(window_a);
-    let node_a = ui_a.create_node(PaintObservingWidget {
-        model: model.clone(),
-    });
+    let node_a = ui_a.create_node(PaintObservingWidget { model: model.id() });
     ui_a.set_root(node_a);
     ui_a.layout_all(&mut app, &mut services, bounds, 1.0);
     let mut scene_a = Scene::default();
@@ -331,9 +325,7 @@ fn model_change_requests_redraw_for_each_invalidated_window() {
 
     let mut ui_b = UiTree::new();
     ui_b.set_window(window_b);
-    let node_b = ui_b.create_node(PaintObservingWidget {
-        model: model.clone(),
-    });
+    let node_b = ui_b.create_node(PaintObservingWidget { model: model.id() });
     ui_b.set_root(node_b);
     ui_b.layout_all(&mut app, &mut services, bounds, 1.0);
     let mut scene_b = Scene::default();
@@ -372,12 +364,8 @@ fn model_change_invalidation_dedup_stops_at_shared_ancestors() {
     let root = ui.create_node(TestStack);
     let left = ui.create_node(TestStack);
     let right = ui.create_node(TestStack);
-    let leaf_a = ui.create_node(PaintObservingWidget {
-        model: model.clone(),
-    });
-    let leaf_b = ui.create_node(PaintObservingWidget {
-        model: model.clone(),
-    });
+    let leaf_a = ui.create_node(PaintObservingWidget { model: model.id() });
+    let leaf_b = ui.create_node(PaintObservingWidget { model: model.id() });
 
     ui.set_root(root);
     ui.add_child(root, left);
@@ -411,7 +399,7 @@ fn paint_all_sets_ime_allowed_for_focused_text_input() {
     #[derive(Default)]
     struct FakeTextInput;
 
-    impl Widget for FakeTextInput {
+    impl TestNodeBehavior for FakeTextInput {
         fn is_text_input(&self) -> bool {
             true
         }

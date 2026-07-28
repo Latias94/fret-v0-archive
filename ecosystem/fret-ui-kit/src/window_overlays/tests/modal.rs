@@ -920,7 +920,7 @@ fn reopening_attached_modal_republishes_input_context_after_focus_handoff() {
     app.commands_mut().register(
         command.clone(),
         fret_runtime::CommandMeta::new("Modal Reopen Available")
-            .with_scope(fret_runtime::CommandScope::Widget),
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
     let mut ui: UiTree = UiTree::new();
     ui.set_window(window);

@@ -32,7 +32,7 @@ pub enum NodeGraphToolbarAlign {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum NodeGraphToolbarSize {
-    /// Measure the child (uses `Widget::measure`).
+    /// Measure the child through the retained node-kernel measure phase.
     Auto,
     /// Fixed size in window-space logical pixels.
     Fixed(Size),

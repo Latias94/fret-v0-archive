@@ -3,6 +3,11 @@ schema_version = 1
 [removed_symbols]
 production_rust_roots = ["crates", "ecosystem", "apps"]
 identifiers = [
+    "Widget",
+    "ElementHostWidget",
+    "ResizableSplit",
+    "resizable_split",
+    "resizable_split_log",
     "TextInputInsertFilter",
     "InputTextCustomFilter",
     "BoundaryTypedOutputs",
@@ -623,7 +628,7 @@ rust_paths = ["crate::Size", "fret_core::Size"]
 [[sealed_type]]
 path = "crates/fret-core/src/geometry.rs"
 item = "Rect"
-rust_paths = ["crate::scene::Rect", "fret_core::Rect"]
+rust_paths = ["crate::Rect", "crate::scene::Rect", "fret_core::Rect"]
 
 [[sealed_type]]
 path = "crates/fret-core/src/geometry.rs"
@@ -861,12 +866,130 @@ path = "crates/fret-core/src/scene/chunk.rs"
 item = "SceneChunkClosureMetadata"
 rust_paths = ["fret_core::scene::SceneChunkClosureMetadata"]
 
+# Complete the current Node retained graph. This proves code-free data closure independently from
+# ADR 0342's still-open record/local/products phase-dispatch decomposition.
+[[sealed_type]]
+path = "crates/fret-ui/src/tree/node_storage.rs"
+item = "NodeKernel"
+rust_paths = ["crate::tree::node_storage::NodeKernel"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/declarative/host_widget.rs"
+item = "ElementKernelState"
+rust_paths = ["crate::declarative::ElementKernelState"]
+
+[[sealed_type]]
+path = "crates/fret-runtime/src/input.rs"
+item = "TextBoundaryMode"
+rust_paths = ["fret_runtime::TextBoundaryMode"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "AttributedText"
+rust_paths = ["fret_core::AttributedText"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "TextWrap"
+rust_paths = ["fret_core::TextWrap"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "TextOverflow"
+rust_paths = ["fret_core::TextOverflow"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "TextAlign"
+rust_paths = ["fret_core::TextAlign"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/ids.rs"
+item = "FontId"
+rust_paths = ["fret_core::FontId"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "FontWeight"
+rust_paths = ["fret_core::FontWeight"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/text/mod.rs"
+item = "TextSlant"
+rust_paths = ["fret_core::TextSlant"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/vector_path.rs"
+item = "PathStyle"
+rust_paths = ["fret_core::PathStyle"]
+
+[[sealed_type]]
+path = "crates/fret-core/src/vector_path.rs"
+item = "PathMetrics"
+rust_paths = ["fret_core::PathMetrics"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/canvas.rs"
+item = "CanvasCache"
+rust_paths = ["crate::canvas::CanvasCache"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/managed_surface.rs"
+item = "ManagedSurfaceHitTestMask"
+rust_paths = ["crate::managed_surface::ManagedSurfaceHitTestMask"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/input/bound.rs"
+item = "BoundTextInput"
+rust_paths = ["crate::text_input::BoundTextInput"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/area/bound.rs"
+item = "BoundTextArea"
+rust_paths = ["crate::text_area::BoundTextArea"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/text/area/mod.rs"
+item = "TextArea"
+rust_paths = ["crate::text_area::TextArea"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/resizable_panel_group/widget.rs"
+item = "BoundResizablePanelGroup"
+rust_paths = ["crate::resizable_panel_group::BoundResizablePanelGroup"]
+
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/node_storage.rs"
 item = "Node"
 field_inventory_sha256 = "446203305fbc91dec7f09483100e4688dc82700c7f6ce4c394c0e872f874b0bb"
-fully_analyzed_fields = []
-temporary_coverage_debt = "U9 must recursively classify every retained Node field, split the concrete ElementHostWidget state into sealed kernel products, and delete the remaining Widget lifecycle surface"
+fully_analyzed_fields = [
+    "kernel",
+    "element",
+    "element_binding_generation",
+    "parent",
+    "children",
+    "children_write_policy",
+    "bounds",
+    "bounds_written_paint_pass",
+    "measured_size",
+    "paint_geometry_fingerprint",
+    "inherited_text_style_fingerprint",
+    "paint_passthrough",
+    "measure_cache",
+    "text_wrap_none_measure_cache",
+    "text_wrapped_measure_cache",
+    "invalidation",
+    "semantics_dirty",
+    "subtree_semantics_dirty_count",
+    "subtree_layout_dirty_count",
+    "layout_dirty_children_suppressed",
+    "paint_invalidated_by_hit_test_only",
+    "prepaint_hit_test",
+    "widget_prepaint_enabled",
+    "view_cache",
+    "view_cache_needs_rerender",
+    "text_boundary_mode_override",
+]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/pointer_gesture.rs"

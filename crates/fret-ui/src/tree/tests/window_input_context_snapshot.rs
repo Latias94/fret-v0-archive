@@ -4,7 +4,7 @@ use super::*;
 fn dispatch_event_publishes_post_dispatch_input_context_snapshot() {
     struct FocusTextOnDown;
 
-    impl Widget for FocusTextOnDown {
+    impl TestNodeBehavior for FocusTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -76,7 +76,7 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
         target: NodeId,
     }
 
-    impl Widget for FocusTextOnTimer {
+    impl TestNodeBehavior for FocusTextOnTimer {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Timer { .. }) {
                 cx.request_focus(self.target);
@@ -94,7 +94,7 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
 
     struct FocusableTextInput;
 
-    impl Widget for FocusableTextInput {
+    impl TestNodeBehavior for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -151,7 +151,7 @@ fn timer_dispatch_publishes_post_dispatch_input_context_snapshot() {
 fn focused_node_text_boundary_mode_override_is_published_in_input_context_snapshot() {
     struct FocusTextOnDown;
 
-    impl Widget for FocusTextOnDown {
+    impl TestNodeBehavior for FocusTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -226,7 +226,7 @@ fn focused_node_text_boundary_mode_override_is_published_in_input_context_snapsh
 fn imperative_focus_mutation_requires_explicit_window_snapshot_commit() {
     struct FocusableTextInput;
 
-    impl Widget for FocusableTextInput {
+    impl TestNodeBehavior for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -299,7 +299,7 @@ fn imperative_focus_mutation_requires_explicit_window_snapshot_commit() {
 fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
     struct FocusableTextInput;
 
-    impl Widget for FocusableTextInput {
+    impl TestNodeBehavior for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -317,7 +317,7 @@ fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
         target: NodeId,
     }
 
-    impl Widget for FocusChildDuringLayout {
+    impl TestNodeBehavior for FocusChildDuringLayout {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
@@ -362,7 +362,7 @@ fn layout_in_focus_mutation_publishes_post_layout_input_context_snapshot() {
 fn outside_press_consume_publishes_post_dispatch_input_context_snapshot() {
     struct UnderlayTarget;
 
-    impl Widget for UnderlayTarget {
+    impl TestNodeBehavior for UnderlayTarget {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -374,7 +374,7 @@ fn outside_press_consume_publishes_post_dispatch_input_context_snapshot() {
 
     struct TransparentOverlayRoot;
 
-    impl Widget for TransparentOverlayRoot {
+    impl TestNodeBehavior for TransparentOverlayRoot {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -390,7 +390,7 @@ fn outside_press_consume_publishes_post_dispatch_input_context_snapshot() {
 
     struct FocusableTextInput;
 
-    impl Widget for FocusableTextInput {
+    impl TestNodeBehavior for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -468,7 +468,7 @@ fn dispatch_command_publishes_post_dispatch_input_context_snapshot() {
         overlay_root: NodeId,
     }
 
-    impl Widget for OpenModal {
+    impl TestNodeBehavior for OpenModal {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -528,7 +528,7 @@ fn dispatch_command_publishes_post_dispatch_input_context_snapshot() {
 fn paint_all_publishes_programmatic_input_context_snapshot() {
     struct FocusableTextInput;
 
-    impl Widget for FocusableTextInput {
+    impl TestNodeBehavior for FocusableTextInput {
         fn is_focusable(&self) -> bool {
             true
         }

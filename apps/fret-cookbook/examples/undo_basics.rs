@@ -50,7 +50,7 @@ fn install_commands(app: &mut Application) {
         CommandMeta::new("Undo")
             .with_description("Undo the last committed edit (app-owned history).")
             .with_category("Edit")
-            .with_scope(CommandScope::Widget)
+            .with_scope(CommandScope::FocusedNode)
             .with_default_keybindings([
                 DefaultKeybinding::single(
                     PlatformFilter::Macos,
@@ -80,7 +80,7 @@ fn install_commands(app: &mut Application) {
         CommandMeta::new("Redo")
             .with_description("Redo the last undone edit (app-owned history).")
             .with_category("Edit")
-            .with_scope(CommandScope::Widget)
+            .with_scope(CommandScope::FocusedNode)
             .with_default_keybindings([
                 DefaultKeybinding::single(
                     PlatformFilter::Macos,

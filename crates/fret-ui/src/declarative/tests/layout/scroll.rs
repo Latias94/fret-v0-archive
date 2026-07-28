@@ -271,7 +271,7 @@ fn scroll_known_content_size_skips_extent_probe_but_updates_handle_extent() {
         layout_count: Arc<AtomicUsize>,
     }
 
-    impl Widget for MeasureCountingLayoutNode {
+    impl TestNodeBehavior for MeasureCountingLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measure_count.fetch_add(1, Ordering::SeqCst);
             self.size
@@ -360,7 +360,7 @@ fn fixed_passthrough_stack_measure_skips_child_subtree() {
         measure_count: Arc<AtomicUsize>,
     }
 
-    impl Widget for CountingMeasureLeaf {
+    impl TestNodeBehavior for CountingMeasureLeaf {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measure_count.fetch_add(1, Ordering::SeqCst);
             Size::new(Px(640.0), Px(480.0))
@@ -663,7 +663,7 @@ fn scroll_post_layout_reuses_known_extent_for_invalidated_definite_surface_witho
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -677,7 +677,7 @@ fn scroll_post_layout_reuses_known_extent_for_invalidated_definite_surface_witho
         measure_count: Arc<AtomicUsize>,
     }
 
-    impl Widget for MeasureCountingWrapper {
+    impl TestNodeBehavior for MeasureCountingWrapper {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measure_count.fetch_add(1, Ordering::SeqCst);
             self.child_size
@@ -783,7 +783,7 @@ fn scroll_post_layout_reuses_known_extent_for_invalidated_definite_surface_witho
 fn scroll_x_unbounded_probe_does_not_grow_from_stretched_post_layout_bounds() {
     struct FixedLeaf;
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -796,7 +796,7 @@ fn scroll_x_unbounded_probe_does_not_grow_from_stretched_post_layout_bounds() {
         children: Vec<NodeId>,
     }
 
-    impl Widget for MeasureIntrinsicLayoutStretchedRow {
+    impl TestNodeBehavior for MeasureIntrinsicLayoutStretchedRow {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -1025,7 +1025,7 @@ fn scroll_probe_unbounded_cache_respects_cross_axis_width_in_same_frame() {
 
     struct WidthSensitiveMeasure;
 
-    impl Widget for WidthSensitiveMeasure {
+    impl TestNodeBehavior for WidthSensitiveMeasure {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             match cx.constraints.available.width.definite() {
                 Some(width) if width.0 > 0.0 => Size::new(width, Px(24.0)),
@@ -1103,7 +1103,7 @@ fn scroll_probe_unbounded_cache_respects_cross_axis_height_in_same_frame() {
 
     struct HeightSensitiveMeasure;
 
-    impl Widget for HeightSensitiveMeasure {
+    impl TestNodeBehavior for HeightSensitiveMeasure {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             match cx.constraints.available.height.definite() {
                 Some(height) if height.0 > 0.0 => Size::new(Px(24.0), height),
@@ -1183,7 +1183,7 @@ fn scroll_deferred_invalidation_uses_intrinsic_cache_seed_before_measure() {
         size: Size,
     }
 
-    impl Widget for FixedMeasureLayoutNode {
+    impl TestNodeBehavior for FixedMeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
@@ -1304,7 +1304,7 @@ fn scroll_authoritative_observation_same_extent_clears_deferred_invalidation_pen
         size: Size,
     }
 
-    impl Widget for FixedMeasureLayoutNode {
+    impl TestNodeBehavior for FixedMeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
@@ -1429,7 +1429,7 @@ fn scroll_authoritative_observation_same_extent_clears_resize_deferred_state() {
         size: Size,
     }
 
-    impl Widget for FixedMeasureLayoutNode {
+    impl TestNodeBehavior for FixedMeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
@@ -3801,7 +3801,7 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
         invalidated_layout_count: Arc<AtomicUsize>,
     }
 
-    impl Widget for CountingWrapper {
+    impl TestNodeBehavior for CountingWrapper {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             Size::new(
                 cx.constraints
@@ -3834,7 +3834,7 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
         content_height: Arc<AtomicUsize>,
     }
 
-    impl Widget for ContainedCacheRoot {
+    impl TestNodeBehavior for ContainedCacheRoot {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             Size::new(
                 cx.constraints
@@ -3862,7 +3862,7 @@ fn scroll_contained_view_cache_dirty_does_not_force_direct_child_root_invalidati
         content_height: Arc<AtomicUsize>,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             Size::new(
                 cx.constraints
@@ -3999,7 +3999,7 @@ fn scroll_probe_cache_shrinks_to_observed_bounds_when_probe_overmeasures() {
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -4013,7 +4013,7 @@ fn scroll_probe_cache_shrinks_to_observed_bounds_when_probe_overmeasures() {
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLargeLayoutSmall {
+    impl TestNodeBehavior for MeasureLargeLayoutSmall {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -4114,7 +4114,7 @@ fn scroll_post_layout_growth_relayouts_child_root_same_frame() {
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -4128,7 +4128,7 @@ fn scroll_post_layout_growth_relayouts_child_root_same_frame() {
         child_rect: Rect,
     }
 
-    impl Widget for MeasureSmallLayoutLarge {
+    impl TestNodeBehavior for MeasureSmallLayoutLarge {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -4221,7 +4221,7 @@ fn scroll_post_layout_does_not_grow_from_stale_nonleaf_wrapper_extent() {
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -4236,7 +4236,7 @@ fn scroll_post_layout_does_not_grow_from_stale_nonleaf_wrapper_extent() {
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -4331,7 +4331,7 @@ fn scroll_post_layout_edge_revalidation_reuses_previous_extent_for_deep_scan() {
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -4346,7 +4346,7 @@ fn scroll_post_layout_edge_revalidation_reuses_previous_extent_for_deep_scan() {
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -4470,7 +4470,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_after_content_cont
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -4485,7 +4485,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_after_content_cont
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -4635,7 +4635,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_when_only_descenda
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -4650,7 +4650,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_when_only_descenda
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -4805,7 +4805,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -4820,7 +4820,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -5245,7 +5245,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -5260,7 +5260,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_stale_extent_for_multi_child_ro
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -5447,7 +5447,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_multi_child_descendant_only_off
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -5462,7 +5462,7 @@ fn scroll_post_layout_shrink_revalidation_clamps_multi_child_descendant_only_off
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -6539,7 +6539,7 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_growth_author
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -6554,7 +6554,7 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_growth_author
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -6725,7 +6725,7 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_shrink_author
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -6740,7 +6740,7 @@ fn scroll_axis_both_mixed_child_invalidation_keeps_descendant_only_shrink_author
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -6919,7 +6919,7 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
@@ -6937,7 +6937,7 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl Widget for PassThroughMeasureLayoutNode {
+    impl TestNodeBehavior for PassThroughMeasureLayoutNode {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             cx.measure_in(self.child, cx.constraints)
         }
@@ -6958,7 +6958,7 @@ fn scroll_post_layout_budget_hit_growth_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl Widget for FanoutMeasureLayoutNode {
+    impl TestNodeBehavior for FanoutMeasureLayoutNode {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             let mut size = Size::new(Px(0.0), Px(0.0));
             for &child in &self.children {
@@ -7163,7 +7163,7 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.size
         }
@@ -7181,7 +7181,7 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl Widget for PassThroughMeasureLayoutNode {
+    impl TestNodeBehavior for PassThroughMeasureLayoutNode {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             cx.measure_in(self.child, cx.constraints)
         }
@@ -7202,7 +7202,7 @@ fn scroll_post_layout_budget_hit_shrink_converges_via_pending_probe_next_frame()
         child_rect: Rect,
     }
 
-    impl Widget for FanoutMeasureLayoutNode {
+    impl TestNodeBehavior for FanoutMeasureLayoutNode {
         fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             let mut size = Size::new(Px(0.0), Px(0.0));
             for &child in &self.children {
@@ -7414,7 +7414,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -7429,7 +7429,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -7602,7 +7602,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -7617,7 +7617,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -7796,7 +7796,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -7811,7 +7811,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_growth_auth
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }
@@ -7993,7 +7993,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         size: Size,
     }
 
-    impl Widget for FixedLeaf {
+    impl TestNodeBehavior for FixedLeaf {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             self.size
         }
@@ -8008,7 +8008,7 @@ fn scroll_post_layout_mixed_child_invalidation_keeps_descendant_only_shrink_auth
         child_rect: Rect,
     }
 
-    impl Widget for MeasureLayoutNode {
+    impl TestNodeBehavior for MeasureLayoutNode {
         fn measure(&mut self, _cx: &mut crate::widget::MeasureCx<'_>) -> Size {
             self.measured
         }

@@ -79,7 +79,7 @@ fn menubar_pointer_open_arrow_down_keeps_focus_on_menu_content_path() {
     for (id, title) in [("edit.copy", "Copy"), ("edit.paste", "Paste")] {
         app.commands_mut().register(
             CommandId::from(id),
-            CommandMeta::new(title).with_scope(CommandScope::Widget),
+            CommandMeta::new(title).with_scope(CommandScope::FocusedNode),
         );
     }
     fret_ui_shadcn::facade::themes::apply_shadcn_new_york(

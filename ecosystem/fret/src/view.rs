@@ -1220,7 +1220,7 @@ mod tests {
         app.commands_mut().register(
             command.clone(),
             fret_runtime::CommandMeta::new("Runtime Increment")
-                .with_scope(fret_runtime::CommandScope::Widget),
+                .with_scope(fret_runtime::CommandScope::FocusedNode),
         );
 
         let mut services = FakeUiServices;
@@ -1269,7 +1269,7 @@ mod tests {
         app.commands_mut().register(
             command.clone(),
             fret_runtime::CommandMeta::new("Runtime Increment")
-                .with_scope(fret_runtime::CommandScope::Widget),
+                .with_scope(fret_runtime::CommandScope::FocusedNode),
         );
 
         let mut services = FakeUiServices;

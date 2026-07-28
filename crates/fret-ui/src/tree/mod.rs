@@ -1,9 +1,11 @@
+#[cfg(test)]
+use crate::widget::TestNodeBehavior;
 use crate::{
     Theme, declarative,
     elements::GlobalElementId,
     widget::{
         CommandAvailability, CommandCx, EventCx, Invalidation, LayoutCx, PaintCx,
-        PlatformTextInputCx, SemanticsCx, Widget,
+        PlatformTextInputCx, SemanticsCx,
     },
 };
 use fret_core::time::{Duration, Instant};

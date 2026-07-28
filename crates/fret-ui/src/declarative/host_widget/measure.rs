@@ -6,7 +6,7 @@ use super::super::layout_helpers::{
     absolute_child_envelope_size, absolute_child_envelope_size_if_definite,
 };
 use super::super::prelude::*;
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::element::SizeStyle;
 use crate::layout_constraints::{AvailableSpace, LayoutConstraints, LayoutSize};
 use crate::widget::MeasureCx;
@@ -575,7 +575,7 @@ fn taffy_available_space_to_runtime(space: TaffyAvailableSpace) -> AvailableSpac
     }
 }
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn measure_impl(&mut self, cx: &mut MeasureCx<'_>) -> Size {
         let Some(window) = cx.window else {
             return Size::new(Px(0.0), Px(0.0));

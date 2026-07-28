@@ -2,7 +2,7 @@
 
 Status: Active evidence ledger
 
-Last updated: 2026-07-28
+Last updated: 2026-07-29
 
 ## Baseline
 
@@ -2438,6 +2438,58 @@ retained-state closure.
 | `ce-code-review` with seven Codex reviewers | Ready with fixes: four P2 findings applied; one transient P1 baseline report withdrawn after the official checker passed; no actionable finding remains | Delayed touch, exact-start isolation, Escape retention, public-boundary documentation, and non-exhaustive evolution are covered; Codex-only review follows repository policy |
 | `python3 tools/check_workstream_catalog.py`, `python3 tools/check_adr_supersession.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass | Workstream metadata, ADR ownership, and JSON syntax remain coherent |
 | `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |
+
+## U9 production-behavior quarantine evidence (partial checkpoint 2026-07-29)
+
+U9 remains open. This slice deletes production retained behavior polymorphism rather than renaming
+it. `NodeKernel::Element` stores concrete `ElementKernelState`, and all shipping phase operations
+are inherent methods on concrete kernel types. `TestNodeBehavior` and its trait-object branch are
+compiled only under `cfg(test)`, preserving focused mechanism probes without allowing user code,
+vtable, or trait-owned cleanup into the production Node graph. The checker recursively classifies
+all 26 `Node` fields and the complete `ElementKernelState` data graph, reducing owner-coverage debt
+from one to zero.
+
+The zero-consumer `ResizableSplit` source, tests, and log setting are deleted. Runtime command
+routing now uses `CommandScope::FocusedNode`, which states the existing focus-rooted bubbling
+semantics and removes the final legitimate production use of the old core noun. The retention
+tombstones therefore forbid exact production reintroduction of `Widget`, `ElementHostWidget`,
+`ResizableSplit`, `resizable_split`, and `resizable_split_log`. Diagnostics emit
+`"focused_node"` for the renamed scope and report `ElementKernelState` for the concrete retained
+type.
+
+This is not the final ADR 0342 phase topology. `ElementKernelState` remains a universal retained
+dispatcher and `dispatch_node_kernel!` still forwards each phase to it. Static exhaustive
+`ElementRecord` matching, the record/local/products split, code-free release batches, both
+element-local typed-state maps, and the complete Window product remain explicit follow-up work.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo check -p fret-runtime -p fret-ui --all-targets` | Pass | The renamed command scope, concrete production phase methods, and test-only behavior adapters type-check together |
+| `cargo nextest run -p fret-runtime -p fret-ui --no-fail-fast` | Pass: 1,907/1,907 | Runtime ownership plus every UI lifecycle, panic-restoration, input, layout, paint, text, cache, publication, and stack-safety test remains green |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 140/140 | Removed-symbol masking, owner recursion, lexical resolution, and policy-failure tests remain green |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 16 owners, 0 coverage debts, 4 migrated states, 2 generic boundaries, 40 removed identifiers, and 6,869 Rust files | Production dynamic behavior and the former Node coverage debt are absent; only `WindowElementState.next_state` and `rendered_state` remain exact debts |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py`, then `--write`, then preview again | Pass: 8 rows and 46 callsites removed; 37,927 to 37,881; final preview unchanged | The production behavior deletion and ID-only test probes shrink the frozen migration allowance without replacement or expansion |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The broader U8/U9 branch continues to reduce the frozen public and legacy surface |
+| `python3 tools/test_vnext_mechanism_rust_tests.py` | Pass: 6/6 | Source-offset and normalized full-body fingerprint coverage remains green |
+| `python3 tools/test_generate_vnext_mechanism_oracles.py` | Pass: 9/9 | Generator preview/write equivalence and manifest integrity remain protected |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 7468e877ab --print-contract-digest` | Pass: 1,030 protected tests above the 995-test minimum; digest `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` | ADR 0342 binds exactly 229 renamed full-body fingerprints; no test, assertion fingerprint, fixture, or threshold is removed |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 7468e877ab --verify-compiled-inventory --print-contract-digest` | Pass: compiled inventory and digest `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` | Every protected mechanism test is present in its compiled test binary after the test-only behavior migration |
+| `cargo check --workspace --all-targets` and `cargo clippy --workspace --all-targets -- -D warnings` | Pass | The production trait deletion, concrete dispatch, renamed command scope, every ecosystem consumer, and all targets type-check and are warning-free |
+| `cargo nextest run -p fret-diag-protocol -p fret-diag -p fret-bootstrap --no-fail-fast`, then `cargo nextest run -p fret-diag-protocol -E 'binary(script_json_roundtrip)' --no-fail-fast` after updating the live scripts | Pass: 1,230/1,230 and 241/241 | Focused-node command diagnostics remain compatible with protocol, artifact, script, bootstrap, and every registered JSON roundtrip consumer |
+| `cargo nextest run -p fret-ui --lib -E 'test(/text_input/) or test(/text_area/)' --no-fail-fast` | Pass: 107/107 | IME, accessibility, UTF-16, focus, resource cleanup, and text mutation behavior remain intact after the test-only adapter split |
+| `python3 tools/test_vnext_authoring.py`, `python3 tools/test_vnext_author_scorecard.py`, and `python3 tools/check_vnext_author_scorecard.py` | Pass: 8/8 authoring fixtures, 10/10 scorecard tests, and 3 cold-author cases | The public `fret` entry point still compiles the frozen U8 corpus without unexplained ceremony over pinned GPUI evidence |
+| `python3 tools/test_vnext_facade_authoring.py` | Pass | Facade-only downstream authoring remains valid |
+| `python3 tools/test_check_execution_surface.py` and `python3 tools/check_execution_surface.py` | Pass: 3/3 | Execution-boundary contracts remain intact |
+| `python3 tools/check_vnext_ui_boundary.py` and `python3 -m unittest tools.test_vnext_ui_boundary_downstream -v` | Pass | Concrete UI services remain current, while retired `UiActionHost` and `UiHost` imports fail as intended |
+| `python3 tools/test_check_diag_scripts_registry.py` and `python3 tools/check_diag_scripts_registry.py` | Pass: 39/39 | Nine live `handled_by_scope` expectations now use the published `"focused_node"` value and the registry remains current |
+| `python3 tools/check_layering.py`, `python3 tools/check_vnext_topology.py`, and `python3 tools/check_consumption_profiles.py` | Pass: 104 roles, 105 packages, all declared consumption profiles | The concrete node kernel and command-scope migration stay within declared package boundaries |
+| `python3 tools/test_shadcn_component_harness_matrix.py` and `jq empty tools/parity-discovery/manifests/shadcn_parity_coverage_v2.json` | Pass: 2/2 | Current parity coverage no longer points at the deleted `ResizableSplit` source path |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: `crates/fret-ui/src/elements/runtime.rs` is 6,348 lines | The remaining universal state owner is explicitly visible as the next U9 decomposition target |
+| `cargo check --offline` for the three affected fixture manifests, then their locked authoring/UI-boundary gates | Pass | Each fixture lock removes only the deleted direct `fret-ui -> virtualizer` edge; offline locked reproducibility remains enforced |
+| Focused diff review | Pass after one applied P1 fix | The review found and corrected stale live diagnostic expectations; active layout/parity guidance no longer names deleted `ResizableSplit` paths |
+| `cargo fmt` | Pass | Rust sources are formatted after the production/test behavior split and command-scope migration |
 
 ## U9 WindowFrame reverse-index evidence (partial checkpoint 2026-07-28)
 

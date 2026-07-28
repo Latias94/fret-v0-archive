@@ -210,14 +210,14 @@ pub fn register_focus_commands(registry: &mut CommandRegistry) {
         CommandMeta::new("Focus Next")
             .with_category("Focus")
             .with_keywords(["focus", "tab", "next"])
-            .with_scope(CommandScope::Widget),
+            .with_scope(CommandScope::FocusedNode),
     );
     registry.register(
         CommandId::new(FOCUS_PREVIOUS),
         CommandMeta::new("Focus Previous")
             .with_category("Focus")
             .with_keywords(["focus", "tab", "previous"])
-            .with_scope(CommandScope::Widget),
+            .with_scope(CommandScope::FocusedNode),
     );
 
     let when_not_text = WhenExpr::parse("!focus.is_text_input").expect("valid when expression");
@@ -227,7 +227,7 @@ pub fn register_focus_commands(registry: &mut CommandRegistry) {
         CommandMeta::new("Focus Menu Bar")
             .with_category("Focus")
             .with_keywords(["focus", "menu", "menubar"])
-            .with_scope(CommandScope::Widget)
+            .with_scope(CommandScope::FocusedNode)
             .with_default_keybindings([
                 DefaultKeybinding {
                     platform: PlatformFilter::Windows,
@@ -258,7 +258,7 @@ pub fn register_text_edit_commands(registry: &mut CommandRegistry) {
         CommandMeta::new("Copy")
             .with_category("Edit")
             .with_keywords(["copy", "clipboard"])
-            .with_scope(CommandScope::Widget)
+            .with_scope(CommandScope::FocusedNode)
             .with_os_action(OsAction::Copy)
             .with_default_keybindings([
                 DefaultKeybinding {
@@ -284,7 +284,7 @@ pub fn register_text_edit_commands(registry: &mut CommandRegistry) {
         CommandMeta::new("Cut")
             .with_category("Edit")
             .with_keywords(["cut", "clipboard"])
-            .with_scope(CommandScope::Widget)
+            .with_scope(CommandScope::FocusedNode)
             .with_os_action(OsAction::Cut)
             .with_default_keybindings([
                 DefaultKeybinding {
@@ -310,7 +310,7 @@ pub fn register_text_edit_commands(registry: &mut CommandRegistry) {
         CommandMeta::new("Paste")
             .with_category("Edit")
             .with_keywords(["paste", "clipboard"])
-            .with_scope(CommandScope::Widget)
+            .with_scope(CommandScope::FocusedNode)
             .with_os_action(OsAction::Paste)
             .with_default_keybindings([
                 DefaultKeybinding {
@@ -336,7 +336,7 @@ pub fn register_text_edit_commands(registry: &mut CommandRegistry) {
         CommandMeta::new("Select All")
             .with_category("Edit")
             .with_keywords(["select", "all"])
-            .with_scope(CommandScope::Widget)
+            .with_scope(CommandScope::FocusedNode)
             .with_os_action(OsAction::SelectAll)
             .with_default_keybindings([
                 DefaultKeybinding {

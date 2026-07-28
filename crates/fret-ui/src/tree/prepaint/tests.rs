@@ -3,7 +3,7 @@ use super::*;
 mod prepaint_virtual_list_window_update_harness;
 
 struct NoopWidget;
-impl Widget for NoopWidget {}
+impl TestNodeBehavior for NoopWidget {}
 
 fn virtual_list_test_product_key(bounds: Rect) -> PaintCacheKey {
     PaintCacheKey::new(

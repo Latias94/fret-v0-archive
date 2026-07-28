@@ -1872,7 +1872,7 @@ impl UiTree {
                     app.commands()
                         .iter()
                         .filter_map(|(id, meta)| {
-                            (meta.scope == CommandScope::Widget).then_some(id.clone())
+                            (meta.scope == CommandScope::FocusedNode).then_some(id.clone())
                         })
                         .collect::<Vec<_>>()
                 }
@@ -1883,7 +1883,7 @@ impl UiTree {
                     .filter(|id| {
                         app.commands()
                             .get((*id).clone())
-                            .is_some_and(|meta| meta.scope == CommandScope::Widget)
+                            .is_some_and(|meta| meta.scope == CommandScope::FocusedNode)
                     })
                     .cloned()
                     .collect::<Vec<_>>(),
@@ -2454,7 +2454,7 @@ impl UiTree {
                 fret_runtime::WindowCommandDispatchDiagnosticsStore::default,
                 |store, app| {
                     let handled_by_scope = if handled {
-                        Some(fret_runtime::CommandScope::Widget)
+                        Some(fret_runtime::CommandScope::FocusedNode)
                     } else {
                         None
                     };

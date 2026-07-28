@@ -1,7 +1,7 @@
 use super::*;
 
 use crate::UiTree;
-use crate::widget::Widget;
+use crate::widget::TestNodeBehavior;
 use fret_core::{
     AppWindowId, Event, ImeEvent, Point, Px, Rect, Size, TextConstraints, TextMetrics, TextService,
 };
@@ -20,7 +20,7 @@ impl RenderTransformWrapper {
     }
 }
 
-impl Widget for RenderTransformWrapper {
+impl TestNodeBehavior for RenderTransformWrapper {
     fn render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
         Some(self.transform)
     }
@@ -529,10 +529,10 @@ fn text_input_filter_spec_applies_to_accessibility_value_mutations() {
         "a1 b2".to_string(),
     ));
     assert_eq!(
-        <TextInput as Widget>::validate_accessibility_action(&input, &set_value),
+        <TextInput as TestNodeBehavior>::validate_accessibility_action(&input, &set_value),
         Ok(())
     );
-    <TextInput as Widget>::accessibility_action(
+    <TextInput as TestNodeBehavior>::accessibility_action(
         &mut input,
         &mut crate::accessibility::AccessibilityActionCx::new(&mut app, node, window, None, bounds),
         &set_value,
@@ -543,10 +543,10 @@ fn text_input_filter_spec_applies_to_accessibility_value_mutations() {
     input.caret = input.text.len();
     let replace = fret_core::SemanticsAction::ReplaceSelectedText("c3 d4".to_string());
     assert_eq!(
-        <TextInput as Widget>::validate_accessibility_action(&input, &replace),
+        <TextInput as TestNodeBehavior>::validate_accessibility_action(&input, &replace),
         Ok(())
     );
-    <TextInput as Widget>::accessibility_action(
+    <TextInput as TestNodeBehavior>::accessibility_action(
         &mut input,
         &mut crate::accessibility::AccessibilityActionCx::new(&mut app, node, window, None, bounds),
         &replace,
@@ -569,7 +569,7 @@ fn text_input_filter_spec_rejects_empty_accessibility_payload_without_mutation()
         fret_core::SemanticsAction::ReplaceSelectedText("abc".to_string()),
     ] {
         assert_eq!(
-            <TextInput as Widget>::validate_accessibility_action(&input, &action),
+            <TextInput as TestNodeBehavior>::validate_accessibility_action(&input, &action),
             Err(fret_core::SemanticsActionRejectReason::InvalidPayload)
         );
         assert_eq!(input.text(), "keep");
@@ -596,7 +596,7 @@ fn text_input_filter_spec_applies_to_platform_replacement() {
     };
 
     assert!(
-        <TextInput as Widget>::platform_text_input_replace_text_in_range_utf16(
+        <TextInput as TestNodeBehavior>::platform_text_input_replace_text_in_range_utf16(
             &mut input,
             &mut cx,
             fret_runtime::Utf16Range::new(0, 2),
@@ -625,7 +625,7 @@ fn rejected_platform_ime_commit_clears_composition_and_restores_selection() {
     };
 
     assert!(
-        <TextInput as Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(
+        <TextInput as TestNodeBehavior>::platform_text_input_replace_and_mark_text_in_range_utf16(
             &mut input,
             &mut cx,
             fret_runtime::Utf16Range::new(0, 4),
@@ -637,7 +637,7 @@ fn rejected_platform_ime_commit_clears_composition_and_restores_selection() {
     assert!(input.is_ime_composing());
 
     assert!(
-        <TextInput as Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(
+        <TextInput as TestNodeBehavior>::platform_text_input_replace_and_mark_text_in_range_utf16(
             &mut input,
             &mut cx,
             fret_runtime::Utf16Range::new(0, 1),
@@ -1449,10 +1449,10 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
     input.caret = 2500;
     input.selection_anchor = 2500;
 
-    let s1 =
-        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
-    let s2 =
-        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
+    let s1 = <TextInput as TestNodeBehavior>::platform_text_input_snapshot(&input)
+        .expect("expected snapshot");
+    let s2 = <TextInput as TestNodeBehavior>::platform_text_input_snapshot(&input)
+        .expect("expected snapshot");
 
     let t1 = s1
         .surrounding_text
@@ -1468,10 +1468,10 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
     // Changing the caret/anchor should produce a different excerpt (and then cache again).
     input.caret = 2501;
     input.selection_anchor = 2501;
-    let s3 =
-        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
-    let s4 =
-        <TextInput as Widget>::platform_text_input_snapshot(&input).expect("expected snapshot");
+    let s3 = <TextInput as TestNodeBehavior>::platform_text_input_snapshot(&input)
+        .expect("expected snapshot");
+    let s4 = <TextInput as TestNodeBehavior>::platform_text_input_snapshot(&input)
+        .expect("expected snapshot");
 
     let t3 = s3
         .surrounding_text

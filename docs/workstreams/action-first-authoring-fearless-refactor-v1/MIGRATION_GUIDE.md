@@ -83,7 +83,7 @@ fn install_commands(app: &mut App) {
 
     let meta = CommandMeta::new("Save")
         .with_category("Editor")
-        .with_scope(CommandScope::Widget)
+        .with_scope(CommandScope::FocusedNode)
         .with_default_keybindings([DefaultKeybinding::single(
             PlatformFilter::All,
             KeyChord::new(KeyCode::KeyS, Modifiers { ctrl: true, ..Default::default() }),

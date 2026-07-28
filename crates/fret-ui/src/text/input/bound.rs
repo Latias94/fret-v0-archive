@@ -8,7 +8,7 @@ use crate::accessibility::{
 use crate::element::TextInputFilterSpec;
 use crate::widget::{
     CommandAvailability, CommandAvailabilityCx, CommandCx, EventCx, LayoutCx, PaintCx,
-    PlatformTextInputCx, Widget,
+    PlatformTextInputCx,
 };
 use crate::{Invalidation, TextInputStyle};
 
@@ -314,26 +314,26 @@ impl BoundTextInput {
     }
 }
 
-impl Widget for BoundTextInput {
-    fn is_focusable(&self) -> bool {
-        <TextInput as Widget>::is_focusable(&self.input)
+impl BoundTextInput {
+    pub(crate) fn is_focusable(&self) -> bool {
+        TextInput::is_focusable(&self.input)
     }
 
-    fn is_text_input(&self) -> bool {
+    pub(crate) fn is_text_input(&self) -> bool {
         true
     }
 
-    fn accessibility_action_capabilities(
+    pub(crate) fn accessibility_action_capabilities(
         &self,
         cx: &mut AccessibilityActionQueryCx<'_>,
     ) -> AccessibilityActionCapabilities {
         if cx.app.models().revision_by_id(self.model).is_none() {
             return AccessibilityActionCapabilities::default();
         }
-        <TextInput as Widget>::accessibility_action_capabilities(&self.input, cx)
+        TextInput::accessibility_action_capabilities(&self.input, cx)
     }
 
-    fn validate_accessibility_action(
+    pub(crate) fn validate_accessibility_action(
         &self,
         action: &fret_core::SemanticsAction,
     ) -> Result<(), fret_core::SemanticsActionRejectReason> {
@@ -343,10 +343,10 @@ impl Widget for BoundTextInput {
         ) {
             return Err(fret_core::SemanticsActionRejectReason::Disabled);
         }
-        <TextInput as Widget>::validate_accessibility_action(&self.input, action)
+        TextInput::validate_accessibility_action(&self.input, action)
     }
 
-    fn accessibility_action(
+    pub(crate) fn accessibility_action(
         &mut self,
         cx: &mut AccessibilityActionCx<'_>,
         action: &fret_core::SemanticsAction,
@@ -355,45 +355,51 @@ impl Widget for BoundTextInput {
             return;
         }
         let before = self.input.text().to_string();
-        <TextInput as Widget>::accessibility_action(&mut self.input, cx, action);
+        TextInput::accessibility_action(&mut self.input, cx, action);
         if self.input.text() != before {
             self.dirty_since_sync = true;
             self.maybe_update_model(cx.app, Some(cx.window));
         }
     }
 
-    fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
+    pub(crate) fn platform_text_input_snapshot(
+        &self,
+    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
         if !self.has_live_binding() {
             return None;
         }
-        <TextInput as Widget>::platform_text_input_snapshot(&self.input)
+        TextInput::platform_text_input_snapshot(&self.input)
     }
 
-    fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(crate) fn platform_text_input_selected_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         if !self.has_live_binding() {
             return None;
         }
-        <TextInput as Widget>::platform_text_input_selected_range_utf16(&self.input)
+        TextInput::platform_text_input_selected_range_utf16(&self.input)
     }
 
-    fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(crate) fn platform_text_input_marked_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         if !self.has_live_binding() {
             return None;
         }
-        <TextInput as Widget>::platform_text_input_marked_range_utf16(&self.input)
+        TextInput::platform_text_input_marked_range_utf16(&self.input)
     }
 
-    fn platform_text_input_text_for_range_utf16(
+    pub(crate) fn platform_text_input_text_for_range_utf16(
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
         if !self.has_live_binding() {
             return None;
         }
-        <TextInput as Widget>::platform_text_input_text_for_range_utf16(&self.input, range)
+        TextInput::platform_text_input_text_for_range_utf16(&self.input, range)
     }
 
-    fn platform_text_input_bounds_for_range_utf16(
+    pub(crate) fn platform_text_input_bounds_for_range_utf16(
         &mut self,
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -401,14 +407,10 @@ impl Widget for BoundTextInput {
         if !self.sync_from_model(cx.app, cx.window, false) {
             return None;
         }
-        <TextInput as Widget>::platform_text_input_bounds_for_range_utf16(
-            &mut self.input,
-            cx,
-            range,
-        )
+        TextInput::platform_text_input_bounds_for_range_utf16(&mut self.input, cx, range)
     }
 
-    fn platform_text_input_character_index_for_point_utf16(
+    pub(crate) fn platform_text_input_character_index_for_point_utf16(
         &mut self,
         cx: &mut PlatformTextInputCx<'_>,
         point: Point,
@@ -416,14 +418,10 @@ impl Widget for BoundTextInput {
         if !self.sync_from_model(cx.app, cx.window, false) {
             return None;
         }
-        <TextInput as Widget>::platform_text_input_character_index_for_point_utf16(
-            &mut self.input,
-            cx,
-            point,
-        )
+        TextInput::platform_text_input_character_index_for_point_utf16(&mut self.input, cx, point)
     }
 
-    fn platform_text_input_replace_text_in_range_utf16(
+    pub(crate) fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -433,7 +431,7 @@ impl Widget for BoundTextInput {
             return false;
         }
         let before = self.input.text().to_string();
-        let changed = <TextInput as Widget>::platform_text_input_replace_text_in_range_utf16(
+        let changed = TextInput::platform_text_input_replace_text_in_range_utf16(
             &mut self.input,
             cx,
             range,
@@ -446,7 +444,7 @@ impl Widget for BoundTextInput {
         changed
     }
 
-    fn platform_text_input_replace_and_mark_text_in_range_utf16(
+    pub(crate) fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -458,15 +456,14 @@ impl Widget for BoundTextInput {
             return false;
         }
         let before = self.input.text().to_string();
-        let changed =
-            <TextInput as Widget>::platform_text_input_replace_and_mark_text_in_range_utf16(
-                &mut self.input,
-                cx,
-                range,
-                text,
-                marked,
-                selected,
-            );
+        let changed = TextInput::platform_text_input_replace_and_mark_text_in_range_utf16(
+            &mut self.input,
+            cx,
+            range,
+            text,
+            marked,
+            selected,
+        );
         if changed && self.input.text() != before {
             self.dirty_since_sync = true;
             return self.maybe_update_model(cx.app, cx.window);
@@ -474,12 +471,12 @@ impl Widget for BoundTextInput {
         changed
     }
 
-    fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
+    pub(crate) fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
         if !self.enabled || !self.sync_from_model(cx.app, cx.window, false) {
             return false;
         }
         let before = self.input.text().to_string();
-        let handled = <TextInput as Widget>::command(&mut self.input, cx, command);
+        let handled = TextInput::command(&mut self.input, cx, command);
         if handled && self.input.text() != before {
             self.dirty_since_sync = true;
             if !self.maybe_update_model(cx.app, cx.window) {
@@ -490,7 +487,7 @@ impl Widget for BoundTextInput {
         handled
     }
 
-    fn command_availability(
+    pub(crate) fn command_availability(
         &self,
         cx: &mut CommandAvailabilityCx<'_>,
         command: &CommandId,
@@ -555,7 +552,7 @@ impl Widget for BoundTextInput {
             _ => CommandAvailability::NotHandled,
         }
     }
-    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+    pub(crate) fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if !self.enabled || !self.sync_from_model(cx.app, cx.window, cx.focus != Some(cx.node)) {
             return;
         }
@@ -597,7 +594,7 @@ impl Widget for BoundTextInput {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+    pub(crate) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.observe_model_id(self.model, self.text_change_invalidation);
         if self.text_change_invalidation != Invalidation::Paint {
             cx.observe_model_id(self.model, Invalidation::Paint);
@@ -607,13 +604,132 @@ impl Widget for BoundTextInput {
         self.input.layout(cx)
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+    pub(crate) fn paint(&mut self, cx: &mut PaintCx<'_>) {
         if self.text_change_invalidation == Invalidation::Paint {
             cx.observe_model_id(self.model, Invalidation::Paint);
         }
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
         self.sync_from_model(cx.app, cx.window, force);
         self.input.paint(cx);
+    }
+}
+
+#[cfg(test)]
+mod test_behavior {
+    use super::*;
+    use crate::widget::TestNodeBehavior;
+
+    impl TestNodeBehavior for BoundTextInput {
+        fn is_focusable(&self) -> bool {
+            BoundTextInput::is_focusable(self)
+        }
+
+        fn is_text_input(&self) -> bool {
+            BoundTextInput::is_text_input(self)
+        }
+
+        fn accessibility_action_capabilities(
+            &self,
+            cx: &mut AccessibilityActionQueryCx<'_>,
+        ) -> AccessibilityActionCapabilities {
+            BoundTextInput::accessibility_action_capabilities(self, cx)
+        }
+
+        fn validate_accessibility_action(
+            &self,
+            action: &fret_core::SemanticsAction,
+        ) -> Result<(), fret_core::SemanticsActionRejectReason> {
+            BoundTextInput::validate_accessibility_action(self, action)
+        }
+
+        fn accessibility_action(
+            &mut self,
+            cx: &mut AccessibilityActionCx<'_>,
+            action: &fret_core::SemanticsAction,
+        ) {
+            BoundTextInput::accessibility_action(self, cx, action);
+        }
+
+        fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
+            BoundTextInput::platform_text_input_snapshot(self)
+        }
+
+        fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+            BoundTextInput::platform_text_input_selected_range_utf16(self)
+        }
+
+        fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+            BoundTextInput::platform_text_input_marked_range_utf16(self)
+        }
+
+        fn platform_text_input_text_for_range_utf16(
+            &self,
+            range: fret_runtime::Utf16Range,
+        ) -> Option<String> {
+            BoundTextInput::platform_text_input_text_for_range_utf16(self, range)
+        }
+
+        fn platform_text_input_bounds_for_range_utf16(
+            &mut self,
+            cx: &mut PlatformTextInputCx<'_>,
+            range: fret_runtime::Utf16Range,
+        ) -> Option<Rect> {
+            BoundTextInput::platform_text_input_bounds_for_range_utf16(self, cx, range)
+        }
+
+        fn platform_text_input_character_index_for_point_utf16(
+            &mut self,
+            cx: &mut PlatformTextInputCx<'_>,
+            point: Point,
+        ) -> Option<u32> {
+            BoundTextInput::platform_text_input_character_index_for_point_utf16(self, cx, point)
+        }
+
+        fn platform_text_input_replace_text_in_range_utf16(
+            &mut self,
+            cx: &mut PlatformTextInputCx<'_>,
+            range: fret_runtime::Utf16Range,
+            text: &str,
+        ) -> bool {
+            BoundTextInput::platform_text_input_replace_text_in_range_utf16(self, cx, range, text)
+        }
+
+        fn platform_text_input_replace_and_mark_text_in_range_utf16(
+            &mut self,
+            cx: &mut PlatformTextInputCx<'_>,
+            range: fret_runtime::Utf16Range,
+            text: &str,
+            marked: Option<fret_runtime::Utf16Range>,
+            selected: Option<fret_runtime::Utf16Range>,
+        ) -> bool {
+            BoundTextInput::platform_text_input_replace_and_mark_text_in_range_utf16(
+                self, cx, range, text, marked, selected,
+            )
+        }
+
+        fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
+            BoundTextInput::command(self, cx, command)
+        }
+
+        fn command_availability(
+            &self,
+            cx: &mut CommandAvailabilityCx<'_>,
+            command: &CommandId,
+        ) -> CommandAvailability {
+            BoundTextInput::command_availability(self, cx, command)
+        }
+
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+            BoundTextInput::event(self, cx, event);
+        }
+
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+            BoundTextInput::layout(self, cx)
+        }
+
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
+            BoundTextInput::paint(self, cx);
+        }
     }
 }
 

@@ -580,7 +580,7 @@ fn solve_barrier_flow_root_reuses_solved_root_even_after_other_solves() {
         rect: Rect,
     }
 
-    impl Widget for PrecomputesSameRootTwice {
+    impl TestNodeBehavior for PrecomputesSameRootTwice {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.solve_barrier_child_root(self.a, self.rect);
             cx.solve_barrier_child_root(self.b, self.rect);
@@ -647,7 +647,7 @@ fn solve_barrier_flow_root_if_needed_skips_translation_only_bounds_changes() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenTranslate {
+    impl TestNodeBehavior for PrecomputeThenTranslate {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -749,7 +749,7 @@ fn clean_engine_solved_size_delta_propagates_geometry_without_relayouting_struct
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -990,7 +990,7 @@ fn clean_geometry_small_resize_skips_barrier_root_engine_solve() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -1137,7 +1137,7 @@ fn clean_geometry_small_resize_propagates_through_semantics_wrapper() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -1300,7 +1300,7 @@ fn clean_geometry_small_resize_propagates_through_pressable_wrapper() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -1476,7 +1476,7 @@ fn clean_geometry_small_resize_propagates_through_hover_and_hit_test_wrappers() 
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -1639,7 +1639,7 @@ fn clean_geometry_small_resize_runs_text_input_layout_as_side_effect_boundary() 
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -1759,7 +1759,7 @@ fn clean_geometry_small_resize_skips_px_absolute_stack_overlay_child() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -1918,7 +1918,7 @@ fn clean_geometry_small_resize_skips_absent_zero_absolute_overlay_child() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2072,7 +2072,7 @@ fn clean_geometry_small_resize_skips_explicit_zero_spacer_leaf() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2195,7 +2195,7 @@ fn clean_geometry_small_resize_rejects_implicit_zero_spacer_leaf() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2294,7 +2294,7 @@ fn clean_geometry_small_resize_skips_explicit_zero_container_leaf() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2413,7 +2413,7 @@ fn clean_geometry_small_resize_rejects_implicit_zero_container_leaf() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2512,7 +2512,7 @@ fn clean_geometry_small_resize_rejects_fraction_absolute_stack_overlay_inset() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2646,7 +2646,7 @@ fn clean_geometry_small_resize_propagates_to_view_cache_boundary_without_root_so
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2776,7 +2776,7 @@ fn clean_geometry_small_resize_keeps_view_cache_root_solve_as_boundary() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -2896,7 +2896,7 @@ fn clean_geometry_rejection_reports_descendant_node_attribution() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3033,7 +3033,7 @@ fn clean_geometry_small_resize_skips_px_container_and_updates_child_bounds() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3157,7 +3157,7 @@ fn clean_geometry_small_resize_skips_stable_auto_height_container_wrapper() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3291,7 +3291,7 @@ fn clean_geometry_small_resize_skips_stable_auto_height_vertical_flex_child() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3420,7 +3420,7 @@ fn clean_geometry_small_resize_skips_items_start_vertical_flex_child() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3550,7 +3550,7 @@ fn clean_geometry_small_resize_skips_horizontal_auto_margin_vertical_flex_child(
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3689,7 +3689,7 @@ fn clean_geometry_small_resize_rejects_center_aligned_vertical_flex_child() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3812,7 +3812,7 @@ fn clean_geometry_small_resize_skips_fixed_horizontal_flex_children() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -3960,7 +3960,7 @@ fn clean_geometry_small_resize_skips_center_aligned_fixed_horizontal_flex_childr
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -4111,7 +4111,7 @@ fn clean_geometry_small_resize_skips_center_justified_intrinsic_horizontal_flex(
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -4264,7 +4264,7 @@ fn clean_geometry_small_resize_rejects_center_justified_fill_horizontal_flex_wid
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -4394,7 +4394,7 @@ fn clean_geometry_small_resize_skips_horizontal_flex_single_basis0_grow_child() 
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -4592,7 +4592,7 @@ fn clean_geometry_small_resize_rejects_horizontal_flex_multiple_grow_children() 
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -4722,7 +4722,7 @@ fn clean_geometry_skips_default_shrink_fixed_px_horizontal_flex_with_free_space(
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -4859,7 +4859,7 @@ fn clean_geometry_skips_nested_fixed_size_horizontal_flex_origin_only_move() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -5093,7 +5093,7 @@ fn clean_geometry_rejects_default_shrink_fixed_px_horizontal_flex_without_free_s
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -5211,7 +5211,7 @@ fn clean_geometry_small_resize_skips_horizontal_flex_empty_grow_container_slot()
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -5360,7 +5360,7 @@ fn clean_geometry_small_resize_skips_horizontal_flex_auto_width_no_shrink_child(
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -5543,7 +5543,7 @@ fn clean_geometry_small_resize_skips_horizontal_roving_flex_auto_width_no_shrink
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -5733,7 +5733,7 @@ fn clean_geometry_small_resize_rejects_horizontal_flex_auto_width_child_fraction
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -5894,7 +5894,7 @@ fn clean_geometry_small_resize_rejects_horizontal_flex_grow_children() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6018,7 +6018,7 @@ fn clean_geometry_small_resize_rejects_auto_height_text_reflow() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6145,7 +6145,7 @@ fn clean_geometry_small_resize_skips_wrapped_text_shrink_when_cached_line_width_
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6257,7 +6257,7 @@ fn clean_geometry_small_resize_rejects_wrapped_text_shrink_below_cached_line_wid
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6431,7 +6431,7 @@ fn clean_geometry_small_resize_skips_nowrap_text_width_delta_when_height_stable(
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6551,7 +6551,7 @@ fn clean_geometry_small_resize_skips_nowrap_ellipsis_text_width_delta_when_heigh
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6676,7 +6676,7 @@ fn clean_geometry_small_resize_rejects_nowrap_text_height_delta() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6778,7 +6778,7 @@ fn clean_geometry_small_resize_rejects_container_fraction_padding() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -6880,7 +6880,7 @@ fn clean_geometry_small_resize_reports_wrap_flex_rejection_reason() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -7003,7 +7003,7 @@ fn clean_geometry_small_resize_preserves_fixed_stack_child_width() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -7115,7 +7115,7 @@ fn clean_geometry_small_resize_skips_card_header_like_auto_grid() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -7262,7 +7262,7 @@ fn clean_geometry_small_resize_rejects_flexible_grid_track() {
         calls: u32,
     }
 
-    impl Widget for PrecomputeThenResize {
+    impl TestNodeBehavior for PrecomputeThenResize {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let rect = if self.calls == 0 {
                 cx.solve_barrier_child_root(self.child, self.rect_a);
@@ -7381,7 +7381,7 @@ fn layout_engine_v2_scales_px_styles_with_scale_factor() {
         viewport: Rect,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);
@@ -7492,7 +7492,7 @@ fn stack_does_not_stretch_spacer_children_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);

@@ -1,9 +1,9 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::frame::LayerInteractionRootProps;
 use crate::declarative::prelude::*;
 
 pub(super) fn handle_layer_interaction_root_observer(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut crate::widget::ObserverCx<'_>,
     window: AppWindowId,
     props: LayerInteractionRootProps,
@@ -124,7 +124,7 @@ pub(super) fn handle_layer_interaction_root_observer(
 }
 
 pub(super) fn handle_layer_interaction_root(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: LayerInteractionRootProps,

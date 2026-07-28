@@ -4,7 +4,7 @@ use super::*;
 fn outside_press_observer_must_not_capture_pointer_or_break_click_through() {
     struct CaptureOnPointerDownOutside;
 
-    impl Widget for CaptureOnPointerDownOutside {
+    impl TestNodeBehavior for CaptureOnPointerDownOutside {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -25,7 +25,7 @@ fn outside_press_observer_must_not_capture_pointer_or_break_click_through() {
     ui.set_window(window);
 
     let base = ui.create_node(ClickCounter {
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(base);
 
@@ -82,7 +82,7 @@ fn outside_press_observer_must_not_capture_pointer_or_break_click_through() {
 fn layer_interaction_observer_receipt_ignores_ancestor_prevent_default() {
     struct PreventDefaultAncestor;
 
-    impl Widget for PreventDefaultAncestor {
+    impl TestNodeBehavior for PreventDefaultAncestor {
         fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.prevent_default(fret_runtime::DefaultAction::ClearFocusOnOutsidePress);
@@ -142,10 +142,10 @@ fn layer_interaction_observer_receipt_ignores_ancestor_prevent_default() {
 #[test]
 fn outside_press_observer_trusts_authoritative_hit_layer_root() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -155,7 +155,7 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
 
@@ -166,7 +166,7 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
 
     struct PassiveUnderlay;
 
-    impl Widget for PassiveUnderlay {
+    impl TestNodeBehavior for PassiveUnderlay {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -184,7 +184,7 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
     ui.set_root(base);
 
     let overlay_root = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     let layer = ui.push_overlay_root(overlay_root, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -237,10 +237,10 @@ fn outside_press_observer_trusts_authoritative_hit_layer_root() {
 #[test]
 fn outside_press_observer_respects_overlay_render_transform() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -250,7 +250,7 @@ fn outside_press_observer_respects_overlay_render_transform() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
 
@@ -280,10 +280,10 @@ fn outside_press_observer_respects_overlay_render_transform() {
     }
 
     struct CountNormalDown {
-        normal: Model<u32>,
+        normal: ModelId,
     }
 
-    impl Widget for CountNormalDown {
+    impl TestNodeBehavior for CountNormalDown {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
@@ -292,7 +292,7 @@ fn outside_press_observer_respects_overlay_render_transform() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.normal, |v: &mut u32| *v += 1);
+                    .update_by_id(self.normal, |v: &mut u32| *v += 1);
                 cx.stop_propagation();
             }
         }
@@ -313,15 +313,15 @@ fn outside_press_observer_respects_overlay_render_transform() {
     ui.set_window(window);
 
     let base = ui.create_node(CountNormalDown {
-        normal: underlay_down.clone(),
+        normal: underlay_down.id(),
     });
     ui.set_root(base);
 
     let overlay_root = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     let overlay_leaf = ui.create_node(CountNormalDown {
-        normal: overlay_down.clone(),
+        normal: overlay_down.id(),
     });
     ui.add_child(overlay_root, overlay_leaf);
     let layer = ui.push_overlay_root(overlay_root, false);
@@ -389,10 +389,10 @@ fn outside_press_observer_respects_overlay_render_transform() {
 #[test]
 fn outside_press_observer_is_delayed_for_touch_until_pointer_up() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -405,7 +405,7 @@ fn outside_press_observer_is_delayed_for_touch_until_pointer_up() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
 
@@ -424,12 +424,12 @@ fn outside_press_observer_is_delayed_for_touch_until_pointer_up() {
     ui.set_window(window);
 
     let base = ui.create_node(ClickCounter {
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(base);
 
     let overlay = ui.create_node(RecordObserverDown {
-        observer: observer.clone(),
+        observer: observer.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -477,10 +477,10 @@ fn outside_press_observer_is_delayed_for_touch_until_pointer_up() {
 #[test]
 fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -493,7 +493,7 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
 
@@ -503,10 +503,10 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
     }
 
     struct CountNormalDown {
-        normal: Model<u32>,
+        normal: ModelId,
     }
 
-    impl Widget for CountNormalDown {
+    impl TestNodeBehavior for CountNormalDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -519,7 +519,7 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.normal, |v: &mut u32| *v += 1);
+                    .update_by_id(self.normal, |v: &mut u32| *v += 1);
                 cx.stop_propagation();
             }
         }
@@ -539,12 +539,12 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
     ui.set_window(window);
 
     let base = ui.create_node(CountNormalDown {
-        normal: underlay_down.clone(),
+        normal: underlay_down.id(),
     });
     ui.set_root(base);
 
     let overlay = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -604,10 +604,10 @@ fn dock_drag_suppresses_outside_press_observer_dispatch_window_globally() {
 #[test]
 fn outside_press_observer_is_canceled_for_touch_drags() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -620,7 +620,7 @@ fn outside_press_observer_is_canceled_for_touch_drags() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
 
@@ -639,12 +639,12 @@ fn outside_press_observer_is_canceled_for_touch_drags() {
     ui.set_window(window);
 
     let base = ui.create_node(ClickCounter {
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(base);
 
     let overlay = ui.create_node(RecordObserverDown {
-        observer: observer.clone(),
+        observer: observer.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -704,10 +704,10 @@ fn outside_press_observer_is_canceled_for_touch_drags() {
 #[test]
 fn outside_press_observer_is_suppressed_during_dock_drag() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -720,7 +720,7 @@ fn outside_press_observer_is_suppressed_during_dock_drag() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
     }
@@ -735,12 +735,12 @@ fn outside_press_observer_is_suppressed_during_dock_drag() {
     ui.set_window(window);
 
     let base = ui.create_node(ClickCounter {
-        clicks: underlay_clicks.clone(),
+        clicks: underlay_clicks.id(),
     });
     ui.set_root(base);
 
     let overlay = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -831,7 +831,7 @@ fn outside_press_observer_is_suppressed_during_dock_drag() {
 fn outside_press_observer_is_suppressed_while_other_pointer_is_captured_in_different_layer() {
     struct CaptureOnDown;
 
-    impl Widget for CaptureOnDown {
+    impl TestNodeBehavior for CaptureOnDown {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 cx.capture_pointer(cx.node);
@@ -840,10 +840,10 @@ fn outside_press_observer_is_suppressed_while_other_pointer_is_captured_in_diffe
     }
 
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -856,7 +856,7 @@ fn outside_press_observer_is_suppressed_while_other_pointer_is_captured_in_diffe
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
     }
@@ -872,7 +872,7 @@ fn outside_press_observer_is_suppressed_while_other_pointer_is_captured_in_diffe
     ui.set_root(base);
 
     let overlay_root = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     let layer = ui.push_overlay_root(overlay_root, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -928,10 +928,10 @@ fn outside_press_observer_is_suppressed_while_other_pointer_is_captured_in_diffe
 #[test]
 fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -941,7 +941,7 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
 
@@ -971,10 +971,10 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
     }
 
     struct CountNormalDown {
-        normal: Model<u32>,
+        normal: ModelId,
     }
 
-    impl Widget for CountNormalDown {
+    impl TestNodeBehavior for CountNormalDown {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
@@ -983,7 +983,7 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.normal, |v: &mut u32| *v += 1);
+                    .update_by_id(self.normal, |v: &mut u32| *v += 1);
                 cx.stop_propagation();
             }
         }
@@ -1006,17 +1006,17 @@ fn outside_press_observer_works_with_view_cache_root_and_prepaint_reuse() {
     ui.set_debug_enabled(true);
 
     let base = ui.create_node(CountNormalDown {
-        normal: underlay_down.clone(),
+        normal: underlay_down.id(),
     });
     ui.set_root(base);
 
     let overlay_root = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     ui.set_node_view_cache_flags(overlay_root, true, false, false);
 
     let overlay_leaf = ui.create_node(CountNormalDown {
-        normal: overlay_down.clone(),
+        normal: overlay_down.id(),
     });
     ui.add_child(overlay_root, overlay_leaf);
 
@@ -1105,7 +1105,7 @@ fn outside_press_observer_dispatch_sets_input_context_phase() {
         phase: fret_runtime::Model<fret_runtime::InputDispatchPhase>,
     }
 
-    impl Widget for RecordObserverPhase {
+    impl TestNodeBehavior for RecordObserverPhase {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1126,7 +1126,7 @@ fn outside_press_observer_dispatch_sets_input_context_phase() {
         phase: fret_runtime::Model<fret_runtime::InputDispatchPhase>,
     }
 
-    impl Widget for RecordNormalPhase {
+    impl TestNodeBehavior for RecordNormalPhase {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
@@ -1198,10 +1198,10 @@ fn outside_press_observer_dispatch_sets_input_context_phase() {
 #[test]
 fn outside_press_observer_dispatches_only_topmost_layer_interaction_non_modal_overlay() {
     struct RecordOutsidePress {
-        observer_down: Model<u32>,
+        observer_down: ModelId,
     }
 
-    impl Widget for RecordOutsidePress {
+    impl TestNodeBehavior for RecordOutsidePress {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1211,7 +1211,7 @@ fn outside_press_observer_dispatches_only_topmost_layer_interaction_non_modal_ov
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer_down, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer_down, |v: &mut u32| *v += 1);
             }
         }
 
@@ -1233,13 +1233,13 @@ fn outside_press_observer_dispatches_only_topmost_layer_interaction_non_modal_ov
     ui.set_root(base);
 
     let overlay_a = ui.create_node(RecordOutsidePress {
-        observer_down: a_down.clone(),
+        observer_down: a_down.id(),
     });
     let layer_a = ui.push_overlay_root(overlay_a, false);
     ui.set_layer_wants_pointer_down_outside_events(layer_a, true);
 
     let overlay_b = ui.create_node(RecordOutsidePress {
-        observer_down: b_down.clone(),
+        observer_down: b_down.id(),
     });
     let layer_b = ui.push_overlay_root(overlay_b, false);
     ui.set_layer_wants_pointer_down_outside_events(layer_b, true);
@@ -1279,10 +1279,10 @@ fn outside_press_observer_dispatches_only_topmost_layer_interaction_non_modal_ov
 #[test]
 fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
     struct TriggerCounter {
-        downs: Model<u32>,
+        downs: ModelId,
     }
 
-    impl Widget for TriggerCounter {
+    impl TestNodeBehavior for TriggerCounter {
         fn hit_test(&self, _bounds: Rect, position: Point) -> bool {
             position.x.0 <= 20.0 && position.y.0 <= 20.0
         }
@@ -1295,7 +1295,7 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.downs, |v: &mut u32| *v += 1);
+                    .update_by_id(self.downs, |v: &mut u32| *v += 1);
                 cx.stop_propagation();
             }
         }
@@ -1306,10 +1306,10 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
     }
 
     struct RecordOutsidePress {
-        observer_down: Model<u32>,
+        observer_down: ModelId,
     }
 
-    impl Widget for RecordOutsidePress {
+    impl TestNodeBehavior for RecordOutsidePress {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1322,7 +1322,7 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer_down, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer_down, |v: &mut u32| *v += 1);
             }
         }
 
@@ -1345,13 +1345,13 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
 
     let parent_root = ui.create_node(TestStack);
     let trigger = ui.create_node(TriggerCounter {
-        downs: trigger_downs.clone(),
+        downs: trigger_downs.id(),
     });
     ui.add_child(parent_root, trigger);
     ui.push_overlay_root(parent_root, false);
 
     let submenu_root = ui.create_node(RecordOutsidePress {
-        observer_down: submenu_observer_downs.clone(),
+        observer_down: submenu_observer_downs.id(),
     });
     let submenu_layer = ui.push_overlay_root(submenu_root, false);
     ui.set_layer_wants_pointer_down_outside_events(submenu_layer, true);
@@ -1406,10 +1406,10 @@ fn outside_press_branches_can_exempt_triggers_outside_layer_subtree() {
 #[test]
 fn outside_press_observer_can_suppress_hit_test_dispatch() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1419,17 +1419,17 @@ fn outside_press_observer_can_suppress_hit_test_dispatch() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
     }
 
     struct PressToClickCounter {
         pressed: bool,
-        clicks: Model<u32>,
+        clicks: ModelId,
     }
 
-    impl Widget for PressToClickCounter {
+    impl TestNodeBehavior for PressToClickCounter {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down {
@@ -1447,7 +1447,7 @@ fn outside_press_observer_can_suppress_hit_test_dispatch() {
                         let _ = cx
                             .app
                             .models_mut()
-                            .update(&self.clicks, |v: &mut u32| *v += 1);
+                            .update_by_id(self.clicks, |v: &mut u32| *v += 1);
                         cx.stop_propagation();
                     }
                 }
@@ -1471,12 +1471,12 @@ fn outside_press_observer_can_suppress_hit_test_dispatch() {
 
     let base = ui.create_node(PressToClickCounter {
         pressed: false,
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(base);
 
     let overlay = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -1530,10 +1530,10 @@ fn outside_press_observer_can_suppress_hit_test_dispatch() {
 #[test]
 fn outside_press_observer_suppression_respects_dismissable_branches() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1543,17 +1543,17 @@ fn outside_press_observer_suppression_respects_dismissable_branches() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
     }
 
     struct PressToClickCounter {
         pressed: bool,
-        clicks: Model<u32>,
+        clicks: ModelId,
     }
 
-    impl Widget for PressToClickCounter {
+    impl TestNodeBehavior for PressToClickCounter {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down {
@@ -1571,7 +1571,7 @@ fn outside_press_observer_suppression_respects_dismissable_branches() {
                         let _ = cx
                             .app
                             .models_mut()
-                            .update(&self.clicks, |v: &mut u32| *v += 1);
+                            .update_by_id(self.clicks, |v: &mut u32| *v += 1);
                         cx.stop_propagation();
                     }
                 }
@@ -1595,12 +1595,12 @@ fn outside_press_observer_suppression_respects_dismissable_branches() {
 
     let branch = ui.create_node(PressToClickCounter {
         pressed: false,
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(branch);
 
     let overlay = ui.create_node(RecordObserverDown {
-        observer: observer_down.clone(),
+        observer: observer_down.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);
@@ -1655,10 +1655,10 @@ fn outside_press_observer_suppression_respects_dismissable_branches() {
 #[test]
 fn outside_press_branch_containment_uses_child_edges_not_parent_pointers() {
     struct RecordObserverDown {
-        observer: Model<u32>,
+        observer: ModelId,
     }
 
-    impl Widget for RecordObserverDown {
+    impl TestNodeBehavior for RecordObserverDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1671,7 +1671,7 @@ fn outside_press_branch_containment_uses_child_edges_not_parent_pointers() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.observer, |v: &mut u32| *v += 1);
+                    .update_by_id(self.observer, |v: &mut u32| *v += 1);
             }
         }
 
@@ -1682,7 +1682,7 @@ fn outside_press_branch_containment_uses_child_edges_not_parent_pointers() {
 
     struct HitTarget;
 
-    impl Widget for HitTarget {
+    impl TestNodeBehavior for HitTarget {
         fn hit_test(&self, bounds: Rect, position: Point) -> bool {
             bounds.contains(position)
         }
@@ -1711,7 +1711,7 @@ fn outside_press_branch_containment_uses_child_edges_not_parent_pointers() {
     ui.add_child(base, branch_root);
 
     let overlay = ui.create_node(RecordObserverDown {
-        observer: observer.clone(),
+        observer: observer.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_wants_pointer_down_outside_events(layer, true);

@@ -4,7 +4,7 @@ use super::*;
 fn dock_drag_suppresses_pointer_capture_requests_from_non_anchor_nodes() {
     struct CaptureOnDown;
 
-    impl Widget for CaptureOnDown {
+    impl TestNodeBehavior for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -72,7 +72,7 @@ fn dock_drag_suppresses_pointer_capture_requests_from_non_anchor_nodes() {
 fn dock_drag_allows_pointer_capture_for_anchor_node() {
     struct CaptureOnDown;
 
-    impl Widget for CaptureOnDown {
+    impl TestNodeBehavior for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }

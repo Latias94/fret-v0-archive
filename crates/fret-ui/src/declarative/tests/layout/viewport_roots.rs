@@ -176,7 +176,7 @@ fn viewport_root_flush_only_lays_out_invalidated_roots() {
         count: Arc<AtomicUsize>,
     }
 
-    impl Widget for CountsLayout {
+    impl TestNodeBehavior for CountsLayout {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             self.count.fetch_add(1, Ordering::Relaxed);
             cx.available
@@ -413,7 +413,7 @@ fn element_root_bounds_cache_survives_fast_path_frames() {
         child: NodeId,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -422,7 +422,7 @@ fn element_root_bounds_cache_survives_fast_path_frames() {
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -506,7 +506,7 @@ fn element_root_bounds_cache_survives_overlay_only_layout_frames() {
         child: NodeId,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -515,7 +515,7 @@ fn element_root_bounds_cache_survives_overlay_only_layout_frames() {
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -597,7 +597,7 @@ fn element_root_bounds_cache_survives_overlay_layer_frames_with_retained_parent_
         child: NodeId,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -606,7 +606,7 @@ fn element_root_bounds_cache_survives_overlay_layer_frames_with_retained_parent_
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -694,7 +694,7 @@ fn element_root_bounds_cache_survives_ancestor_layout_when_viewport_owner_is_sta
         sibling: NodeId,
     }
 
-    impl Widget for AncestorMaybeLayoutsViewportOwner {
+    impl TestNodeBehavior for AncestorMaybeLayoutsViewportOwner {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if self.layout_viewport_owner.load(Ordering::Relaxed) {
                 let _ = cx.layout(self.viewport_owner, cx.available);
@@ -709,7 +709,7 @@ fn element_root_bounds_cache_survives_ancestor_layout_when_viewport_owner_is_sta
         child: NodeId,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -718,7 +718,7 @@ fn element_root_bounds_cache_survives_ancestor_layout_when_viewport_owner_is_sta
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -832,7 +832,7 @@ fn element_root_bounds_cache_prunes_when_owner_relayouts_without_viewport_root()
         enabled: Arc<AtomicBool>,
     }
 
-    impl Widget for MaybeRegistersViewportRoot {
+    impl TestNodeBehavior for MaybeRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if self.enabled.load(Ordering::Relaxed) {
                 let _ = cx.layout_viewport_root(self.child, self.viewport);
@@ -845,7 +845,7 @@ fn element_root_bounds_cache_prunes_when_owner_relayouts_without_viewport_root()
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -928,7 +928,7 @@ fn element_root_bounds_cache_uses_nearest_viewport_when_owner_root_differs() {
         child: NodeId,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -937,7 +937,7 @@ fn element_root_bounds_cache_uses_nearest_viewport_when_owner_root_differs() {
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -1018,7 +1018,7 @@ fn element_root_bounds_cache_uses_nearest_nested_viewport_root() {
         child: NodeId,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -1027,7 +1027,7 @@ fn element_root_bounds_cache_uses_nearest_nested_viewport_root() {
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -1113,7 +1113,7 @@ fn element_root_bounds_cache_uses_child_edges_under_stale_parent_pointers() {
         child: NodeId,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -1122,7 +1122,7 @@ fn element_root_bounds_cache_uses_child_edges_under_stale_parent_pointers() {
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -1162,7 +1162,7 @@ fn element_root_bounds_cache_uses_child_edges_under_stale_parent_pointers() {
     });
     struct Stack;
 
-    impl Widget for Stack {
+    impl TestNodeBehavior for Stack {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
@@ -1223,7 +1223,7 @@ fn element_root_bounds_cache_rebuilds_when_element_moves_between_viewport_roots(
         right_viewport: Rect,
     }
 
-    impl Widget for RegistersTwoViewportRoots {
+    impl TestNodeBehavior for RegistersTwoViewportRoots {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if let Some(&left) = cx.children.first() {
                 let _ = cx.layout_viewport_root(left, self.left_viewport);
@@ -1237,7 +1237,7 @@ fn element_root_bounds_cache_rebuilds_when_element_moves_between_viewport_roots(
 
     struct FillAvailable;
 
-    impl Widget for FillAvailable {
+    impl TestNodeBehavior for FillAvailable {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -1338,7 +1338,7 @@ fn element_root_bounds_cache_rebuilds_on_view_cache_hit_after_viewport_move() {
         right_viewport: Rect,
     }
 
-    impl Widget for RegistersTwoViewportRoots {
+    impl TestNodeBehavior for RegistersTwoViewportRoots {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             if let Some(&left) = cx.children.first() {
                 let _ = cx.layout_viewport_root(left, self.left_viewport);
@@ -1353,7 +1353,7 @@ fn element_root_bounds_cache_rebuilds_on_view_cache_hit_after_viewport_move() {
     #[derive(Default)]
     struct LayoutChildrenFill;
 
-    impl Widget for LayoutChildrenFill {
+    impl TestNodeBehavior for LayoutChildrenFill {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout(child, cx.available);
@@ -1481,7 +1481,7 @@ fn viewport_root_registration_is_flushed_when_registered_from_another_viewport_r
         child: NodeId,
     }
 
-    impl Widget for RegistersViewport {
+    impl TestNodeBehavior for RegistersViewport {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -1492,7 +1492,7 @@ fn viewport_root_registration_is_flushed_when_registered_from_another_viewport_r
         did_layout: Arc<AtomicBool>,
     }
 
-    impl Widget for MarksLayout {
+    impl TestNodeBehavior for MarksLayout {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             self.did_layout.store(true, Ordering::Relaxed);
             cx.available
@@ -1569,7 +1569,7 @@ fn viewport_root_layout_is_applied_before_overlay_root_layout() {
         saw_default_bounds: Arc<AtomicBool>,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             let bounds = cx
@@ -1588,7 +1588,7 @@ fn viewport_root_layout_is_applied_before_overlay_root_layout() {
         saw_expected_bounds: Arc<AtomicBool>,
     }
 
-    impl Widget for OverlayReadsViewportBounds {
+    impl TestNodeBehavior for OverlayReadsViewportBounds {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let bounds = cx
                 .tree
@@ -1757,7 +1757,7 @@ fn viewport_root_nested_flow_is_solved_once() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -1847,7 +1847,7 @@ fn viewport_root_hover_region_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -1966,7 +1966,7 @@ fn viewport_root_pointer_region_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2063,7 +2063,7 @@ fn viewport_root_pointer_region_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2179,7 +2179,7 @@ fn viewport_root_pointer_region_absolute_child_fills_region() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2270,7 +2270,7 @@ fn viewport_root_pressable_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2353,7 +2353,7 @@ fn viewport_root_semantics_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2436,7 +2436,7 @@ fn viewport_root_focus_scope_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2519,7 +2519,7 @@ fn viewport_root_opacity_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2598,7 +2598,7 @@ fn viewport_root_visual_transform_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2679,7 +2679,7 @@ fn viewport_root_interactivity_gate_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2758,7 +2758,7 @@ fn viewport_root_container_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2841,7 +2841,7 @@ fn viewport_root_stack_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -2924,7 +2924,7 @@ fn viewport_root_render_transform_passthrough_fill_does_not_collapse() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -3008,7 +3008,7 @@ fn viewport_root_wheel_region_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -3105,7 +3105,7 @@ fn viewport_root_auto_wrapper_promotes_fill_when_flow_child_requests_fill() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -3203,7 +3203,7 @@ fn viewport_root_wheel_region_wraps_multiple_children_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -3319,7 +3319,7 @@ fn viewport_root_wheel_region_absolute_child_fills_region() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -3410,7 +3410,7 @@ fn viewport_root_roving_flex_is_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available
@@ -3493,7 +3493,7 @@ fn viewport_root_anchored_wraps_flow_in_engine_tree() {
         child: NodeId,
     }
 
-    impl Widget for BaseRegistersViewportRoot {
+    impl TestNodeBehavior for BaseRegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             cx.available

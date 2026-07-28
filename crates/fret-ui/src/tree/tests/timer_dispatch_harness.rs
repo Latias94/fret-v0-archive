@@ -71,7 +71,7 @@ struct TimerProbe {
     hits: TimerHits,
 }
 
-impl Widget for TimerProbe {
+impl TestNodeBehavior for TimerProbe {
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(event, Event::Timer { .. }) {
             self.hits.hit();

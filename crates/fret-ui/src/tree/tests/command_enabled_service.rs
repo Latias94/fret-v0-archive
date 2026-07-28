@@ -289,7 +289,7 @@ fn shortcut_dispatch_respects_window_command_action_availability_snapshot() {
 
     app.register_command(
         command.clone(),
-        CommandMeta::new("Test").with_scope(CommandScope::Widget),
+        CommandMeta::new("Test").with_scope(CommandScope::FocusedNode),
     );
 
     let mut keymap = Keymap::empty();
@@ -362,7 +362,7 @@ fn focus_menu_bar_shortcut_dispatches_when_menu_bar_focus_service_is_present() {
 
     app.register_command(
         command.clone(),
-        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::Widget),
+        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::FocusedNode),
     );
 
     let mut keymap = Keymap::empty();

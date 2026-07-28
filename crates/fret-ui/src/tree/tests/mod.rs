@@ -3,7 +3,7 @@ use fret_core::{
     Color, Corners, DrawOrder, Edges, Px, Scene, SceneOp, TextConstraints, TextMetrics,
     TextService, TextStyle, TextWrap,
 };
-use fret_runtime::{BindingV1, KeySpecV1, Keymap, KeymapFileV1, KeymapService, Model};
+use fret_runtime::{BindingV1, KeySpecV1, Keymap, KeymapFileV1, KeymapService, Model, ModelId};
 use slotmap::KeyData;
 use std::sync::{
     Arc,
@@ -18,7 +18,7 @@ fn provide_keymap(app: &mut fret_runtime::Application, service: KeymapService) {
 #[derive(Default)]
 struct TestStack;
 
-impl Widget for TestStack {
+impl TestNodeBehavior for TestStack {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
@@ -102,34 +102,34 @@ struct ObservingWidget {
 }
 
 struct PaintObservingWidget {
-    model: Model<u32>,
+    model: ModelId,
 }
 
-impl Widget for PaintObservingWidget {
+impl TestNodeBehavior for PaintObservingWidget {
     fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(fret_core::Px(10.0), fret_core::Px(10.0))
     }
 
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        cx.observe_model(&self.model, Invalidation::Paint);
+        cx.observe_model_id(self.model, Invalidation::Paint);
     }
 }
 
 struct HitTestObservingWidget {
-    model: Model<u32>,
+    model: ModelId,
 }
 
-impl Widget for HitTestObservingWidget {
+impl TestNodeBehavior for HitTestObservingWidget {
     fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(fret_core::Px(10.0), fret_core::Px(10.0))
     }
 
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
-        cx.observe_model(&self.model, Invalidation::HitTest);
+        cx.observe_model_id(self.model, Invalidation::HitTest);
     }
 }
 
-impl Widget for ObservingWidget {
+impl TestNodeBehavior for ObservingWidget {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.observe_model(&self.model, Invalidation::Layout);
         let _ = cx.services.text().prepare_str(
@@ -158,7 +158,7 @@ impl Widget for ObservingWidget {
 
 struct RoundedClipWidget;
 
-impl Widget for RoundedClipWidget {
+impl TestNodeBehavior for RoundedClipWidget {
     fn clips_hit_test(&self, _bounds: Rect) -> bool {
         true
     }
@@ -176,7 +176,7 @@ struct CountingPaintWidget {
     paints: Arc<AtomicUsize>,
 }
 
-impl Widget for CountingPaintWidget {
+impl TestNodeBehavior for CountingPaintWidget {
     fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.paints.fetch_add(1, Ordering::SeqCst);
         cx.scene.push(SceneOp::Quad {
@@ -194,7 +194,7 @@ struct CountingLayoutWidget {
     layouts: Arc<AtomicUsize>,
 }
 
-impl Widget for CountingLayoutWidget {
+impl TestNodeBehavior for CountingLayoutWidget {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.layouts.fetch_add(1, Ordering::SeqCst);
         cx.available
@@ -202,10 +202,10 @@ impl Widget for CountingLayoutWidget {
 }
 
 struct ClickCounter {
-    clicks: Model<u32>,
+    clicks: ModelId,
 }
 
-impl Widget for ClickCounter {
+impl TestNodeBehavior for ClickCounter {
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(
             event,
@@ -217,7 +217,7 @@ impl Widget for ClickCounter {
             let _ = cx
                 .app
                 .models_mut()
-                .update(&self.clicks, |v: &mut u32| *v += 1);
+                .update_by_id(self.clicks, |v: &mut u32| *v += 1);
             cx.stop_propagation();
         }
     }

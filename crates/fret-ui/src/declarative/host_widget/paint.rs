@@ -1,7 +1,7 @@
 use super::super::frame::*;
 use super::super::paint_helpers::*;
 use super::super::prelude::*;
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use super::{CachedPreparedTextByWidth, interactive_resize_text_width_cache_entries};
 use fret_core::time::Instant;
 
@@ -121,7 +121,7 @@ fn pop_text_clip(scene: &mut fret_core::Scene) {
     scene.push(SceneOp::PopClip);
 }
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn paint_impl(&mut self, cx: &mut PaintCx<'_>) {
         let _element_id = self.element;
         let Some(window) = cx.window else {

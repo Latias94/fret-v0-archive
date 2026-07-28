@@ -1,8 +1,8 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::prelude::*;
 
 pub(super) fn handle_text_input(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     props: crate::element::TextInputProps,
     event: &Event,
@@ -24,7 +24,7 @@ pub(super) fn handle_text_input(
 }
 
 pub(super) fn handle_text_area(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     props: crate::element::TextAreaProps,
     event: &Event,
@@ -43,7 +43,7 @@ pub(super) fn handle_text_area(
 }
 
 pub(super) fn handle_resizable_panel_group(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     props: crate::element::ResizablePanelGroupProps,
     event: &Event,

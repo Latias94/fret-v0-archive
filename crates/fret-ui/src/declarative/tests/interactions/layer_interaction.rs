@@ -3,10 +3,10 @@ use super::*;
 #[test]
 fn layer_interaction_pointer_move_observer_does_not_break_click_through() {
     struct CountPointerDown {
-        clicks: fret_runtime::Model<u32>,
+        clicks: fret_runtime::ModelId,
     }
 
-    impl Widget for CountPointerDown {
+    impl TestNodeBehavior for CountPointerDown {
         fn hit_test(&self, bounds: Rect, position: Point) -> bool {
             bounds.contains(position)
         }
@@ -19,7 +19,7 @@ fn layer_interaction_pointer_move_observer_does_not_break_click_through() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.clicks, |v: &mut u32| *v = v.saturating_add(1));
+                    .update_by_id(self.clicks, |v: &mut u32| *v = v.saturating_add(1));
                 cx.stop_propagation();
             }
         }
@@ -39,7 +39,7 @@ fn layer_interaction_pointer_move_observer_does_not_break_click_through() {
 
     let clicks = app.models_mut().insert(0u32);
     let base = ui.create_node(CountPointerDown {
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(base);
 
@@ -272,7 +272,7 @@ fn layer_scroll_observer_ignores_stale_detached_node_entry() {
 
     struct DetachedDummy;
 
-    impl Widget for DetachedDummy {
+    impl TestNodeBehavior for DetachedDummy {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }

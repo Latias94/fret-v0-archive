@@ -5,8 +5,8 @@ use crate::tree::node_storage::{
 
 impl UiTree {
     #[cfg(test)]
-    pub(crate) fn create_node(&mut self, widget: impl Widget + 'static) -> NodeId {
-        let node = Node::new_test_widget(widget);
+    pub(crate) fn create_node(&mut self, behavior: impl TestNodeBehavior + 'static) -> NodeId {
+        let node = Node::new_test_behavior(behavior);
         self.insert_node(node)
     }
 
@@ -88,9 +88,9 @@ impl UiTree {
     pub(crate) fn create_node_for_element(
         &mut self,
         element: GlobalElementId,
-        widget: impl Widget + 'static,
+        behavior: impl TestNodeBehavior + 'static,
     ) -> NodeId {
-        let node = Node::new_for_element(element, widget);
+        let node = Node::new_for_element(element, behavior);
         self.insert_node(node)
     }
 

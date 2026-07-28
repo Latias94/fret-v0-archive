@@ -95,7 +95,7 @@ fn action_availability_disables_widget_scope_commands_only() {
         .with_action_availability(Some(Arc::new(availability)));
 
     assert!(
-        !snapshot.is_enabled_for_meta(&command, CommandScope::Widget, None),
+        !snapshot.is_enabled_for_meta(&command, CommandScope::FocusedNode, None),
         "expected widget-scope command to be disabled by action availability"
     );
     assert!(

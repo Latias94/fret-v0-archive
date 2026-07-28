@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-28
+Last updated: 2026-07-29
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -311,12 +311,12 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   validation and scanning share the same Rust lexer. This closes one U9 identity scan, not the
   retained row callback or transactional virtual-list membership work.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
-  reports two exact field debts plus one owner-coverage debt, and prevents resurrection
-  of thirty-five removed production identifiers while scanning 6,872 Rust files. It also freezes
+  reports two exact field debts and zero owner-coverage debts, and prevents resurrection of forty
+  removed production identifiers while scanning 6,869 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
   enforces one Scroll file boundary that permits no generic element state;
-  its zero-debt mode rejects all three remaining debts. Every retained `TextInput` field is
+  its zero-debt mode rejects both remaining debts. Every retained `TextInput` field is
   recursively closed over
   sealed kernel DTOs, stable IDs/tokens, and exact standard containers; the checker accepts
   `RefCell` only through non-shadowed standard-library provenance. Rendered and candidate
@@ -345,7 +345,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   panel-fraction literals compiling as `Vec<f64>` while the retained binding expects `Vec<f32>`.
   U21/U22 must replace every public raw-ID control with a typed Entity-derived input, retain the
   code-free ID only after lowering, and add compile fixtures that reject the wrong state type.
-  The frozen v3 legacy-surface checkpoint now permits 37,927 callsites, down monotonically from the
+  The frozen v3 legacy-surface checkpoint now permits 37,881 callsites, down monotonically from the
   38,039 baseline. No allowance was expanded or replaced. U21 removes the remaining
   public Model doctrine and U22 migrates consumers to the final controlled-state contract.
   Every one of the 76 `WindowElementState` fields is now classified in the owner ledger: 74 recurse
@@ -355,19 +355,24 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   paths are accepted only as recursively inspected closed-value containers. Standard `Cow` remains
   forbidden through exact path resolution, and import provenance is isolated per item and lexical
   scope so a function or sibling module cannot authorize unrelated retained state. The production
-  `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained `Widget`
-  lifecycle remain visible debt. The mechanism
+  `Node::widget` trait object and behavior trait are gone. All 26 `Node` fields and the recursively
+  sealed `ElementKernelState` graph are classified, so owner coverage debt is zero. Focused test
+  probes use `#[cfg(test)] TestNodeBehavior`; the universal inherent-method `ElementKernelState`
+  phase dispatcher still requires the ADR 0342 record/local/products split. The mechanism
   baseline protects 1,030 tests above its unchanged 995-test minimum and has contract digest
-  `146ad9bdf41b5700b42a739c2c5ccf7c63192fb6f6803c08b8c9f03eed5e63e2`. Its Rust oracles bind both
-  assertion calls and each normalized test body, so moving an assertion into dead control flow is
-  contract drift. ADR 0342 binds the
+  `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d`. ADR 0342 binds the exact
+  229-test full-body fingerprint transition caused by moving focused probes onto the test-only
+  interface; no test, assertion fingerprint, fixture, or threshold was removed. Its Rust oracles
+  bind both assertion calls and each normalized test body, so moving an assertion into dead control
+  flow is contract drift. ADR 0342 also binds the
   panic-restoration access rename, the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`, and the additive Pressable cross-frame and
   direct owner-kind cancellation regressions; the layout-query, action-route, cache-hit,
   terminal-cleanup, Window-rebind, active-topology, and node-lifecycle regressions remain protected.
-- U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, and retained
-  `TextInput` are now fully classified code-free products; only the `Node` owner graph remains
-  explicitly incomplete.
+- U9 remains open. `VirtualListPrepaintWindowOutput`, `SceneChunk`, `TextInputProps`, retained
+  `TextInput`, `Node`, and the `ElementKernelState` data graph are now fully classified code-free
+  products. Production `Widget`, `ElementHostWidget`, and zero-consumer `ResizableSplit` are deleted
+  and tombstoned; command routing now names its actual `CommandScope::FocusedNode` semantics.
   The boundary-local scene product is not a complete Window frame manifest, so ordinary UI
   intentionally remains on FlatCompat; U12/U18 own a complete Window-level producer and
   render-class closure. Docking still rebuilds one
@@ -378,16 +383,15 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   path and re-export resolver out of `tools/check_code_retention_zones.py`; do not trade the current
   definition-bound alias and UFCS coverage for a literal source prefilter. Build one immutable
   production-source index shared by Drop, removed-symbol, migrated-state, and generic-state passes;
-  normal and strict policy runs must not repeatedly lex and parse the same 6,870-file corpus.
+  normal and strict policy runs must not repeatedly lex and parse the same 6,869-file corpus.
   Promote the global generic-access inventory from direct identifiers and explicit lexical aliases
   to exact accessor-definition identities before claiming arbitrary renamed re-export/glob
-  coverage. The 6,231-line `elements/runtime.rs` also remains a visible decomposition target: split
+  coverage. The 6,348-line `elements/runtime.rs` also remains a visible decomposition target: split
   stable retained-product, identity-diagnostics, and owner-ledger responsibilities only as the two
   typed-state maps leave, rather than moving those debts behind another module boundary. Cache,
   subtree, remaining membership/index, and complete Window-product zero-scan gates, automatic retry
   interests, and interaction epoch snapshots remain open. The exact `WindowFrame` element-identity
   scan is closed and protected against source re-entry. Strict mode currently rejects only the two
-  `WindowElementState` typed-any fields and
-  the incomplete `Node` owner classification; final
-  `Widget`/`ElementRecord` dispatch and the complete Window-frame product remain outside this
-  checkpoint.
+  `WindowElementState` typed-any fields. Static exhaustive `ElementRecord` dispatch, the
+  record/local/products split, code-free release batches, and the complete Window-frame product
+  remain outside this checkpoint.

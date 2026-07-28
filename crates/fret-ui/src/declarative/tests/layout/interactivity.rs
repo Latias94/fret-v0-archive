@@ -679,7 +679,7 @@ fn pressable_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);
@@ -1172,7 +1172,7 @@ fn model_observation_invalidation_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl Widget for DetachedDummy {
+    impl TestNodeBehavior for DetachedDummy {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -1280,7 +1280,7 @@ fn global_observation_invalidation_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl Widget for DetachedDummy {
+    impl TestNodeBehavior for DetachedDummy {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }

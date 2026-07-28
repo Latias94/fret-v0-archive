@@ -1,8 +1,8 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::prelude::*;
 
 pub(super) fn handle_timer_event(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     event: &Event,
@@ -43,7 +43,7 @@ pub(super) fn handle_timer_event(
 }
 
 pub(super) fn try_key_hook(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     key: fret_core::KeyCode,

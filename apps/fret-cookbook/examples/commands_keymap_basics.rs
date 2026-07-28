@@ -31,7 +31,7 @@ fn install_commands(app: &mut Application) {
     let meta = CommandMeta::new("Toggle panel")
         .with_description("Toggles a panel via a registered action ID + default keybinding.")
         .with_category("Cookbook")
-        .with_scope(CommandScope::Widget)
+        .with_scope(CommandScope::FocusedNode)
         .with_default_keybindings([
             DefaultKeybinding::single(
                 PlatformFilter::Macos,

@@ -1,6 +1,6 @@
 use super::super::frame::ElementInstance;
 use super::super::prelude::*;
-use super::ElementHostWidget;
+use super::ElementKernelState;
 
 mod external_drag_region;
 mod hooks;
@@ -25,7 +25,7 @@ pub(super) fn invalidate_scroll_handle_bindings(
     cx.invalidate_scroll_handle_bindings(handle_key, inv);
 }
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn event_capture_impl(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         let Some(window) = cx.window else {
             return;

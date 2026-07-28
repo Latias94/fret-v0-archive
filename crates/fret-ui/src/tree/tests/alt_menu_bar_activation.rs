@@ -12,7 +12,7 @@ fn alt_key_up_emits_focus_menu_bar_when_present() {
     let window = AppWindowId::default();
     app.register_command(
         CommandId::from("focus.menu_bar"),
-        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::Widget),
+        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::FocusedNode),
     );
 
     let mut focus_svc = WindowMenuBarFocusService::default();
@@ -68,7 +68,7 @@ fn alt_key_up_does_not_emit_when_canceled_by_other_key() {
     let window = AppWindowId::default();
     app.register_command(
         CommandId::from("focus.menu_bar"),
-        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::Widget),
+        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::FocusedNode),
     );
 
     let mut focus_svc = WindowMenuBarFocusService::default();

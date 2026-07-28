@@ -28,7 +28,7 @@ fn declarative_text_sets_semantics_label() {
     ui.layout_all(&mut app, &mut services, bounds, 1.0);
 
     let snap = ui.semantics_snapshot().expect("semantics snapshot");
-    // Root is a host widget, so text is in a descendant; ensure at least one Text node carries
+    // Root is an element kernel, so text is in a descendant; ensure at least one Text node carries
     // the label payload.
     assert!(
         snap.nodes

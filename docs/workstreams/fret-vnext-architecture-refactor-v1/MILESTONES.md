@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-28
+Last updated: 2026-07-29
 
 ## M0 - Contract freeze (complete 2026-07-12)
 
@@ -493,6 +493,41 @@ individual assertions so dead-control-flow changes cannot preserve the contract.
 partial because the retained row callbacks,
 mini-reconciliation algorithm, subtree/membership scans, typed-state maps, Node/Widget closure,
 interaction snapshot, and complete Window product are still open.
+
+### U9 production-behavior quarantine checkpoint (2026-07-29)
+
+Production retained nodes no longer implement or store a behavior trait. `NodeKernel::Element`
+contains the recursively sealed `ElementKernelState`, and shipping phase operations are inherent
+methods on concrete kernel types. The separate `#[cfg(test)] TestNodeBehavior` interface preserves
+focused mechanism probes without entering production compilation. All 26 `Node` fields now have
+exact owner-ledger coverage, which removes the final owner-coverage debt without pretending that
+the current universal dispatcher is ADR 0342's final topology.
+
+The zero-consumer `ResizableSplit` implementation, its tests, and its runtime log setting are
+deleted. `CommandScope::Widget` is renamed to `CommandScope::FocusedNode`, matching its actual
+focus-rooted bubbling semantics across runtime, UI, diagnostics, examples, and ecosystem
+consumers. `Widget`, `ElementHostWidget`, `ResizableSplit`, `resizable_split`, and
+`resizable_split_log` are production tombstones, so the deleted generation cannot re-enter under
+its former identifiers.
+
+The retained-zone gate now reports 131 exact fields, two field debts, sixteen owners, zero coverage
+debts, four migrated state families, two generic-state boundaries, forty removed identifiers, and
+6,869 production Rust files. The complete 1,907-test `fret-runtime` plus `fret-ui` corpus passes.
+The frozen legacy-surface allowance shrinks by another eight rows and 46 callsites, from 37,927 to
+37,881, without replacing or expanding an allowance. The mechanism baseline still protects 1,030
+tests above its unchanged 995-test minimum. ADR 0342 binds the exact 229-test full-body fingerprint
+transition from production behavior names to the test-only probe interface; no test, assertion
+fingerprint, fixture, or threshold is removed, and the resulting contract digest is
+`2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d`.
+Review also synchronized the nine live diagnostic-script expectations from `"widget"` to
+`"focused_node"`; the registry and protocol fixtures continue to validate those external command
+trace strings. The three external authoring/UI-boundary fixture locks remove only the now-deleted
+direct `fret-ui -> virtualizer` edge, so their required offline `--locked` compiles remain
+reproducible.
+U9 remains partial: `WindowElementState::{rendered_state,next_state}`, the universal
+`ElementKernelState` dispatcher, static exhaustive `ElementRecord` phase routing,
+record/local/products decomposition, code-free release batches, remaining scans and interaction
+snapshots, and the complete Window product remain open.
 
 ## M3 - Renderers, hosts, and live adapter
 

@@ -1,7 +1,7 @@
 use super::super::frame::*;
 use super::super::layout_helpers::*;
 use super::super::prelude::*;
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::layout_constraints::AvailableSpace;
 use crate::widget::MeasureCx;
 
@@ -22,7 +22,7 @@ pub(super) fn spacing_px_for_basis(length: crate::element::SpacingLength, basis:
     }
 }
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn layout_impl(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let _element_id = self.element;
         let Some(window) = cx.window else {
@@ -452,7 +452,7 @@ impl ElementHostWidget {
                 }
 
                 // Pass-through wrapper (layout like Opacity/VisualTransform), but with separate
-                // presence/interactivity gating handled via host widget flags.
+                // Presence/interactivity gating is handled through element-kernel flags.
                 self.layout_positioned_container_impl(cx, window, props.layout)
             }
             ElementInstance::HitTestGate(props) => {
@@ -465,7 +465,7 @@ impl ElementHostWidget {
                 }
 
                 // Pass-through wrapper (layout like Opacity/VisualTransform), but with hit-test
-                // gating handled via host widget flags.
+                // Gating is handled through element-kernel flags.
                 self.layout_positioned_container_impl(cx, window, props.layout)
             }
             ElementInstance::FocusTraversalGate(props) => {
@@ -478,7 +478,7 @@ impl ElementHostWidget {
                 }
 
                 // Pass-through wrapper (layout like Opacity/VisualTransform), but with focus
-                // traversal gating handled via host widget flags.
+                // Traversal gating is handled through element-kernel flags.
                 self.layout_positioned_container_impl(cx, window, props.layout)
             }
             ElementInstance::MaskLayer(props) => {

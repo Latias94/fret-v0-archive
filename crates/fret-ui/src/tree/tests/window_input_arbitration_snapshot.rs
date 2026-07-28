@@ -4,7 +4,7 @@ use super::*;
 fn dispatch_event_publishes_post_dispatch_input_arbitration_snapshot() {
     struct CaptureOnDown;
 
-    impl Widget for CaptureOnDown {
+    impl TestNodeBehavior for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -75,7 +75,7 @@ fn dispatch_event_publishes_post_dispatch_input_arbitration_snapshot() {
 fn escape_cancels_dock_drag_and_publishes_post_dispatch_input_arbitration_snapshot() {
     struct CaptureOnDown;
 
-    impl Widget for CaptureOnDown {
+    impl TestNodeBehavior for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -173,7 +173,7 @@ fn dispatch_command_publishes_post_dispatch_input_arbitration_snapshot() {
         overlay_root: NodeId,
     }
 
-    impl Widget for OpenModal {
+    impl TestNodeBehavior for OpenModal {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -307,7 +307,7 @@ fn layout_all_focus_barrier_mutation_publishes_post_layout_input_arbitration_sna
         overlay_layer: UiLayerId,
     }
 
-    impl Widget for EnableBarrierDuringLayout {
+    impl TestNodeBehavior for EnableBarrierDuringLayout {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.tree
                 .set_layer_blocks_underlay_focus(self.overlay_layer, true);
@@ -482,7 +482,7 @@ fn pointer_occlusion_above_modal_barrier_is_reported_in_arbitration_snapshot() {
 fn modal_barrier_scopes_pointer_capture_to_active_roots() {
     struct CaptureOnDown;
 
-    impl Widget for CaptureOnDown {
+    impl TestNodeBehavior for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 fn focus_on_pointer_down_defaults_to_first_focusable_ancestor() {
     struct Focusable;
 
-    impl Widget for Focusable {
+    impl TestNodeBehavior for Focusable {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }
@@ -60,7 +60,7 @@ fn focus_on_pointer_down_defaults_to_first_focusable_ancestor() {
 fn default_focus_ancestor_uses_child_edges_under_stale_parent_pointers() {
     struct FocusableStack;
 
-    impl Widget for FocusableStack {
+    impl TestNodeBehavior for FocusableStack {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -75,7 +75,7 @@ fn default_focus_ancestor_uses_child_edges_under_stale_parent_pointers() {
 
     struct PassiveLeaf;
 
-    impl Widget for PassiveLeaf {
+    impl TestNodeBehavior for PassiveLeaf {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -113,7 +113,7 @@ fn pointer_driven_focus_requests_do_not_scroll_into_view() {
         scroll_calls: Arc<AtomicUsize>,
     }
 
-    impl Widget for SpyScroll {
+    impl TestNodeBehavior for SpyScroll {
         fn can_scroll_descendant_into_view(&self) -> bool {
             true
         }
@@ -141,7 +141,7 @@ fn pointer_driven_focus_requests_do_not_scroll_into_view() {
 
     struct FocusOnPointerUp;
 
-    impl Widget for FocusOnPointerUp {
+    impl TestNodeBehavior for FocusOnPointerUp {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -222,7 +222,7 @@ fn pointer_driven_focus_requests_do_not_scroll_into_view() {
 fn prevent_default_focus_on_pointer_down_suppresses_default_focus() {
     struct PreventFocus;
 
-    impl Widget for PreventFocus {
+    impl TestNodeBehavior for PreventFocus {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }
@@ -281,7 +281,7 @@ fn prevent_default_focus_on_pointer_down_suppresses_default_focus() {
 fn stop_propagation_does_not_suppress_default_focus_on_pointer_down() {
     struct FocusableStack;
 
-    impl Widget for FocusableStack {
+    impl TestNodeBehavior for FocusableStack {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
@@ -296,7 +296,7 @@ fn stop_propagation_does_not_suppress_default_focus_on_pointer_down() {
 
     struct StopPropagationLeaf;
 
-    impl Widget for StopPropagationLeaf {
+    impl TestNodeBehavior for StopPropagationLeaf {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -354,7 +354,7 @@ fn stop_propagation_does_not_suppress_default_focus_on_pointer_down() {
 fn touch_focus_on_pointer_down_requests_virtual_keyboard_for_text_input() {
     struct FocusableTextInput;
 
-    impl Widget for FocusableTextInput {
+    impl TestNodeBehavior for FocusableTextInput {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }
@@ -423,7 +423,7 @@ fn touch_focus_on_pointer_down_requests_virtual_keyboard_for_text_input() {
 fn mouse_focus_on_pointer_down_does_not_request_virtual_keyboard_for_text_input() {
     struct FocusableTextInput;
 
-    impl Widget for FocusableTextInput {
+    impl TestNodeBehavior for FocusableTextInput {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(100.0), Px(100.0))
         }

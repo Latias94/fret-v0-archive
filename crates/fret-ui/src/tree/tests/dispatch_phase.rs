@@ -32,7 +32,7 @@ impl PhaseLogWidget {
     }
 }
 
-impl Widget for PhaseLogWidget {
+impl TestNodeBehavior for PhaseLogWidget {
     fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         match event {
             Event::Pointer(

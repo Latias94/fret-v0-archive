@@ -1,4 +1,4 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::prelude::*;
 
 fn interactive_span_at_index(
@@ -47,14 +47,14 @@ fn sync_active_text_selection(
 }
 
 pub(super) fn handle_selectable_text(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::SelectableTextProps,
     event: &Event,
 ) {
     let text_local_from_window_position =
-        |this: &ElementHostWidget,
+        |this: &ElementKernelState,
          cx: &mut EventCx<'_>,
          props: &crate::element::SelectableTextProps,
          position: fret_core::Point| {
@@ -179,7 +179,7 @@ pub(super) fn handle_selectable_text(
             }
 
             let handle_visual_line_home_end =
-                |this: &mut ElementHostWidget,
+                |this: &mut ElementKernelState,
                  cx: &mut EventCx<'_>,
                  extend: bool,
                  at_line_end: bool| {
@@ -234,7 +234,7 @@ pub(super) fn handle_selectable_text(
                 };
 
             let handle_visual_move_vertical =
-                |this: &mut ElementHostWidget, cx: &mut EventCx<'_>, extend: bool, down: bool| {
+                |this: &mut ElementKernelState, cx: &mut EventCx<'_>, extend: bool, down: bool| {
                     let Some(blob) = this.text_cache.blob else {
                         return;
                     };

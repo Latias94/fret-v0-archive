@@ -722,7 +722,7 @@ struct DynamicViewportRoot {
     viewport: std::sync::Arc<std::sync::Mutex<Rect>>,
 }
 
-impl Widget for DynamicViewportRoot {
+impl TestNodeBehavior for DynamicViewportRoot {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let viewport = *self.viewport.lock().expect("viewport lock");
         let _ = cx.layout_viewport_root(self.child, viewport);

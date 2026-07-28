@@ -9,7 +9,7 @@ use super::{
 };
 use crate::element::{RingPlacement, RingStyle};
 use crate::resize_handle::ResizeHandle;
-use crate::widget::{EventCx, LayoutCx, PaintCx, SemanticsCx, Widget};
+use crate::widget::{EventCx, LayoutCx, PaintCx, SemanticsCx};
 use crate::{Invalidation, Theme};
 
 type LayoutResult = (usize, bool, Vec<Rect>, Vec<Rect>, Vec<f32>, Vec<f32>, f32);
@@ -256,13 +256,13 @@ impl BoundResizablePanelGroup {
     }
 }
 
-impl Widget for BoundResizablePanelGroup {
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
+impl BoundResizablePanelGroup {
+    pub(crate) fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         let live = self.ensure_model_live(cx.app);
         cx.set_disabled(!self.enabled || !live);
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+    pub(crate) fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if self.release_pending_capture(cx) {
             return;
         }
@@ -534,7 +534,7 @@ impl Widget for BoundResizablePanelGroup {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+    pub(crate) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.observe_model_id(self.model, Invalidation::Layout);
 
         self.last_bounds = cx.bounds;
@@ -611,7 +611,7 @@ impl Widget for BoundResizablePanelGroup {
         cx.available
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+    pub(crate) fn paint(&mut self, cx: &mut PaintCx<'_>) {
         if !self.ensure_model_live(cx.app) {
             return;
         }
@@ -732,6 +732,30 @@ impl Widget for BoundResizablePanelGroup {
                     cx.paint(child, cx.bounds);
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod test_behavior {
+    use super::*;
+    use crate::widget::TestNodeBehavior;
+
+    impl TestNodeBehavior for BoundResizablePanelGroup {
+        fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
+            BoundResizablePanelGroup::semantics(self, cx);
+        }
+
+        fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+            BoundResizablePanelGroup::event(self, cx, event);
+        }
+
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+            BoundResizablePanelGroup::layout(self, cx)
+        }
+
+        fn paint(&mut self, cx: &mut PaintCx<'_>) {
+            BoundResizablePanelGroup::paint(self, cx);
         }
     }
 }

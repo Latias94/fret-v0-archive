@@ -28,14 +28,14 @@ fn install_commands(app: &mut Application) {
     let submit_meta = CommandMeta::new("Submit input")
         .with_description("Submits the current input value (clears on submit).")
         .with_category("Cookbook")
-        .with_scope(CommandScope::Widget);
+        .with_scope(CommandScope::FocusedNode);
     app.commands_mut().register(submit, submit_meta);
 
     let clear: CommandId = act::Clear.into();
     let clear_meta = CommandMeta::new("Clear input")
         .with_description("Clears the current input value (Escape).")
         .with_category("Cookbook")
-        .with_scope(CommandScope::Widget);
+        .with_scope(CommandScope::FocusedNode);
     app.commands_mut().register(clear, clear_meta);
 }
 

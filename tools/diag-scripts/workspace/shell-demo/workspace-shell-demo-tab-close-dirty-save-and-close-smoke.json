@@ -129,7 +129,7 @@
         "command": "workspace.pane.focus_tab_strip",
         "source_kind": "programmatic",
         "handled": true,
-        "handled_by_scope": "widget",
+        "handled_by_scope": "focused_node",
         "handled_by_driver": false
       },
       "timeout_frames": 240

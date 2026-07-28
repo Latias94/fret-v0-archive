@@ -53,8 +53,8 @@ impl WindowCommandGatingSnapshot {
 
     /// GPUI naming parity: query the latest published dispatch-path availability, if present.
     ///
-    /// This is only meaningful for `CommandScope::Widget` commands; other scopes are not modeled
-    /// as dispatch-path availability entries today.
+    /// This is only meaningful for `CommandScope::FocusedNode` commands; other scopes are not
+    /// modeled as dispatch-path availability entries today.
     pub fn is_action_available(&self, command: &CommandId) -> Option<bool> {
         self.action_availability
             .as_ref()
@@ -75,7 +75,7 @@ impl WindowCommandGatingSnapshot {
         scope: CommandScope,
         when: Option<&WhenExpr>,
     ) -> bool {
-        if scope == CommandScope::Widget
+        if scope == CommandScope::FocusedNode
             && let Some(map) = self.action_availability.as_ref()
             && let Some(is_available) = map.get(command).copied()
             && !is_available

@@ -1393,7 +1393,7 @@ mod tests {
         let cmd = CommandId::from("test.disabled-command");
         app.commands_mut().register(
             cmd.clone(),
-            CommandMeta::new("Disabled Command").with_scope(CommandScope::Widget),
+            CommandMeta::new("Disabled Command").with_scope(CommandScope::FocusedNode),
         );
 
         app.set_global(WindowCommandEnabledService::default());
@@ -1447,7 +1447,7 @@ mod tests {
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
             cmd.clone(),
-            CommandMeta::new("Widget Action").with_scope(CommandScope::Widget),
+            CommandMeta::new("Widget Action").with_scope(CommandScope::FocusedNode),
         );
 
         app.set_global(WindowCommandActionAvailabilityService::default());
@@ -1509,7 +1509,7 @@ mod tests {
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
             cmd.clone(),
-            CommandMeta::new("Widget Action").with_scope(CommandScope::Widget),
+            CommandMeta::new("Widget Action").with_scope(CommandScope::FocusedNode),
         );
 
         app.set_global(WindowCommandActionAvailabilityService::default());

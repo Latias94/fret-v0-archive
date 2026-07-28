@@ -2,7 +2,7 @@ use super::*;
 
 struct Noop;
 
-impl Widget for Noop {
+impl TestNodeBehavior for Noop {
     fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(0.0), Px(0.0))
     }
@@ -12,7 +12,7 @@ struct TimerCounter {
     hits: Arc<AtomicUsize>,
 }
 
-impl Widget for TimerCounter {
+impl TestNodeBehavior for TimerCounter {
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(event, Event::Timer { .. }) {
             self.hits.fetch_add(1, Ordering::SeqCst);

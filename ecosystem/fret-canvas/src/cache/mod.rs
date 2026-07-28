@@ -6,7 +6,7 @@
 //! - want to avoid re-preparing renderer-owned resources (text blobs, paths, SVGs) unnecessarily.
 //!
 //! Unlike declarative hosted caches (ADR 0141), retained widgets own their caches directly and
-//! must release resources deterministically via `Widget::cleanup_resources`.
+//! must release resources deterministically during the node-kernel cleanup phase.
 
 mod hosted_resource_touch;
 mod path_cache;

@@ -65,12 +65,12 @@ pub struct CommandDispatchDecisionV1 {
     pub source: CommandDispatchSourceV1,
     pub outcome: Option<CommandDispatchOutcomeV1>,
     pub handled: bool,
-    /// `GlobalElementId.0` (from `crates/fret-ui`) for the first widget that handled the command.
+    /// `GlobalElementId.0` (from `crates/fret-ui`) for the first node that handled the command.
     pub handled_by_element: Option<u64>,
     /// Best-effort handler scope classification for explainability (ADR 0307).
     ///
     /// Notes:
-    /// - `Some(CommandScope::Widget)` means the command was handled by bubbling widget dispatch.
+    /// - `Some(CommandScope::FocusedNode)` means the command was handled by focused-node bubbling.
     /// - For driver-handled commands, this is typically `Some(CommandScope::Window)` or
     ///   `Some(CommandScope::App)`.
     /// - `None` means the command was not handled (or the scope could not be determined).

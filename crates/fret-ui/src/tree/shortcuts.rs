@@ -183,7 +183,7 @@ impl UiTree {
         // Rationale: modal barrier transitions can invalidate availability between frames, and
         // shortcuts should not get stuck reporting `command_disabled` after an overlay closes.
         let scope = app.commands().get(command.clone()).map(|m| m.scope);
-        if matches!(scope, Some(fret_runtime::CommandScope::Widget)) {
+        if matches!(scope, Some(fret_runtime::CommandScope::FocusedNode)) {
             return self.is_command_available(app, command);
         }
 
@@ -920,7 +920,7 @@ mod tests {
         );
     }
 
-    impl Widget for RootStack {
+    impl TestNodeBehavior for RootStack {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);
@@ -933,7 +933,7 @@ mod tests {
         saw_arrow_right: Arc<AtomicBool>,
     }
 
-    impl Widget for TextInputConsumesArrows {
+    impl TestNodeBehavior for TextInputConsumesArrows {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -1199,7 +1199,7 @@ mod tests {
     #[derive(Default)]
     struct FocusableLeaf;
 
-    impl Widget for FocusableLeaf {
+    impl TestNodeBehavior for FocusableLeaf {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -1343,7 +1343,7 @@ mod tests {
         target: NodeId,
     }
 
-    impl Widget for FocusTargetCommand {
+    impl TestNodeBehavior for FocusTargetCommand {
         fn is_focusable(&self) -> bool {
             true
         }

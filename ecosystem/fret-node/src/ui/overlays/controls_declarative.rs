@@ -1272,11 +1272,11 @@ mod tests {
         let mut host = TestApp::default();
         host.register_command(
             CommandId::from("focus.next"),
-            CommandMeta::new("Focus Next").with_scope(CommandScope::Widget),
+            CommandMeta::new("Focus Next").with_scope(CommandScope::FocusedNode),
         );
         host.register_command(
             CommandId::from("focus.previous"),
-            CommandMeta::new("Focus Previous").with_scope(CommandScope::Widget),
+            CommandMeta::new("Focus Previous").with_scope(CommandScope::FocusedNode),
         );
 
         let mut ui = fret_ui::UiTree::new();

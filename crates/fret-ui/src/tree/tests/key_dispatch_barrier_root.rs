@@ -9,7 +9,7 @@ impl KeyCounter {
     }
 }
 
-impl Widget for KeyCounter {
+impl TestNodeBehavior for KeyCounter {
     fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if matches!(event, Event::KeyDown { .. }) {
             let _ = cx

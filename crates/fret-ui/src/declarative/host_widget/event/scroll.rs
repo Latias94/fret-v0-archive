@@ -1,4 +1,4 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::frame::element_record_for_node;
 use crate::declarative::prelude::*;
 use fret_core::Modifiers;
@@ -133,7 +133,7 @@ fn apply_virtual_list_scroll_delta(
 }
 
 pub(super) fn handle_virtual_list(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::VirtualListProps,
@@ -291,7 +291,7 @@ pub(super) fn handle_virtual_list(
 }
 
 pub(super) fn handle_scroll(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::ScrollProps,

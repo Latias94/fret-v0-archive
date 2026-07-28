@@ -6,7 +6,7 @@ struct CountingSemantics {
     calls: Arc<AtomicUsize>,
 }
 
-impl Widget for CountingSemantics {
+impl TestNodeBehavior for CountingSemantics {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
@@ -22,7 +22,7 @@ struct OffsetChildrenTransform {
     offset_y_px: Arc<AtomicUsize>,
 }
 
-impl Widget for OffsetChildrenTransform {
+impl TestNodeBehavior for OffsetChildrenTransform {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout_in(child, cx.bounds);
@@ -476,7 +476,7 @@ fn semantics_snapshot_dirty_gate_tracks_pointer_capture_owner() {
 fn modal_barrier_clears_focus_and_capture_in_underlay() {
     struct CaptureOnDown;
 
-    impl Widget for CaptureOnDown {
+    impl TestNodeBehavior for CaptureOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -543,7 +543,7 @@ fn focus_traversal_includes_roots_above_modal_barrier() {
     #[derive(Default)]
     struct Focusable;
 
-    impl Widget for Focusable {
+    impl TestNodeBehavior for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -602,7 +602,7 @@ fn focus_traversal_prefers_topmost_overlay_root() {
     #[derive(Default)]
     struct Focusable;
 
-    impl Widget for Focusable {
+    impl TestNodeBehavior for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -649,7 +649,7 @@ fn tab_focus_next_runs_when_text_input_not_composing() {
     #[derive(Default)]
     struct Focusable;
 
-    impl Widget for Focusable {
+    impl TestNodeBehavior for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -927,7 +927,7 @@ fn tab_focus_next_runs_after_ime_commit_clears_composition() {
     #[derive(Default)]
     struct Focusable;
 
-    impl Widget for Focusable {
+    impl TestNodeBehavior for Focusable {
         fn is_focusable(&self) -> bool {
             true
         }
@@ -1340,7 +1340,7 @@ fn event_cx_bounds_tracks_translated_nodes() {
         }
     }
 
-    impl Widget for BoundsProbe {
+    impl TestNodeBehavior for BoundsProbe {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if !matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 return;

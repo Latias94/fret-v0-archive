@@ -11,7 +11,7 @@ impl TwoViewportRects {
     }
 }
 
-impl Widget for TwoViewportRects {
+impl TestNodeBehavior for TwoViewportRects {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         if let Some(&a) = cx.children.first() {
             let _ = cx.layout_viewport_root(a, self.a);

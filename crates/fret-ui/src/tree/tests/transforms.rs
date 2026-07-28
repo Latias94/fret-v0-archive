@@ -6,7 +6,7 @@ fn render_transform_affects_hit_testing_and_pointer_event_coordinates() {
         delta: Point,
     }
 
-    impl Widget for TransformRoot {
+    impl TestNodeBehavior for TransformRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -30,25 +30,25 @@ fn render_transform_affects_hit_testing_and_pointer_event_coordinates() {
     }
 
     struct RecordPointerPos {
-        clicks: Model<u32>,
-        last_pos: Model<Point>,
+        clicks: ModelId,
+        last_pos: ModelId,
     }
 
-    impl Widget for RecordPointerPos {
+    impl TestNodeBehavior for RecordPointerPos {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down { position, .. }) => {
                     let _ = cx
                         .app
                         .models_mut()
-                        .update(&self.last_pos, |p: &mut Point| *p = *position);
+                        .update_by_id(self.last_pos, |p: &mut Point| *p = *position);
                     cx.stop_propagation();
                 }
                 Event::Pointer(PointerEvent::Up { .. }) => {
                     let _ = cx
                         .app
                         .models_mut()
-                        .update(&self.clicks, |v: &mut u32| *v += 1);
+                        .update_by_id(self.clicks, |v: &mut u32| *v += 1);
                     cx.stop_propagation();
                 }
                 _ => {}
@@ -72,8 +72,8 @@ fn render_transform_affects_hit_testing_and_pointer_event_coordinates() {
         delta: Point::new(Px(40.0), Px(0.0)),
     });
     let child = ui.create_node(RecordPointerPos {
-        clicks: clicks.clone(),
-        last_pos: last_pos.clone(),
+        clicks: clicks.id(),
+        last_pos: last_pos.id(),
     });
     ui.add_child(root, child);
     ui.set_root(root);
@@ -124,7 +124,7 @@ fn map_window_point_to_node_layout_space_uses_child_edges_under_stale_parent_poi
         delta: Point,
     }
 
-    impl Widget for ChildTranslate {
+    impl TestNodeBehavior for ChildTranslate {
         fn children_render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -160,7 +160,7 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
         delta: Point,
     }
 
-    impl Widget for TranslateRoot {
+    impl TestNodeBehavior for TranslateRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -187,7 +187,7 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
         scale: f32,
     }
 
-    impl Widget for ScaleRoot {
+    impl TestNodeBehavior for ScaleRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::scale_uniform(self.scale))
         }
@@ -211,16 +211,16 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
     }
 
     struct RecordPointerPos {
-        last_pos: Model<Point>,
+        last_pos: ModelId,
     }
 
-    impl Widget for RecordPointerPos {
+    impl TestNodeBehavior for RecordPointerPos {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if let Event::Pointer(PointerEvent::Down { position, .. }) = event {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.last_pos, |p: &mut Point| *p = *position);
+                    .update_by_id(self.last_pos, |p: &mut Point| *p = *position);
                 cx.stop_propagation();
             }
         }
@@ -238,7 +238,7 @@ fn nested_render_transforms_compose_for_pointer_event_coordinates() {
     });
     let scale = ui.create_node(ScaleRoot { scale: 2.0 });
     let leaf = ui.create_node(RecordPointerPos {
-        last_pos: last_pos.clone(),
+        last_pos: last_pos.id(),
     });
     ui.add_child(root, scale);
     ui.add_child(scale, leaf);
@@ -277,7 +277,7 @@ fn event_cx_pointer_helpers_expose_window_and_local_coordinates() {
         delta: Point,
     }
 
-    impl Widget for TransformRoot {
+    impl TestNodeBehavior for TransformRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -307,12 +307,12 @@ fn event_cx_pointer_helpers_expose_window_and_local_coordinates() {
     }
 
     struct RecordPositions {
-        mapped: Model<Point>,
-        local: Model<Point>,
-        window: Model<Point>,
+        mapped: ModelId,
+        local: ModelId,
+        window: ModelId,
     }
 
-    impl Widget for RecordPositions {
+    impl TestNodeBehavior for RecordPositions {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if let Event::Pointer(PointerEvent::Down { position, .. }) = event {
                 let local = cx
@@ -325,15 +325,15 @@ fn event_cx_pointer_helpers_expose_window_and_local_coordinates() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.mapped, |p: &mut Point| *p = *position);
+                    .update_by_id(self.mapped, |p: &mut Point| *p = *position);
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.local, |p: &mut Point| *p = local);
+                    .update_by_id(self.local, |p: &mut Point| *p = local);
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.window, |p: &mut Point| *p = window);
+                    .update_by_id(self.window, |p: &mut Point| *p = window);
                 cx.stop_propagation();
             }
         }
@@ -352,9 +352,9 @@ fn event_cx_pointer_helpers_expose_window_and_local_coordinates() {
         delta: Point::new(Px(40.0), Px(0.0)),
     });
     let leaf = ui.create_node(RecordPositions {
-        mapped: mapped.clone(),
-        local: local.clone(),
-        window: window_pos.clone(),
+        mapped: mapped.id(),
+        local: local.id(),
+        window: window_pos.id(),
     });
     ui.add_child(root, leaf);
     ui.set_root(root);
@@ -401,7 +401,7 @@ fn event_cx_wheel_delta_helpers_expose_window_and_local_deltas() {
         scale: f32,
     }
 
-    impl Widget for ScaleRoot {
+    impl TestNodeBehavior for ScaleRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::scale_uniform(self.scale))
         }
@@ -425,11 +425,11 @@ fn event_cx_wheel_delta_helpers_expose_window_and_local_deltas() {
     }
 
     struct RecordWheelDeltas {
-        local: Model<Point>,
-        window: Model<Point>,
+        local: ModelId,
+        window: ModelId,
     }
 
-    impl Widget for RecordWheelDeltas {
+    impl TestNodeBehavior for RecordWheelDeltas {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Wheel { .. })) {
                 let local = cx
@@ -441,11 +441,11 @@ fn event_cx_wheel_delta_helpers_expose_window_and_local_deltas() {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.local, |p: &mut Point| *p = local);
+                    .update_by_id(self.local, |p: &mut Point| *p = local);
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.window, |p: &mut Point| *p = window);
+                    .update_by_id(self.window, |p: &mut Point| *p = window);
                 cx.stop_propagation();
             }
         }
@@ -461,8 +461,8 @@ fn event_cx_wheel_delta_helpers_expose_window_and_local_deltas() {
 
     let root = ui.create_node(ScaleRoot { scale: 2.0 });
     let leaf = ui.create_node(RecordWheelDeltas {
-        local: local.clone(),
-        window: window_delta.clone(),
+        local: local.id(),
+        window: window_delta.id(),
     });
     ui.add_child(root, leaf);
     ui.set_root(root);
@@ -502,7 +502,7 @@ fn visual_bounds_for_element_includes_ancestor_render_transform() {
         delta: Point,
     }
 
-    impl Widget for TransformRoot {
+    impl TestNodeBehavior for TransformRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -527,7 +527,7 @@ fn visual_bounds_for_element_includes_ancestor_render_transform() {
 
     struct ElementLeaf;
 
-    impl Widget for ElementLeaf {
+    impl TestNodeBehavior for ElementLeaf {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }
@@ -573,7 +573,7 @@ fn non_invertible_render_transform_is_ignored_for_paint_and_visual_bounds() {
         delta: Point,
     }
 
-    impl Widget for NonInvertibleRoot {
+    impl TestNodeBehavior for NonInvertibleRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             let t = Transform2D::translation(self.delta);
             // A singular scale makes the transform non-invertible; ADR 0082 requires treating
@@ -602,7 +602,7 @@ fn non_invertible_render_transform_is_ignored_for_paint_and_visual_bounds() {
 
     struct ElementLeaf;
 
-    impl Widget for ElementLeaf {
+    impl TestNodeBehavior for ElementLeaf {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }

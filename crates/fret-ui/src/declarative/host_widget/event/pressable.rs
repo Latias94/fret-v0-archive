@@ -1,4 +1,4 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::prelude::*;
 
 fn position_local(bounds: Rect, mapped: Point) -> Point {
@@ -9,7 +9,7 @@ fn position_local(bounds: Rect, mapped: Point) -> Point {
 }
 
 pub(super) fn handle_pressable(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: PressableProps,

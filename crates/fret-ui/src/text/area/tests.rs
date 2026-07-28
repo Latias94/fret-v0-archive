@@ -1,6 +1,6 @@
 use super::*;
 use crate::UiTree;
-use crate::widget::Widget;
+use crate::widget::TestNodeBehavior;
 use fret_core::{
     AppWindowId, CaretAffinity, Color, Corners, Edges, Event, Paint, Point, Px, Rect, Scene,
     SceneOp, Size, TextConstraints, TextLineMetrics, TextMetrics, TextService,
@@ -27,8 +27,10 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
     area.caret = 2500;
     area.selection_anchor = 2500;
 
-    let s1 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
-    let s2 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
+    let s1 = <TextArea as TestNodeBehavior>::platform_text_input_snapshot(&area)
+        .expect("expected snapshot");
+    let s2 = <TextArea as TestNodeBehavior>::platform_text_input_snapshot(&area)
+        .expect("expected snapshot");
 
     let t1 = s1
         .surrounding_text
@@ -43,8 +45,10 @@ fn surrounding_text_snapshot_is_cached_across_frames() {
 
     area.caret = 2501;
     area.selection_anchor = 2501;
-    let s3 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
-    let s4 = <TextArea as Widget>::platform_text_input_snapshot(&area).expect("expected snapshot");
+    let s3 = <TextArea as TestNodeBehavior>::platform_text_input_snapshot(&area)
+        .expect("expected snapshot");
+    let s4 = <TextArea as TestNodeBehavior>::platform_text_input_snapshot(&area)
+        .expect("expected snapshot");
 
     let t3 = s3
         .surrounding_text
@@ -70,7 +74,7 @@ impl RenderTransformWrapper {
     }
 }
 
-impl Widget for RenderTransformWrapper {
+impl TestNodeBehavior for RenderTransformWrapper {
     fn render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
         Some(self.transform)
     }

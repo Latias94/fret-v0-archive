@@ -16,7 +16,7 @@ struct CounterWidget {
     counts: Counts,
 }
 
-impl Widget for CounterWidget {
+impl TestNodeBehavior for CounterWidget {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
@@ -52,7 +52,7 @@ impl Widget for CounterWidget {
 
 struct HitTestTransparent;
 
-impl Widget for HitTestTransparent {
+impl TestNodeBehavior for HitTestTransparent {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
@@ -63,10 +63,10 @@ impl Widget for HitTestTransparent {
 }
 
 struct OutsidePressObserverCounter {
-    observer_downs: Model<u32>,
+    observer_downs: ModelId,
 }
 
-impl Widget for OutsidePressObserverCounter {
+impl TestNodeBehavior for OutsidePressObserverCounter {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
@@ -79,7 +79,7 @@ impl Widget for OutsidePressObserverCounter {
             let _ = cx
                 .app
                 .models_mut()
-                .update(&self.observer_downs, |v: &mut u32| *v += 1);
+                .update_by_id(self.observer_downs, |v: &mut u32| *v += 1);
         }
     }
 
@@ -89,10 +89,10 @@ impl Widget for OutsidePressObserverCounter {
 }
 
 struct PointerMoveObserverCounter {
-    observer_moves: Model<u32>,
+    observer_moves: ModelId,
 }
 
-impl Widget for PointerMoveObserverCounter {
+impl TestNodeBehavior for PointerMoveObserverCounter {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
@@ -105,7 +105,7 @@ impl Widget for PointerMoveObserverCounter {
             let _ = cx
                 .app
                 .models_mut()
-                .update(&self.observer_moves, |v: &mut u32| *v += 1);
+                .update_by_id(self.observer_moves, |v: &mut u32| *v += 1);
         }
     }
 
@@ -115,12 +115,12 @@ impl Widget for PointerMoveObserverCounter {
 }
 
 struct CornerCaptureOverlay {
-    moves: Model<u32>,
-    downs: Model<u32>,
-    observer_downs: Model<u32>,
+    moves: ModelId,
+    downs: ModelId,
+    observer_downs: ModelId,
 }
 
-impl Widget for CornerCaptureOverlay {
+impl TestNodeBehavior for CornerCaptureOverlay {
     fn hit_test(&self, _bounds: Rect, position: Point) -> bool {
         position.x.0 <= 20.0 && position.y.0 <= 20.0
     }
@@ -133,7 +133,7 @@ impl Widget for CornerCaptureOverlay {
             let _ = cx
                 .app
                 .models_mut()
-                .update(&self.observer_downs, |v: &mut u32| *v += 1);
+                .update_by_id(self.observer_downs, |v: &mut u32| *v += 1);
         }
     }
 
@@ -147,7 +147,7 @@ impl Widget for CornerCaptureOverlay {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.downs, |v: &mut u32| *v += 1);
+                    .update_by_id(self.downs, |v: &mut u32| *v += 1);
                 cx.capture_pointer(cx.node);
                 cx.stop_propagation();
             }
@@ -155,7 +155,7 @@ impl Widget for CornerCaptureOverlay {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.moves, |v: &mut u32| *v += 1);
+                    .update_by_id(self.moves, |v: &mut u32| *v += 1);
             }
             _ => {}
         }
@@ -706,7 +706,7 @@ fn pointer_occlusion_does_not_suppress_outside_press_observer_dispatch() {
     // A hit-test-transparent overlay that requests outside-press observer events and enables
     // pointer occlusion (Radix `disableOutsidePointerEvents` outcome).
     let overlay_root = ui.create_node(OutsidePressObserverCounter {
-        observer_downs: observer_downs.clone(),
+        observer_downs: observer_downs.id(),
     });
     let overlay_layer = ui.push_overlay_root(overlay_root, false);
     ui.set_layer_wants_pointer_down_outside_events(overlay_layer, true);
@@ -762,7 +762,7 @@ fn pointer_occlusion_allows_pointer_move_observer_dispatch_while_suppressing_und
     ui.set_root(base);
 
     let overlay_root = ui.create_node(PointerMoveObserverCounter {
-        observer_moves: observer_moves.clone(),
+        observer_moves: observer_moves.id(),
     });
     let overlay_layer = ui.push_overlay_root(overlay_root, false);
     ui.set_layer_wants_pointer_move_events(overlay_layer, true);
@@ -833,9 +833,9 @@ fn pointer_occlusion_respects_pointer_capture_for_one_pointer_but_occludes_other
     // A small overlay hit region (top-left corner) captures pointer 0 on down, while the layer
     // occludes underlay pointer interaction outside the overlay.
     let overlay_root = ui.create_node(CornerCaptureOverlay {
-        moves: overlay_moves.clone(),
-        downs: overlay_downs.clone(),
-        observer_downs: observer_downs.clone(),
+        moves: overlay_moves.id(),
+        downs: overlay_downs.id(),
+        observer_downs: observer_downs.id(),
     });
     let overlay_layer = ui.push_overlay_root(overlay_root, false);
     ui.set_layer_wants_pointer_down_outside_events(overlay_layer, true);

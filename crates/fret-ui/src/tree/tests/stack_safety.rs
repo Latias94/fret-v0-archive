@@ -19,7 +19,7 @@ impl StackSafetyProbe {
     }
 }
 
-impl Widget for StackSafetyProbe {
+impl TestNodeBehavior for StackSafetyProbe {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.layout_is_protected
             .store(stacksafe::internal::is_protected(), Ordering::SeqCst);

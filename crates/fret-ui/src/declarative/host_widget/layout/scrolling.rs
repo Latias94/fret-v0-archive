@@ -1,4 +1,4 @@
-use super::super::ElementHostWidget;
+use super::super::ElementKernelState;
 use crate::declarative::layout_helpers::clamp_to_constraints;
 use crate::declarative::prelude::*;
 
@@ -1248,7 +1248,7 @@ fn commit_scroll_authoritative_extent(
     });
 }
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn layout_virtual_list_impl(
         &mut self,
         cx: &mut LayoutCx<'_>,
@@ -3622,7 +3622,7 @@ mod budget_probe_tests {
     #[derive(Default)]
     struct TestWidget;
 
-    impl Widget for TestWidget {
+    impl TestNodeBehavior for TestWidget {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }

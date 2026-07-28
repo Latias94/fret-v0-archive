@@ -4083,7 +4083,7 @@ pub struct UiCommandDispatchTraceEntryV1 {
     pub handled: bool,
     /// Best-effort handler scope classification (ADR 0307).
     ///
-    /// Expected values: `"widget"`, `"window"`, `"app"`.
+    /// Expected values: `"focused_node"`, `"window"`, `"app"`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub handled_by_scope: Option<String>,
     /// Whether the command was handled by a runner/driver integration layer (not by a UI element).

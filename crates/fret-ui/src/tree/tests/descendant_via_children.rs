@@ -4,7 +4,7 @@ use super::*;
 fn descendant_via_children_ignores_stale_parent_pointers() {
     struct PassiveWidget;
 
-    impl Widget for PassiveWidget {
+    impl TestNodeBehavior for PassiveWidget {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }

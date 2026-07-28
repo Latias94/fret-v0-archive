@@ -2948,7 +2948,7 @@ fn declarative_instance_change_mask(
         (ElementInstance::InteractivityGate(a), ElementInstance::InteractivityGate(b)) => {
             // Presence/interactivity gates affect layout participation, hit-testing, focus traversal,
             // and semantics inclusion. Even when the wrapper layout is unchanged, we need a layout
-            // refresh so the host widget can recompute its derived flags.
+            // refresh so the element kernel can recompute its derived flags.
             if a.present != b.present || a.interactive != b.interactive {
                 layout_changed = true;
                 paint_changed = true;
@@ -3486,7 +3486,7 @@ mod tests {
     #[derive(Default)]
     struct TestWidget;
 
-    impl Widget for TestWidget {
+    impl TestNodeBehavior for TestWidget {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             for &child in cx.children {
                 let _ = cx.layout_in(child, cx.bounds);

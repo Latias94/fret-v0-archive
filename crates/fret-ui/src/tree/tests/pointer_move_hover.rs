@@ -2,7 +2,7 @@ use super::*;
 
 struct HorizontalTestSplit;
 
-impl Widget for HorizontalTestSplit {
+impl TestNodeBehavior for HorizontalTestSplit {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let left_width = Px((cx.available.width.0 * 0.5).max(0.0));
         let right_width = Px((cx.available.width.0 - left_width.0).max(0.0));
@@ -40,7 +40,7 @@ fn pointer_move_is_forwarded_to_previous_hover_target() {
         moves: Arc<AtomicUsize>,
     }
 
-    impl Widget for CountMoves {
+    impl TestNodeBehavior for CountMoves {
         fn event(&mut self, _cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
@@ -121,7 +121,7 @@ fn synthetic_hover_move_is_pointer_local() {
         moves: Arc<AtomicUsize>,
     }
 
-    impl Widget for CountMoves {
+    impl TestNodeBehavior for CountMoves {
         fn event(&mut self, _cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);

@@ -11,11 +11,11 @@ fn bounds_tree_supports_overflow_visible_ancestors() {
     trees.begin_frame(FrameId(1));
 
     let mut nodes: SlotMap<NodeId, Node> = SlotMap::with_key();
-    let layer_root = nodes.insert(Node::new_test_widget(EmptyWidget));
+    let layer_root = nodes.insert(Node::new_test_behavior(EmptyWidget));
 
     let mut child_nodes: Vec<NodeId> = Vec::with_capacity(255);
     for _ in 0..255 {
-        let id = nodes.insert(Node::new_test_widget(EmptyWidget));
+        let id = nodes.insert(Node::new_test_behavior(EmptyWidget));
         nodes.get_mut(id).unwrap().parent = Some(layer_root);
         child_nodes.push(id);
     }
@@ -95,11 +95,11 @@ fn bounds_tree_clip_stack_uses_recorded_parent_under_stale_parent_pointers() {
     trees.begin_frame(FrameId(1));
 
     let mut nodes: SlotMap<NodeId, Node> = SlotMap::with_key();
-    let layer_root = nodes.insert(Node::new_test_widget(EmptyWidget));
+    let layer_root = nodes.insert(Node::new_test_behavior(EmptyWidget));
 
     let mut child_nodes: Vec<NodeId> = Vec::with_capacity(255);
     for _ in 0..255 {
-        let id = nodes.insert(Node::new_test_widget(EmptyWidget));
+        let id = nodes.insert(Node::new_test_behavior(EmptyWidget));
         child_nodes.push(id);
     }
 
@@ -221,11 +221,11 @@ fn large_bounds_tree_fixture() -> (
     let trees = super::super::bounds_tree::HitTestBoundsTrees::default();
     let layer = super::super::bounds_tree::BoundaryHitTestBoundsState::default();
     let mut nodes: SlotMap<NodeId, Node> = SlotMap::with_key();
-    let layer_root = nodes.insert(Node::new_test_widget(EmptyWidget));
+    let layer_root = nodes.insert(Node::new_test_behavior(EmptyWidget));
 
     let mut child_nodes: Vec<NodeId> = Vec::with_capacity(255);
     for _ in 0..255 {
-        let id = nodes.insert(Node::new_test_widget(EmptyWidget));
+        let id = nodes.insert(Node::new_test_behavior(EmptyWidget));
         nodes.get_mut(id).unwrap().parent = Some(layer_root);
         child_nodes.push(id);
     }
@@ -292,4 +292,4 @@ fn large_bounds_tree_fixture() -> (
 #[derive(Debug, Default, Clone, Copy)]
 struct EmptyWidget;
 
-impl Widget for EmptyWidget {}
+impl TestNodeBehavior for EmptyWidget {}

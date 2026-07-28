@@ -6,7 +6,7 @@ struct HandleCommandWidget {
     command: CommandId,
 }
 
-impl Widget for HandleCommandWidget {
+impl TestNodeBehavior for HandleCommandWidget {
     fn command_availability(
         &self,
         _cx: &mut CommandAvailabilityCx<'_>,

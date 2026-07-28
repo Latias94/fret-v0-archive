@@ -282,7 +282,7 @@ fn focus_content_restores_pre_focus_target_after_focus_tab_strip() {
     assert!(decision.handled);
     assert_eq!(
         decision.handled_by_scope,
-        Some(fret_runtime::CommandScope::Widget)
+        Some(fret_runtime::CommandScope::FocusedNode)
     );
     assert!(!decision.handled_by_driver);
 }

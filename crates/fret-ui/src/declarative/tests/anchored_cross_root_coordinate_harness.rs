@@ -100,7 +100,7 @@ struct CrossRootLayout {
     overlay_root_bounds: Rect,
 }
 
-impl Widget for CrossRootLayout {
+impl TestNodeBehavior for CrossRootLayout {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         if let Some(&anchor_root) = cx.children.first() {
             let _ = cx.layout_viewport_root(anchor_root, self.anchor_root_bounds);

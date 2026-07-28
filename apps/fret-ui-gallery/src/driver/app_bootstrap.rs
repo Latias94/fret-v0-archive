@@ -55,7 +55,7 @@ pub(super) fn register_commands_and_menus(app: &mut Application) {
     app.commands_mut().register(
         CommandId::new(CMD_SWITCH_COMMAND_GATE_ACTION),
         CommandMeta::new("Switch Command Gate Action")
-            .with_scope(fret_runtime::CommandScope::Widget)
+            .with_scope(fret_runtime::CommandScope::FocusedNode)
             .with_category("Gallery")
             .with_keywords(["switch", "command", "gating", "harness"]),
     );

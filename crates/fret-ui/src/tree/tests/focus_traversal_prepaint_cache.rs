@@ -31,7 +31,7 @@ impl CountingFocusWidget {
     }
 }
 
-impl Widget for CountingFocusWidget {
+impl TestNodeBehavior for CountingFocusWidget {
     fn is_focusable(&self) -> bool {
         self.is_focusable_calls.fetch_add(1, Ordering::SeqCst);
         self.is_focusable

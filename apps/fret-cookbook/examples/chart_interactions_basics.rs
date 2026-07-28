@@ -118,7 +118,7 @@ fn zoom_window(base: DataWindow, current: DataWindow, factor: f64) -> DataWindow
 }
 
 fn install_commands(app: &mut Application) {
-    let scope = CommandScope::Widget;
+    let scope = CommandScope::FocusedNode;
 
     let zoom_in: CommandId = act::ZoomIn.into();
     app.commands_mut().register(

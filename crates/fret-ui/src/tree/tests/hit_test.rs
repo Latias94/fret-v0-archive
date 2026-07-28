@@ -33,7 +33,7 @@ fn hit_test_respects_rounded_overflow_clip_under_render_transform() {
         delta: Point,
     }
 
-    impl Widget for RoundedClipTranslatedWidget {
+    impl TestNodeBehavior for RoundedClipTranslatedWidget {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -125,7 +125,7 @@ fn paint_cache_replays_subtree_ops_when_clean() {
 
 struct TransparentOverlay;
 
-impl Widget for TransparentOverlay {
+impl TestNodeBehavior for TransparentOverlay {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }
@@ -142,7 +142,7 @@ fn hit_test_can_make_overlay_pointer_transparent() {
     ui.set_window(window);
 
     let base = ui.create_node(ClickCounter {
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(base);
 
@@ -185,12 +185,12 @@ fn layer_hit_testable_flag_can_make_overlay_pointer_transparent() {
     ui.set_window(window);
 
     let base = ui.create_node(ClickCounter {
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     ui.set_root(base);
 
     let overlay = ui.create_node(ClickCounter {
-        clicks: clicks.clone(),
+        clicks: clicks.id(),
     });
     let layer = ui.push_overlay_root(overlay, false);
     ui.set_layer_hit_testable(layer, false);
@@ -226,7 +226,7 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
         delta: Point,
     }
 
-    impl Widget for TransformOverlayRoot {
+    impl TestNodeBehavior for TransformOverlayRoot {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -254,25 +254,25 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
     }
 
     struct RecordOverlayClicks {
-        clicks: Model<u32>,
-        last_pos: Model<Point>,
+        clicks: ModelId,
+        last_pos: ModelId,
     }
 
-    impl Widget for RecordOverlayClicks {
+    impl TestNodeBehavior for RecordOverlayClicks {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             match event {
                 Event::Pointer(PointerEvent::Down { position, .. }) => {
                     let _ = cx
                         .app
                         .models_mut()
-                        .update(&self.last_pos, |p: &mut Point| *p = *position);
+                        .update_by_id(self.last_pos, |p: &mut Point| *p = *position);
                     cx.stop_propagation();
                 }
                 Event::Pointer(PointerEvent::Up { .. }) => {
                     let _ = cx
                         .app
                         .models_mut()
-                        .update(&self.clicks, |v: &mut u32| *v += 1);
+                        .update_by_id(self.clicks, |v: &mut u32| *v += 1);
                     cx.stop_propagation();
                 }
                 _ => {}
@@ -290,7 +290,7 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
     ui.set_window(window);
 
     let base = ui.create_node(ClickCounter {
-        clicks: underlay_clicks.clone(),
+        clicks: underlay_clicks.id(),
     });
     ui.set_root(base);
 
@@ -298,8 +298,8 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
         delta: Point::new(Px(40.0), Px(0.0)),
     });
     let overlay_leaf = ui.create_node(RecordOverlayClicks {
-        clicks: overlay_clicks.clone(),
-        last_pos: overlay_last_pos.clone(),
+        clicks: overlay_clicks.id(),
+        last_pos: overlay_last_pos.id(),
     });
     ui.add_child(overlay_root, overlay_leaf);
     let _layer = ui.push_overlay_root(overlay_root, false);
@@ -382,16 +382,16 @@ fn overlay_render_transform_affects_hit_testing_and_event_coordinates() {
 #[test]
 fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_transparent() {
     struct CountDown {
-        down: Model<u32>,
+        down: ModelId,
     }
 
-    impl Widget for CountDown {
+    impl TestNodeBehavior for CountDown {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.down, |v: &mut u32| *v += 1);
+                    .update_by_id(self.down, |v: &mut u32| *v += 1);
                 cx.stop_propagation();
             }
         }
@@ -402,10 +402,10 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
     }
 
     struct PointerTransparentModalRoot {
-        down: Model<u32>,
+        down: ModelId,
     }
 
-    impl Widget for PointerTransparentModalRoot {
+    impl TestNodeBehavior for PointerTransparentModalRoot {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -415,7 +415,7 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.down, |v: &mut u32| *v += 1);
+                    .update_by_id(self.down, |v: &mut u32| *v += 1);
             }
         }
 
@@ -434,12 +434,12 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
     ui.set_window(window);
 
     let base = ui.create_node(CountDown {
-        down: underlay_down.clone(),
+        down: underlay_down.id(),
     });
     ui.set_root(base);
 
     let modal_root = ui.create_node(PointerTransparentModalRoot {
-        down: modal_down.clone(),
+        down: modal_down.id(),
     });
     ui.push_overlay_root(modal_root, true);
 
@@ -479,7 +479,7 @@ fn modal_barrier_blocks_underlay_pointer_events_even_when_modal_root_is_pointer_
 fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
     struct RootLayout;
 
-    impl Widget for RootLayout {
+    impl TestNodeBehavior for RootLayout {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -500,7 +500,7 @@ fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
         transform: Transform2D,
     }
 
-    impl Widget for OuterClip {
+    impl TestNodeBehavior for OuterClip {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(self.transform)
         }
@@ -532,7 +532,7 @@ fn hit_test_respects_nested_rounded_overflow_clips_under_rotation() {
 
     struct InnerClip;
 
-    impl Widget for InnerClip {
+    impl TestNodeBehavior for InnerClip {
         fn clips_hit_test(&self, _bounds: Rect) -> bool {
             true
         }
@@ -601,7 +601,7 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
         delta: Point,
     }
 
-    impl Widget for RecordDownPos {
+    impl TestNodeBehavior for RecordDownPos {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -632,16 +632,16 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
     }
 
     struct CountDown {
-        down: Model<u32>,
+        down: ModelId,
     }
 
-    impl Widget for CountDown {
+    impl TestNodeBehavior for CountDown {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.down, |v: &mut u32| *v += 1);
+                    .update_by_id(self.down, |v: &mut u32| *v += 1);
                 cx.stop_propagation();
             }
         }
@@ -662,7 +662,7 @@ fn modal_barrier_fallback_delivers_transformed_event_coordinates() {
     ui.set_window(window);
 
     let base = ui.create_node(CountDown {
-        down: underlay_down.clone(),
+        down: underlay_down.id(),
     });
     ui.set_root(base);
 
@@ -929,7 +929,7 @@ fn hit_test_layers_cached_rejects_stale_path_when_higher_z_sibling_moves_under_p
 fn hit_test_layers_cached_ignores_non_hit_testable_overlapping_higher_z_siblings() {
     struct NonHitTestableOverlay;
 
-    impl Widget for NonHitTestableOverlay {
+    impl TestNodeBehavior for NonHitTestableOverlay {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -978,7 +978,7 @@ fn hit_test_layers_cached_checks_transformed_higher_z_siblings_before_reuse() {
         delta: Point,
     }
 
-    impl Widget for TranslatedSibling {
+    impl TestNodeBehavior for TranslatedSibling {
         fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
             Some(Transform2D::translation(self.delta))
         }
@@ -1011,7 +1011,7 @@ fn hit_test_layers_cached_checks_transformed_higher_z_siblings_before_reuse() {
         "prime a cached path to the lower-z target"
     );
 
-    ui.nodes[sibling].replace_test_widget(TranslatedSibling {
+    ui.nodes[sibling].replace_test_behavior(TranslatedSibling {
         delta: Point::new(Px(-60.0), Px(0.0)),
     });
     let stats_before_rehit = ui.debug_stats();
@@ -1034,7 +1034,7 @@ fn pointer_move_dispatch_rejects_stale_path_when_higher_z_sibling_moves_under_po
         moves: Arc<AtomicUsize>,
     }
 
-    impl Widget for CountPointerMove {
+    impl TestNodeBehavior for CountPointerMove {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if matches!(event, Event::Pointer(PointerEvent::Move { .. })) {
                 self.moves.fetch_add(1, Ordering::SeqCst);
@@ -1126,7 +1126,7 @@ fn pointer_move_dispatch_rejects_stale_path_when_higher_z_sibling_moves_under_po
 fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform() {
     struct TransformedOverlayRoot;
 
-    impl Widget for TransformedOverlayRoot {
+    impl TestNodeBehavior for TransformedOverlayRoot {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             false
         }
@@ -1157,10 +1157,10 @@ fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform
     }
 
     struct CountNormalDown {
-        normal: Model<u32>,
+        normal: ModelId,
     }
 
-    impl Widget for CountNormalDown {
+    impl TestNodeBehavior for CountNormalDown {
         fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
             if cx.input_ctx.dispatch_phase != fret_runtime::InputDispatchPhase::Bubble {
                 return;
@@ -1169,7 +1169,7 @@ fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform
                 let _ = cx
                     .app
                     .models_mut()
-                    .update(&self.normal, |v: &mut u32| *v += 1);
+                    .update_by_id(self.normal, |v: &mut u32| *v += 1);
                 cx.stop_propagation();
             }
         }
@@ -1191,14 +1191,14 @@ fn hit_test_works_with_view_cache_root_and_prepaint_reuse_under_render_transform
     ui.set_debug_enabled(true);
 
     let underlay = ui.create_node(CountNormalDown {
-        normal: underlay_down.clone(),
+        normal: underlay_down.id(),
     });
     ui.set_root(underlay);
 
     let overlay_root = ui.create_node(TransformedOverlayRoot);
     ui.set_node_view_cache_flags(overlay_root, true, false, false);
     let overlay_leaf = ui.create_node(CountNormalDown {
-        normal: overlay_down.clone(),
+        normal: overlay_down.id(),
     });
     ui.add_child(overlay_root, overlay_leaf);
     ui.push_overlay_root(overlay_root, false);

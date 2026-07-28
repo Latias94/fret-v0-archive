@@ -14,7 +14,7 @@ use crate::accessibility::{
 };
 use crate::widget::{
     CommandAvailability, CommandAvailabilityCx, CommandCx, EventCx, LayoutCx, PaintCx,
-    PlatformTextInputCx, Widget,
+    PlatformTextInputCx,
 };
 
 fn text_input_command_mutates_text(command: &str) -> bool {
@@ -58,8 +58,130 @@ impl TextInput {
     }
 }
 
-impl Widget for TextInput {
+#[cfg(test)]
+impl crate::widget::TestNodeBehavior for TextInput {
     fn cleanup_resources(&mut self, services: &mut dyn fret_core::UiServices) {
+        TextInput::cleanup_resources(self, services);
+    }
+
+    fn is_focusable(&self) -> bool {
+        TextInput::is_focusable(self)
+    }
+
+    fn is_text_input(&self) -> bool {
+        TextInput::is_text_input(self)
+    }
+
+    fn accessibility_action_capabilities(
+        &self,
+        cx: &mut AccessibilityActionQueryCx<'_>,
+    ) -> AccessibilityActionCapabilities {
+        TextInput::accessibility_action_capabilities(self, cx)
+    }
+
+    fn validate_accessibility_action(
+        &self,
+        action: &SemanticsAction,
+    ) -> Result<(), SemanticsActionRejectReason> {
+        TextInput::validate_accessibility_action(self, action)
+    }
+
+    fn accessibility_action(
+        &mut self,
+        cx: &mut AccessibilityActionCx<'_>,
+        action: &SemanticsAction,
+    ) {
+        TextInput::accessibility_action(self, cx, action);
+    }
+
+    fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
+        TextInput::platform_text_input_snapshot(self)
+    }
+
+    fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+        TextInput::platform_text_input_selected_range_utf16(self)
+    }
+
+    fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+        TextInput::platform_text_input_marked_range_utf16(self)
+    }
+
+    fn platform_text_input_text_for_range_utf16(
+        &self,
+        range: fret_runtime::Utf16Range,
+    ) -> Option<String> {
+        TextInput::platform_text_input_text_for_range_utf16(self, range)
+    }
+
+    fn platform_text_input_bounds_for_range_utf16(
+        &mut self,
+        cx: &mut PlatformTextInputCx<'_>,
+        range: fret_runtime::Utf16Range,
+    ) -> Option<Rect> {
+        TextInput::platform_text_input_bounds_for_range_utf16(self, cx, range)
+    }
+
+    fn platform_text_input_character_index_for_point_utf16(
+        &mut self,
+        cx: &mut PlatformTextInputCx<'_>,
+        point: Point,
+    ) -> Option<u32> {
+        TextInput::platform_text_input_character_index_for_point_utf16(self, cx, point)
+    }
+
+    fn platform_text_input_replace_text_in_range_utf16(
+        &mut self,
+        cx: &mut PlatformTextInputCx<'_>,
+        range: fret_runtime::Utf16Range,
+        text: &str,
+    ) -> bool {
+        TextInput::platform_text_input_replace_text_in_range_utf16(self, cx, range, text)
+    }
+
+    fn platform_text_input_replace_and_mark_text_in_range_utf16(
+        &mut self,
+        cx: &mut PlatformTextInputCx<'_>,
+        range: fret_runtime::Utf16Range,
+        text: &str,
+        marked: Option<fret_runtime::Utf16Range>,
+        selected: Option<fret_runtime::Utf16Range>,
+    ) -> bool {
+        TextInput::platform_text_input_replace_and_mark_text_in_range_utf16(
+            self, cx, range, text, marked, selected,
+        )
+    }
+
+    fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_>) {
+        TextInput::semantics(self, cx);
+    }
+
+    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+        TextInput::event(self, cx, event);
+    }
+
+    fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
+        TextInput::command(self, cx, command)
+    }
+
+    fn command_availability(
+        &self,
+        cx: &mut CommandAvailabilityCx<'_>,
+        command: &CommandId,
+    ) -> CommandAvailability {
+        TextInput::command_availability(self, cx, command)
+    }
+
+    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+        TextInput::layout(self, cx)
+    }
+
+    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+        TextInput::paint(self, cx);
+    }
+}
+
+impl TextInput {
+    pub(crate) fn cleanup_resources(&mut self, services: &mut dyn fret_core::UiServices) {
         self.queue_release_all_text_blobs();
         self.flush_pending_releases(services);
         self.text_metrics = None;
@@ -69,15 +191,15 @@ impl Widget for TextInput {
         self.caret_stops.clear();
     }
 
-    fn is_focusable(&self) -> bool {
+    pub(crate) fn is_focusable(&self) -> bool {
         self.enabled && self.focusable
     }
 
-    fn is_text_input(&self) -> bool {
+    pub(crate) fn is_text_input(&self) -> bool {
         true
     }
 
-    fn accessibility_action_capabilities(
+    pub(crate) fn accessibility_action_capabilities(
         &self,
         _cx: &mut AccessibilityActionQueryCx<'_>,
     ) -> AccessibilityActionCapabilities {
@@ -90,7 +212,7 @@ impl Widget for TextInput {
         }
     }
 
-    fn validate_accessibility_action(
+    pub(crate) fn validate_accessibility_action(
         &self,
         action: &SemanticsAction,
     ) -> Result<(), SemanticsActionRejectReason> {
@@ -129,7 +251,7 @@ impl Widget for TextInput {
         Ok(())
     }
 
-    fn accessibility_action(
+    pub(crate) fn accessibility_action(
         &mut self,
         cx: &mut AccessibilityActionCx<'_>,
         action: &SemanticsAction,
@@ -158,10 +280,7 @@ impl Widget for TextInput {
                 let filtered = self.filter_insert_text(&normalized);
                 self.replace_selection_changed(&filtered)
             }
-            _ => {
-                cx.perform_default_widget_action(self, action);
-                return;
-            }
+            _ => return,
         };
         if changed {
             cx.invalidate_self(self.text_change_invalidation);
@@ -172,7 +291,9 @@ impl Widget for TextInput {
         }
     }
 
-    fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
+    pub(crate) fn platform_text_input_snapshot(
+        &self,
+    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
         let caret = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
         let selection_anchor =
             crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.selection_anchor);
@@ -255,7 +376,9 @@ impl Widget for TextInput {
         })
     }
 
-    fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(crate) fn platform_text_input_selected_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         let caret = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
         let selection_anchor =
             crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.selection_anchor);
@@ -297,7 +420,9 @@ impl Widget for TextInput {
         Some(fret_runtime::Utf16Range::new(anchor_u16, focus_u16).normalized())
     }
 
-    fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(crate) fn platform_text_input_marked_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         let caret = crate::text_edit::utf8::clamp_to_char_boundary(&self.text, self.caret);
         let preedit_len = self.preedit.len();
         let is_composing = self.is_ime_composing();
@@ -313,7 +438,7 @@ impl Widget for TextInput {
         Some(fret_runtime::Utf16Range::new(start, end).normalized())
     }
 
-    fn platform_text_input_text_for_range_utf16(
+    pub(crate) fn platform_text_input_text_for_range_utf16(
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
@@ -333,7 +458,7 @@ impl Widget for TextInput {
         Some(composed.get(bs..be)?.to_string())
     }
 
-    fn platform_text_input_bounds_for_range_utf16(
+    pub(crate) fn platform_text_input_bounds_for_range_utf16(
         &mut self,
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -433,7 +558,7 @@ impl Widget for TextInput {
         out
     }
 
-    fn platform_text_input_character_index_for_point_utf16(
+    pub(crate) fn platform_text_input_character_index_for_point_utf16(
         &mut self,
         cx: &mut PlatformTextInputCx<'_>,
         point: fret_core::Point,
@@ -498,7 +623,7 @@ impl Widget for TextInput {
         Some(u16.min(u32::MAX as usize) as u32)
     }
 
-    fn platform_text_input_replace_text_in_range_utf16(
+    pub(crate) fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
         _cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -546,7 +671,7 @@ impl Widget for TextInput {
         changed
     }
 
-    fn platform_text_input_replace_and_mark_text_in_range_utf16(
+    pub(crate) fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -670,7 +795,7 @@ impl Widget for TextInput {
         true
     }
 
-    fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_>) {
+    pub(crate) fn semantics(&mut self, cx: &mut crate::widget::SemanticsCx<'_>) {
         cx.set_role(self.a11y_role);
         cx.set_focusable(self.enabled && self.focusable);
         if !self.enabled {
@@ -724,7 +849,7 @@ impl Widget for TextInput {
         }
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+    pub(crate) fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         if !self.enabled {
             return;
         }
@@ -1336,7 +1461,7 @@ impl Widget for TextInput {
         }
     }
 
-    fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
+    pub(crate) fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
         if cx.focus != Some(cx.node) {
             return false;
         }
@@ -1508,7 +1633,7 @@ impl Widget for TextInput {
         }
     }
 
-    fn command_availability(
+    pub(crate) fn command_availability(
         &self,
         cx: &mut CommandAvailabilityCx<'_>,
         command: &CommandId,
@@ -1570,7 +1695,7 @@ impl Widget for TextInput {
         }
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+    pub(crate) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         self.last_bounds = cx.bounds;
 
         cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);
@@ -1618,7 +1743,7 @@ impl Widget for TextInput {
         Size::new(cx.available.width, h)
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+    pub(crate) fn paint(&mut self, cx: &mut PaintCx<'_>) {
         self.flush_pending_releases(cx.services);
 
         cx.observe_global::<fret_runtime::TextFontStackKey>(Invalidation::Layout);

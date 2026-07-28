@@ -3,7 +3,7 @@ use super::*;
 #[derive(Default)]
 struct FocusableLeaf;
 
-impl Widget for FocusableLeaf {
+impl TestNodeBehavior for FocusableLeaf {
     fn is_focusable(&self) -> bool {
         true
     }

@@ -598,7 +598,7 @@ fn layout_viewport_root_defers_child_layout_until_after_parent() {
         saw_default_bounds: Arc<AtomicBool>,
     }
 
-    impl Widget for ParentWithDeferredViewport {
+    impl TestNodeBehavior for ParentWithDeferredViewport {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let _ = cx.layout_viewport_root(self.child, self.viewport);
             let bounds = cx
@@ -662,7 +662,7 @@ fn opacity_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);
@@ -728,7 +728,7 @@ fn visual_transform_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);

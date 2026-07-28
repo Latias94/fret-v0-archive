@@ -150,12 +150,12 @@ impl TextWrappedMeasureCaches {
     }
 }
 
-/// The only production node kernel is the sealed declarative element host. The test-only branch
-/// preserves focused mechanism probes without making a trait object part of the shipping graph.
+/// Production node lifecycle enters through this sealed kernel. The test-only branch preserves
+/// focused mechanism probes without making a trait object part of the shipping graph.
 pub(super) enum NodeKernel {
-    Element(Box<crate::declarative::ElementHostWidget>),
+    Element(Box<crate::declarative::ElementKernelState>),
     #[cfg(test)]
-    TestWidget(Box<dyn Widget>),
+    TestBehavior(Box<dyn TestNodeBehavior>),
 }
 
 macro_rules! dispatch_node_kernel {
@@ -163,46 +163,50 @@ macro_rules! dispatch_node_kernel {
         match $kernel {
             NodeKernel::Element(element) => element.$method($($arg),*),
             #[cfg(test)]
-            NodeKernel::TestWidget(widget) => widget.$method($($arg),*),
+            NodeKernel::TestBehavior(behavior) => behavior.$method($($arg),*),
         }
     };
 }
 
 impl NodeKernel {
     pub(super) fn element(element: GlobalElementId) -> Self {
-        Self::Element(Box::new(crate::declarative::ElementHostWidget::new(
+        Self::Element(Box::new(crate::declarative::ElementKernelState::new(
             element,
         )))
     }
 
     #[cfg(test)]
-    pub(super) fn test_widget(widget: impl Widget + 'static) -> Self {
-        Self::TestWidget(Box::new(widget))
+    pub(super) fn test_behavior(behavior: impl TestNodeBehavior + 'static) -> Self {
+        Self::TestBehavior(Box::new(behavior))
     }
 }
 
-impl Widget for NodeKernel {
-    fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+impl NodeKernel {
+    pub(super) fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         dispatch_node_kernel!(self, event_capture(cx, event));
     }
 
-    fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
+    pub(super) fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
         dispatch_node_kernel!(self, event_observer(cx, event));
     }
 
-    fn debug_type_name(&self) -> &'static str {
+    pub(super) fn debug_type_name(&self) -> &'static str {
         dispatch_node_kernel!(self, debug_type_name())
     }
 
-    fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+    pub(super) fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         dispatch_node_kernel!(self, event(cx, event));
     }
 
-    fn command(&mut self, cx: &mut CommandCx<'_>, command: &fret_runtime::CommandId) -> bool {
+    pub(super) fn command(
+        &mut self,
+        cx: &mut CommandCx<'_>,
+        command: &fret_runtime::CommandId,
+    ) -> bool {
         dispatch_node_kernel!(self, command(cx, command))
     }
 
-    fn command_availability(
+    pub(super) fn command_availability(
         &self,
         cx: &mut crate::widget::CommandAvailabilityCx<'_>,
         command: &fret_runtime::CommandId,
@@ -210,21 +214,21 @@ impl Widget for NodeKernel {
         dispatch_node_kernel!(self, command_availability(cx, command))
     }
 
-    fn accessibility_action_capabilities(
+    pub(super) fn accessibility_action_capabilities(
         &self,
         cx: &mut crate::accessibility::AccessibilityActionQueryCx<'_>,
     ) -> crate::accessibility::AccessibilityActionCapabilities {
         dispatch_node_kernel!(self, accessibility_action_capabilities(cx))
     }
 
-    fn validate_accessibility_action(
+    pub(super) fn validate_accessibility_action(
         &self,
         action: &fret_core::SemanticsAction,
     ) -> Result<(), fret_core::SemanticsActionRejectReason> {
         dispatch_node_kernel!(self, validate_accessibility_action(action))
     }
 
-    fn accessibility_action(
+    pub(super) fn accessibility_action(
         &mut self,
         cx: &mut crate::accessibility::AccessibilityActionCx<'_>,
         action: &fret_core::SemanticsAction,
@@ -232,19 +236,19 @@ impl Widget for NodeKernel {
         dispatch_node_kernel!(self, accessibility_action(cx, action));
     }
 
-    fn cleanup_resources(&mut self, services: &mut dyn UiServices) {
+    pub(super) fn cleanup_resources(&mut self, services: &mut dyn UiServices) {
         dispatch_node_kernel!(self, cleanup_resources(services));
     }
 
-    fn render_transform(&self, bounds: Rect) -> Option<Transform2D> {
+    pub(super) fn render_transform(&self, bounds: Rect) -> Option<Transform2D> {
         dispatch_node_kernel!(self, render_transform(bounds))
     }
 
-    fn children_render_transform(&self, bounds: Rect) -> Option<Transform2D> {
+    pub(super) fn children_render_transform(&self, bounds: Rect) -> Option<Transform2D> {
         dispatch_node_kernel!(self, children_render_transform(bounds))
     }
 
-    fn cursor_icon_at(
+    pub(super) fn cursor_icon_at(
         &self,
         bounds: Rect,
         position: Point,
@@ -253,74 +257,80 @@ impl Widget for NodeKernel {
         dispatch_node_kernel!(self, cursor_icon_at(bounds, position, input_ctx))
     }
 
-    fn clips_hit_test(&self, bounds: Rect) -> bool {
+    pub(super) fn clips_hit_test(&self, bounds: Rect) -> bool {
         dispatch_node_kernel!(self, clips_hit_test(bounds))
     }
 
-    fn clip_hit_test_corner_radii(&self, bounds: Rect) -> Option<Corners> {
+    pub(super) fn clip_hit_test_corner_radii(&self, bounds: Rect) -> Option<Corners> {
         dispatch_node_kernel!(self, clip_hit_test_corner_radii(bounds))
     }
 
-    fn hit_test(&self, bounds: Rect, position: Point) -> bool {
+    pub(super) fn hit_test(&self, bounds: Rect, position: Point) -> bool {
         dispatch_node_kernel!(self, hit_test(bounds, position))
     }
 
-    fn hit_test_children(&self, bounds: Rect, position: Point) -> bool {
+    pub(super) fn hit_test_children(&self, bounds: Rect, position: Point) -> bool {
         dispatch_node_kernel!(self, hit_test_children(bounds, position))
     }
 
-    fn semantics_present(&self) -> bool {
+    pub(super) fn semantics_present(&self) -> bool {
         dispatch_node_kernel!(self, semantics_present())
     }
 
-    fn semantics_children(&self) -> bool {
+    pub(super) fn semantics_children(&self) -> bool {
         dispatch_node_kernel!(self, semantics_children())
     }
 
-    fn sync_interactivity_gate(&mut self, present: bool, interactive: bool) {
+    pub(super) fn sync_interactivity_gate(&mut self, present: bool, interactive: bool) {
         dispatch_node_kernel!(self, sync_interactivity_gate(present, interactive));
     }
 
-    fn sync_hit_test_gate(&mut self, hit_test: bool) {
+    pub(super) fn sync_hit_test_gate(&mut self, hit_test: bool) {
         dispatch_node_kernel!(self, sync_hit_test_gate(hit_test));
     }
 
-    fn sync_focus_traversal_gate(&mut self, traverse: bool) {
+    pub(super) fn sync_focus_traversal_gate(&mut self, traverse: bool) {
         dispatch_node_kernel!(self, sync_focus_traversal_gate(traverse));
     }
 
-    fn focus_traversal_children(&self) -> bool {
+    pub(super) fn focus_traversal_children(&self) -> bool {
         dispatch_node_kernel!(self, focus_traversal_children())
     }
 
-    fn is_focusable(&self) -> bool {
+    pub(super) fn is_focusable(&self) -> bool {
         dispatch_node_kernel!(self, is_focusable())
     }
 
-    fn is_text_input(&self) -> bool {
+    pub(super) fn is_text_input(&self) -> bool {
         dispatch_node_kernel!(self, is_text_input())
     }
 
-    fn platform_text_input_snapshot(&self) -> Option<fret_runtime::WindowTextInputSnapshot> {
+    pub(super) fn platform_text_input_snapshot(
+        &self,
+    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
         dispatch_node_kernel!(self, platform_text_input_snapshot())
     }
 
-    fn platform_text_input_selected_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(super) fn platform_text_input_selected_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         dispatch_node_kernel!(self, platform_text_input_selected_range_utf16())
     }
 
-    fn platform_text_input_marked_range_utf16(&self) -> Option<fret_runtime::Utf16Range> {
+    pub(super) fn platform_text_input_marked_range_utf16(
+        &self,
+    ) -> Option<fret_runtime::Utf16Range> {
         dispatch_node_kernel!(self, platform_text_input_marked_range_utf16())
     }
 
-    fn platform_text_input_text_for_range_utf16(
+    pub(super) fn platform_text_input_text_for_range_utf16(
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
         dispatch_node_kernel!(self, platform_text_input_text_for_range_utf16(range))
     }
 
-    fn platform_text_input_bounds_for_range_utf16(
+    pub(super) fn platform_text_input_bounds_for_range_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -328,7 +338,7 @@ impl Widget for NodeKernel {
         dispatch_node_kernel!(self, platform_text_input_bounds_for_range_utf16(cx, range))
     }
 
-    fn platform_text_input_character_index_for_point_utf16(
+    pub(super) fn platform_text_input_character_index_for_point_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         point: Point,
@@ -339,7 +349,7 @@ impl Widget for NodeKernel {
         )
     }
 
-    fn platform_text_input_replace_text_in_range_utf16(
+    pub(super) fn platform_text_input_replace_text_in_range_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -351,7 +361,7 @@ impl Widget for NodeKernel {
         )
     }
 
-    fn platform_text_input_replace_and_mark_text_in_range_utf16(
+    pub(super) fn platform_text_input_replace_and_mark_text_in_range_utf16(
         &mut self,
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
@@ -367,11 +377,7 @@ impl Widget for NodeKernel {
         )
     }
 
-    fn can_scroll_by(&self) -> bool {
-        dispatch_node_kernel!(self, can_scroll_by())
-    }
-
-    fn scroll_by(
+    pub(super) fn scroll_by(
         &mut self,
         cx: &mut crate::widget::ScrollByCx<'_>,
         delta: Point,
@@ -379,11 +385,11 @@ impl Widget for NodeKernel {
         dispatch_node_kernel!(self, scroll_by(cx, delta))
     }
 
-    fn can_scroll_descendant_into_view(&self) -> bool {
+    pub(super) fn can_scroll_descendant_into_view(&self) -> bool {
         dispatch_node_kernel!(self, can_scroll_descendant_into_view())
     }
 
-    fn scroll_descendant_into_view(
+    pub(super) fn scroll_descendant_into_view(
         &mut self,
         cx: &mut crate::widget::ScrollIntoViewCx<'_>,
         descendant_bounds: Rect,
@@ -391,23 +397,23 @@ impl Widget for NodeKernel {
         dispatch_node_kernel!(self, scroll_descendant_into_view(cx, descendant_bounds))
     }
 
-    fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
+    pub(super) fn measure(&mut self, cx: &mut crate::widget::MeasureCx<'_>) -> Size {
         dispatch_node_kernel!(self, measure(cx))
     }
 
-    fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+    pub(super) fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         dispatch_node_kernel!(self, layout(cx))
     }
 
-    fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_>) {
+    pub(super) fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_>) {
         dispatch_node_kernel!(self, prepaint(cx));
     }
 
-    fn paint(&mut self, cx: &mut PaintCx<'_>) {
+    pub(super) fn paint(&mut self, cx: &mut PaintCx<'_>) {
         dispatch_node_kernel!(self, paint(cx));
     }
 
-    fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
+    pub(super) fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         dispatch_node_kernel!(self, semantics(cx));
     }
 }
@@ -512,7 +518,7 @@ mod tests {
     }
 
     #[test]
-    fn element_node_uses_the_sealed_element_kernel() {
+    fn element_node_uses_the_sealed_kernel_state() {
         let node = Node::new_element(crate::elements::GlobalElementId(42));
 
         assert!(matches!(node.kernel, Some(NodeKernel::Element(_))));
@@ -573,18 +579,21 @@ impl Node {
     }
 
     #[cfg(test)]
-    pub(super) fn new_test_widget(widget: impl Widget + 'static) -> Self {
-        Self::new_with_kernel(NodeKernel::test_widget(widget))
+    pub(super) fn new_test_behavior(behavior: impl TestNodeBehavior + 'static) -> Self {
+        Self::new_with_kernel(NodeKernel::test_behavior(behavior))
     }
 
     #[cfg(test)]
-    pub(super) fn replace_test_widget(&mut self, widget: impl Widget + 'static) {
-        self.kernel = Some(NodeKernel::test_widget(widget));
+    pub(super) fn replace_test_behavior(&mut self, behavior: impl TestNodeBehavior + 'static) {
+        self.kernel = Some(NodeKernel::test_behavior(behavior));
     }
 
     #[cfg(test)]
-    pub(super) fn new_for_element(element: GlobalElementId, widget: impl Widget + 'static) -> Self {
-        let mut node = Self::new_test_widget(widget);
+    pub(super) fn new_for_element(
+        element: GlobalElementId,
+        behavior: impl TestNodeBehavior + 'static,
+    ) -> Self {
+        let mut node = Self::new_test_behavior(behavior);
         node.element = Some(element);
         node.element_binding_generation = 1;
         node

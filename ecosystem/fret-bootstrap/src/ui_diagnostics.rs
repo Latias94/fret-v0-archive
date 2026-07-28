@@ -4250,7 +4250,7 @@ mod tests {
         app.commands_mut().register(
             command.clone(),
             fret_runtime::CommandMeta::new("Inspect Overlay Available")
-                .with_scope(fret_runtime::CommandScope::Widget),
+                .with_scope(fret_runtime::CommandScope::FocusedNode),
         );
 
         let window = AppWindowId::default();

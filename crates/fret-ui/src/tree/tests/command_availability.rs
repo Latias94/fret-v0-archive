@@ -8,7 +8,7 @@ struct AvailabilityWidget {
     result: CommandAvailability,
 }
 
-impl Widget for AvailabilityWidget {
+impl TestNodeBehavior for AvailabilityWidget {
     fn command_availability(
         &self,
         _cx: &mut CommandAvailabilityCx<'_>,
@@ -173,7 +173,7 @@ fn dispatch_command_falls_back_to_default_root_when_focus_in_other_layer() {
         calls: Arc<AtomicUsize>,
     }
 
-    impl Widget for HandleCommandWidget {
+    impl TestNodeBehavior for HandleCommandWidget {
         fn command_availability(
             &self,
             _cx: &mut CommandAvailabilityCx<'_>,
@@ -236,7 +236,7 @@ fn focus_menu_bar_command_availability_tracks_menu_bar_focus_service() {
     let cmd = CommandId::from("focus.menu_bar");
     app.register_command(
         cmd.clone(),
-        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::Widget),
+        CommandMeta::new("Focus Menu Bar").with_scope(CommandScope::FocusedNode),
     );
 
     let mut ui: UiTree = UiTree::new();

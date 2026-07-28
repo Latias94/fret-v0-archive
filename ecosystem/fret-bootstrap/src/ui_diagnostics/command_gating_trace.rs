@@ -175,7 +175,7 @@ fn command_gating_decision_trace(
     let mut blocked_by: Vec<String> = Vec::new();
 
     let action_available = if let Some(meta) = meta
-        && meta.scope == fret_runtime::CommandScope::Widget
+        && meta.scope == fret_runtime::CommandScope::FocusedNode
         && let Some(map) = gating.action_availability()
         && let Some(is_available) = map.get(command).copied()
     {

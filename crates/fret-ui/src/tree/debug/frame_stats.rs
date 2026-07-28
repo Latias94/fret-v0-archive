@@ -205,21 +205,21 @@ pub struct UiDebugFrameStats {
     pub paint_cache_key_time: Duration,
     /// Total wall time spent checking paint-cache hit eligibility (excluding replay itself).
     pub paint_cache_hit_check_time: Duration,
-    /// Total wall time spent executing `Widget::paint()` (including push/pop transforms).
+    /// Total wall time spent executing the node-kernel paint phase (including transforms).
     pub paint_widget_time: Duration,
-    /// Total wall time spent executing Canvas `on_paint` callbacks inside `Widget::paint()`.
+    /// Total wall time spent executing Canvas `on_paint` callbacks inside node-kernel paint.
     pub paint_canvas_on_paint_time: Duration,
     /// Total wall time spent recording paint observations (`observed_in_paint` + globals).
     pub paint_observation_record_time: Duration,
-    /// Total wall time spent iterating element-runtime observed models inside `ElementHostWidget::paint_impl`.
+    /// Total wall time spent iterating element-runtime observed models inside `ElementKernelState::paint_impl`.
     pub paint_host_widget_observed_models_time: Duration,
-    /// Total observed-model edges iterated inside `ElementHostWidget::paint_impl`.
+    /// Total observed-model edges iterated inside `ElementKernelState::paint_impl`.
     pub paint_host_widget_observed_models_items: u32,
-    /// Total wall time spent iterating element-runtime observed globals inside `ElementHostWidget::paint_impl`.
+    /// Total wall time spent iterating element-runtime observed globals inside `ElementKernelState::paint_impl`.
     pub paint_host_widget_observed_globals_time: Duration,
-    /// Total observed-global edges iterated inside `ElementHostWidget::paint_impl`.
+    /// Total observed-global edges iterated inside `ElementKernelState::paint_impl`.
     pub paint_host_widget_observed_globals_items: u32,
-    /// Number of element-runtime observed-dependency lookups in `ElementHostWidget::paint_impl`.
+    /// Number of element-runtime observed-dependency lookups in `ElementKernelState::paint_impl`.
     pub paint_host_widget_observed_deps_calls: u32,
     /// Number of observed-dependency lookups where both models and globals were empty.
     pub paint_host_widget_observed_deps_empty_calls: u32,
@@ -227,13 +227,13 @@ pub struct UiDebugFrameStats {
     pub paint_host_widget_observed_models_non_empty_calls: u32,
     /// Number of observed-dependency lookups where the global slice was non-empty.
     pub paint_host_widget_observed_globals_non_empty_calls: u32,
-    /// Total wall time spent resolving the element instance (`ElementInstance`) inside `ElementHostWidget::paint_impl`.
+    /// Total wall time spent resolving the element instance (`ElementInstance`) inside `ElementKernelState::paint_impl`.
     pub paint_host_widget_instance_lookup_time: Duration,
-    /// Number of `ElementInstance` lookups performed inside `ElementHostWidget::paint_impl`.
+    /// Number of `ElementInstance` lookups performed inside `ElementKernelState::paint_impl`.
     pub paint_host_widget_instance_lookup_calls: u32,
-    /// Total wall time spent preparing text blobs (`TextSystem::prepare`) during `Widget::paint`.
+    /// Total wall time spent preparing text blobs (`TextSystem::prepare`) during node-kernel paint.
     pub paint_text_prepare_time: Duration,
-    /// Number of text blob preparations performed during `Widget::paint`.
+    /// Number of text blob preparations performed during node-kernel paint.
     pub paint_text_prepare_calls: u32,
     /// Count of text prepares where the cached blob was missing.
     pub paint_text_prepare_reason_blob_missing: u32,

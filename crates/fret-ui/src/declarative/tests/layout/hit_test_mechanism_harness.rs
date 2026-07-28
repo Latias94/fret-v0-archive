@@ -39,7 +39,7 @@ struct Capture {
 
 struct HitTestTransparent;
 
-impl Widget for HitTestTransparent {
+impl TestNodeBehavior for HitTestTransparent {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         false
     }

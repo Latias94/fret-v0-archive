@@ -98,7 +98,7 @@ fn command_hooks_focus_request_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl Widget for DetachedDummy {
+    impl TestNodeBehavior for DetachedDummy {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }

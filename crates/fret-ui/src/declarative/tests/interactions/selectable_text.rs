@@ -1793,7 +1793,7 @@ fn selectable_text_set_text_selection_ignores_stale_detached_node_entry() {
 
     struct DetachedDummy;
 
-    impl Widget for DetachedDummy {
+    impl TestNodeBehavior for DetachedDummy {
         fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
             Size::new(Px(0.0), Px(0.0))
         }

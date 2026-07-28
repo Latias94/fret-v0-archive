@@ -129,7 +129,7 @@ pub struct CommandMeta {
 /// Routing scope for a command.
 pub enum CommandScope {
     /// Routed through the focused UI node (with bubbling), per ADR 0020.
-    Widget,
+    FocusedNode,
     /// Handled at the window/app driver boundary (e.g. create/close windows, toggle overlays).
     Window,
     /// Global, cross-window command handled by the app.

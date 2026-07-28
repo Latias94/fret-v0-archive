@@ -306,7 +306,7 @@ pub enum ElementKind {
     /// A declarative, leaf canvas element for custom scene emission (ADR 0141).
     Canvas(CanvasProps),
     /// A mechanism-only managed surface that can place and paint child roots from runtime-computed
-    /// geometry without exposing the retained `Widget` API.
+    /// geometry without exposing retained node-kernel internals.
     ManagedSurface(ManagedSurfaceProps),
     /// Composites an app-owned render target (Tier A; ADR 0007 / ADR 0038 / ADR 0123).
     ViewportSurface(ViewportSurfaceProps),
@@ -1523,7 +1523,7 @@ pub struct VisualTransformProps {
 
 /// Render transform wrapper for declarative element subtrees.
 ///
-/// This applies `Widget::render_transform(...)` for the subtree rooted at this element:
+/// This applies the node kernel's render transform for the subtree rooted at this element:
 /// - Paint and hit-testing are both transformed.
 /// - Pointer event coordinates are mapped through the inverse transform (when invertible).
 /// - Layout bounds remain authoritative (this is not a layout transform).
@@ -1554,7 +1554,7 @@ pub struct FractionalRenderTransformProps {
 /// Layout-driven anchored placement wrapper for declarative element subtrees (ADR 0103).
 ///
 /// This wrapper computes a placement transform during layout (based on the child's intrinsic
-/// size) and applies it via the retained runtime's `Widget::render_transform` hook.
+/// size) and applies it through the retained node kernel's render-transform phase.
 ///
 /// Unlike `VisualTransformProps`, this affects hit-testing and pointer coordinate mapping.
 #[derive(Debug, Clone)]

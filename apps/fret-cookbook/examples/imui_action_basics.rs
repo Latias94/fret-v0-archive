@@ -42,7 +42,7 @@ impl View for ImUiActionBasicsView {
             CommandMeta::new("Increment (action-first)")
                 .with_category("Cookbook")
                 .with_keywords(["action-first", "view runtime", "imui", "increment"])
-                .with_scope(CommandScope::Widget),
+                .with_scope(CommandScope::FocusedNode),
         );
 
         Self {

@@ -1,8 +1,8 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::prelude::*;
 
 pub(super) fn handle_external_drag_region(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::ExternalDragRegionProps,

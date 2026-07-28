@@ -11,7 +11,7 @@ struct RangeLikeNoNumeric {
     role: SemanticsRole,
 }
 
-impl Widget for RangeLikeNoNumeric {
+impl TestNodeBehavior for RangeLikeNoNumeric {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }
@@ -28,7 +28,7 @@ struct RangeLikeWithNumeric {
     direct_actions: bool,
 }
 
-impl Widget for RangeLikeWithNumeric {
+impl TestNodeBehavior for RangeLikeWithNumeric {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         cx.available
     }

@@ -191,7 +191,7 @@ enum ObserverFilter {
     None,
 }
 
-impl Widget for RoutingProbeWidget {
+impl TestNodeBehavior for RoutingProbeWidget {
     fn hit_test(&self, bounds: Rect, position: Point) -> bool {
         match self.hit_region {
             HitRegion::Corner { width, height } => {

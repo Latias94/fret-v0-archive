@@ -7,7 +7,7 @@ fn paint_publishes_window_text_input_snapshot_for_focused_text_widget() {
         ime_cursor_area: Option<Rect>,
     }
 
-    impl Widget for SnapshotWidget {
+    impl TestNodeBehavior for SnapshotWidget {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -115,7 +115,7 @@ fn snapshot_resets_when_focus_is_not_text_input() {
     #[derive(Default)]
     struct FocusTextOnDown;
 
-    impl Widget for FocusTextOnDown {
+    impl TestNodeBehavior for FocusTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -155,7 +155,7 @@ fn snapshot_resets_when_focus_is_not_text_input() {
     #[derive(Default)]
     struct FocusNonTextOnDown;
 
-    impl Widget for FocusNonTextOnDown {
+    impl TestNodeBehavior for FocusNonTextOnDown {
         fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
             true
         }
@@ -178,7 +178,7 @@ fn snapshot_resets_when_focus_is_not_text_input() {
     #[derive(Default)]
     struct SplitVertical;
 
-    impl Widget for SplitVertical {
+    impl TestNodeBehavior for SplitVertical {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let h = Px(cx.available.height.0 / 2.0);
             for (i, &child) in cx.children.iter().enumerate() {

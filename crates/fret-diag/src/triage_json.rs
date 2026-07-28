@@ -478,7 +478,7 @@ pub(crate) fn triage_json_from_stats(
                 out.push(json!({
                     "code": "paint.widget_heavy",
                     "severity": "warn",
-                    "message": "Widget paint work is a significant slice of paint time in the worst frame; inspect paint_widget_hotspots before changing renderer or layout thresholds.",
+                    "message": "Node paint work is a significant slice of paint time in the worst frame; inspect paint_widget_hotspots before changing renderer or layout thresholds.",
                     "evidence": {
                         "paint_widget_time_us": worst.paint_widget_time_us,
                         "paint_time_us": worst.paint_time_us,

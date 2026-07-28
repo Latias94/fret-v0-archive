@@ -1,9 +1,9 @@
-# Action Availability Coverage (Widget-Scoped Commands)
+# Action Availability Coverage (Focused-Node Commands)
 
 This note tracks the current "action availability" surface in Fret and highlights the remaining
 gaps vs GPUI-style ergonomics.
 
-Scope: this document focuses on `CommandScope::Widget` commands and the question:
+Scope: this document focuses on `CommandScope::FocusedNode` commands and the question:
 
 > "Is this action available along the dispatch path to the current focus?"
 
@@ -14,7 +14,7 @@ Scope: this document focuses on `CommandScope::Widget` commands and the question
 - `UiTree::command_availability` and `UiTree::is_command_available`
 - GPUI naming parity aliases: `UiTree::action_availability` and `UiTree::is_action_available`
 - Declarative policy hook: `ElementContext::command_on_command_availability_for` (lets component-layer
-  surfaces participate in dispatch-path availability without adding new core widget types).
+  surfaces participate in dispatch-path availability without adding new core node types).
 
 ### Snapshot API (runner / menus / command palette)
 

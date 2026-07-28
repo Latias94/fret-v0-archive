@@ -160,7 +160,7 @@ pub fn register_node_graph_commands(registry: &mut CommandRegistry) {
         )
     };
 
-    let widget = CommandScope::Widget;
+    let widget = CommandScope::FocusedNode;
 
     registry.register(
         CommandId::from(CMD_NODE_GRAPH_OPEN_INSERT_NODE),

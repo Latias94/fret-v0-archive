@@ -55,15 +55,15 @@ struct PreparedKey {
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-struct ImeSurroundingTextCacheKey {
+struct TextAreaImeSurroundingTextCacheKey {
     text_revision: u64,
     caret: usize,
     selection_anchor: usize,
 }
 
 #[derive(Debug, Default, Clone)]
-struct ImeSurroundingTextCache {
-    key: Option<ImeSurroundingTextCacheKey>,
+struct TextAreaImeSurroundingTextCache {
+    key: Option<TextAreaImeSurroundingTextCacheKey>,
     value: Option<fret_runtime::WindowImeSurroundingText>,
 }
 
@@ -76,7 +76,7 @@ pub struct TextArea {
     focus_ring_always_paint: bool,
     text: String,
     base_text_revision: u64,
-    ime_surrounding_text_cache: std::cell::RefCell<ImeSurroundingTextCache>,
+    ime_surrounding_text_cache: std::cell::RefCell<TextAreaImeSurroundingTextCache>,
     caret_blink_timer: Option<fret_runtime::TimerToken>,
     caret_blink_visible: bool,
     placeholder: Option<std::sync::Arc<str>>,

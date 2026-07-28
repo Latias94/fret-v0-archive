@@ -1800,7 +1800,7 @@ impl UiDiagnosticsService {
                 .map(|outcome| outcome.blocked_dirty_close);
             trace_entry.handled = decision.handled;
             trace_entry.handled_by_scope = decision.handled_by_scope.map(|s| match s {
-                fret_runtime::CommandScope::Widget => "widget".to_string(),
+                fret_runtime::CommandScope::FocusedNode => "focused_node".to_string(),
                 fret_runtime::CommandScope::Window => "window".to_string(),
                 fret_runtime::CommandScope::App => "app".to_string(),
             });

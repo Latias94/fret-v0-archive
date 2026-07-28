@@ -7,7 +7,7 @@ pub(crate) use state::{
 
 use crate::action::{ActionCx, FocusActionCx};
 use crate::elements::GlobalElementId;
-use crate::widget::{Invalidation, ScrollByCx, ScrollByResult, UiSourceLocation, Widget};
+use crate::widget::{Invalidation, ScrollByCx, ScrollByResult, UiSourceLocation};
 use fret_core::{
     AppWindowId, NodeId, Point, Px, Rect, SemanticsAction, SemanticsActionValue, SemanticsActions,
 };
@@ -23,8 +23,8 @@ pub enum AccessibilityValueKind {
 
 /// Exact direct operations implemented by a widget.
 ///
-/// Returning a capability is a contract that `Widget::accessibility_action` handles that exact
-/// operation without synthesizing an input event or searching another target.
+/// Returning a capability is a contract that the node kernel handles that exact operation without
+/// synthesizing an input event or searching another target.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct AccessibilityActionCapabilities {
     pub focus: bool,
@@ -228,10 +228,10 @@ impl<'a> AccessibilityActionCx<'a> {
         self.effects.handled = true;
     }
 
-    pub(crate) fn perform_default_widget_action<W: Widget + ?Sized>(
+    pub(crate) fn perform_default_scroll_action(
         &mut self,
-        widget: &mut W,
         action: &SemanticsAction,
+        scroll_by: impl FnOnce(&mut ScrollByCx<'_>, Point) -> ScrollByResult,
     ) {
         let SemanticsAction::ScrollBy(delta) = action else {
             return;
@@ -245,9 +245,7 @@ impl<'a> AccessibilityActionCx<'a> {
             window: Some(self.window),
             bounds: self.bounds,
         };
-        if let ScrollByResult::Handled { did_scroll: true } =
-            widget.scroll_by(&mut scroll_cx, delta)
-        {
+        if let ScrollByResult::Handled { did_scroll: true } = scroll_by(&mut scroll_cx, delta) {
             self.mark_handled();
             self.invalidate_self(Invalidation::HitTestOnly);
             self.request_redraw();

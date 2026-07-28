@@ -6,7 +6,7 @@ fn container_does_not_stretch_spacer_child_in_engine_tree() {
         viewport: Rect,
     }
 
-    impl Widget for RegistersViewportRoot {
+    impl TestNodeBehavior for RegistersViewportRoot {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let child = cx.children[0];
             let _ = cx.layout_viewport_root(child, self.viewport);

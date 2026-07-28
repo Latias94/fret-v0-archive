@@ -1,11 +1,11 @@
-use super::super::ElementHostWidget;
+use super::super::ElementKernelState;
 use crate::declarative::layout_helpers::clamp_to_constraints;
 use crate::declarative::prelude::*;
 use crate::layout_constraints::AvailableSpace as RuntimeAvailableSpace;
 use crate::layout_engine::layout_children_from_engine_if_solved;
 use crate::widget::MeasureCx;
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn layout_grid_impl(
         &mut self,
         cx: &mut LayoutCx<'_>,

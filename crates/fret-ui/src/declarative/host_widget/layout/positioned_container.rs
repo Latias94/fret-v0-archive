@@ -1,4 +1,4 @@
-use super::super::ElementHostWidget;
+use super::super::ElementKernelState;
 use crate::declarative::frame::layout_style_for_node;
 use crate::declarative::layout_helpers::{
     PositionedLayoutStyle, absolute_child_envelope_size, absolute_child_envelope_size_if_definite,
@@ -8,7 +8,7 @@ use crate::declarative::layout_helpers::{
 use crate::declarative::prelude::*;
 use crate::layout_constraints::AvailableSpace;
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn layout_positioned_container_impl(
         &mut self,
         cx: &mut LayoutCx<'_>,

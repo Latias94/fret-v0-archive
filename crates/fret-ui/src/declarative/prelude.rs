@@ -12,7 +12,9 @@ pub(super) use crate::element::{
 pub(super) use crate::elements::{ElementContext, GlobalElementId, NodeEntry};
 pub(super) use crate::text_input::BoundTextInput;
 pub(super) use crate::tree::UiTree;
-pub(super) use crate::widget::{EventCx, Invalidation, LayoutCx, PaintCx, SemanticsCx, Widget};
+#[cfg(test)]
+pub(super) use crate::widget::TestNodeBehavior;
+pub(super) use crate::widget::{EventCx, Invalidation, LayoutCx, PaintCx, SemanticsCx};
 pub(super) use fret_core::{
     AppWindowId, Color, CursorIcon, DrawOrder, Edges, Event, FontId, MouseButton, NodeId, Paint,
     Point, Px, Rect, SceneOp, SemanticsRole, Size, TextConstraints, TextMetrics, TextOverflow,

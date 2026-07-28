@@ -2,7 +2,7 @@ use super::*;
 
 struct CursorQueryWidget;
 
-impl Widget for CursorQueryWidget {
+impl TestNodeBehavior for CursorQueryWidget {
     fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(100.0), Px(100.0))
     }
@@ -62,7 +62,7 @@ fn cursor_icon_query_drives_cursor_set_icon_effect_on_pointer_move() {
 
 struct SimpleContainerWidget;
 
-impl Widget for SimpleContainerWidget {
+impl TestNodeBehavior for SimpleContainerWidget {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let size = Size::new(Px(100.0), Px(100.0));
         if let Some(&child) = cx.children.first() {
@@ -76,7 +76,7 @@ struct TranslateChildrenWidget {
     delta: Point,
 }
 
-impl Widget for TranslateChildrenWidget {
+impl TestNodeBehavior for TranslateChildrenWidget {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         let size = Size::new(Px(100.0), Px(100.0));
         if let Some(&child) = cx.children.first() {
@@ -94,7 +94,7 @@ struct CursorQueryExpectX {
     expected_x: Px,
 }
 
-impl Widget for CursorQueryExpectX {
+impl TestNodeBehavior for CursorQueryExpectX {
     fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(100.0), Px(100.0))
     }

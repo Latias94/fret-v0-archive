@@ -102,7 +102,7 @@
         "command": "workspace.pane.toggle_tab_strip_focus",
         "source_kind": "shortcut",
         "handled": true,
-        "handled_by_scope": "widget",
+        "handled_by_scope": "focused_node",
         "handled_by_driver": false,
         "started_from_focus": true
       },
@@ -132,7 +132,7 @@
         "command": "workspace.pane.toggle_tab_strip_focus",
         "source_kind": "shortcut",
         "handled": true,
-        "handled_by_scope": "widget",
+        "handled_by_scope": "focused_node",
         "handled_by_driver": false,
         "started_from_focus": true
       },
@@ -162,7 +162,7 @@
         "command": "workspace.pane.toggle_tab_strip_focus",
         "source_kind": "shortcut",
         "handled": true,
-        "handled_by_scope": "widget",
+        "handled_by_scope": "focused_node",
         "handled_by_driver": false,
         "started_from_focus": true
       },
@@ -183,7 +183,7 @@
         "command": "workspace.pane.focus_content",
         "source_kind": "keyboard",
         "handled": true,
-        "handled_by_scope": "widget",
+        "handled_by_scope": "focused_node",
         "handled_by_driver": false,
         "started_from_focus": true
       },

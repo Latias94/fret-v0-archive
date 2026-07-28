@@ -1128,7 +1128,7 @@ fn render_root_rebuild_refreshes_command_action_availability_before_next_publish
     app.register_command(
         command.clone(),
         fret_runtime::CommandMeta::new("Render Root Available")
-            .with_scope(fret_runtime::CommandScope::Widget),
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
 
     let mut ui: UiTree = UiTree::new();
@@ -1214,12 +1214,13 @@ fn render_root_rebuild_refreshes_focus_traversal_availability_before_layout() {
 
     app.register_command(
         CommandId::from("focus.next"),
-        fret_runtime::CommandMeta::new("Focus Next").with_scope(fret_runtime::CommandScope::Widget),
+        fret_runtime::CommandMeta::new("Focus Next")
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
     app.register_command(
         CommandId::from("focus.previous"),
         fret_runtime::CommandMeta::new("Focus Previous")
-            .with_scope(fret_runtime::CommandScope::Widget),
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
 
     let mut ui: UiTree = UiTree::new();
@@ -1303,12 +1304,13 @@ fn layout_refines_focus_traversal_availability_after_structural_fallback() {
 
     app.register_command(
         CommandId::from("focus.next"),
-        fret_runtime::CommandMeta::new("Focus Next").with_scope(fret_runtime::CommandScope::Widget),
+        fret_runtime::CommandMeta::new("Focus Next")
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
     app.register_command(
         CommandId::from("focus.previous"),
         fret_runtime::CommandMeta::new("Focus Previous")
-            .with_scope(fret_runtime::CommandScope::Widget),
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
 
     let mut ui: UiTree = UiTree::new();
@@ -1622,7 +1624,7 @@ fn nested_render_root_during_layout_defers_window_snapshot_publish_until_post_la
     #[derive(Debug, Default)]
     struct NestedRenderRootLayoutWidget;
 
-    impl Widget for NestedRenderRootLayoutWidget {
+    impl TestNodeBehavior for NestedRenderRootLayoutWidget {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             let window = cx.window.expect("window");
             let nested = render_root(
@@ -1663,7 +1665,8 @@ fn nested_render_root_during_layout_defers_window_snapshot_publish_until_post_la
     app.set_global(PlatformCapabilities::default());
     app.register_command(
         CommandId::from("test.widget"),
-        fret_runtime::CommandMeta::new("Widget").with_scope(fret_runtime::CommandScope::Widget),
+        fret_runtime::CommandMeta::new("Widget")
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
 
     let mut ui: UiTree = UiTree::new();
@@ -1852,7 +1855,7 @@ fn imperative_tree_mutation_requires_explicit_window_snapshot_commit_for_command
     app.register_command(
         command.clone(),
         fret_runtime::CommandMeta::new("Imperative Commit Available")
-            .with_scope(fret_runtime::CommandScope::Widget),
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
 
     let mut ui: UiTree = UiTree::new();
@@ -1936,7 +1939,7 @@ fn layout_all_after_imperative_tree_mutation_still_requires_explicit_window_snap
     app.register_command(
         command.clone(),
         fret_runtime::CommandMeta::new("Imperative Layout Commit Available")
-            .with_scope(fret_runtime::CommandScope::Widget),
+            .with_scope(fret_runtime::CommandScope::FocusedNode),
     );
 
     let mut ui: UiTree = UiTree::new();
@@ -2193,7 +2196,7 @@ fn key_hook_focus_request_ignores_stale_detached_node_entry() {
     #[derive(Default)]
     struct DetachedDummy;
 
-    impl Widget for DetachedDummy {
+    impl TestNodeBehavior for DetachedDummy {
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
             cx.available
         }

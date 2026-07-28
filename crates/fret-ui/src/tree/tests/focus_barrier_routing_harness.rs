@@ -84,7 +84,7 @@ impl FocusTarget {
 #[derive(Default)]
 struct HarnessFocusable;
 
-impl Widget for HarnessFocusable {
+impl TestNodeBehavior for HarnessFocusable {
     fn is_focusable(&self) -> bool {
         true
     }

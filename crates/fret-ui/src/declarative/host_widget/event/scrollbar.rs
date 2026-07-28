@@ -1,4 +1,4 @@
-use super::ElementHostWidget;
+use super::ElementKernelState;
 use crate::declarative::paint_helpers::scrollbar_thumb_rect;
 use crate::declarative::paint_helpers::scrollbar_thumb_rect_horizontal;
 use crate::declarative::paint_helpers::scrollbar_track_padding_px;
@@ -7,7 +7,7 @@ use crate::declarative::prelude::*;
 const SCROLL_CONSUMED_EPS: f32 = 0.001;
 
 pub(super) fn handle_scrollbar(
-    this: &mut ElementHostWidget,
+    this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: crate::element::ScrollbarProps,

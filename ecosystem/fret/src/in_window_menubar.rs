@@ -2493,7 +2493,7 @@ mod tests {
         app.commands_mut().register(
             CommandId::from("test.noop"),
             fret_runtime::CommandMeta::new("Test Noop")
-                .with_scope(fret_runtime::CommandScope::Widget),
+                .with_scope(fret_runtime::CommandScope::FocusedNode),
         );
 
         let mut ui: UiTree = UiTree::new();

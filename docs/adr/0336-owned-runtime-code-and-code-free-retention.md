@@ -803,14 +803,20 @@ the author handle without extending its lifetime. Exact external
 `smol_str::SmolStr` trust additionally requires the expected registry package and version from
 Cargo metadata; local modules, extern aliases, dependency aliases, and path/git/registry
 substitutions fail closed.
-Production `Node` no longer owns a `Box<dyn Widget>`: it carries
-the sealed `NodeKernel::Element` variant, while the trait-object probe branch is compiled only for
-tests. Full Node coverage and decomposition of the retained `Widget` lifecycle remain open. This is
-stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
+Production `Node` no longer owns a behavior trait or trait object. It carries the sealed
+`NodeKernel::Element` variant, and every shipping phase enters through inherent methods on
+`ElementKernelState` or another concrete kernel type. Focused mechanism probes use the separate
+`#[cfg(test)] TestNodeBehavior` trait, which is absent from production compilation. All 26 `Node`
+fields now have exact retained-owner coverage, and the recursively sealed `ElementKernelState` data
+graph contains no user code or drop glue. This closes production dynamic-dispatch retention and the
+Node owner-coverage debt. It does not complete ADR 0342's phase topology: `ElementKernelState`
+remains one universal retained dispatcher until static `ElementRecord` matching and the
+record/local/products split land. This is stronger migration evidence, not a complete
+retained-product, safe-point, or old-epoch-zero proof.
 
-The latest owner-closure checkpoint raises the ledger to 131 exact retained fields, sixteen retained
-owners, two exact field debts, one owner-coverage debt, thirty-five removed identifiers, four
-migrated element-state families, and two generic-state boundaries across 6,872 production Rust
+The latest owner-closure checkpoint records 131 exact retained fields, sixteen retained owners, two
+exact field debts, zero owner-coverage debts, forty removed identifiers, four migrated
+element-state families, and two generic-state boundaries across 6,869 production Rust
 files. All 76 `WindowElementState` fields are now accounted for: 74 recursively close over code-free
 values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
 rejected anywhere in a recursively analyzed retained graph; the three identity-diagnostic source
@@ -830,9 +836,9 @@ standard-library provenance or relying on terminal-name guessing. Destructor ind
 implemented trait identity, so local aliases and cross-module re-exports of `Drop` cannot hide drop
 glue.
 
-Strict mode now rejects exactly those two field debts and the incomplete `Node` owner graph. This
-remains partial evidence: the retained `Widget` lifecycle, static `ElementRecord` dispatch, and
-complete Window product are still open.
+Strict mode now rejects exactly those two field debts. This remains partial evidence: the universal
+`ElementKernelState` phase dispatcher, static `ElementRecord` dispatch, record/local/products
+decomposition, code-free release batches, and complete Window product are still open.
 
 The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
 Element child vectors now die with the active frame path instead of crossing frames solely to reuse
@@ -891,7 +897,7 @@ deactivation, and activation of a blocking overlay prune invalid owners. Compati
 hits preserve entries, while a direct participating-kind transition cancels the former transaction.
 A touch-pan Down remains live across ordinary rendered frames until Move crosses the threshold or a
 physical terminal/topology event ends it. Synthetic capture-switch Cancel does not end the physical
-gesture. The widget extraction guard restores the extracted kernel before a hook panic resumes. The
+gesture. The node-kernel extraction guard restores the extracted kernel before a hook panic resumes. The
 generic public `PointerRegionState` and private `PressablePressTracking` and
 `TouchPanScrollTracking` carriers are deleted. Alias-aware source boundaries permit only
 `PressableActionHooks` in Pressable dispatch and prohibit every generic element-state access in
@@ -902,8 +908,11 @@ removes the production
 `Node::widget` trait object; its test-only probe branch does not enter the shipping graph.
 The compatibility-only `FixedSplit` surface and `compat-retained-widgets` feature are deleted, and
 the remaining in-tree example now lowers the same split through declarative `Flex` elements.
-Incomplete `Node` field coverage and the retained `Widget` lifecycle remain explicit migration debt
-rather than newly introduced carriers.
+The production behavior trait and zero-consumer `ResizableSplit` implementation are deleted rather
+than retained as compatibility layers. `CommandScope::FocusedNode` replaces the misleading
+`CommandScope::Widget` name and preserves the same focus-rooted bubbling behavior. The remaining
+phase-dispatch and state-decomposition work is explicit ADR 0342 debt rather than hidden behind a
+renamed trait.
 
 - runtime-scoped generational `OwnerId`, monotonic checked `CodeEpoch`, mandatory `CodeOrigin`,
   atomic descendant fencing, mergeable overlapping close roots, per-placement child lifetime

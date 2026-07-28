@@ -20,7 +20,7 @@ fn attributed_plain(text: &str) -> fret_core::AttributedText {
 #[derive(Debug, Default)]
 struct AvailabilityLeaf;
 
-impl Widget for AvailabilityLeaf {
+impl TestNodeBehavior for AvailabilityLeaf {
     fn is_focusable(&self) -> bool {
         true
     }
@@ -45,7 +45,7 @@ impl Widget for AvailabilityLeaf {
 #[derive(Debug, Default)]
 struct FocusableLeaf;
 
-impl Widget for FocusableLeaf {
+impl TestNodeBehavior for FocusableLeaf {
     fn is_focusable(&self) -> bool {
         true
     }
@@ -72,7 +72,7 @@ struct CountingNoFocusInterestNode;
 #[derive(Debug, Default)]
 struct BlockingAvailabilityNode;
 
-impl Widget for CountingAvailabilityNode {
+impl TestNodeBehavior for CountingAvailabilityNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
@@ -99,7 +99,7 @@ impl Widget for CountingAvailabilityNode {
     }
 }
 
-impl Widget for CountingAllAvailabilityNode {
+impl TestNodeBehavior for CountingAllAvailabilityNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
@@ -126,7 +126,7 @@ impl Widget for CountingAllAvailabilityNode {
     }
 }
 
-impl Widget for CountingNoFocusInterestNode {
+impl TestNodeBehavior for CountingNoFocusInterestNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
@@ -153,7 +153,7 @@ impl Widget for CountingNoFocusInterestNode {
     }
 }
 
-impl Widget for BlockingAvailabilityNode {
+impl TestNodeBehavior for BlockingAvailabilityNode {
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
         true
     }
@@ -175,7 +175,7 @@ impl Widget for BlockingAvailabilityNode {
 }
 
 fn widget_command_meta(title: &str) -> CommandMeta {
-    CommandMeta::new(title).with_scope(CommandScope::Widget)
+    CommandMeta::new(title).with_scope(CommandScope::FocusedNode)
 }
 
 fn snapshot_input_ctx(ui: &mut UiTree, app: &mut crate::test_host::TestHost) -> InputContext {
@@ -1807,7 +1807,7 @@ fn action_availability_snapshot_publishes_focus_menu_bar_gating() {
 #[derive(Debug, Default)]
 struct FocusOnPointerDownAvailable;
 
-impl Widget for FocusOnPointerDownAvailable {
+impl TestNodeBehavior for FocusOnPointerDownAvailable {
     fn is_focusable(&self) -> bool {
         true
     }

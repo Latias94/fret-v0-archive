@@ -33,7 +33,7 @@ fn install_commands(app: &mut Application) {
             "Increments a counter. Intended to be blocked while a modal dialog is open.",
         )
         .with_category("Cookbook")
-        .with_scope(CommandScope::Widget)
+        .with_scope(CommandScope::FocusedNode)
         .with_default_keybindings([
             DefaultKeybinding::single(
                 PlatformFilter::Macos,

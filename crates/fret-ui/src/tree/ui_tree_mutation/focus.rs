@@ -139,7 +139,7 @@ impl UiTree {
     /// haven't run layout yet.
     ///
     /// This is needed because declarative nodes derive focusability from their element instance
-    /// (`PressableProps.focusable`, `TextInput`, ...), and the `ElementHostWidget` only caches that
+    /// (`PressableProps.focusable`, `TextInput`, ...), and `ElementKernelState` only caches that
     /// information during layout. Overlay policies commonly want to set initial focus immediately
     /// after installing an overlay root, before layout runs.
     pub fn first_focusable_descendant_including_declarative(

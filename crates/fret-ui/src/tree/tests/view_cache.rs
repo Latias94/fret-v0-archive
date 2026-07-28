@@ -1147,7 +1147,7 @@ fn contained_view_cache_relayout_uses_child_edges_for_candidate_pruning_and_scro
         layout_count: Arc<AtomicUsize>,
     }
 
-    impl Widget for SpyScroll {
+    impl TestNodeBehavior for SpyScroll {
         fn can_scroll_descendant_into_view(&self) -> bool {
             true
         }
@@ -2223,7 +2223,7 @@ fn widget_request_animation_frame_marks_nearest_view_cache_root_dirty() {
 
     struct RafWidget;
 
-    impl Widget for RafWidget {
+    impl TestNodeBehavior for RafWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             cx.request_animation_frame();
         }
@@ -2527,9 +2527,7 @@ fn view_cache_uplifts_observations_to_nearest_root_and_invalidates_ancestor_root
     let root = ui.create_node(TestStack);
     let outer = ui.create_node(TestStack);
     let inner = ui.create_node(TestStack);
-    let leaf = ui.create_node(PaintObservingWidget {
-        model: model.clone(),
-    });
+    let leaf = ui.create_node(PaintObservingWidget { model: model.id() });
 
     ui.set_root(root);
     ui.set_children(root, vec![outer]);

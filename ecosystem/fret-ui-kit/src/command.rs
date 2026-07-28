@@ -298,7 +298,7 @@ fn render_command_is_enabled_for_window(
     if app
         .commands()
         .get(command.clone())
-        .is_some_and(|meta| meta.scope == CommandScope::Widget)
+        .is_some_and(|meta| meta.scope == CommandScope::FocusedNode)
         && gating.is_action_available(command).is_some()
     {
         gating = gating.with_action_availability(None);
@@ -493,7 +493,7 @@ mod tests {
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
             cmd.clone(),
-            CommandMeta::new("Widget Action").with_scope(CommandScope::Widget),
+            CommandMeta::new("Widget Action").with_scope(CommandScope::FocusedNode),
         );
 
         app.set_global(WindowCommandActionAvailabilityService::default());
@@ -525,7 +525,7 @@ mod tests {
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
             cmd.clone(),
-            CommandMeta::new("Widget Action").with_scope(CommandScope::Widget),
+            CommandMeta::new("Widget Action").with_scope(CommandScope::FocusedNode),
         );
 
         app.set_global(WindowCommandActionAvailabilityService::default());
@@ -573,7 +573,7 @@ mod tests {
         let cmd = CommandId::from("test.widget-action");
         app.commands_mut().register(
             cmd.clone(),
-            CommandMeta::new("Widget Action").with_scope(CommandScope::Widget),
+            CommandMeta::new("Widget Action").with_scope(CommandScope::FocusedNode),
         );
 
         app.set_global(WindowCommandActionAvailabilityService::default());

@@ -1,6 +1,6 @@
 use super::*;
 use crate::tree::UiTree;
-use crate::widget::{LayoutCx, Widget};
+use crate::widget::{LayoutCx, TestNodeBehavior};
 use fret_core::{
     AppWindowId, Axis, Event, KeyCode, MouseButton, PathCommand, PathConstraints, PathMetrics,
     PathService, PathStyle, Point, Px, Rect, Size, TextConstraints, TextMetrics, TextService,
@@ -68,14 +68,14 @@ impl fret_core::MaterialService for FakeUiServices {
 }
 
 struct Dummy;
-impl Widget for Dummy {
+impl TestNodeBehavior for Dummy {
     fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(0.0), Px(0.0))
     }
 }
 
 struct FocusableDummy;
-impl Widget for FocusableDummy {
+impl TestNodeBehavior for FocusableDummy {
     fn layout(&mut self, _cx: &mut LayoutCx<'_>) -> Size {
         Size::new(Px(0.0), Px(0.0))
     }

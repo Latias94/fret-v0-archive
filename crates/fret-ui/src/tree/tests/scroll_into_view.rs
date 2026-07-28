@@ -257,7 +257,7 @@ fn scroll_node_into_view_uses_child_edges_under_stale_parent_pointers() {
         calls: Arc<AtomicUsize>,
     }
 
-    impl Widget for SpyScroll {
+    impl TestNodeBehavior for SpyScroll {
         fn can_scroll_descendant_into_view(&self) -> bool {
             true
         }

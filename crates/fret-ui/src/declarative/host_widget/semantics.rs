@@ -1,8 +1,8 @@
 use super::super::frame::*;
 use super::super::prelude::*;
-use super::{ElementHostWidget, SemanticsHookKind};
+use super::{ElementKernelState, SemanticsHookKind};
 
-impl ElementHostWidget {
+impl ElementKernelState {
     pub(super) fn classify_semantics_hook(instance: &ElementInstance) -> SemanticsHookKind {
         match instance {
             ElementInstance::Text(_)

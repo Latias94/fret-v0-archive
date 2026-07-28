@@ -7,7 +7,7 @@ use crate::elements::{ContinuousFrames, ElementContext};
 use crate::test_host::TestHost;
 use crate::tree::UiTree;
 use crate::widget::Invalidation;
-use crate::widget::{LayoutCx, PaintCx, Widget};
+use crate::widget::{LayoutCx, PaintCx, TestNodeBehavior};
 use fret_core::{
     AppWindowId, Color, Modifiers, MouseButton, MouseButtons, NodeId, Point, Px, Rect, Scene,
     SceneOp, Size, TextConstraints, TextMetrics, TextService, TextStyle, Transform2D,
@@ -122,7 +122,7 @@ impl fret_core::MaterialService for FakeTextService {
 #[derive(Default)]
 struct FillStack;
 
-impl Widget for FillStack {
+impl TestNodeBehavior for FillStack {
     fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
         for &child in cx.children {
             let _ = cx.layout(child, cx.available);

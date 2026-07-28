@@ -2,7 +2,7 @@ use super::*;
 
 struct VirtualListInteractionWidget;
 
-impl Widget for VirtualListInteractionWidget {
+impl TestNodeBehavior for VirtualListInteractionWidget {
     fn can_scroll_descendant_into_view(&self) -> bool {
         true
     }
@@ -388,7 +388,7 @@ struct PrepaintCountStack {
     calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
 }
 
-impl Widget for PrepaintCountStack {
+impl TestNodeBehavior for PrepaintCountStack {
     fn prepaint(&mut self, _cx: &mut crate::widget::PrepaintCx<'_>) {
         use std::sync::atomic::Ordering;
         self.calls.fetch_add(1, Ordering::SeqCst);
@@ -483,7 +483,7 @@ fn prepaint_hook_runs_for_manual_cache_root_when_global_view_cache_is_disabled()
 
 struct PrepaintActionStack;
 
-impl Widget for PrepaintActionStack {
+impl TestNodeBehavior for PrepaintActionStack {
     fn prepaint(&mut self, cx: &mut crate::widget::PrepaintCx<'_>) {
         cx.invalidate_self(crate::widget::Invalidation::Paint);
         cx.invalidate_self(crate::widget::Invalidation::HitTestOnly);

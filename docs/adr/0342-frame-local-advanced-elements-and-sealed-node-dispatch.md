@@ -20,7 +20,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-27
+Last amended: 2026-07-29
 
 Decision owner: advanced Element lifetime, layout/prepaint carrier state, Canvas execution,
 retained node representation, static kernel dispatch, code-free resource release, and frame-carrier
@@ -620,10 +620,10 @@ dependency freshness remains open under ADR 0343; this checkpoint does not claim
 post-prepaint callback path is the final virtualizer architecture.
 
 `tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
-owners, two exact temporary debts, one incomplete-owner coverage debt, and thirty-five removed
-production identifiers across 6,871 Rust files. It additionally freezes four migrated element-state
+owners, two exact temporary debts, zero incomplete-owner coverage debts, and forty removed
+production identifiers across 6,869 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
-Zero-debt mode correctly rejects the three remaining debts. The code-free
+Zero-debt mode correctly rejects the two remaining debts. The code-free
 `LayerInteractionLastRequest` generic-state mailbox is also deleted rather than moved into another
 retained store. Preview dispatch returns the exact start node's stack-local prevented
 `DefaultActionSet`; mouse and delayed-touch callers consume
@@ -649,14 +649,18 @@ references. Inline module declarations contribute nominal surfaces, while a decl
 unrelated block cannot shadow a retained owner. `Drop` implementations are indexed by resolved
 trait identity through local aliases and cross-module re-exports. Exact zones/debts also classify
 their retained-owner field automatically, and the resulting recursive analysis is reused once.
-Production `Node` now retains a sealed `NodeKernel::Element` containing the
-concrete `ElementHostWidget` rather than a `Box<dyn Widget>` field; the only trait-object branch is
-`#[cfg(test)]` support for focused mechanism probes. `Node` coverage remains the sole owner-coverage
-debt because its field graph, the retained `Widget` lifecycle, and the `ElementHostWidget` state have
-not yet been decomposed into final sealed kernel products.
-This justifies partial alignment only: retained `Widget` and `ElementHostWidget`, `CanvasPaintHooks`,
-the remaining `ManagedSurface` hook carrier, element-local `Any` state, code-free release batches,
-and a complete Window-level render product remain open.
+Production `Node` now retains a sealed `NodeKernel::Element` containing concrete
+`ElementKernelState`; no production behavior trait, trait implementation, or trait object remains.
+The independent `#[cfg(test)] TestNodeBehavior` trait keeps focused mechanism probes out of the
+shipping graph. All 26 `Node` fields and the complete `ElementKernelState` data graph are recursively
+classified, so owner coverage is zero. The old `ElementHostWidget`, production `Widget`, and
+zero-consumer `ResizableSplit` identifiers are tombstoned, and focused command routing is named
+`CommandScope::FocusedNode`.
+This still justifies partial alignment only: `ElementKernelState` remains a universal retained
+phase dispatcher rather than the target record/local/products topology. Static exhaustive
+`ElementRecord` phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook carrier,
+element-local `Any` state, code-free release batches, and a complete Window-level render product
+remain open.
 
 The mechanism baseline binds this contract replacement to this ADR. Its contract digest moves from
 `ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f` to
@@ -818,12 +822,21 @@ mouse and Escape regressions without deleting an assertion. The protected invent
 1,021 to 1,023 tests and the contract digest advances to
 `00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca`.
 
+The production-behavior quarantine checkpoint keeps all 1,030 protected UI mechanism tests and the
+995-test minimum. It replaces the test-only `Widget` implementation boundary with
+`TestNodeBehavior`, moves behavior-probe model ownership to non-owning `ModelId` fields, deletes the
+zero-consumer `ResizableSplit`, and leaves every assertion-level fingerprint intact. Exactly 229
+tests replace one full-body fingerprint apiece because their harness structure names the new
+test-only boundary; no test, assertion fingerprint, fixture case, or threshold is removed. The
+mechanism baseline transition is therefore explicitly bound to this Accepted ADR from
+`146ad9bdf41b5700b42a739c2c5ccf7c63192fb6f6803c08b8c9f03eed5e63e2` to
+`2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` rather than weakening the
+full-body control-flow oracle.
+
 The earlier branch-level `[change_control]` entry historically bound the U9 comparison point
 `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to the Accepted
-`FixedSplit` compatibility removal. This additive checkpoint intentionally contains no current
-`[change_control]` table: it removes or relaxes no protected test, assertion, or threshold, while
-the new digest records only additive or strengthened evidence. The historical text above preserves
-the prior review trail.
+`FixedSplit` compatibility removal. The historical text above preserves that prior review trail;
+the current `[change_control]` table binds only the production-behavior quarantine transition.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
@@ -858,16 +871,17 @@ resource lifecycle, Canvas, dispatch, and panic injection; the retained-zone/sou
 The following paths show the implemented sealed-product slice and the carriers that still prevent
 full alignment:
 
-- `crates/fret-ui/src/widget.rs` defines the retained `Widget` lifecycle surface.
+- `crates/fret-ui/src/widget.rs` defines phase contexts and a `#[cfg(test)] TestNodeBehavior`
+  interface; it contains no production behavior trait.
 - `crates/fret-ui/src/tree/pointer_gesture.rs` owns the Window-scoped sealed gesture ledger, while
   `crates/fret-ui/src/tree/node_storage.rs` retains production nodes through the sealed
-  `NodeKernel::Element` carrier. `Node::widget` and its production `Box<dyn Widget>` no longer
-  exist; a `#[cfg(test)]` `TestWidget` branch preserves narrow mechanism probes. PointerRegion and
+  `NodeKernel::Element` carrier. `Node::widget` and production dynamic behavior no longer exist; a
+  `#[cfg(test)] TestBehavior` branch preserves narrow mechanism probes. PointerRegion and
   Pressable dispatch access the ledger through a crate-private `EventCx` capability; the generic
   public `PointerRegionState` and private `PressablePressTracking` carriers no longer exist. The
   Pressable source boundary permits generic element state only for `PressableActionHooks`.
-- `crates/fret-ui/src/declarative/host_widget.rs` implements the universal dispatcher and
-  `Widget::cleanup_resources`.
+- `crates/fret-ui/src/declarative/host_widget.rs` retains `ElementKernelState` as the universal
+  inherent-method phase dispatcher pending the record/local/products split.
 - `crates/fret-ui/src/declarative/frame.rs` stores the current `ElementRecord`/`ElementInstance`
   projection in `WindowFrame.instances`.
 - `crates/fret-ui/src/canvas.rs` now limits boundary publication to

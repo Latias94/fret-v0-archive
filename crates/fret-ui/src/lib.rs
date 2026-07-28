@@ -53,8 +53,6 @@ pub type ItemKey = u64;
 #[allow(dead_code)]
 pub mod resizable_panel_group;
 #[allow(dead_code)]
-pub(crate) mod resizable_split;
-#[allow(dead_code)]
 pub(crate) mod resize_handle;
 pub mod scroll;
 mod svg_source;

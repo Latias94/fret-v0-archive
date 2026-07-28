@@ -230,7 +230,7 @@ fn window_paint_replay_preserves_text_blob_side_index() {
         text_blob: fret_core::TextBlobId,
     }
 
-    impl Widget for TextPaintWidget {
+    impl TestNodeBehavior for TextPaintWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Text {
@@ -293,7 +293,7 @@ fn paint_cache_key_tracks_child_geometry_changes_when_parent_size_is_stable() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl Widget for ParentWidget {
+    impl TestNodeBehavior for ParentWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
@@ -316,7 +316,7 @@ fn paint_cache_key_tracks_child_geometry_changes_when_parent_size_is_stable() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl Widget for ChildWidget {
+    impl TestNodeBehavior for ChildWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
@@ -422,7 +422,7 @@ fn paint_cache_replay_translates_descendant_bounds_for_descendants() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl Widget for ParentWidget {
+    impl TestNodeBehavior for ParentWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
@@ -452,7 +452,7 @@ fn paint_cache_replay_translates_descendant_bounds_for_descendants() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl Widget for ChildWidget {
+    impl TestNodeBehavior for ChildWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.scene.push(SceneOp::Quad {
@@ -528,7 +528,7 @@ fn paint_cache_replay_touches_selectable_text_span_state_for_replayed_subtrees()
         paints: Arc<AtomicUsize>,
     }
 
-    impl Widget for SpanStateWidget {
+    impl TestNodeBehavior for SpanStateWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             let Some(window) = cx.window else {
@@ -767,7 +767,7 @@ fn paint_cache_does_not_replay_ops_when_widget_requests_animation_frame() {
         paints: Arc<AtomicUsize>,
     }
 
-    impl Widget for RafWidget {
+    impl TestNodeBehavior for RafWidget {
         fn paint(&mut self, cx: &mut PaintCx<'_>) {
             self.paints.fetch_add(1, Ordering::SeqCst);
             cx.request_animation_frame();
@@ -1062,7 +1062,7 @@ struct ToggleTransformPaintWidget {
     use_transform: Arc<AtomicBool>,
 }
 
-impl Widget for ToggleTransformPaintWidget {
+impl TestNodeBehavior for ToggleTransformPaintWidget {
     fn render_transform(&self, _bounds: Rect) -> Option<Transform2D> {
         self.use_transform
             .load(Ordering::SeqCst)

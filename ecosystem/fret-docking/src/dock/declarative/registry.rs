@@ -18,7 +18,7 @@ fn fill_layout() -> LayoutStyle {
 /// Options for declarative docking host authoring.
 ///
 /// This is the public, managed-surface-backed entry point for panel-root hosting. It intentionally
-/// does not expose the retained `Widget` API. The legacy retained dock-space node remains for the
+/// does not expose retained node-kernel internals. The legacy retained dock-space node remains for the
 /// interaction-heavy adapter until the M1 exit work moves event/command/chrome policy onto the
 /// declarative path.
 #[derive(Debug, Clone)]

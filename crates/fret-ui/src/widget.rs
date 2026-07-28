@@ -1,13 +1,15 @@
 use crate::Theme;
+#[cfg(test)]
 use crate::accessibility::{
     AccessibilityActionCapabilities, AccessibilityActionCx, AccessibilityActionQueryCx,
 };
 use fret_core::{
-    AppWindowId, Corners, Event, NodeId, Point, Rect, Scene, SemanticsAction,
-    SemanticsActionRejectReason, SemanticsCheckedState, SemanticsFlags, SemanticsInvalid,
-    SemanticsLive, SemanticsOrientation, SemanticsPressedState, SemanticsRole, Size, Transform2D,
-    UiServices,
+    AppWindowId, Event, NodeId, Point, Rect, Scene, SemanticsCheckedState, SemanticsFlags,
+    SemanticsInvalid, SemanticsLive, SemanticsOrientation, SemanticsPressedState, SemanticsRole,
+    Size, Transform2D, UiServices,
 };
+#[cfg(test)]
+use fret_core::{Corners, SemanticsAction, SemanticsActionRejectReason};
 use fret_runtime::{
     CommandId, DefaultAction, DefaultActionSet, Effect, InputContext, Model, ModelId,
 };
@@ -583,7 +585,7 @@ pub enum CommandAvailability {
     Blocked,
 }
 
-/// Context passed to `Widget::command_availability`.
+/// Context passed to node command-availability dispatch.
 ///
 /// This is intentionally read-only (no `UiServices`, no invalidations) to keep availability a pure
 /// query.
@@ -1498,7 +1500,7 @@ impl<'a> PaintCx<'a> {
 
     /// Paint all child nodes using their last computed layout bounds.
     ///
-    /// This is the default behavior of `Widget::paint()`.
+    /// This is the default behavior of test-node paint dispatch.
     pub fn paint_children(&mut self) {
         for &child in self.children {
             if let Some(bounds) = self.child_bounds(child) {
@@ -1838,10 +1840,11 @@ impl<'a> SemanticsCx<'a> {
     }
 }
 
-pub trait Widget {
+#[cfg(test)]
+pub(crate) trait TestNodeBehavior {
     /// Capture-phase event dispatch (root → target).
     ///
-    /// Default is no-op so existing widgets keep their current bubble-only behavior.
+    /// Default is no-op so focused test behaviors keep their bubble-only behavior.
     fn event_capture(&mut self, _cx: &mut EventCx<'_>, _event: &Event) {}
 
     /// Observer-phase event dispatch (`InputDispatchPhase::Preview`).
@@ -1870,7 +1873,7 @@ pub trait Widget {
         CommandAvailability::NotHandled
     }
 
-    /// Exact direct accessibility operations implemented by this widget.
+    /// Exact direct accessibility operations implemented by this test behavior.
     ///
     /// Semantics publication intersects these capabilities with the operations declared through
     /// `SemanticsCx`. Advertising a capability therefore promises a target-local implementation
@@ -1900,7 +1903,9 @@ pub trait Widget {
         cx: &mut AccessibilityActionCx<'_>,
         action: &SemanticsAction,
     ) {
-        cx.perform_default_widget_action(self, action);
+        cx.perform_default_scroll_action(action, |scroll_cx, delta| {
+            self.scroll_by(scroll_cx, delta)
+        });
     }
 
     fn cleanup_resources(&mut self, _services: &mut dyn UiServices) {}
@@ -1936,7 +1941,7 @@ pub trait Widget {
     /// when the cursor choice is a function of the current input state only.
     ///
     /// The provided `position` is already mapped into this node's coordinate space (including
-    /// ancestor `render_transform` and `children_render_transform`), matching what the widget sees
+    /// ancestor `render_transform` and `children_render_transform`), matching what the node sees
     /// during pointer event dispatch.
     fn cursor_icon_at(
         &self,
@@ -1968,7 +1973,7 @@ pub trait Widget {
     /// Hit-test predicate for pointer input targeting.
     ///
     /// Returning `false` makes the node "transparent" to hit-testing (events fall through to
-    /// underlay layers / widgets).
+    /// underlay layers / nodes).
     ///
     /// Default: `true` (bounds-based hit testing).
     fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
@@ -2003,7 +2008,7 @@ pub trait Widget {
     ///
     /// Declarative `InteractivityGate` is allowed to short-circuit layout when `present == false`
     /// (display-none behavior). In those frames the layout engine may skip calling `layout()` for
-    /// the gate node, leaving cached widget gates stale. Declarative host widgets can override
+    /// the gate node, leaving cached kernel gates stale. Test behaviors can override
     /// this hook so the mount pipeline can keep semantics/hit-test traversal consistent even when
     /// layout is skipped.
     fn sync_interactivity_gate(&mut self, _present: bool, _interactive: bool) {}
@@ -2011,21 +2016,21 @@ pub trait Widget {
     /// Optional synchronization hook for declarative `HitTestGate` nodes.
     ///
     /// Declarative `HitTestGate` toggles whether pointer hit-testing should recurse into the
-    /// subtree. Host widgets can override this hook so the mount pipeline can update cached
+    /// subtree. Test behaviors can override this hook so the mount pipeline can update cached
     /// hit-test traversal flags without requiring a full layout pass.
     fn sync_hit_test_gate(&mut self, _hit_test: bool) {}
 
     /// Optional synchronization hook for declarative `FocusTraversalGate` nodes.
     ///
     /// Declarative `FocusTraversalGate` toggles whether focus traversal should recurse into the
-    /// subtree. Host widgets can override this hook so the mount pipeline can update cached
+    /// subtree. Test behaviors can override this hook so the mount pipeline can update cached
     /// traversal flags without requiring a full layout pass.
     fn sync_focus_traversal_gate(&mut self, _traverse: bool) {}
     /// Whether focus traversal should recurse into this node's children.
     ///
     /// This is a mechanism-only gate used by `UiTree` to model "inert" subtrees during
     /// transitions (e.g. `present=true` but `interactive=false`), without requiring every focusable
-    /// widget to thread an "interactive" flag into its own `is_focusable()` logic.
+    /// test behavior to thread an "interactive" flag into its own `is_focusable()` logic.
     ///
     /// Default: `true`.
     fn focus_traversal_children(&self) -> bool {
@@ -2038,7 +2043,7 @@ pub trait Widget {
         false
     }
 
-    /// Optional platform-facing text input snapshot for the focused widget.
+    /// Optional platform-facing text input snapshot for the focused test node.
     ///
     /// This exists to support editor-grade IME and accessibility bridges that need UTF-16 ranges
     /// and an IME cursor anchor, without depending on widget internals.

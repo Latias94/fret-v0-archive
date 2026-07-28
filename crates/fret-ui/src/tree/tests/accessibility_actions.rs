@@ -87,7 +87,7 @@ impl ActionProbe {
     }
 }
 
-impl Widget for ActionProbe {
+impl TestNodeBehavior for ActionProbe {
     fn is_focusable(&self) -> bool {
         self.capabilities.focus
     }
@@ -173,7 +173,7 @@ impl Widget for ActionProbe {
 
 struct NoOpScrollProbe;
 
-impl Widget for NoOpScrollProbe {
+impl TestNodeBehavior for NoOpScrollProbe {
     fn semantics(&mut self, cx: &mut SemanticsCx<'_>) {
         cx.set_scroll_by_supported(true);
     }

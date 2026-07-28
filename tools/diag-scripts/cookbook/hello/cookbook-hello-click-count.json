@@ -39,7 +39,7 @@
         "source_kind": "pointer",
         "source_test_id": "cookbook.hello.button",
         "handled": true,
-        "handled_by_scope": "widget"
+        "handled_by_scope": "focused_node"
       },
       "timeout_frames": 240
     },
