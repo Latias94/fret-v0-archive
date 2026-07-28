@@ -341,10 +341,7 @@ pub(crate) fn node_for_element_in_window_frame(
 ) -> Option<NodeId> {
     with_window_frame(app, window, |window_frame| {
         let window_frame = window_frame?;
-        window_frame
-            .instances
-            .iter()
-            .find_map(|(node, record)| (record.element == element).then_some(node))
+        window_frame.instances.node_for_element(element)
     })
 }
 
@@ -2174,22 +2171,11 @@ fn reconcile_retained_virtual_list_hosts(
             .or_else(|| {
                 // View-cache reuse can skip declarative re-mounting of subtrees, which means the
                 // element runtime may not have a fresh `NodeEntry` mapping for all elements that
-                // still exist in the current `WindowFrame`. Retained-host reconciles must remain
-                // viable on cache-hit frames, so fall back to scanning the frame and (if found)
-                // refresh the runtime mapping.
-                let node = window_frame
-                    .instances
-                    .iter()
-                    .find_map(|(node, record)| (record.element == element).then_some(node))?;
-                window_state.set_node_entry(
-                    element,
-                    NodeEntry {
-                        node,
-                        last_seen_frame: frame_id,
-                        root: root_id,
-                    },
-                );
-                Some(node)
+                // still exist in the current `WindowFrame`. The frame's reverse index supplies a
+                // seed, but UiTree remains responsible for proving the candidate is live and
+                // attached before a retained-host reconcile uses it.
+                let frame_seed = window_frame.instances.node_for_element(element)?;
+                ui.resolve_live_attached_node_for_element_seeded(element, Some(frame_seed))
             });
         let Some(node) = node else {
             continue;
@@ -2566,8 +2552,7 @@ fn reconcile_retained_virtual_list_hosts(
             .children
             .insert(node, Arc::<[NodeId]>::from(next_children));
 
-        if let Some(record) = window_frame.instances.get_mut(node)
-            && let ElementInstance::VirtualList(props) = &mut record.instance
+        if let Some(ElementInstance::VirtualList(props)) = window_frame.instances.instance_mut(node)
         {
             props.visible_items = desired_items;
         }

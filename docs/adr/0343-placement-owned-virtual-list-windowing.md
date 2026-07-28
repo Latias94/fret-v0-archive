@@ -20,6 +20,8 @@ Alignment: Not implemented
 
 Date: 2026-07-15
 
+Last amended: 2026-07-28
+
 Decision owner: virtual-list data inputs, row-construction authority, prepaint window products,
 placement-local invalidation, transactional membership, bounded keep-alive, and virtualizer failure
 semantics.
@@ -38,8 +40,10 @@ The current retained-host implementation reaches them by storing three runtime c
 
 After prepaint derives a new window, a runtime-owned mini reconciliation path recovers those
 callbacks from element-local state, constructs rows, mounts them below an existing retained cache
-root, updates membership, and repairs liveness. It may inspect `WindowFrame.instances`, existing
-subtrees, or retained parent relationships to make that second rendering entry point work.
+root, updates membership, and repairs liveness. The transitional implementation has removed its
+direct `WindowFrame.instances` identity scan in favor of an indexed seed plus live-attachment
+validation, but it may still inspect existing subtrees or retained parent relationships to make
+that second rendering entry point work.
 
 This path avoids a broad parent rerender, but it violates the vNext authoring model in ADR 0334:
 
@@ -502,7 +506,10 @@ The following current paths demonstrate the behavior to preserve and the archite
   callbacks in element-local state.
 - `crates/fret-ui/src/declarative/mount.rs` implements
   `reconcile_retained_virtual_list_hosts`, creates `ElementContext` after prepaint, invokes row code,
-  mounts children, and contains fallback recovery against current frame/retained state.
+  and mounts children. Its former full `WindowFrame.instances` identity scan is deleted;
+  `ElementRecordStore` now supplies a unique candidate that `UiTree` validates as live and attached.
+  This indexed transitional lookup is not the target transactional `VirtualMembershipIndex`, and
+  the retained mini-reconciliation path still requires replacement.
 - `crates/fret-ui/src/tree/prepaint/virtual_list.rs` schedules retained-host reconciliation from
   prepaint window changes.
 - `crates/fret-ui/src/declarative/tests/virtual_list/retained.rs` and

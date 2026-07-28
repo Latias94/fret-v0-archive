@@ -2438,3 +2438,54 @@ retained-state closure.
 | `ce-code-review` with seven Codex reviewers | Ready with fixes: four P2 findings applied; one transient P1 baseline report withdrawn after the official checker passed; no actionable finding remains | Delayed touch, exact-start isolation, Escape retention, public-boundary documentation, and non-exhaustive evolution are covered; Codex-only review follows repository policy |
 | `python3 tools/check_workstream_catalog.py`, `python3 tools/check_adr_supersession.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass | Workstream metadata, ADR ownership, and JSON syntax remain coherent |
 | `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |
+
+## U9 WindowFrame reverse-index evidence (partial checkpoint 2026-07-28)
+
+U9 remains open. This slice replaces the unbounded element-identity lookups over
+`WindowFrame.instances` with one authoritative `ElementRecordStore`. The store owns both the
+mounted `NodeId -> ElementRecord` product and a `GlobalElementId -> NodeId candidates` reverse
+index.
+Insert, same-node replacement, and removal update both directions through the same private API;
+duplicate identities fail closed instead of choosing an iteration-order winner. Mutable access is
+limited to `ElementInstance`, so a caller cannot change `ElementRecord.element` behind the index.
+
+Normal frame identity lookup now uses the reverse index. The retained virtual-list cache-hit path
+may use the unique frame candidate only as a seed; it then calls the existing `UiTree` resolver to
+validate current identity and live-layer attachment before touching retained state. This preserves
+the current behavior while removing the full-frame fallback. It is not the ADR 0343 target:
+retained row callbacks and post-prepaint mini reconciliation still exist, and authoritative
+placement transaction membership, subtree scan closure, and code-free row construction remain
+explicit U9 work.
+
+The first focused run failed to compile on the intentionally missing `ElementRecordStore` and
+`ElementRecordLookup`. The final five tests prove one-candidate resolution among 10,000 records,
+same-identity replacement, same-node rebind cleanup, removal cleanup, and duplicate rejection. A
+reusable token-sequence rule
+was added to the existing retention checker. It scans production Rust after comments, literals, and
+pure `cfg(test)` items are masked, so it rejects the deleted
+`instances.iter()` traversal without brittle formatting or false-positive bait. Policy validation
+and source scanning use the same Rust lexer, so accepted multi-character tokens remain enforceable.
+Strict retention still reports exactly the two typed-state fields and incomplete `Node` owner
+coverage.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo nextest run -p fret-ui element_record_store` before implementation | Expected compile failure: 9 missing-type errors | The tests name the intended store and lookup semantics before production code exists |
+| `cargo nextest run -p fret-ui element_record_store --no-fail-fast` | Pass: 5/5 | A 10,000-record lookup visits one candidate; same-identity replacement, rebind, removal, and duplicate identities preserve fail-closed reverse-index invariants |
+| `cargo nextest run -p fret-ui focus_repair` | Pass: 1/1 | A stale detached runtime seed still resolves to the indexed live frame node |
+| `cargo nextest run -p fret-ui retained_virtual_list` | Pass: 8/8 | Cache-hit prefetch, retained reconciliation, keep-alive, viewport deferral, and overlap behavior remain coherent |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,331/1,331 | Every `fret-ui` library mechanism accepts the encapsulated record store |
+| `cargo clippy -p fret-ui --lib --all-features -- -D warnings` | Pass | Default and diagnostics store methods remain warning-free |
+| `python3 tools/test_vnext_mechanism_rust_tests.py` | Pass: 5/5 | The shared Rust lexer preserves exact source offsets for multi-character tokens |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 140/140 | The token rule rejects every configured `instances.iter()` traversal, accepts and detects multi-character Rust tokens, fails closed on malformed policies, and ignores comments, literals, and pure test items |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 16 owners, 1 coverage debt, 4 migrated states, 2 generic boundaries, 35 removed identifiers, and 6,872 Rust files | Production lowering contains no forbidden frame identity scan and the retained-state ledger is unchanged |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 3 violations | Only `WindowElementState.next_state`, `WindowElementState.rendered_state`, and incomplete `Node` coverage remain |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref HEAD --print-contract-digest` | Pass: digest `00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca` | No protected prior oracle changed; the focused store tests are additive |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The index stays inside the existing `fret-ui` mechanism owner |
+| `python3 tools/check_surface_policy.py --compare-ref HEAD` | Pass | No public authoring noun or responsibility surface expands |
+| `python3 tools/check_workstream_catalog.py`, `python3 tools/check_adr_supersession.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass | Workstream metadata, ADR ownership, and JSON syntax remain coherent |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` remains 6,313 lines | The existing U9 runtime decomposition target does not grow |
+| `ce-code-review` with five focused Codex reviewers plus an in-process adversarial pass | Ready after fixes: the shared lexer closes accepted-token false negatives, the source policy rejects alternate full-scan combinators, and malformed-policy branches are covered; no actionable finding remains | Cross-model review was intentionally skipped under repository policy; independent validator dispatch was unavailable, and a direct retained-list fallback integration oracle remains a non-blocking testing gap alongside the existing retained-list and `UiTree` identity suites |
+| `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |

@@ -100,6 +100,28 @@ def removed_symbols(
     )
 
 
+def forbidden_token_sequence(
+    path: str = "src/lib.rs",
+    tokens: tuple[str, ...] = (
+        ".",
+        "instances",
+        ".",
+        "iter",
+        "(",
+        ")",
+    ),
+) -> str:
+    rendered_tokens = ", ".join(repr(value) for value in tokens)
+    return textwrap.dedent(
+        f"""
+        [[forbidden_token_sequence]]
+        path = {path!r}
+        tokens = [{rendered_tokens}]
+        reason = "identity lookups must use the authoritative reverse index"
+        """
+    )
+
+
 def migrated_element_states(
     roots: tuple[str, ...] = ("src",),
     states: tuple[
@@ -2732,6 +2754,109 @@ class RemovedProductionRustSymbolTests(unittest.TestCase):
 
             with self.assertRaisesRegex(CHECKER.PolicyError, "symlink escapes"):
                 fixture.check()
+
+
+class ForbiddenTokenSequenceTests(unittest.TestCase):
+    def test_any_production_instances_iteration_fails(self) -> None:
+        method_chains = (
+            "frame.instances.iter().find_map(|_| None::<u64>)",
+            "frame.instances.iter().filter_map(|_| None::<u64>).next()",
+        )
+
+        for method_chain in method_chains:
+            with self.subTest(method_chain=method_chain), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source(
+                    f"""
+                    fn resolve(frame: Frame) {{
+                        let _ = {method_chain};
+                    }}
+                    """
+                )
+                fixture.write_policy(forbidden_token_sequence())
+
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["forbidden-token-sequence"],
+                    [violation.rule for violation in result.violations],
+                )
+                self.assertEqual("src/lib.rs", result.violations[0].path)
+
+    def test_multi_character_rust_token_matches_with_reported_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                """
+                fn reject(value: u64, forbidden: u64) {
+                    let _ = value == forbidden;
+                }
+                """
+            )
+            fixture.write_policy(
+                forbidden_token_sequence(tokens=("value", "==", "forbidden"))
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["forbidden-token-sequence"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertEqual(3, result.violations[0].line)
+
+    def test_comments_literals_and_cfg_test_items_do_not_trigger_token_sequences(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                r'''
+                // frame.instances.iter().find_map(|_| None::<u64>);
+                const BAIT: &str = "frame.instances.iter().find_map(|_| None::<u64>)";
+                #[cfg(test)]
+                fn test_only(frame: Frame) {
+                    let _ = frame.instances.iter().find_map(|_| None::<u64>);
+                }
+                pub struct ProductionType;
+                '''
+            )
+            fixture.write_policy(forbidden_token_sequence())
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_invalid_sequence_policies_fail_closed(self) -> None:
+        invalid_policies = (
+            (
+                textwrap.dedent(
+                    """
+                    [[forbidden_token_sequence]]
+                    path = "src/lib.rs"
+                    tokens = [1]
+                    reason = "invalid non-string token"
+                    """
+                ),
+                "explicit string array",
+            ),
+            (forbidden_token_sequence(tokens=()), "must not be empty"),
+            (
+                forbidden_token_sequence(tokens=("instances.iter",)),
+                "exact individual Rust tokens",
+            ),
+            (
+                forbidden_token_sequence() + forbidden_token_sequence(),
+                "must not duplicate",
+            ),
+        )
+
+        for policy, message in invalid_policies:
+            with self.subTest(message=message), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source("pub struct ProductionType;")
+                fixture.write_policy(policy)
+
+                with self.assertRaisesRegex(CHECKER.PolicyError, message):
+                    CHECKER.load_policy(fixture.policy_path)
 
 
 class GenericElementStateBoundaryTests(unittest.TestCase):

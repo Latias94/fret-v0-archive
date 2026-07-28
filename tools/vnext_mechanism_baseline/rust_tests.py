@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Sequence
 
@@ -58,6 +58,7 @@ _ORACLE_METHODS = {
 class RustToken:
     kind: str
     text: str
+    start: int = field(default=0, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -151,7 +152,7 @@ def lex_rust(source: str) -> list[RustToken]:
 
         raw_end = _raw_string_end(source, index)
         if raw_end is not None:
-            tokens.append(RustToken("literal", source[index:raw_end]))
+            tokens.append(RustToken("literal", source[index:raw_end], index))
             index = raw_end
             continue
         string_start = index
@@ -159,12 +160,12 @@ def lex_rust(source: str) -> list[RustToken]:
             string_start = index + 1
         if source[string_start] == '"':
             end = _quoted_literal_end(source, string_start, '"')
-            tokens.append(RustToken("literal", source[index:end]))
+            tokens.append(RustToken("literal", source[index:end], index))
             index = end
             continue
         if char == "'" and _looks_like_char_literal(source, index):
             end = _quoted_literal_end(source, index, "'")
-            tokens.append(RustToken("literal", source[index:end]))
+            tokens.append(RustToken("literal", source[index:end], index))
             index = end
             continue
         if char == "_" or char.isalpha():
@@ -173,7 +174,7 @@ def lex_rust(source: str) -> list[RustToken]:
                 source[end] == "_" or source[end].isalnum()
             ):
                 end += 1
-            tokens.append(RustToken("ident", source[index:end]))
+            tokens.append(RustToken("ident", source[index:end], index))
             index = end
             continue
         if char.isdigit():
@@ -182,7 +183,7 @@ def lex_rust(source: str) -> list[RustToken]:
                 source[end].isalnum() or source[end] in {"_", "."}
             ):
                 end += 1
-            tokens.append(RustToken("literal", source[index:end]))
+            tokens.append(RustToken("literal", source[index:end], index))
             index = end
             continue
         punctuation = next(
@@ -193,7 +194,7 @@ def lex_rust(source: str) -> list[RustToken]:
             ),
             char,
         )
-        tokens.append(RustToken("punct", punctuation))
+        tokens.append(RustToken("punct", punctuation, index))
         index += len(punctuation)
     return tokens
 

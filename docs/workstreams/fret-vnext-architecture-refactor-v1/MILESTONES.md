@@ -470,6 +470,23 @@ rejects exactly the same three debts. U9 remains partial until hook and arbitrar
 the two generic maps and the Node/Widget, scan, interaction-snapshot, and complete Window-product
 gaps close.
 
+### U9 WindowFrame reverse-index checkpoint (2026-07-28)
+
+`WindowFrame.instances` is now an encapsulated `ElementRecordStore` with authoritative by-node and
+by-element indexes. Same-node replacement removes the old element binding, removal clears its
+reverse entry, and duplicate element IDs fail closed. No caller can obtain `&mut ElementRecord` and
+silently mutate the indexed identity; the only mutable escape is the exact `ElementInstance` field.
+Normal frame identity lookup and retained virtual-list cache-hit seeding use the reverse index, and
+the latter still requires `UiTree` live-attachment validation before reconciliation. Five focused
+tests include 10,000 distinct records with one visited candidate and same-identity replacement. A
+token-aware retention-policy rule prevents any `instances.iter()` traversal from returning in
+production lowering without treating comments, literals, or `cfg(test)` items as violations.
+Policy validation and source scanning share one Rust lexer, including multi-character punctuation.
+The complete 1,331-test `fret-ui` library suite and 140 retention-policy tests pass. U9 remains
+partial because the retained row callbacks, mini-reconciliation algorithm, subtree/membership
+scans, typed-state maps, Node/Widget closure, interaction snapshot, and complete Window product are
+still open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

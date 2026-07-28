@@ -40,6 +40,13 @@ identifiers = [
     "ScrollDeferredUnboundedProbeState",
 ]
 
+# Frame identity resolution is bounded by ElementRecordStore's reverse index. A full frame-record
+# scan can silently reintroduce an O(n) cache-hit fallback and is therefore forbidden in lowering.
+[[forbidden_token_sequence]]
+path = "crates/fret-ui/src/declarative/mount.rs"
+tokens = [".", "instances", ".", "iter", "(", ")"]
+reason = "WindowFrame identity resolution must use ElementRecordStore's authoritative reverse index"
+
 [migrated_element_states]
 production_rust_roots = ["crates", "ecosystem", "apps"]
 

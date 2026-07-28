@@ -296,9 +296,18 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   prevented path keeps focus without adding a generic state entry; the unprevented, pointer-move,
   topmost-layer, delayed-touch, and canceled-touch paths remain green. The deleted carrier is a
   source-retention tombstone. Hook migration still keeps U9 open.
+- `WindowFrame` element identity lookup is now bounded by a private `ElementRecordStore` reverse
+  index rather than a full `instances` scan. Insert, same-node replacement, and removal update both
+  directions through one boundary; duplicate element identities fail closed. Retained virtual-list
+  cache-hit recovery can use only the unique frame candidate and then delegates live-attachment
+  proof to `UiTree`. Five focused tests include a 10,000-record/one-candidate bound, same-identity
+  replacement, and the rebind/removal/duplicate failure paths; the retention source gate rejects
+  any `instances.iter()` traversal in declarative lowering while ignoring comments, literals, and
+  test-only bait. Policy validation and scanning share the same Rust lexer. This closes one U9
+  identity scan, not the retained row callback or transactional virtual-list membership work.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
   reports two exact field debts plus one owner-coverage debt, and prevents resurrection
-  of thirty-five removed production identifiers while scanning 6,871 Rust files. It also freezes
+  of thirty-five removed production identifiers while scanning 6,872 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
   enforces one Scroll file boundary that permits no generic element state;
@@ -368,8 +377,9 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   coverage. The 6,231-line `elements/runtime.rs` also remains a visible decomposition target: split
   stable retained-product, identity-diagnostics, and owner-ledger responsibilities only as the two
   typed-state maps leave, rather than moving those debts behind another module boundary. Cache,
-  subtree, identity, and complete Window-product zero-scan gates, automatic retry interests, and
-  interaction epoch snapshots remain open. Strict mode currently rejects only the two
+  subtree, remaining membership/index, and complete Window-product zero-scan gates, automatic retry
+  interests, and interaction epoch snapshots remain open. The exact `WindowFrame` element-identity
+  scan is closed and protected against source re-entry. Strict mode currently rejects only the two
   `WindowElementState` typed-any fields and
   the incomplete `Node` owner classification; final
   `Widget`/`ElementRecord` dispatch and the complete Window-frame product remain outside this

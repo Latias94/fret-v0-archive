@@ -2,6 +2,10 @@ use super::prelude::*;
 use slotmap::SecondaryMap;
 use std::{borrow::Cow, sync::Arc};
 
+#[path = "frame/element_record_store.rs"]
+mod element_record_store;
+pub(crate) use element_record_store::ElementRecordStore;
+
 #[derive(Default)]
 pub(crate) struct ElementFrame {
     pub(super) windows: HashMap<AppWindowId, WindowFrame>,
@@ -10,7 +14,7 @@ pub(crate) struct ElementFrame {
 pub(crate) struct WindowFrame {
     pub(super) frame_id: FrameId,
     pub(super) revision: u64,
-    pub(crate) instances: SecondaryMap<NodeId, ElementRecord>,
+    pub(crate) instances: ElementRecordStore,
     pub(crate) children: SecondaryMap<NodeId, Arc<[NodeId]>>,
     pub(crate) accessibility_hook_stamps: SecondaryMap<NodeId, AccessibilityHookStamp>,
 }
@@ -20,7 +24,7 @@ impl Default for WindowFrame {
         Self {
             frame_id: FrameId(0),
             revision: 0,
-            instances: SecondaryMap::new(),
+            instances: ElementRecordStore::default(),
             children: SecondaryMap::new(),
             accessibility_hook_stamps: SecondaryMap::new(),
         }

@@ -241,6 +241,13 @@ class RemovedSymbolPolicy:
 
 
 @dataclass(frozen=True)
+class ForbiddenTokenSequence:
+    path: str
+    tokens: tuple[str, ...]
+    reason: str
+
+
+@dataclass(frozen=True)
 class MigratedElementState:
     key: RetainedOwnerKey
     rust_paths: tuple[tuple[str, ...], ...]
@@ -283,6 +290,7 @@ class Policy:
     generic_element_state_boundaries: tuple[GenericElementStateBoundary, ...]
     migrated_element_states: MigratedElementStatePolicy
     removed_symbols: RemovedSymbolPolicy
+    forbidden_token_sequences: tuple[ForbiddenTokenSequence, ...]
 
 
 @dataclass(frozen=True)
@@ -595,6 +603,46 @@ def load_policy(path: Path) -> Policy:
             )
     removed = RemovedSymbolPolicy(roots, identifiers)
 
+    forbidden_token_sequences: list[ForbiddenTokenSequence] = []
+    for index, entry in enumerate(_table_list(data, "forbidden_token_sequence")):
+        context = f"forbidden_token_sequence[{index}]"
+        source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
+        raw_sequence = entry.get("tokens")
+        if not isinstance(raw_sequence, list) or not all(
+            isinstance(token, str) for token in raw_sequence
+        ):
+            raise PolicyError(f"{context}.tokens must be an explicit string array")
+        sequence = tuple(raw_sequence)
+        if not sequence:
+            raise PolicyError(f"{context}.tokens must not be empty")
+        try:
+            lexed = tuple(token.text for token in lex_rust(" ".join(sequence)))
+        except ValueError as error:
+            raise PolicyError(f"{context}.tokens must form valid Rust tokens: {error}") from error
+        if lexed != sequence:
+            raise PolicyError(
+                f"{context}.tokens must be exact individual Rust tokens, not composite source text"
+            )
+        forbidden_token_sequences.append(
+            ForbiddenTokenSequence(
+                source_path,
+                sequence,
+                _required_string(entry, "reason", context=context),
+            )
+        )
+    duplicate_forbidden_sequences = sorted(
+        sequence
+        for sequence, count in Counter(
+            (entry.path, entry.tokens) for entry in forbidden_token_sequences
+        ).items()
+        if count > 1
+    )
+    if duplicate_forbidden_sequences:
+        labels = ", ".join(
+            f"{path}: {' '.join(tokens)}" for path, tokens in duplicate_forbidden_sequences
+        )
+        raise PolicyError(f"forbidden_token_sequence entries must not duplicate: {labels}")
+
     migrated_entry = data.get("migrated_element_states")
     if not isinstance(migrated_entry, dict):
         raise PolicyError("migrated_element_states must be one TOML table")
@@ -780,6 +828,7 @@ def load_policy(path: Path) -> Policy:
         tuple(generic_boundaries),
         migrated,
         removed,
+        tuple(forbidden_token_sequences),
     )
 
 
@@ -3316,6 +3365,30 @@ def _load_units(root: Path, policy: Policy) -> dict[str, RustUnit]:
     return units
 
 
+def _forbidden_token_sequence_violations(
+    root: Path,
+    policies: Sequence[ForbiddenTokenSequence],
+) -> tuple[Violation, ...]:
+    violations: list[Violation] = []
+    for policy in policies:
+        source = _resolve_inside_root(root, policy.path).read_text(encoding="utf-8")
+        tokens = lex_rust(mask_comments_literals_and_cfg_test_items(source))
+        width = len(policy.tokens)
+        for start in range(len(tokens) - width + 1):
+            if tuple(token.text for token in tokens[start : start + width]) != policy.tokens:
+                continue
+            violations.append(
+                Violation(
+                    "forbidden-token-sequence",
+                    f"{policy.reason}: {' '.join(policy.tokens)}",
+                    policy.path,
+                    source.count("\n", 0, tokens[start].start) + 1,
+                )
+            )
+            break
+    return tuple(violations)
+
+
 def migrated_element_state_reference_inventory_sha256(
     root: Path,
     policy: Policy,
@@ -3607,6 +3680,9 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
     )
     graph.drop_index = _load_drop_index(root, graph)
     violations: list[Violation] = []
+    violations.extend(
+        _forbidden_token_sequence_violations(root, policy.forbidden_token_sequences)
+    )
     removed_symbol_violations, production_rust_file_count = _removed_symbol_violations(
         root,
         policy.removed_symbols,
@@ -3981,6 +4057,7 @@ if __name__ == "__main__":
 __all__ = [
     "CheckResult",
     "Finding",
+    "ForbiddenTokenSequence",
     "GenericElementStateAccessPolicy",
     "GenericElementStateBoundary",
     "MigratedElementState",

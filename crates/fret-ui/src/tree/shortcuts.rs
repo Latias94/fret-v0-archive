@@ -1307,11 +1307,11 @@ mod tests {
 
         let value = app.models_mut().insert(String::new());
         crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-            let record = window_frame
+            let instance = window_frame
                 .instances
-                .get_mut(focusable)
+                .instance_mut(focusable)
                 .expect("focused element record");
-            record.instance = crate::declarative::frame::ElementInstance::TextInput(
+            *instance = crate::declarative::frame::ElementInstance::TextInput(
                 crate::element::TextInputProps::new(value.id()),
             );
         });

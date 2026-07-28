@@ -14,6 +14,13 @@ from vnext_mechanism_baseline import rust_tests
 
 
 class RustTestDiscoveryTests(unittest.TestCase):
+    def test_lexer_preserves_source_offsets_for_multi_character_tokens(self) -> None:
+        source = "let rejected =\n    value == forbidden;"
+
+        equality = next(token for token in rust_tests.lex_rust(source) if token.text == "==")
+
+        self.assertEqual(source.index("=="), equality.start)
+
     def test_parser_ignores_comments_and_literals(self) -> None:
         source = textwrap.dedent(
             r'''

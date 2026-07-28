@@ -1,0 +1,244 @@
+use super::{ElementInstance, ElementRecord};
+use crate::elements::GlobalElementId;
+use fret_core::NodeId;
+use slotmap::SecondaryMap;
+use smallvec::SmallVec;
+use std::collections::HashMap;
+
+type ElementCandidates = SmallVec<[NodeId; 1]>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ElementRecordLookup {
+    Missing,
+    Unique(NodeId),
+    Duplicate,
+}
+
+/// The authoritative current-frame mapping between mounted nodes and element identities.
+///
+/// `by_node` remains the product consumed by frame publication, while `by_element` makes
+/// identity resolution bounded by colliding element IDs instead of every frame record. The two
+/// indexes must only change through this type so replacing or removing a record cannot leave a
+/// stale reverse binding behind.
+#[derive(Default)]
+pub(crate) struct ElementRecordStore {
+    by_node: SecondaryMap<NodeId, ElementRecord>,
+    by_element: HashMap<GlobalElementId, ElementCandidates>,
+}
+
+impl ElementRecordStore {
+    #[cfg(feature = "diagnostics")]
+    pub(crate) fn len(&self) -> usize {
+        self.by_node.len()
+    }
+
+    pub(crate) fn get(&self, node: NodeId) -> Option<&ElementRecord> {
+        self.by_node.get(node)
+    }
+
+    #[cfg(feature = "diagnostics")]
+    pub(crate) fn contains_key(&self, node: NodeId) -> bool {
+        self.by_node.contains_key(node)
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (NodeId, &ElementRecord)> {
+        self.by_node.iter()
+    }
+
+    pub(crate) fn insert(&mut self, node: NodeId, record: ElementRecord) -> Option<ElementRecord> {
+        let element = record.element;
+        let replaced = self.by_node.insert(node, record);
+
+        match replaced.as_ref() {
+            Some(previous) if previous.element == element => {}
+            Some(previous) => {
+                self.remove_reverse_binding(previous.element, node);
+                self.by_element.entry(element).or_default().push(node);
+            }
+            None => self.by_element.entry(element).or_default().push(node),
+        }
+
+        replaced
+    }
+
+    pub(crate) fn remove(&mut self, node: NodeId) -> Option<ElementRecord> {
+        let removed = self.by_node.remove(node)?;
+        self.remove_reverse_binding(removed.element, node);
+        Some(removed)
+    }
+
+    pub(crate) fn instance_mut(&mut self, node: NodeId) -> Option<&mut ElementInstance> {
+        self.by_node
+            .get_mut(node)
+            .map(|record| &mut record.instance)
+    }
+
+    pub(crate) fn node_for_element(&self, element: GlobalElementId) -> Option<NodeId> {
+        match self.lookup_element(element) {
+            ElementRecordLookup::Unique(node) => Some(node),
+            ElementRecordLookup::Missing | ElementRecordLookup::Duplicate => None,
+        }
+    }
+
+    fn lookup_element(&self, element: GlobalElementId) -> ElementRecordLookup {
+        let Some(candidates) = self.by_element.get(&element) else {
+            return ElementRecordLookup::Missing;
+        };
+
+        match candidates.as_slice() {
+            [node]
+                if self
+                    .by_node
+                    .get(*node)
+                    .is_some_and(|record| record.element == element) =>
+            {
+                ElementRecordLookup::Unique(*node)
+            }
+            [] | [_] => ElementRecordLookup::Missing,
+            _ => ElementRecordLookup::Duplicate,
+        }
+    }
+
+    #[cfg(test)]
+    fn lookup_element_with_candidate_count(
+        &self,
+        element: GlobalElementId,
+    ) -> (ElementRecordLookup, usize) {
+        let candidate_count = self.by_element.get(&element).map_or(0, SmallVec::len);
+        (self.lookup_element(element), candidate_count)
+    }
+
+    fn remove_reverse_binding(&mut self, element: GlobalElementId, node: NodeId) {
+        let Some(candidates) = self.by_element.get_mut(&element) else {
+            return;
+        };
+        candidates.retain(|candidate| *candidate != node);
+        if candidates.is_empty() {
+            self.by_element.remove(&element);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::element::SpacerProps;
+    use slotmap::SlotMap;
+
+    fn test_element_record(element: GlobalElementId) -> ElementRecord {
+        ElementRecord {
+            element,
+            instance: ElementInstance::Spacer(SpacerProps::default()),
+            inherited_foreground: None,
+            inherited_text_style: None,
+            semantics_decoration: None,
+            key_context: None,
+            layout_direction: fret_core::LayoutDirection::default(),
+        }
+    }
+
+    #[test]
+    fn resolves_one_candidate_in_ten_thousand_records() {
+        let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
+        let mut records = ElementRecordStore::default();
+        let mut target = None;
+
+        for raw in 0..10_000_u64 {
+            let node = nodes.insert(());
+            let element = GlobalElementId(raw + 1);
+            records.insert(node, test_element_record(element));
+            target = Some((element, node));
+        }
+
+        let (element, node) = target.expect("ten thousand records include a final target");
+        let (lookup, visited_candidates) = records.lookup_element_with_candidate_count(element);
+
+        assert_eq!(lookup, ElementRecordLookup::Unique(node));
+        assert_eq!(records.node_for_element(element), Some(node));
+        assert_eq!(
+            visited_candidates, 1,
+            "element lookup must visit only its reverse-index candidates"
+        );
+    }
+
+    #[test]
+    fn replacing_the_same_identity_keeps_one_reverse_binding() {
+        let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
+        let node = nodes.insert(());
+        let mut records = ElementRecordStore::default();
+        let element = GlobalElementId(10);
+
+        records.insert(node, test_element_record(element));
+        let replaced = records
+            .insert(node, test_element_record(element))
+            .expect("the existing node record is replaced");
+
+        assert_eq!(replaced.element, element);
+        assert_eq!(
+            records.lookup_element_with_candidate_count(element),
+            (ElementRecordLookup::Unique(node), 1)
+        );
+    }
+
+    #[test]
+    fn rebinding_a_node_removes_the_old_element_binding() {
+        let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
+        let node = nodes.insert(());
+        let mut records = ElementRecordStore::default();
+        let old_element = GlobalElementId(11);
+        let new_element = GlobalElementId(12);
+
+        records.insert(node, test_element_record(old_element));
+        let replaced = records
+            .insert(node, test_element_record(new_element))
+            .expect("the existing node record is replaced");
+
+        assert_eq!(replaced.element, old_element);
+        assert_eq!(
+            records.lookup_element_with_candidate_count(old_element),
+            (ElementRecordLookup::Missing, 0)
+        );
+        assert_eq!(
+            records.lookup_element_with_candidate_count(new_element),
+            (ElementRecordLookup::Unique(node), 1)
+        );
+    }
+
+    #[test]
+    fn removal_clears_the_reverse_binding() {
+        let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
+        let node = nodes.insert(());
+        let mut records = ElementRecordStore::default();
+        let element = GlobalElementId(21);
+        records.insert(node, test_element_record(element));
+
+        let removed = records
+            .remove(node)
+            .expect("the inserted record can be removed");
+
+        assert_eq!(removed.element, element);
+        assert_eq!(
+            records.lookup_element_with_candidate_count(element),
+            (ElementRecordLookup::Missing, 0)
+        );
+    }
+
+    #[test]
+    fn duplicate_element_bindings_fail_closed() {
+        let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
+        let first = nodes.insert(());
+        let second = nodes.insert(());
+        let mut records = ElementRecordStore::default();
+        let element = GlobalElementId(31);
+
+        records.insert(first, test_element_record(element));
+        records.insert(second, test_element_record(element));
+
+        assert_eq!(
+            records.lookup_element_with_candidate_count(element),
+            (ElementRecordLookup::Duplicate, 2),
+            "duplicate frame identities must fail closed instead of selecting an arbitrary node"
+        );
+        assert_eq!(records.node_for_element(element), None);
+    }
+}

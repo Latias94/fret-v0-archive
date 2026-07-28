@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-25
+Last amended: 2026-07-28
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -810,7 +810,7 @@ stronger migration evidence, not a complete retained-product, safe-point, or old
 
 The latest owner-closure checkpoint raises the ledger to 131 exact retained fields, sixteen retained
 owners, two exact field debts, one owner-coverage debt, thirty-five removed identifiers, four
-migrated element-state families, and two generic-state boundaries across 6,871 production Rust
+migrated element-state families, and two generic-state boundaries across 6,872 production Rust
 files. All 76 `WindowElementState` fields are now accounted for: 74 recursively close over code-free
 values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
 rejected anywhere in a recursively analyzed retained graph; the three identity-diagnostic source
@@ -854,6 +854,20 @@ caller-owned focus-clear action runs. The receipt allocates nothing, retains not
 tick or element-state identity. The removed carrier is tombstoned so it cannot return under its old
 name. This closes one code-free generic-state consumer, but the callback-bearing
 `LayerInteractionActionHooks` family remains part of the HandlerId migration debt.
+
+`WindowFrame` element identity lookup no longer scans every mounted record. The frame owns one
+`ElementRecordStore` that updates its `NodeId -> ElementRecord` product and
+`GlobalElementId -> NodeId candidates` reverse index through the same insert/remove boundary.
+Replacing a node removes its previous identity binding, removal clears the reverse binding, and a
+duplicate element identity fails closed instead of selecting an iteration-order winner. A cache-hit
+retained-list reconcile may use the frame index only as a seed; `UiTree` must still prove that the
+candidate has the requested identity and is attached to the live layer forest before use. A
+10,000-record regression visits one reverse-index candidate, and the retention source gate rejects
+any `.instances.iter()` traversal in declarative lowering. Policy validation and source matching use
+the same Rust lexer, including multi-character punctuation, so accepted token policies cannot pass
+without being enforceable. This closes the exact frame-element lookup scan; it does not satisfy the
+remaining subtree membership, observation, virtual-list transaction, or complete Window-product
+gates.
 
 The sealed Scroll family now demonstrates the latter route for its complete mechanism graph.
 `ScrollState` lives in private `scroll/state.rs` and concretely owns the measure probe cache, layout

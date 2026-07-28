@@ -108,9 +108,11 @@ fn virtual_list_prepaint_product_follows_production_key_and_node_lifecycle() {
     }
     app.advance_frame();
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
-        let record = frame.instances.get_mut(list).expect("virtual-list record");
-        let crate::declarative::frame::ElementInstance::VirtualList(props) = &mut record.instance
-        else {
+        let instance = frame
+            .instances
+            .instance_mut(list)
+            .expect("virtual-list record");
+        let crate::declarative::frame::ElementInstance::VirtualList(props) = instance else {
             panic!("expected VirtualList instance");
         };
         props.len = 0;
