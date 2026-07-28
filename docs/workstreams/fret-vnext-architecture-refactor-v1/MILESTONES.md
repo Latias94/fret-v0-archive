@@ -477,15 +477,22 @@ by-element indexes. Same-node replacement removes the old element binding, remov
 reverse entry, and duplicate element IDs fail closed. No caller can obtain `&mut ElementRecord` and
 silently mutate the indexed identity; the only mutable escape is the exact `ElementInstance` field.
 Normal frame identity lookup and retained virtual-list cache-hit seeding use the reverse index, and
-the latter still requires `UiTree` live-attachment validation before reconciliation. Five focused
-tests include 10,000 distinct records with one visited candidate and same-identity replacement. A
-token-aware retention-policy rule prevents any `instances.iter()` traversal from returning in
-production lowering without treating comments, literals, or `cfg(test)` items as violations.
-Policy validation and source scanning share one Rust lexer, including multi-character punctuation.
-The complete 1,331-test `fret-ui` library suite and 140 retention-policy tests pass. U9 remains
-partial because the retained row callbacks, mini-reconciliation algorithm, subtree/membership
-scans, typed-state maps, Node/Widget closure, interaction snapshot, and complete Window product are
-still open.
+the latter still requires `UiTree` live-attachment validation before reconciliation. A cache-hit
+integration removes both normal identity seeds after topology synchronization and recovers the
+exact attached host from the frame without repairing UiTree's index as a query side effect; a
+paired unit test keeps the node and frame candidate alive after UiTree detachment and rejects it.
+Five store tests include 10,000 distinct records with one visited candidate and same-identity
+replacement. A token-aware retention-policy rule prevents any `instances.iter()` traversal from
+returning in production lowering without treating comments, literals, or `cfg(test)` items as
+violations. Policy validation and source scanning share one Rust lexer, including multi-character
+punctuation. The complete 1,332-test `fret-ui` library suite, the 14-test index/retained-list
+selection, and 140 retention-policy tests pass. The refreshed 1,030-test mechanism contract has
+digest `146ad9bdf41b5700b42a739c2c5ccf7c63192fb6f6803c08b8c9f03eed5e63e2`; seven inline mount tests
+join the protected domain, and every Rust oracle now binds its normalized test body as well as
+individual assertions so dead-control-flow changes cannot preserve the contract. U9 remains
+partial because the retained row callbacks,
+mini-reconciliation algorithm, subtree/membership scans, typed-state maps, Node/Widget closure,
+interaction snapshot, and complete Window product are still open.
 
 ## M3 - Renderers, hosts, and live adapter
 

@@ -2128,6 +2128,23 @@ fn mount_element(
     node
 }
 
+fn resolve_retained_virtual_list_host_node(
+    ui: &mut UiTree,
+    window_frame: &WindowFrame,
+    element: GlobalElementId,
+    seeded: Option<NodeId>,
+) -> Option<NodeId> {
+    ui.resolve_live_attached_node_for_element_seeded(element, seeded)
+        .or_else(|| {
+            // View-cache reuse can skip declarative re-mounting of subtrees, which means neither
+            // the element runtime nor UiTree's normal identity index is guaranteed to have a fresh
+            // seed. The frame index supplies one candidate, but UiTree still proves that candidate
+            // is live and attached before retained-host reconciliation can use it.
+            let frame_seed = window_frame.instances.node_for_element(element)?;
+            ui.resolve_live_attached_node_for_element_seeded(element, Some(frame_seed))
+        })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn reconcile_retained_virtual_list_hosts(
     ui: &mut UiTree,
@@ -2165,18 +2182,19 @@ fn reconcile_retained_virtual_list_hosts(
     }
 
     for (element, reconcile_kind) in elements {
+        #[cfg(test)]
+        if let Some(removed_node) =
+            window_state.test_consume_retained_virtual_list_dual_seed_fault(element)
+        {
+            assert_eq!(
+                window_frame.instances.node_for_element(element),
+                Some(removed_node),
+                "the dual-seed fault must preserve the current-frame identity candidate"
+            );
+            ui.test_unindex_node_element_binding(removed_node, element);
+        }
         let seeded = window_state.node_entry(element).map(|e| e.node);
-        let node = ui
-            .resolve_live_attached_node_for_element_seeded(element, seeded)
-            .or_else(|| {
-                // View-cache reuse can skip declarative re-mounting of subtrees, which means the
-                // element runtime may not have a fresh `NodeEntry` mapping for all elements that
-                // still exist in the current `WindowFrame`. The frame's reverse index supplies a
-                // seed, but UiTree remains responsible for proving the candidate is live and
-                // attached before a retained-host reconcile uses it.
-                let frame_seed = window_frame.instances.node_for_element(element)?;
-                ui.resolve_live_attached_node_for_element_seeded(element, Some(frame_seed))
-            });
+        let node = resolve_retained_virtual_list_host_node(ui, window_frame, element, seeded);
         let Some(node) = node else {
             continue;
         };
@@ -3544,6 +3562,66 @@ mod tests {
             end: Px(index as f32 * 10.0 + 10.0),
             size: Px(10.0),
         }
+    }
+
+    fn test_element_record(element: GlobalElementId) -> ElementRecord {
+        ElementRecord {
+            element,
+            instance: ElementInstance::Spacer(crate::element::SpacerProps::default()),
+            inherited_foreground: None,
+            inherited_text_style: None,
+            semantics_decoration: None,
+            key_context: None,
+            layout_direction: fret_core::LayoutDirection::default(),
+        }
+    }
+
+    #[test]
+    fn retained_virtual_list_frame_seed_rejects_a_detached_candidate() {
+        let mut ui = UiTree::new();
+        let window = AppWindowId::default();
+        let element = GlobalElementId(81_001);
+        ui.set_window(window);
+
+        let root = ui.create_node(TestWidget);
+        let host = ui.create_node_for_element(element, TestWidget);
+        ui.set_root(root);
+        ui.add_child(root, host);
+
+        let mut window_frame = WindowFrame::default();
+        window_frame
+            .instances
+            .insert(host, test_element_record(element));
+        ui.test_unindex_node_element_binding(host, element);
+
+        assert_eq!(
+            resolve_retained_virtual_list_host_node(&mut ui, &window_frame, element, None),
+            Some(host)
+        );
+        assert_eq!(
+            ui.resolve_live_attached_node_for_element_seeded(element, None),
+            None,
+            "frame fallback must not repair UiTree's identity index as a query side effect"
+        );
+
+        ui.set_children(root, Vec::new());
+        assert!(
+            ui.node_exists(host),
+            "the detached probe must retain the candidate as a live UiTree node"
+        );
+        assert!(
+            !ui.node_is_attached_to_layer_tree(host),
+            "the detached probe must remove only the candidate's live-tree membership"
+        );
+        assert!(
+            window_frame.instances.get(host).is_some(),
+            "the test must retain the current-frame index candidate after UiTree detaches it"
+        );
+        assert_eq!(
+            resolve_retained_virtual_list_host_node(&mut ui, &window_frame, element, None),
+            None,
+            "a frame index candidate cannot prove that a retained host is still live and attached"
+        );
     }
 
     #[test]

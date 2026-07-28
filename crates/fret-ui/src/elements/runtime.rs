@@ -1509,6 +1509,8 @@ pub struct WindowElementState {
     raf_notify_roots_debug: HashSet<GlobalElementId>,
     pub(super) pending_retained_virtual_list_reconciles:
         HashMap<GlobalElementId, crate::tree::UiDebugRetainedVirtualListReconcileKind>,
+    #[cfg(test)]
+    retained_virtual_list_dual_seed_fault: Option<GlobalElementId>,
     command_action_availability_demand: Option<WindowCommandActionAvailabilityDemand>,
     retained_virtual_list_keep_alive_roots: HashSet<NodeId>,
     prepared_frame: FrameId,
@@ -2444,6 +2446,39 @@ impl WindowElementState {
         self.pending_retained_virtual_list_reconciles
             .drain()
             .collect()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_schedule_retained_virtual_list_dual_seed_fault(
+        &mut self,
+        element: GlobalElementId,
+    ) {
+        assert!(
+            self.retained_virtual_list_dual_seed_fault.is_none(),
+            "a retained virtual-list dual-seed fault is already scheduled"
+        );
+        self.retained_virtual_list_dual_seed_fault = Some(element);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn test_consume_retained_virtual_list_dual_seed_fault(
+        &mut self,
+        element: GlobalElementId,
+    ) -> Option<NodeId> {
+        if self.retained_virtual_list_dual_seed_fault != Some(element) {
+            return None;
+        }
+        self.retained_virtual_list_dual_seed_fault = None;
+        Some(
+            self.nodes
+                .remove(&element)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "scheduled retained virtual-list dual-seed fault has no NodeEntry: {element:?}"
+                    )
+                })
+                .node,
+        )
     }
 
     fn record_state_key_access(&mut self, key: ElementStateKey) {

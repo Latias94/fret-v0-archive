@@ -1792,6 +1792,7 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         state.render_window_range = Some(stale);
     });
     crate::elements::with_window_state(&mut app, window, |window_state| {
+        window_state.test_schedule_retained_virtual_list_dual_seed_fault(vlist_element);
         window_state.mark_retained_virtual_list_needs_reconcile(
             vlist_element,
             crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
@@ -1819,6 +1820,22 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
                 )]
             },
         );
+        if renders_after_scroll_frames.is_empty() {
+            assert_eq!(
+                ui.resolve_live_attached_node_for_element_seeded(vlist_element, None),
+                None,
+                "the production-path fault must remove both normal identity seeds before frame fallback"
+            );
+            crate::elements::with_window_state(&mut app, window, |window_state| {
+                assert_eq!(
+                    window_state
+                        .node_entry(vlist_element)
+                        .map(|entry| entry.node),
+                    Some(vlist_node),
+                    "the frame index must reseed the live retained host during the faulted reconcile"
+                );
+            });
+        }
         ui.set_root(root_node);
         ui.request_semantics_snapshot();
         ui.layout_all(&mut app, &mut text, bounds, 1.0);
@@ -1894,6 +1911,15 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
         2,
         "expected two scroll frames"
     );
+    crate::elements::with_window_state(&mut app, window, |window_state| {
+        assert_eq!(
+            window_state
+                .node_entry(vlist_element)
+                .map(|entry| entry.node),
+            Some(vlist_node),
+            "the frame index must reseed the live retained host after a ViewCache hit omits its NodeEntry"
+        );
+    });
     assert_eq!(
         renders_after_scroll_frames[0], renders_after_scroll_frames[1],
         "expected scroll frames to stabilize after the first frame (renders_after_scroll_frames={renders_after_scroll_frames:?})"

@@ -202,6 +202,15 @@ impl UiTree {
         self.element_node_index.unbind_node(element, node);
     }
 
+    #[cfg(test)]
+    pub(crate) fn test_unindex_node_element_binding(
+        &mut self,
+        node: NodeId,
+        element: GlobalElementId,
+    ) {
+        self.unindex_node_element_binding(node, element);
+    }
+
     pub(in crate::tree) fn index_live_subtree(&mut self, root: NodeId) {
         let mut visited: HashSet<NodeId> = HashSet::new();
         let mut stack = vec![root];

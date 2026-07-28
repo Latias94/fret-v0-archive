@@ -300,11 +300,16 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   index rather than a full `instances` scan. Insert, same-node replacement, and removal update both
   directions through one boundary; duplicate element identities fail closed. Retained virtual-list
   cache-hit recovery can use only the unique frame candidate and then delegates live-attachment
-  proof to `UiTree`. Five focused tests include a 10,000-record/one-candidate bound, same-identity
-  replacement, and the rebind/removal/duplicate failure paths; the retention source gate rejects
-  any `instances.iter()` traversal in declarative lowering while ignoring comments, literals, and
-  test-only bait. Policy validation and scanning share the same Rust lexer. This closes one U9
-  identity scan, not the retained row callback or transactional virtual-list membership work.
+  proof to `UiTree`. A cache-hit integration arms an object-scoped test fault that removes both the
+  legacy `NodeEntry` and UiTree identity seed after topology synchronization and immediately before
+  production reconciliation; it proves the frame candidate restores the same attached host without
+  repairing UiTree's index as a query side effect. A paired unit probe keeps the node and frame
+  record alive after detaching that host and proves the candidate is rejected. Five store tests
+  include a 10,000-record/one-candidate bound, same-identity replacement, and the
+  rebind/removal/duplicate failure paths; the retention source gate rejects any `instances.iter()`
+  traversal in declarative lowering while ignoring comments, literals, and test-only bait. Policy
+  validation and scanning share the same Rust lexer. This closes one U9 identity scan, not the
+  retained row callback or transactional virtual-list membership work.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
   reports two exact field debts plus one owner-coverage debt, and prevents resurrection
   of thirty-five removed production identifiers while scanning 6,872 Rust files. It also freezes
@@ -352,8 +357,10 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   scope so a function or sibling module cannot authorize unrelated retained state. The production
   `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained `Widget`
   lifecycle remain visible debt. The mechanism
-  baseline protects 1,023 tests above its unchanged 995-test minimum and has contract digest
-  `00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca`. ADR 0342 binds the
+  baseline protects 1,030 tests above its unchanged 995-test minimum and has contract digest
+  `146ad9bdf41b5700b42a739c2c5ccf7c63192fb6f6803c08b8c9f03eed5e63e2`. Its Rust oracles bind both
+  assertion calls and each normalized test body, so moving an assertion into dead control flow is
+  contract drift. ADR 0342 binds the
   panic-restoration access rename, the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`, and the additive Pressable cross-frame and
   direct owner-kind cancellation regressions; the layout-query, action-route, cache-hit,

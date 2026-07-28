@@ -37,7 +37,35 @@ class RustTestDiscoveryTests(unittest.TestCase):
         contracts = rust_tests.parse_rust_test_contracts(source)
 
         self.assertEqual(["real_test"], [contract.name for contract in contracts])
-        self.assertEqual(1, len(contracts[0].oracle_fingerprints))
+        self.assertEqual(2, len(contracts[0].oracle_fingerprints))
+
+    def test_oracle_fingerprints_bind_assertions_to_execution_context(self) -> None:
+        active = textwrap.dedent(
+            """
+            #[test]
+            fn contract() {
+                assert!(true);
+            }
+            """
+        )
+        unreachable = textwrap.dedent(
+            """
+            #[test]
+            fn contract() {
+                if false {
+                    assert!(true);
+                }
+            }
+            """
+        )
+
+        active_contract = rust_tests.parse_rust_test_contracts(active)[0]
+        unreachable_contract = rust_tests.parse_rust_test_contracts(unreachable)[0]
+
+        self.assertNotEqual(
+            active_contract.oracle_fingerprints,
+            unreachable_contract.oracle_fingerprints,
+        )
 
     def test_file_cfg_attribute_is_effective_for_a_test(self) -> None:
         source = textwrap.dedent(

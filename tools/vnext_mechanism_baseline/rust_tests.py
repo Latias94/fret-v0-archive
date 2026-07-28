@@ -293,6 +293,14 @@ def _fingerprint_tokens(tokens: Sequence[RustToken]) -> str:
     return canonical_json_digest(payload)
 
 
+def _fingerprint_test_body(tokens: Sequence[RustToken]) -> str:
+    payload = {
+        "kind": "rust-test-body-v1",
+        "tokens": [[token.kind, token.text] for token in tokens],
+    }
+    return canonical_json_digest(payload)
+
+
 def _top_level_statements(tokens: Sequence[RustToken]) -> list[list[RustToken]]:
     statements: list[list[RustToken]] = []
     start = 0
@@ -357,6 +365,7 @@ def _oracle_fingerprints(body: Sequence[RustToken]) -> tuple[str, ...]:
             _fingerprint_tokens(statement)
             for statement in _top_level_statements(body)
         )
+    fingerprints.append(_fingerprint_test_body(body))
     return tuple(sorted(fingerprints))
 
 

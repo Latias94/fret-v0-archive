@@ -2468,24 +2468,38 @@ and source scanning use the same Rust lexer, so accepted multi-character tokens 
 Strict retention still reports exactly the two typed-state fields and incomplete `Node` owner
 coverage.
 
+The follow-up integration first failed on a missing test-only `NodeEntry` removal boundary, and the
+detached-candidate probe then failed on the intentionally unextracted resolver. Review then proved
+that removing both seeds before `render_root` was insufficient because topology synchronization
+reindexed the live subtree before retained reconciliation. The final fixture therefore arms one
+object-scoped test fault consumed after topology synchronization and immediately before production
+seed resolution. It removes both the runtime `NodeEntry` and UiTree identity-index seed, proves the
+current frame still finds the exact attached host without mutating UiTree's index, and observes the
+production reconcile restoring `NodeEntry`. The paired unit probe keeps the node and frame candidate
+alive after detachment and proves live-attachment validation rejects it.
+
 ### Observed verification
 
 | Command | Result | Evidence |
 | --- | --- | --- |
 | `cargo nextest run -p fret-ui element_record_store` before implementation | Expected compile failure: 9 missing-type errors | The tests name the intended store and lookup semantics before production code exists |
 | `cargo nextest run -p fret-ui element_record_store --no-fail-fast` | Pass: 5/5 | A 10,000-record lookup visits one candidate; same-identity replacement, rebind, removal, and duplicate identities preserve fail-closed reverse-index invariants |
+| Cache-hit fixture before test support and detached probe before resolver extraction | Expected compile failures: missing `test_remove_node_entry`, then 2 missing `resolve_retained_virtual_list_host_node` errors | The red phase requires the exact dual-seed and detached-candidate states rather than inferring them from separate suites |
+| `cargo nextest run -p fret-ui -E 'test(retained_virtual_list_host_updates_window_without_rerendering_view_cache_root) or test(retained_virtual_list_frame_seed_rejects_a_detached_candidate)' --no-fail-fast` | Pass: 2/2 | A post-topology fault proves the frame candidate recovers a live cache-hit host only after both ordinary seeds are removed, remains read-only, restores `NodeEntry` through production reconciliation, and fails closed for a still-live detached node |
+| `cargo nextest run -p fret-ui -E 'test(/retained_virtual_list/) or test(/element_record_store/)' --no-fail-fast` | Pass: 14/14 | Store invariants, viewport deferral, prefetch, reconciliation, keep-alive, mechanism fixtures, and the dual-seed authority boundary remain coherent together |
 | `cargo nextest run -p fret-ui focus_repair` | Pass: 1/1 | A stale detached runtime seed still resolves to the indexed live frame node |
-| `cargo nextest run -p fret-ui retained_virtual_list` | Pass: 8/8 | Cache-hit prefetch, retained reconciliation, keep-alive, viewport deferral, and overlap behavior remain coherent |
-| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,331/1,331 | Every `fret-ui` library mechanism accepts the encapsulated record store |
+| `cargo nextest run -p fret-ui retained_virtual_list --no-fail-fast` | Pass: 9/9 | Cache-hit prefetch, retained reconciliation, keep-alive, viewport deferral, overlap behavior, and detached frame-seed rejection remain coherent |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,332/1,332 | Every `fret-ui` library mechanism accepts the encapsulated record store and object-scoped test fault |
 | `cargo clippy -p fret-ui --lib --all-features -- -D warnings` | Pass | Default and diagnostics store methods remain warning-free |
-| `python3 tools/test_vnext_mechanism_rust_tests.py` | Pass: 5/5 | The shared Rust lexer preserves exact source offsets for multi-character tokens |
+| `python3 tools/test_vnext_mechanism_rust_tests.py` | Pass: 6/6 | The shared Rust lexer preserves exact source offsets, and normalized whole-body fingerprints detect moving an unchanged assertion into dead control flow |
 | `python3 tools/test_check_code_retention_zones.py` | Pass: 140/140 | The token rule rejects every configured `instances.iter()` traversal, accepts and detects multi-character Rust tokens, fails closed on malformed policies, and ignores comments, literals, and pure test items |
 | `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 16 owners, 1 coverage debt, 4 migrated states, 2 generic boundaries, 35 removed identifiers, and 6,872 Rust files | Production lowering contains no forbidden frame identity scan and the retained-state ledger is unchanged |
 | `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 3 violations | Only `WindowElementState.next_state`, `WindowElementState.rendered_state`, and incomplete `Node` coverage remain |
-| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref HEAD --print-contract-digest` | Pass: digest `00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca` | No protected prior oracle changed; the focused store tests are additive |
+| `python3 tools/test_generate_vnext_mechanism_oracles.py` and `python3 tools/generate_vnext_mechanism_oracles.py --write` | Pass: 9/9; generated section refreshed | Preview/write equivalence remains protected; seven inline mount tests join the UI domain and every Rust oracle gains one domain-separated normalized whole-body fingerprint |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref HEAD --print-contract-digest` | Pass: 1,030 protected tests, digest `146ad9bdf41b5700b42a739c2c5ccf7c63192fb6f6803c08b8c9f03eed5e63e2` | Assertions remain individually visible while setup, ordering, and control-flow context are now part of the protected contract |
 | `python3 tools/check_layering.py` | Pass: 104 package roles | The index stays inside the existing `fret-ui` mechanism owner |
 | `python3 tools/check_surface_policy.py --compare-ref HEAD` | Pass | No public authoring noun or responsibility surface expands |
 | `python3 tools/check_workstream_catalog.py`, `python3 tools/check_adr_supersession.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass | Workstream metadata, ADR ownership, and JSON syntax remain coherent |
-| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` remains 6,313 lines | The existing U9 runtime decomposition target does not grow |
-| `ce-code-review` with five focused Codex reviewers plus an in-process adversarial pass | Ready after fixes: the shared lexer closes accepted-token false negatives, the source policy rejects alternate full-scan combinators, and malformed-policy branches are covered; no actionable finding remains | Cross-model review was intentionally skipped under repository policy; independent validator dispatch was unavailable, and a direct retained-list fallback integration oracle remains a non-blocking testing gap alongside the existing retained-list and `UiTree` identity suites |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,349 lines | The production owner remains unchanged; this checkpoint adds the object-scoped test fault while U9 runtime decomposition stays open |
+| `ce-code-review` with four focused Codex reviewers plus an independent Codex validator | Ready after fixes: the real post-topology frame fallback, alive-but-detached rejection, normalized test-body contract, refreshed counts, and inline mount-test coverage are all executable; no actionable finding remains | Cross-model review was intentionally skipped under repository policy; the validator independently confirmed the production-path and dead-control-flow findings before the fixes |
 | `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |
