@@ -123,20 +123,22 @@ fn pop_text_clip(scene: &mut fret_core::Scene) {
 
 impl ElementKernelState {
     pub(super) fn paint_impl(&mut self, cx: &mut PaintCx<'_>) {
-        let _element_id = self.element;
+        let _element_id = self.identity.element;
         let Some(window) = cx.window else {
             return;
         };
 
         let debug_enabled = cx.tree.debug_enabled();
         let total_started = debug_enabled.then(Instant::now);
-        let observed_deps_presence = cx.tree.paint_observed_deps_presence_contains(self.element);
+        let observed_deps_presence = cx
+            .tree
+            .paint_observed_deps_presence_contains(self.identity.element);
         let should_query_observed_deps = observed_deps_presence.unwrap_or(true);
         let (models_len, models_loop, globals_len, globals_loop) = if should_query_observed_deps {
             crate::elements::with_observed_deps_for_element(
                 cx.app,
                 window,
-                self.element,
+                self.identity.element,
                 |models, globals| {
                     let models_started = debug_enabled.then(Instant::now);
                     for &(model, invalidation) in models {
@@ -650,22 +652,26 @@ impl ElementKernelState {
                     0
                 };
                 if width_cache_entries <= 1 {
-                    self.text_cache.release_prepared_by_width(cx.services);
+                    self.products
+                        .text_cache
+                        .release_prepared_by_width(cx.services);
                 }
-                let blob_missing = self.text_cache.blob.is_none();
-                let scale_changed = self.text_cache.prepared_scale_factor_bits != Some(scale_bits);
-                let text_changed = self.text_cache.last_text.as_ref() != Some(&props.text);
-                let style_changed = self.text_cache.last_style.as_ref() != Some(&style);
-                let wrap_changed = self.text_cache.last_wrap != Some(props.wrap);
-                let overflow_changed = self.text_cache.last_overflow != Some(props.overflow);
-                let align_changed = self.text_cache.last_align != Some(props.align);
+                let blob_missing = self.products.text_cache.blob.is_none();
+                let scale_changed =
+                    self.products.text_cache.prepared_scale_factor_bits != Some(scale_bits);
+                let text_changed = self.products.text_cache.last_text.as_ref() != Some(&props.text);
+                let style_changed = self.products.text_cache.last_style.as_ref() != Some(&style);
+                let wrap_changed = self.products.text_cache.last_wrap != Some(props.wrap);
+                let overflow_changed =
+                    self.products.text_cache.last_overflow != Some(props.overflow);
+                let align_changed = self.products.text_cache.last_align != Some(props.align);
                 let ink_overflow_changed =
-                    self.text_cache.last_ink_overflow != Some(props.ink_overflow);
-                let raw_width_changed = self.text_cache.last_width != Some(max_width);
+                    self.products.text_cache.last_ink_overflow != Some(props.ink_overflow);
+                let raw_width_changed = self.products.text_cache.last_width != Some(max_width);
                 let width_changed = raw_width_changed
                     && text_prepare_depends_on_width(props.wrap, props.overflow, props.align);
                 let font_stack_changed =
-                    self.text_cache.last_font_stack_key != Some(font_stack_key);
+                    self.products.text_cache.last_font_stack_key != Some(font_stack_key);
                 let signature_changed = scale_changed
                     || text_changed
                     || style_changed
@@ -675,7 +681,9 @@ impl ElementKernelState {
                     || ink_overflow_changed
                     || font_stack_changed;
                 if signature_changed {
-                    self.text_cache.release_prepared_by_width(cx.services);
+                    self.products
+                        .text_cache
+                        .release_prepared_by_width(cx.services);
                 }
                 let mut needs_prepare = blob_missing
                     || scale_changed
@@ -702,35 +710,38 @@ impl ElementKernelState {
                     && width_changed
                     && !signature_changed
                     && !blob_missing
-                    && let Some(cached) = self.text_cache.take_prepared_for_width(max_width)
+                    && let Some(cached) =
+                        self.products.text_cache.take_prepared_for_width(max_width)
                 {
-                    if let Some(prev_width) = self.text_cache.last_width
+                    if let Some(prev_width) = self.products.text_cache.last_width
                         && prev_width != max_width
-                        && let (Some(prev_blob), Some(prev_metrics)) =
-                            (self.text_cache.blob.take(), self.text_cache.metrics.take())
+                        && let (Some(prev_blob), Some(prev_metrics)) = (
+                            self.products.text_cache.blob.take(),
+                            self.products.text_cache.metrics.take(),
+                        )
                     {
-                        self.text_cache.push_prepared_for_width(
+                        self.products.text_cache.push_prepared_for_width(
                             cx.services,
                             width_cache_entries,
                             CachedPreparedTextByWidth {
                                 width: prev_width,
                                 blob: prev_blob,
                                 metrics: prev_metrics,
-                                ink_pad_top: self.text_cache.ink_pad_top,
-                                ink_pad_bottom: self.text_cache.ink_pad_bottom,
+                                ink_pad_top: self.products.text_cache.ink_pad_top,
+                                ink_pad_bottom: self.products.text_cache.ink_pad_bottom,
                             },
                         );
                     }
-                    self.text_cache.blob = Some(cached.blob);
-                    self.text_cache.metrics = Some(cached.metrics);
-                    self.text_cache.ink_pad_top = cached.ink_pad_top;
-                    self.text_cache.ink_pad_bottom = cached.ink_pad_bottom;
-                    self.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.blob = Some(cached.blob);
+                    self.products.text_cache.metrics = Some(cached.metrics);
+                    self.products.text_cache.ink_pad_top = cached.ink_pad_top;
+                    self.products.text_cache.ink_pad_bottom = cached.ink_pad_bottom;
+                    self.products.text_cache.last_width = Some(max_width);
                     needs_prepare = false;
                 }
 
                 if !needs_prepare && raw_width_changed && !width_changed {
-                    self.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.last_width = Some(max_width);
                 }
 
                 let mut clip_text_to_layout_bounds = false;
@@ -749,23 +760,23 @@ impl ElementKernelState {
                         );
                     }
 
-                    if let Some(blob) = self.text_cache.blob.take() {
+                    if let Some(blob) = self.products.text_cache.blob.take() {
                         if width_cache_entries > 1
                             && width_changed
                             && !signature_changed
-                            && let Some(prev_width) = self.text_cache.last_width
+                            && let Some(prev_width) = self.products.text_cache.last_width
                             && prev_width != max_width
-                            && let Some(prev_metrics) = self.text_cache.metrics.take()
+                            && let Some(prev_metrics) = self.products.text_cache.metrics.take()
                         {
-                            self.text_cache.push_prepared_for_width(
+                            self.products.text_cache.push_prepared_for_width(
                                 cx.services,
                                 width_cache_entries,
                                 CachedPreparedTextByWidth {
                                     width: prev_width,
                                     blob,
                                     metrics: prev_metrics,
-                                    ink_pad_top: self.text_cache.ink_pad_top,
-                                    ink_pad_bottom: self.text_cache.ink_pad_bottom,
+                                    ink_pad_top: self.products.text_cache.ink_pad_top,
+                                    ink_pad_bottom: self.products.text_cache.ink_pad_bottom,
                                 },
                             );
                         } else {
@@ -779,7 +790,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_paint_text_prepare(elapsed);
                         cx.tree.debug_record_paint_text_prepare_hotspot(
                             cx.node,
-                            Some(self.element),
+                            Some(self.identity.element),
                             "Text",
                             props.text.len().min(u32::MAX as usize) as u32,
                             constraints,
@@ -787,17 +798,17 @@ impl ElementKernelState {
                             elapsed,
                         );
                     }
-                    self.text_cache.blob = Some(blob);
-                    self.text_cache.metrics = Some(metrics);
-                    self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.last_text = Some(props.text.clone());
-                    self.text_cache.last_style = Some(style.clone());
-                    self.text_cache.last_wrap = Some(props.wrap);
-                    self.text_cache.last_overflow = Some(props.overflow);
-                    self.text_cache.last_align = Some(props.align);
-                    self.text_cache.last_width = Some(max_width);
-                    self.text_cache.last_font_stack_key = Some(font_stack_key);
-                    self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                    self.products.text_cache.blob = Some(blob);
+                    self.products.text_cache.metrics = Some(metrics);
+                    self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.last_text = Some(props.text.clone());
+                    self.products.text_cache.last_style = Some(style.clone());
+                    self.products.text_cache.last_wrap = Some(props.wrap);
+                    self.products.text_cache.last_overflow = Some(props.overflow);
+                    self.products.text_cache.last_align = Some(props.align);
+                    self.products.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                    self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
 
                     let (pad_top, pad_bottom) =
                         if props.ink_overflow == crate::element::TextInkOverflow::AutoPad {
@@ -808,8 +819,8 @@ impl ElementKernelState {
                         } else {
                             (Px(0.0), Px(0.0))
                         };
-                    self.text_cache.ink_pad_top = pad_top;
-                    self.text_cache.ink_pad_bottom = pad_bottom;
+                    self.products.text_cache.ink_pad_top = pad_top;
+                    self.products.text_cache.ink_pad_bottom = pad_bottom;
                     clip_text_to_layout_bounds = maybe_repair_text_layout_after_paint_prepare(
                         cx,
                         window,
@@ -820,10 +831,10 @@ impl ElementKernelState {
                     );
                 }
 
-                let Some(blob) = self.text_cache.blob else {
+                let Some(blob) = self.products.text_cache.blob else {
                     return;
                 };
-                let Some(metrics) = self.text_cache.metrics else {
+                let Some(metrics) = self.products.text_cache.metrics else {
                     return;
                 };
                 clip_text_to_layout_bounds |= maybe_repair_text_layout_after_paint_prepare(
@@ -831,16 +842,16 @@ impl ElementKernelState {
                     window,
                     &props.layout,
                     metrics,
-                    self.text_cache.ink_pad_top,
-                    self.text_cache.ink_pad_bottom,
+                    self.products.text_cache.ink_pad_top,
+                    self.products.text_cache.ink_pad_bottom,
                 );
 
                 let (pad_top, pad_bottom) =
                     crate::text::coords::clamp_text_ink_overflow_padding_to_bounds(
                         metrics.size.height,
                         cx.bounds.size.height,
-                        self.text_cache.ink_pad_top,
-                        self.text_cache.ink_pad_bottom,
+                        self.products.text_cache.ink_pad_top,
+                        self.products.text_cache.ink_pad_bottom,
                     );
                 let bounds = fret_core::Rect::new(
                     fret_core::Point::new(cx.bounds.origin.x, Px(cx.bounds.origin.y.0 + pad_top.0)),
@@ -912,22 +923,26 @@ impl ElementKernelState {
                     0
                 };
                 if width_cache_entries <= 1 {
-                    self.text_cache.release_prepared_by_width(cx.services);
+                    self.products
+                        .text_cache
+                        .release_prepared_by_width(cx.services);
                 }
-                let blob_missing = self.text_cache.blob.is_none();
-                let scale_changed = self.text_cache.prepared_scale_factor_bits != Some(scale_bits);
-                let rich_changed = self.text_cache.last_rich.as_ref() != Some(&props.rich);
-                let style_changed = self.text_cache.last_style.as_ref() != Some(&style);
-                let wrap_changed = self.text_cache.last_wrap != Some(props.wrap);
-                let overflow_changed = self.text_cache.last_overflow != Some(props.overflow);
-                let align_changed = self.text_cache.last_align != Some(props.align);
+                let blob_missing = self.products.text_cache.blob.is_none();
+                let scale_changed =
+                    self.products.text_cache.prepared_scale_factor_bits != Some(scale_bits);
+                let rich_changed = self.products.text_cache.last_rich.as_ref() != Some(&props.rich);
+                let style_changed = self.products.text_cache.last_style.as_ref() != Some(&style);
+                let wrap_changed = self.products.text_cache.last_wrap != Some(props.wrap);
+                let overflow_changed =
+                    self.products.text_cache.last_overflow != Some(props.overflow);
+                let align_changed = self.products.text_cache.last_align != Some(props.align);
                 let ink_overflow_changed =
-                    self.text_cache.last_ink_overflow != Some(props.ink_overflow);
-                let raw_width_changed = self.text_cache.last_width != Some(max_width);
+                    self.products.text_cache.last_ink_overflow != Some(props.ink_overflow);
+                let raw_width_changed = self.products.text_cache.last_width != Some(max_width);
                 let width_changed = raw_width_changed
                     && text_prepare_depends_on_width(props.wrap, props.overflow, props.align);
                 let font_stack_changed =
-                    self.text_cache.last_font_stack_key != Some(font_stack_key);
+                    self.products.text_cache.last_font_stack_key != Some(font_stack_key);
                 let signature_changed = scale_changed
                     || rich_changed
                     || style_changed
@@ -937,7 +952,9 @@ impl ElementKernelState {
                     || ink_overflow_changed
                     || font_stack_changed;
                 if signature_changed {
-                    self.text_cache.release_prepared_by_width(cx.services);
+                    self.products
+                        .text_cache
+                        .release_prepared_by_width(cx.services);
                 }
                 let mut needs_prepare = blob_missing
                     || scale_changed
@@ -964,35 +981,38 @@ impl ElementKernelState {
                     && width_changed
                     && !signature_changed
                     && !blob_missing
-                    && let Some(cached) = self.text_cache.take_prepared_for_width(max_width)
+                    && let Some(cached) =
+                        self.products.text_cache.take_prepared_for_width(max_width)
                 {
-                    if let Some(prev_width) = self.text_cache.last_width
+                    if let Some(prev_width) = self.products.text_cache.last_width
                         && prev_width != max_width
-                        && let (Some(prev_blob), Some(prev_metrics)) =
-                            (self.text_cache.blob.take(), self.text_cache.metrics.take())
+                        && let (Some(prev_blob), Some(prev_metrics)) = (
+                            self.products.text_cache.blob.take(),
+                            self.products.text_cache.metrics.take(),
+                        )
                     {
-                        self.text_cache.push_prepared_for_width(
+                        self.products.text_cache.push_prepared_for_width(
                             cx.services,
                             width_cache_entries,
                             CachedPreparedTextByWidth {
                                 width: prev_width,
                                 blob: prev_blob,
                                 metrics: prev_metrics,
-                                ink_pad_top: self.text_cache.ink_pad_top,
-                                ink_pad_bottom: self.text_cache.ink_pad_bottom,
+                                ink_pad_top: self.products.text_cache.ink_pad_top,
+                                ink_pad_bottom: self.products.text_cache.ink_pad_bottom,
                             },
                         );
                     }
-                    self.text_cache.blob = Some(cached.blob);
-                    self.text_cache.metrics = Some(cached.metrics);
-                    self.text_cache.ink_pad_top = cached.ink_pad_top;
-                    self.text_cache.ink_pad_bottom = cached.ink_pad_bottom;
-                    self.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.blob = Some(cached.blob);
+                    self.products.text_cache.metrics = Some(cached.metrics);
+                    self.products.text_cache.ink_pad_top = cached.ink_pad_top;
+                    self.products.text_cache.ink_pad_bottom = cached.ink_pad_bottom;
+                    self.products.text_cache.last_width = Some(max_width);
                     needs_prepare = false;
                 }
 
                 if !needs_prepare && raw_width_changed && !width_changed {
-                    self.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.last_width = Some(max_width);
                 }
 
                 let mut clip_text_to_layout_bounds = false;
@@ -1011,23 +1031,23 @@ impl ElementKernelState {
                         );
                     }
 
-                    if let Some(blob) = self.text_cache.blob.take() {
+                    if let Some(blob) = self.products.text_cache.blob.take() {
                         if width_cache_entries > 1
                             && width_changed
                             && !signature_changed
-                            && let Some(prev_width) = self.text_cache.last_width
+                            && let Some(prev_width) = self.products.text_cache.last_width
                             && prev_width != max_width
-                            && let Some(prev_metrics) = self.text_cache.metrics.take()
+                            && let Some(prev_metrics) = self.products.text_cache.metrics.take()
                         {
-                            self.text_cache.push_prepared_for_width(
+                            self.products.text_cache.push_prepared_for_width(
                                 cx.services,
                                 width_cache_entries,
                                 CachedPreparedTextByWidth {
                                     width: prev_width,
                                     blob,
                                     metrics: prev_metrics,
-                                    ink_pad_top: self.text_cache.ink_pad_top,
-                                    ink_pad_bottom: self.text_cache.ink_pad_bottom,
+                                    ink_pad_top: self.products.text_cache.ink_pad_top,
+                                    ink_pad_bottom: self.products.text_cache.ink_pad_bottom,
                                 },
                             );
                         } else {
@@ -1041,7 +1061,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_paint_text_prepare(elapsed);
                         cx.tree.debug_record_paint_text_prepare_hotspot(
                             cx.node,
-                            Some(self.element),
+                            Some(self.identity.element),
                             "StyledText",
                             props.rich.text.len().min(u32::MAX as usize) as u32,
                             constraints,
@@ -1049,18 +1069,18 @@ impl ElementKernelState {
                             elapsed,
                         );
                     }
-                    self.text_cache.blob = Some(blob);
-                    self.text_cache.metrics = Some(metrics);
-                    self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.last_text = None;
-                    self.text_cache.last_rich = Some(props.rich.clone());
-                    self.text_cache.last_style = Some(style.clone());
-                    self.text_cache.last_wrap = Some(props.wrap);
-                    self.text_cache.last_overflow = Some(props.overflow);
-                    self.text_cache.last_align = Some(props.align);
-                    self.text_cache.last_width = Some(max_width);
-                    self.text_cache.last_font_stack_key = Some(font_stack_key);
-                    self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                    self.products.text_cache.blob = Some(blob);
+                    self.products.text_cache.metrics = Some(metrics);
+                    self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.last_text = None;
+                    self.products.text_cache.last_rich = Some(props.rich.clone());
+                    self.products.text_cache.last_style = Some(style.clone());
+                    self.products.text_cache.last_wrap = Some(props.wrap);
+                    self.products.text_cache.last_overflow = Some(props.overflow);
+                    self.products.text_cache.last_align = Some(props.align);
+                    self.products.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                    self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
 
                     let (pad_top, pad_bottom) =
                         if props.ink_overflow == crate::element::TextInkOverflow::AutoPad {
@@ -1071,8 +1091,8 @@ impl ElementKernelState {
                         } else {
                             (Px(0.0), Px(0.0))
                         };
-                    self.text_cache.ink_pad_top = pad_top;
-                    self.text_cache.ink_pad_bottom = pad_bottom;
+                    self.products.text_cache.ink_pad_top = pad_top;
+                    self.products.text_cache.ink_pad_bottom = pad_bottom;
                     clip_text_to_layout_bounds = maybe_repair_text_layout_after_paint_prepare(
                         cx,
                         window,
@@ -1083,10 +1103,10 @@ impl ElementKernelState {
                     );
                 }
 
-                let Some(blob) = self.text_cache.blob else {
+                let Some(blob) = self.products.text_cache.blob else {
                     return;
                 };
-                let Some(metrics) = self.text_cache.metrics else {
+                let Some(metrics) = self.products.text_cache.metrics else {
                     return;
                 };
                 clip_text_to_layout_bounds |= maybe_repair_text_layout_after_paint_prepare(
@@ -1094,16 +1114,16 @@ impl ElementKernelState {
                     window,
                     &props.layout,
                     metrics,
-                    self.text_cache.ink_pad_top,
-                    self.text_cache.ink_pad_bottom,
+                    self.products.text_cache.ink_pad_top,
+                    self.products.text_cache.ink_pad_bottom,
                 );
 
                 let (pad_top, pad_bottom) =
                     crate::text::coords::clamp_text_ink_overflow_padding_to_bounds(
                         metrics.size.height,
                         cx.bounds.size.height,
-                        self.text_cache.ink_pad_top,
-                        self.text_cache.ink_pad_bottom,
+                        self.products.text_cache.ink_pad_top,
+                        self.products.text_cache.ink_pad_bottom,
                     );
                 let bounds = fret_core::Rect::new(
                     fret_core::Point::new(cx.bounds.origin.x, Px(cx.bounds.origin.y.0 + pad_top.0)),
@@ -1188,22 +1208,26 @@ impl ElementKernelState {
                     0
                 };
                 if width_cache_entries <= 1 {
-                    self.text_cache.release_prepared_by_width(cx.services);
+                    self.products
+                        .text_cache
+                        .release_prepared_by_width(cx.services);
                 }
-                let blob_missing = self.text_cache.blob.is_none();
-                let scale_changed = self.text_cache.prepared_scale_factor_bits != Some(scale_bits);
-                let rich_changed = self.text_cache.last_rich.as_ref() != Some(&props.rich);
-                let style_changed = self.text_cache.last_style.as_ref() != Some(&style);
-                let wrap_changed = self.text_cache.last_wrap != Some(props.wrap);
-                let overflow_changed = self.text_cache.last_overflow != Some(props.overflow);
-                let align_changed = self.text_cache.last_align != Some(props.align);
+                let blob_missing = self.products.text_cache.blob.is_none();
+                let scale_changed =
+                    self.products.text_cache.prepared_scale_factor_bits != Some(scale_bits);
+                let rich_changed = self.products.text_cache.last_rich.as_ref() != Some(&props.rich);
+                let style_changed = self.products.text_cache.last_style.as_ref() != Some(&style);
+                let wrap_changed = self.products.text_cache.last_wrap != Some(props.wrap);
+                let overflow_changed =
+                    self.products.text_cache.last_overflow != Some(props.overflow);
+                let align_changed = self.products.text_cache.last_align != Some(props.align);
                 let ink_overflow_changed =
-                    self.text_cache.last_ink_overflow != Some(props.ink_overflow);
-                let raw_width_changed = self.text_cache.last_width != Some(max_width);
+                    self.products.text_cache.last_ink_overflow != Some(props.ink_overflow);
+                let raw_width_changed = self.products.text_cache.last_width != Some(max_width);
                 let width_changed = raw_width_changed
                     && text_prepare_depends_on_width(props.wrap, props.overflow, props.align);
                 let font_stack_changed =
-                    self.text_cache.last_font_stack_key != Some(font_stack_key);
+                    self.products.text_cache.last_font_stack_key != Some(font_stack_key);
                 let signature_changed = scale_changed
                     || rich_changed
                     || style_changed
@@ -1213,7 +1237,9 @@ impl ElementKernelState {
                     || ink_overflow_changed
                     || font_stack_changed;
                 if signature_changed {
-                    self.text_cache.release_prepared_by_width(cx.services);
+                    self.products
+                        .text_cache
+                        .release_prepared_by_width(cx.services);
                 }
                 let mut needs_prepare = blob_missing
                     || scale_changed
@@ -1240,35 +1266,38 @@ impl ElementKernelState {
                     && width_changed
                     && !signature_changed
                     && !blob_missing
-                    && let Some(cached) = self.text_cache.take_prepared_for_width(max_width)
+                    && let Some(cached) =
+                        self.products.text_cache.take_prepared_for_width(max_width)
                 {
-                    if let Some(prev_width) = self.text_cache.last_width
+                    if let Some(prev_width) = self.products.text_cache.last_width
                         && prev_width != max_width
-                        && let (Some(prev_blob), Some(prev_metrics)) =
-                            (self.text_cache.blob.take(), self.text_cache.metrics.take())
+                        && let (Some(prev_blob), Some(prev_metrics)) = (
+                            self.products.text_cache.blob.take(),
+                            self.products.text_cache.metrics.take(),
+                        )
                     {
-                        self.text_cache.push_prepared_for_width(
+                        self.products.text_cache.push_prepared_for_width(
                             cx.services,
                             width_cache_entries,
                             CachedPreparedTextByWidth {
                                 width: prev_width,
                                 blob: prev_blob,
                                 metrics: prev_metrics,
-                                ink_pad_top: self.text_cache.ink_pad_top,
-                                ink_pad_bottom: self.text_cache.ink_pad_bottom,
+                                ink_pad_top: self.products.text_cache.ink_pad_top,
+                                ink_pad_bottom: self.products.text_cache.ink_pad_bottom,
                             },
                         );
                     }
-                    self.text_cache.blob = Some(cached.blob);
-                    self.text_cache.metrics = Some(cached.metrics);
-                    self.text_cache.ink_pad_top = cached.ink_pad_top;
-                    self.text_cache.ink_pad_bottom = cached.ink_pad_bottom;
-                    self.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.blob = Some(cached.blob);
+                    self.products.text_cache.metrics = Some(cached.metrics);
+                    self.products.text_cache.ink_pad_top = cached.ink_pad_top;
+                    self.products.text_cache.ink_pad_bottom = cached.ink_pad_bottom;
+                    self.products.text_cache.last_width = Some(max_width);
                     needs_prepare = false;
                 }
 
                 if !needs_prepare && raw_width_changed && !width_changed {
-                    self.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.last_width = Some(max_width);
                 }
 
                 let mut clip_text_to_layout_bounds = false;
@@ -1287,23 +1316,23 @@ impl ElementKernelState {
                         );
                     }
 
-                    if let Some(blob) = self.text_cache.blob.take() {
+                    if let Some(blob) = self.products.text_cache.blob.take() {
                         if width_cache_entries > 1
                             && width_changed
                             && !signature_changed
-                            && let Some(prev_width) = self.text_cache.last_width
+                            && let Some(prev_width) = self.products.text_cache.last_width
                             && prev_width != max_width
-                            && let Some(prev_metrics) = self.text_cache.metrics.take()
+                            && let Some(prev_metrics) = self.products.text_cache.metrics.take()
                         {
-                            self.text_cache.push_prepared_for_width(
+                            self.products.text_cache.push_prepared_for_width(
                                 cx.services,
                                 width_cache_entries,
                                 CachedPreparedTextByWidth {
                                     width: prev_width,
                                     blob,
                                     metrics: prev_metrics,
-                                    ink_pad_top: self.text_cache.ink_pad_top,
-                                    ink_pad_bottom: self.text_cache.ink_pad_bottom,
+                                    ink_pad_top: self.products.text_cache.ink_pad_top,
+                                    ink_pad_bottom: self.products.text_cache.ink_pad_bottom,
                                 },
                             );
                         } else {
@@ -1317,7 +1346,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_paint_text_prepare(elapsed);
                         cx.tree.debug_record_paint_text_prepare_hotspot(
                             cx.node,
-                            Some(self.element),
+                            Some(self.identity.element),
                             "SelectableText",
                             props.rich.text.len().min(u32::MAX as usize) as u32,
                             constraints,
@@ -1325,18 +1354,18 @@ impl ElementKernelState {
                             elapsed,
                         );
                     }
-                    self.text_cache.blob = Some(blob);
-                    self.text_cache.metrics = Some(metrics);
-                    self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.last_text = None;
-                    self.text_cache.last_rich = Some(props.rich.clone());
-                    self.text_cache.last_style = Some(style.clone());
-                    self.text_cache.last_wrap = Some(props.wrap);
-                    self.text_cache.last_overflow = Some(props.overflow);
-                    self.text_cache.last_align = Some(props.align);
-                    self.text_cache.last_width = Some(max_width);
-                    self.text_cache.last_font_stack_key = Some(font_stack_key);
-                    self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                    self.products.text_cache.blob = Some(blob);
+                    self.products.text_cache.metrics = Some(metrics);
+                    self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.last_text = None;
+                    self.products.text_cache.last_rich = Some(props.rich.clone());
+                    self.products.text_cache.last_style = Some(style.clone());
+                    self.products.text_cache.last_wrap = Some(props.wrap);
+                    self.products.text_cache.last_overflow = Some(props.overflow);
+                    self.products.text_cache.last_align = Some(props.align);
+                    self.products.text_cache.last_width = Some(max_width);
+                    self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                    self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
 
                     let (pad_top, pad_bottom) =
                         if props.ink_overflow == crate::element::TextInkOverflow::AutoPad {
@@ -1347,8 +1376,8 @@ impl ElementKernelState {
                         } else {
                             (Px(0.0), Px(0.0))
                         };
-                    self.text_cache.ink_pad_top = pad_top;
-                    self.text_cache.ink_pad_bottom = pad_bottom;
+                    self.products.text_cache.ink_pad_top = pad_top;
+                    self.products.text_cache.ink_pad_bottom = pad_bottom;
                     clip_text_to_layout_bounds = maybe_repair_text_layout_after_paint_prepare(
                         cx,
                         window,
@@ -1359,10 +1388,10 @@ impl ElementKernelState {
                     );
                 }
 
-                let Some(blob) = self.text_cache.blob else {
+                let Some(blob) = self.products.text_cache.blob else {
                     return;
                 };
-                let Some(metrics) = self.text_cache.metrics else {
+                let Some(metrics) = self.products.text_cache.metrics else {
                     return;
                 };
                 clip_text_to_layout_bounds |= maybe_repair_text_layout_after_paint_prepare(
@@ -1370,15 +1399,15 @@ impl ElementKernelState {
                     window,
                     &props.layout,
                     metrics,
-                    self.text_cache.ink_pad_top,
-                    self.text_cache.ink_pad_bottom,
+                    self.products.text_cache.ink_pad_top,
+                    self.products.text_cache.ink_pad_bottom,
                 );
 
                 // Ensure any persisted selection state remains valid for this frame's text buffer.
                 crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| {
                         crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
                             &props.rich.text,
@@ -1392,8 +1421,8 @@ impl ElementKernelState {
                     crate::text::coords::clamp_text_ink_overflow_padding_to_bounds(
                         metrics.size.height,
                         cx.bounds.size.height,
-                        self.text_cache.ink_pad_top,
-                        self.text_cache.ink_pad_bottom,
+                        self.products.text_cache.ink_pad_top,
+                        self.products.text_cache.ink_pad_bottom,
                     );
                 let bounds = fret_core::Rect::new(
                     fret_core::Point::new(cx.bounds.origin.x, Px(cx.bounds.origin.y.0 + pad_top.0)),
@@ -1416,7 +1445,7 @@ impl ElementKernelState {
                 let (dragging, last_pointer_pos) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| (state.dragging, state.last_pointer_pos),
                 );
                 if focused
@@ -1428,7 +1457,7 @@ impl ElementKernelState {
                     crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
-                        self.element,
+                        self.identity.element,
                         |state| {
                             state.caret = crate::text_edit::utf8::clamp_to_grapheme_boundary(
                                 &props.rich.text,
@@ -1505,7 +1534,7 @@ impl ElementKernelState {
                 crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| {
                         state.interactive_span_bounds = interactive_span_bounds;
                     },
@@ -1524,7 +1553,7 @@ impl ElementKernelState {
                 let (anchor, caret) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| (state.selection_anchor, state.caret),
                 );
                 let start = anchor.min(caret);
@@ -1739,7 +1768,7 @@ impl ElementKernelState {
                     let requested_refresh = crate::elements::with_virtual_list_state(
                         &mut *cx.app,
                         window,
-                        self.element,
+                        self.identity.element,
                         |state| {
                             let axis = props.axis;
                             state.metrics.ensure_with_mode(
@@ -1844,19 +1873,22 @@ impl ElementKernelState {
                 let on_paint = crate::elements::with_element_state(
                     cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     crate::canvas::CanvasPaintHooks::default,
                     |hooks| hooks.on_paint.clone(),
                 );
 
-                self.canvas_cache
+                self.products
+                    .canvas_cache
                     .begin_paint(cx.app.frame_id().0, props.cache_policy);
                 let canvas_on_paint_elapsed = if let Some(on_paint) = on_paint {
                     let canvas_on_paint_started = cx.tree.debug_enabled().then(Instant::now);
                     {
                         let mut host = crate::canvas::UiCanvasHostAdapter::new(cx);
-                        let mut painter =
-                            crate::canvas::CanvasPainter::new(&mut host, &mut self.canvas_cache);
+                        let mut painter = crate::canvas::CanvasPainter::new(
+                            &mut host,
+                            &mut self.products.canvas_cache,
+                        );
                         (on_paint)(&mut painter);
                     }
                     canvas_on_paint_started.map(|started| started.elapsed())
@@ -1866,16 +1898,16 @@ impl ElementKernelState {
                 if let Some(elapsed) = canvas_on_paint_elapsed {
                     cx.tree.debug_record_paint_canvas_on_paint(elapsed);
                 }
-                self.canvas_cache.end_paint(cx.services);
+                self.products.canvas_cache.end_paint(cx.services);
             }
             ElementInstance::ManagedSurface(_) => {
-                for blob in self.deferred_paint_text_blobs.drain(..) {
+                for blob in self.products.deferred_paint_text_blobs.drain(..) {
                     cx.services.text().release(blob);
                 }
                 let on_paint = crate::elements::with_element_state(
                     cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_paint.clone(),
                 );
@@ -1884,7 +1916,8 @@ impl ElementKernelState {
                         let mut managed_cx = crate::managed_surface::ManagedSurfacePaintCx::new(cx);
                         (on_paint)(&mut managed_cx);
                     }
-                    self.deferred_paint_text_blobs
+                    self.products
+                        .deferred_paint_text_blobs
                         .append(&mut cx.deferred_text_blob_releases);
                 }
             }
@@ -2119,7 +2152,7 @@ impl ElementKernelState {
                 let (hovered, dragging) = crate::elements::with_scrollbar_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| (state.hovered, state.dragging_thumb),
                 );
 
@@ -2138,7 +2171,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_scrollbar_telemetry(
                             crate::tree::UiDebugScrollbarTelemetry {
                                 node: cx.node,
-                                element: Some(self.element),
+                                element: Some(self.identity.element),
                                 axis: if is_horizontal {
                                     crate::tree::UiDebugScrollAxis::X
                                 } else {
@@ -2180,7 +2213,7 @@ impl ElementKernelState {
                     cx.tree.debug_record_scrollbar_telemetry(
                         crate::tree::UiDebugScrollbarTelemetry {
                             node: cx.node,
-                            element: Some(self.element),
+                            element: Some(self.identity.element),
                             axis: if is_horizontal {
                                 crate::tree::UiDebugScrollAxis::X
                             } else {

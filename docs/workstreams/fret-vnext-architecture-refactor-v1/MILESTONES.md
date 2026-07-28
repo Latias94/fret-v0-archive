@@ -548,6 +548,25 @@ universal `ElementKernelState`; exhaustive `ElementRecord`-kind phase routing, t
 record/local/products split, code-free release batches, remaining scans and interaction snapshots,
 and the complete Window product remain open.
 
+### U9 retained kernel ownership split checkpoint (2026-07-29)
+
+`ElementKernelState` no longer owns twenty-two unrelated flat fields. It now owns exactly three
+sealed blocks: `KernelElementIdentity` holds stable element identity, `KernelLocalState` holds concrete
+text and resizable-panel interaction state, and `KernelPhaseProducts` holds caches, resource
+handles, transforms, and derived hit-test/focus/semantics flags. The retention policy promotes the
+outer state to an exact owner and locks those three fields, so a future flat field is review-visible.
+
+The all-target build and Clippy pass, the complete `fret-ui` library suite passes 1,330/1,330, and
+all 140 retention-policy tests pass. The full ledger still reports 131 exact retained fields and
+the same two typed-state debts, while the explicit owner count rises from sixteen to seventeen with
+zero owner-coverage debt.
+
+This is a structural ownership checkpoint, not final phase dispatch. `KernelElementIdentity` is
+deliberately not called `ElementRecord`: it contains only `GlobalElementId`, while the universal
+inherent methods still recover and match `ElementInstance`. Static exhaustive record-kind routing,
+code-free release batches, remaining scans and interaction snapshots, and the complete Window
+product remain open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

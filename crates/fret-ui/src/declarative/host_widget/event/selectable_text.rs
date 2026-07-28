@@ -63,10 +63,10 @@ pub(super) fn handle_selectable_text(
                 fret_core::Px(position.y.0 - cx.bounds.origin.y.0),
             );
 
-            let Some(blob) = this.text_cache.blob else {
+            let Some(blob) = this.products.text_cache.blob else {
                 return element_local;
             };
-            let Some(metrics) = this.text_cache.metrics else {
+            let Some(metrics) = this.products.text_cache.metrics else {
                 return element_local;
             };
 
@@ -74,8 +74,8 @@ pub(super) fn handle_selectable_text(
                 crate::text::coords::clamp_text_ink_overflow_padding_to_bounds(
                     metrics.size.height,
                     cx.bounds.size.height,
-                    this.text_cache.ink_pad_top,
-                    this.text_cache.ink_pad_bottom,
+                    this.products.text_cache.ink_pad_top,
+                    this.products.text_cache.ink_pad_bottom,
                 );
             let bounds = fret_core::Rect::new(
                 fret_core::Point::new(
@@ -110,13 +110,18 @@ pub(super) fn handle_selectable_text(
 
     // Keep the stored selection model stable even if the underlying text changes or external
     // surfaces (a11y, platform input) publish indices that are no longer valid.
-    crate::elements::with_selectable_text_state(&mut *cx.app, window, this.element, |state| {
-        crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
-            &props.rich.text,
-            &mut state.selection_anchor,
-            &mut state.caret,
-        );
-    });
+    crate::elements::with_selectable_text_state(
+        &mut *cx.app,
+        window,
+        this.identity.element,
+        |state| {
+            crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
+                &props.rich.text,
+                &mut state.selection_anchor,
+                &mut state.caret,
+            );
+        },
+    );
 
     match event {
         Event::KeyDown {
@@ -139,7 +144,7 @@ pub(super) fn handle_selectable_text(
                 let (anchor, caret) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     |state| (state.selection_anchor, state.caret),
                 );
 
@@ -154,7 +159,7 @@ pub(super) fn handle_selectable_text(
                     let handler = crate::elements::with_element_state(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         crate::action::SelectableTextActionHooks::default,
                         |hooks| hooks.on_activate_span.clone(),
                     );
@@ -165,7 +170,7 @@ pub(super) fn handle_selectable_text(
                         let mut action_cx = crate::action::ActionCx::new(
                             &mut *cx.app,
                             window,
-                            this.element,
+                            this.identity.element,
                             source_test_id,
                             Some(&mut cx.notify_requested),
                             Some(&mut cx.notify_requested_location),
@@ -183,14 +188,14 @@ pub(super) fn handle_selectable_text(
                  cx: &mut EventCx<'_>,
                  extend: bool,
                  at_line_end: bool| {
-                    let Some(blob) = this.text_cache.blob else {
+                    let Some(blob) = this.products.text_cache.blob else {
                         return;
                     };
 
                     let (caret, affinity) = crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         |state| (state.caret, state.affinity),
                     );
 
@@ -215,7 +220,7 @@ pub(super) fn handle_selectable_text(
                     crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         |state| {
                             state.caret = next;
                             if !extend {
@@ -229,13 +234,18 @@ pub(super) fn handle_selectable_text(
 
                     cx.invalidate_self(Invalidation::Paint);
                     cx.request_redraw();
-                    sync_active_text_selection(&mut *cx.app, window, this.element, cx.node);
+                    sync_active_text_selection(
+                        &mut *cx.app,
+                        window,
+                        this.identity.element,
+                        cx.node,
+                    );
                     cx.stop_propagation();
                 };
 
             let handle_visual_move_vertical =
                 |this: &mut ElementKernelState, cx: &mut EventCx<'_>, extend: bool, down: bool| {
-                    let Some(blob) = this.text_cache.blob else {
+                    let Some(blob) = this.products.text_cache.blob else {
                         return;
                     };
 
@@ -243,7 +253,7 @@ pub(super) fn handle_selectable_text(
                         crate::elements::with_selectable_text_state(
                             &mut *cx.app,
                             window,
-                            this.element,
+                            this.identity.element,
                             |state| {
                                 (
                                     state.caret,
@@ -276,7 +286,7 @@ pub(super) fn handle_selectable_text(
                     crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         |state| {
                             state.selection_anchor = next_anchor;
                             state.caret = next;
@@ -288,7 +298,12 @@ pub(super) fn handle_selectable_text(
 
                     cx.invalidate_self(Invalidation::Paint);
                     cx.request_redraw();
-                    sync_active_text_selection(&mut *cx.app, window, this.element, cx.node);
+                    sync_active_text_selection(
+                        &mut *cx.app,
+                        window,
+                        this.identity.element,
+                        cx.node,
+                    );
                     cx.stop_propagation();
                 };
 
@@ -346,7 +361,7 @@ pub(super) fn handle_selectable_text(
                 crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     |state| {
                         state.preferred_x = None;
                     },
@@ -356,7 +371,7 @@ pub(super) fn handle_selectable_text(
             let (handled, copy_range, needs_repaint) = crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| {
                     let outcome = crate::text_surface::apply_selectable_text_command(
                         &props.rich.text,
@@ -397,14 +412,14 @@ pub(super) fn handle_selectable_text(
                 cx.request_redraw();
             }
 
-            sync_active_text_selection(&mut *cx.app, window, this.element, cx.node);
+            sync_active_text_selection(&mut *cx.app, window, this.identity.element, cx.node);
             cx.stop_propagation();
         }
         Event::SetTextSelection { anchor, focus } => {
             crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| {
                     state.selection_anchor = crate::text_edit::utf8::clamp_to_grapheme_boundary(
                         &props.rich.text,
@@ -421,7 +436,7 @@ pub(super) fn handle_selectable_text(
             );
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
-            sync_active_text_selection(&mut *cx.app, window, this.element, cx.node);
+            sync_active_text_selection(&mut *cx.app, window, this.identity.element, cx.node);
             cx.stop_propagation();
         }
         Event::Pointer(fret_core::PointerEvent::Down {
@@ -453,6 +468,7 @@ pub(super) fn handle_selectable_text(
             let local = text_local_from_window_position(this, cx, &props, *position);
 
             let hit = this
+                .products
                 .text_cache
                 .blob
                 .map(|blob| cx.services.hit_test_point(blob, local));
@@ -473,7 +489,7 @@ pub(super) fn handle_selectable_text(
             crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| {
                     state.dragging = matches!(*button, fret_core::MouseButton::Left);
                     state.last_pointer_pos = Some(*position);
@@ -541,7 +557,7 @@ pub(super) fn handle_selectable_text(
 
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
-            sync_active_text_selection(&mut *cx.app, window, this.element, cx.node);
+            sync_active_text_selection(&mut *cx.app, window, this.identity.element, cx.node);
             if matches!(*button, fret_core::MouseButton::Left) {
                 cx.stop_propagation();
             }
@@ -550,6 +566,7 @@ pub(super) fn handle_selectable_text(
             let local = text_local_from_window_position(this, cx, &props, *position);
 
             let hit = this
+                .products
                 .text_cache
                 .blob
                 .map(|blob| cx.services.hit_test_point(blob, local));
@@ -563,7 +580,7 @@ pub(super) fn handle_selectable_text(
             crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| {
                     state.last_pointer_pos = Some(*position);
                 },
@@ -576,7 +593,7 @@ pub(super) fn handle_selectable_text(
             crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| {
                     if state.pending_span_activation.is_some()
                         && let Some(down) = state.pointer_down_pos
@@ -595,7 +612,7 @@ pub(super) fn handle_selectable_text(
             let dragging = crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| state.dragging,
             );
             if !dragging {
@@ -606,7 +623,7 @@ pub(super) fn handle_selectable_text(
                 crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     |state| {
                         state.caret = crate::text_edit::utf8::clamp_to_grapheme_boundary(
                             &props.rich.text,
@@ -617,7 +634,7 @@ pub(super) fn handle_selectable_text(
                 );
                 cx.invalidate_self(Invalidation::Paint);
                 cx.request_redraw();
-                sync_active_text_selection(&mut *cx.app, window, this.element, cx.node);
+                sync_active_text_selection(&mut *cx.app, window, this.identity.element, cx.node);
             }
 
             cx.stop_propagation();
@@ -639,7 +656,7 @@ pub(super) fn handle_selectable_text(
             let (pending, anchor, caret, down_pos) = crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| {
                     (
                         state.pending_span_activation.clone(),
@@ -662,6 +679,7 @@ pub(super) fn handle_selectable_text(
                 {
                     let local = text_local_from_window_position(this, cx, &props, *position);
                     let hit = this
+                        .products
                         .text_cache
                         .blob
                         .map(|blob| cx.services.hit_test_point(blob, local));
@@ -674,7 +692,7 @@ pub(super) fn handle_selectable_text(
                         let handler = crate::elements::with_element_state(
                             &mut *cx.app,
                             window,
-                            this.element,
+                            this.identity.element,
                             crate::action::SelectableTextActionHooks::default,
                             |hooks| hooks.on_activate_span.clone(),
                         );
@@ -685,7 +703,7 @@ pub(super) fn handle_selectable_text(
                             let mut action_cx = crate::action::ActionCx::new(
                                 &mut *cx.app,
                                 window,
-                                this.element,
+                                this.identity.element,
                                 source_test_id,
                                 Some(&mut cx.notify_requested),
                                 Some(&mut cx.notify_requested_location),
@@ -709,7 +727,7 @@ pub(super) fn handle_selectable_text(
                 let (anchor, caret) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     |state| (state.selection_anchor, state.caret),
                 );
                 let (start, end) = crate::text_edit::buffer::selection_range(anchor, caret);
@@ -726,7 +744,7 @@ pub(super) fn handle_selectable_text(
             crate::elements::with_selectable_text_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 |state| {
                     state.dragging = false;
                     state.last_pointer_pos = None;
@@ -737,7 +755,7 @@ pub(super) fn handle_selectable_text(
             );
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
-            sync_active_text_selection(&mut *cx.app, window, this.element, cx.node);
+            sync_active_text_selection(&mut *cx.app, window, this.identity.element, cx.node);
             cx.stop_propagation();
         }
         _ => {}

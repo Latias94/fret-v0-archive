@@ -144,8 +144,18 @@ enum SvgCacheKey {
     Bytes { ptr: usize, len: usize },
 }
 
-pub(crate) struct ElementKernelState {
+struct KernelElementIdentity {
     element: GlobalElementId,
+}
+
+#[derive(Default)]
+struct KernelLocalState {
+    text_input: Option<BoundTextInput>,
+    text_area: Option<crate::text_area::BoundTextArea>,
+    resizable_panel_group: Option<crate::resizable_panel_group::BoundResizablePanelGroup>,
+}
+
+struct KernelPhaseProducts {
     text_cache: TextCache,
     deferred_paint_text_blobs: Vec<fret_core::TextBlobId>,
     svg_cache: SvgCache,
@@ -164,9 +174,12 @@ pub(crate) struct ElementKernelState {
     can_scroll_descendant: bool,
     clips_hit_test: bool,
     clip_hit_test_corner_radii: Option<fret_core::Corners>,
-    text_input: Option<BoundTextInput>,
-    text_area: Option<crate::text_area::BoundTextArea>,
-    resizable_panel_group: Option<crate::resizable_panel_group::BoundResizablePanelGroup>,
+}
+
+pub(crate) struct ElementKernelState {
+    identity: KernelElementIdentity,
+    local: KernelLocalState,
+    products: KernelPhaseProducts,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,28 +198,28 @@ struct ScrollChildTransform {
 impl ElementKernelState {
     pub(crate) fn new(element: GlobalElementId) -> Self {
         Self {
-            element,
-            text_cache: TextCache::default(),
-            deferred_paint_text_blobs: Vec::new(),
-            svg_cache: SvgCache::default(),
-            canvas_cache: crate::canvas::CanvasCache::default(),
-            render_transform: None,
-            scroll_child_transform: None,
-            managed_surface_hit_test_mask: None,
-            hit_testable: true,
-            hit_test_children: true,
-            focus_traversal_children: true,
-            semantics_present: true,
-            semantics_children: true,
-            semantics_hook: SemanticsHookKind::Full,
-            is_focusable: false,
-            is_text_input: false,
-            can_scroll_descendant: false,
-            clips_hit_test: true,
-            clip_hit_test_corner_radii: None,
-            text_input: None,
-            text_area: None,
-            resizable_panel_group: None,
+            identity: KernelElementIdentity { element },
+            local: KernelLocalState::default(),
+            products: KernelPhaseProducts {
+                text_cache: TextCache::default(),
+                deferred_paint_text_blobs: Vec::new(),
+                svg_cache: SvgCache::default(),
+                canvas_cache: crate::canvas::CanvasCache::default(),
+                render_transform: None,
+                scroll_child_transform: None,
+                managed_surface_hit_test_mask: None,
+                hit_testable: true,
+                hit_test_children: true,
+                focus_traversal_children: true,
+                semantics_present: true,
+                semantics_children: true,
+                semantics_hook: SemanticsHookKind::Full,
+                is_focusable: false,
+                is_text_input: false,
+                can_scroll_descendant: false,
+                clips_hit_test: true,
+                clip_hit_test_corner_radii: None,
+            },
         }
     }
 
@@ -230,6 +243,7 @@ impl ElementKernelState {
         model: fret_runtime::ModelId,
     ) -> &mut BoundTextInput {
         let input = self
+            .local
             .text_input
             .get_or_insert_with(|| BoundTextInput::from_model_id(model));
         input.set_model_id(app, window, model);
@@ -243,6 +257,7 @@ impl ElementKernelState {
         model: fret_runtime::ModelId,
     ) -> &mut crate::text_area::BoundTextArea {
         let area = self
+            .local
             .text_area
             .get_or_insert_with(|| crate::text_area::BoundTextArea::from_model_id(model));
         area.set_model_id(app, window, model);
@@ -254,7 +269,7 @@ impl ElementKernelState {
         axis: fret_core::Axis,
         model: fret_runtime::ModelId,
     ) -> &mut crate::resizable_panel_group::BoundResizablePanelGroup {
-        let group = self.resizable_panel_group.get_or_insert_with(|| {
+        let group = self.local.resizable_panel_group.get_or_insert_with(|| {
             crate::resizable_panel_group::BoundResizablePanelGroup::from_model_id(axis, model)
         });
         group.set_model_id(model);
@@ -274,17 +289,17 @@ impl ElementKernelState {
                     ptr: bytes.as_ptr() as usize,
                     len: bytes.len(),
                 };
-                if self.svg_cache.key == Some(key)
-                    && let Some(svg) = self.svg_cache.svg
+                if self.products.svg_cache.key == Some(key)
+                    && let Some(svg) = self.products.svg_cache.svg
                 {
                     return svg;
                 }
 
                 let svg = services.svg().register_svg(bytes);
-                if let Some(old) = self.svg_cache.svg.replace(svg) {
+                if let Some(old) = self.products.svg_cache.svg.replace(svg) {
                     let _ = services.svg().unregister_svg(old);
                 }
-                self.svg_cache.key = Some(key);
+                self.products.svg_cache.key = Some(key);
                 svg
             }
             crate::SvgSource::Bytes(bytes) => {
@@ -292,17 +307,17 @@ impl ElementKernelState {
                     ptr: bytes.as_ptr() as usize,
                     len: bytes.len(),
                 };
-                if self.svg_cache.key == Some(key)
-                    && let Some(svg) = self.svg_cache.svg
+                if self.products.svg_cache.key == Some(key)
+                    && let Some(svg) = self.products.svg_cache.svg
                 {
                     return svg;
                 }
 
                 let svg = services.svg().register_svg(bytes);
-                if let Some(old) = self.svg_cache.svg.replace(svg) {
+                if let Some(old) = self.products.svg_cache.svg.replace(svg) {
                     let _ = services.svg().unregister_svg(old);
                 }
-                self.svg_cache.key = Some(key);
+                self.products.svg_cache.key = Some(key);
                 svg
             }
         }
@@ -330,7 +345,7 @@ impl ElementKernelState {
         let managed_surface_command = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.element,
+            self.identity.element,
             crate::managed_surface::ManagedSurfaceHooks::default,
             |hooks| hooks.on_command.clone(),
         );
@@ -345,14 +360,14 @@ impl ElementKernelState {
         let action_hooks = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.element,
+            self.identity.element,
             crate::action::ActionRouteHooks::default,
             |hooks| hooks.on_command_handlers(),
         );
         let legacy_hook = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.element,
+            self.identity.element,
             crate::action::CommandActionHooks::default,
             |hooks| hooks.on_command.clone(),
         );
@@ -364,7 +379,7 @@ impl ElementKernelState {
                     let mut action_cx = crate::action::FocusActionCx::new(
                         &mut *cx.app,
                         window,
-                        self.element,
+                        self.identity.element,
                         source_test_id.clone(),
                         Some(&mut cx.notify_requested),
                         Some(&mut cx.notify_requested_location),
@@ -392,7 +407,7 @@ impl ElementKernelState {
                     let mut action_cx = crate::action::FocusActionCx::new(
                         &mut *cx.app,
                         window,
-                        self.element,
+                        self.identity.element,
                         source_test_id,
                         Some(&mut cx.notify_requested),
                         Some(&mut cx.notify_requested_location),
@@ -432,7 +447,7 @@ impl ElementKernelState {
                 let (outcome, range) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| {
                         let outcome = crate::text_surface::apply_selectable_text_command(
                             &props.rich.text,
@@ -537,7 +552,7 @@ impl ElementKernelState {
         let managed_surface_availability = crate::elements::try_with_element_state(
             &mut *cx.app,
             window,
-            self.element,
+            self.identity.element,
             |hooks: &mut crate::managed_surface::ManagedSurfaceHooks| {
                 hooks.on_command_availability.clone()
             },
@@ -555,7 +570,7 @@ impl ElementKernelState {
         let action_hooks = crate::elements::try_with_element_state(
             &mut *cx.app,
             window,
-            self.element,
+            self.identity.element,
             |hooks: &mut crate::action::ActionRouteHooks| {
                 hooks.on_command_availability_handlers_for(command)
             },
@@ -564,7 +579,7 @@ impl ElementKernelState {
         let legacy_hook = crate::elements::try_with_element_state(
             &mut *cx.app,
             window,
-            self.element,
+            self.identity.element,
             |hooks: &mut crate::action::CommandAvailabilityActionHooks| {
                 hooks.on_command_availability.clone()
             },
@@ -578,7 +593,7 @@ impl ElementKernelState {
             let action_cx = crate::action::CommandAvailabilityActionCx::new(
                 &*cx.app,
                 window,
-                self.element,
+                self.identity.element,
                 cx.node,
                 cx.focus,
                 focus_in_subtree,
@@ -627,7 +642,7 @@ impl ElementKernelState {
                 let has_selection = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| state.selection_anchor != state.caret,
                 );
                 if has_selection {
@@ -637,6 +652,7 @@ impl ElementKernelState {
                 }
             }
             ElementInstance::TextInput(_props) => self
+                .local
                 .text_input
                 .as_ref()
                 .map(|input| {
@@ -644,6 +660,7 @@ impl ElementKernelState {
                 })
                 .unwrap_or(CommandAvailability::NotHandled),
             ElementInstance::TextArea(_props) => self
+                .local
                 .text_area
                 .as_ref()
                 .map(|area| {
@@ -659,18 +676,18 @@ impl ElementKernelState {
     }
 
     pub(crate) fn clips_hit_test(&self, _bounds: Rect) -> bool {
-        self.clips_hit_test
+        self.products.clips_hit_test
     }
 
     pub(crate) fn render_transform(&self, _bounds: Rect) -> Option<fret_core::Transform2D> {
-        self.render_transform
+        self.products.render_transform
     }
 
     pub(crate) fn children_render_transform(
         &self,
         _bounds: Rect,
     ) -> Option<fret_core::Transform2D> {
-        let scroll = self.scroll_child_transform.as_ref()?;
+        let scroll = self.products.scroll_child_transform.as_ref()?;
         let offset = scroll.handle.offset();
         let offset_x = if scroll.axis.scroll_x() {
             Px(-offset.x.0)
@@ -688,67 +705,69 @@ impl ElementKernelState {
     }
 
     pub(crate) fn clip_hit_test_corner_radii(&self, _bounds: Rect) -> Option<fret_core::Corners> {
-        self.clip_hit_test_corner_radii
+        self.products.clip_hit_test_corner_radii
     }
 
     pub(crate) fn hit_test(&self, _bounds: Rect, _position: Point) -> bool {
-        self.hit_testable
+        self.products.hit_testable
             && self
+                .products
                 .managed_surface_hit_test_mask
                 .as_ref()
                 .is_none_or(|mask| mask.hit_test(_position))
     }
 
     pub(crate) fn hit_test_children(&self, _bounds: Rect, _position: Point) -> bool {
-        if !self.hit_test_children {
+        if !self.products.hit_test_children {
             return false;
         }
-        self.managed_surface_hit_test_mask
+        self.products
+            .managed_surface_hit_test_mask
             .as_ref()
             .is_none_or(|mask| mask.hit_test(_position))
     }
 
     pub(crate) fn focus_traversal_children(&self) -> bool {
-        self.focus_traversal_children
+        self.products.focus_traversal_children
     }
 
     pub(crate) fn semantics_present(&self) -> bool {
-        self.semantics_present
+        self.products.semantics_present
     }
 
     pub(crate) fn semantics_children(&self) -> bool {
-        self.semantics_children
+        self.products.semantics_children
     }
 
     pub(crate) fn sync_interactivity_gate(&mut self, present: bool, interactive: bool) {
         // Keep gate-derived traversal flags in sync even if layout is skipped for display-none
         // subtrees.
-        self.hit_testable = false;
-        self.hit_test_children = present && interactive;
-        self.focus_traversal_children = present && interactive;
-        self.semantics_present = present;
-        self.semantics_children = present;
-        self.semantics_hook = SemanticsHookKind::Full;
-        self.is_focusable = false;
-        self.is_text_input = false;
+        self.products.hit_testable = false;
+        self.products.hit_test_children = present && interactive;
+        self.products.focus_traversal_children = present && interactive;
+        self.products.semantics_present = present;
+        self.products.semantics_children = present;
+        self.products.semantics_hook = SemanticsHookKind::Full;
+        self.products.is_focusable = false;
+        self.products.is_text_input = false;
     }
 
     pub(crate) fn sync_hit_test_gate(&mut self, hit_test: bool) {
-        self.hit_testable = false;
-        self.hit_test_children = hit_test;
+        self.products.hit_testable = false;
+        self.products.hit_test_children = hit_test;
     }
 
     pub(crate) fn sync_focus_traversal_gate(&mut self, traverse: bool) {
-        self.hit_testable = false;
-        self.focus_traversal_children = traverse;
+        self.products.hit_testable = false;
+        self.products.focus_traversal_children = traverse;
     }
 
     pub(crate) fn is_focusable(&self) -> bool {
-        self.is_focusable
+        self.products.is_focusable
     }
 
     pub(crate) fn is_text_input(&self) -> bool {
-        self.is_text_input
+        self.products.is_text_input
     }
 
     pub(crate) fn accessibility_action_capabilities(
@@ -776,10 +795,10 @@ impl ElementKernelState {
     pub(crate) fn platform_text_input_snapshot(
         &self,
     ) -> Option<fret_runtime::WindowTextInputSnapshot> {
-        if let Some(input) = self.text_input.as_ref() {
+        if let Some(input) = self.local.text_input.as_ref() {
             return BoundTextInput::platform_text_input_snapshot(input);
         }
-        if let Some(area) = self.text_area.as_ref() {
+        if let Some(area) = self.local.text_area.as_ref() {
             return crate::text_area::BoundTextArea::platform_text_input_snapshot(area);
         }
         None
@@ -788,10 +807,10 @@ impl ElementKernelState {
     pub(crate) fn platform_text_input_selected_range_utf16(
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
-        if let Some(input) = self.text_input.as_ref() {
+        if let Some(input) = self.local.text_input.as_ref() {
             return BoundTextInput::platform_text_input_selected_range_utf16(input);
         }
-        if let Some(area) = self.text_area.as_ref() {
+        if let Some(area) = self.local.text_area.as_ref() {
             return crate::text_area::BoundTextArea::platform_text_input_selected_range_utf16(area);
         }
         None
@@ -800,10 +819,10 @@ impl ElementKernelState {
     pub(crate) fn platform_text_input_marked_range_utf16(
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
-        if let Some(input) = self.text_input.as_ref() {
+        if let Some(input) = self.local.text_input.as_ref() {
             return BoundTextInput::platform_text_input_marked_range_utf16(input);
         }
-        if let Some(area) = self.text_area.as_ref() {
+        if let Some(area) = self.local.text_area.as_ref() {
             return crate::text_area::BoundTextArea::platform_text_input_marked_range_utf16(area);
         }
         None
@@ -813,10 +832,10 @@ impl ElementKernelState {
         &self,
         range: fret_runtime::Utf16Range,
     ) -> Option<String> {
-        if let Some(input) = self.text_input.as_ref() {
+        if let Some(input) = self.local.text_input.as_ref() {
             return BoundTextInput::platform_text_input_text_for_range_utf16(input, range);
         }
-        if let Some(area) = self.text_area.as_ref() {
+        if let Some(area) = self.local.text_area.as_ref() {
             return crate::text_area::BoundTextArea::platform_text_input_text_for_range_utf16(
                 area, range,
             );
@@ -829,10 +848,10 @@ impl ElementKernelState {
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
-        if let Some(input) = self.text_input.as_mut() {
+        if let Some(input) = self.local.text_input.as_mut() {
             return BoundTextInput::platform_text_input_bounds_for_range_utf16(input, cx, range);
         }
-        if let Some(area) = self.text_area.as_mut() {
+        if let Some(area) = self.local.text_area.as_mut() {
             return crate::text_area::BoundTextArea::platform_text_input_bounds_for_range_utf16(
                 area, cx, range,
             );
@@ -845,12 +864,12 @@ impl ElementKernelState {
         cx: &mut crate::widget::PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
-        if let Some(input) = self.text_input.as_mut() {
+        if let Some(input) = self.local.text_input.as_mut() {
             return BoundTextInput::platform_text_input_character_index_for_point_utf16(
                 input, cx, point,
             );
         }
-        if let Some(area) = self.text_area.as_mut() {
+        if let Some(area) = self.local.text_area.as_mut() {
             return crate::text_area::BoundTextArea::platform_text_input_character_index_for_point_utf16(area, cx, point);
         }
         None
@@ -862,12 +881,12 @@ impl ElementKernelState {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
-        if let Some(input) = self.text_input.as_mut() {
+        if let Some(input) = self.local.text_input.as_mut() {
             return BoundTextInput::platform_text_input_replace_text_in_range_utf16(
                 input, cx, range, text,
             );
         }
-        if let Some(area) = self.text_area.as_mut() {
+        if let Some(area) = self.local.text_area.as_mut() {
             return crate::text_area::BoundTextArea::platform_text_input_replace_text_in_range_utf16(area, cx, range, text);
         }
         false
@@ -881,12 +900,12 @@ impl ElementKernelState {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
-        if let Some(input) = self.text_input.as_mut() {
+        if let Some(input) = self.local.text_input.as_mut() {
             return BoundTextInput::platform_text_input_replace_and_mark_text_in_range_utf16(
                 input, cx, range, text, marked, selected,
             );
         }
-        if let Some(area) = self.text_area.as_mut() {
+        if let Some(area) = self.local.text_area.as_mut() {
             return crate::text_area::BoundTextArea::platform_text_input_replace_and_mark_text_in_range_utf16(area, cx, range, text, marked, selected);
         }
         false
@@ -910,7 +929,7 @@ impl ElementKernelState {
                 let handle = crate::elements::with_scroll_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     |state| {
                         external_handle
                             .as_ref()
@@ -965,7 +984,7 @@ impl ElementKernelState {
     }
 
     pub(crate) fn can_scroll_descendant_into_view(&self) -> bool {
-        self.can_scroll_descendant
+        self.products.can_scroll_descendant
     }
 
     pub(crate) fn scroll_descendant_into_view(
@@ -988,7 +1007,7 @@ impl ElementKernelState {
                     crate::elements::with_scroll_state(
                         &mut *cx.app,
                         window,
-                        self.element,
+                        self.identity.element,
                         |state| state.scroll_handle.clone(),
                     )
                 };
@@ -1065,7 +1084,7 @@ impl ElementKernelState {
             let on_prepaint = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                self.element,
+                self.identity.element,
                 crate::managed_surface::ManagedSurfaceHooks::default,
                 |hooks| hooks.on_prepaint.clone(),
             );
@@ -1084,7 +1103,7 @@ impl ElementKernelState {
         let on_prepaint = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.element,
+            self.identity.element,
             crate::canvas::CanvasPaintHooks::default,
             |hooks| hooks.on_prepaint.clone(),
         );
@@ -1092,37 +1111,39 @@ impl ElementKernelState {
             return;
         };
 
-        self.canvas_cache
+        self.products
+            .canvas_cache
             .begin_paint(cx.app.frame_id().0, canvas_props.cache_policy);
         let mut host = crate::canvas::UiCanvasPrepaintHostAdapter::new(cx);
-        let mut canvas_cx = crate::canvas::CanvasPrepaintCx::new(&mut host, &mut self.canvas_cache);
+        let mut canvas_cx =
+            crate::canvas::CanvasPrepaintCx::new(&mut host, &mut self.products.canvas_cache);
         (on_prepaint)(&mut canvas_cx);
     }
 
     pub(crate) fn cleanup_resources(&mut self, services: &mut dyn fret_core::UiServices) {
-        for blob in self.deferred_paint_text_blobs.drain(..) {
+        for blob in self.products.deferred_paint_text_blobs.drain(..) {
             services.text().release(blob);
         }
-        if let Some(blob) = self.text_cache.blob.take() {
+        if let Some(blob) = self.products.text_cache.blob.take() {
             services.text().release(blob);
         }
-        self.text_cache.release_prepared_by_width(services);
-        self.text_cache.prepared_scale_factor_bits = None;
-        self.text_cache.metrics = None;
-        self.text_cache.last_text = None;
-        self.text_cache.last_rich = None;
-        if let Some(svg) = self.svg_cache.svg.take() {
+        self.products.text_cache.release_prepared_by_width(services);
+        self.products.text_cache.prepared_scale_factor_bits = None;
+        self.products.text_cache.metrics = None;
+        self.products.text_cache.last_text = None;
+        self.products.text_cache.last_rich = None;
+        if let Some(svg) = self.products.svg_cache.svg.take() {
             let _ = services.svg().unregister_svg(svg);
         }
-        self.svg_cache.key = None;
-        self.canvas_cache.cleanup_resources(services);
-        if let Some(input) = self.text_input.as_mut() {
+        self.products.svg_cache.key = None;
+        self.products.canvas_cache.cleanup_resources(services);
+        if let Some(input) = self.local.text_input.as_mut() {
             input.cleanup_resources(services);
         }
-        if let Some(area) = self.text_area.as_mut() {
+        if let Some(area) = self.local.text_area.as_mut() {
             area.cleanup_resources(services);
         }
-        if let Some(group) = self.resizable_panel_group.as_mut() {
+        if let Some(group) = self.local.resizable_panel_group.as_mut() {
             group.cleanup_resources(services);
         }
     }

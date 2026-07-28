@@ -57,7 +57,7 @@ pub(super) fn handle_pointer_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PointerActionHooks::default,
                 |hooks| hooks.on_pointer_down.clone(),
             );
@@ -89,7 +89,7 @@ pub(super) fn handle_pointer_region(
             let mut action_cx = action::PointerActionCx::new(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
@@ -126,7 +126,7 @@ pub(super) fn handle_pointer_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PointerActionHooks::default,
                 |hooks| hooks.on_pointer_move.clone(),
             );
@@ -156,7 +156,7 @@ pub(super) fn handle_pointer_region(
             if crate::runtime_config::ui_runtime_config().debug_pointer_region_move_hook {
                 eprintln!(
                     "pointer_region_move_hook: element={:?} node={:?} phase={:?} pos={:?} buttons={:?}",
-                    this.element, cx.node, cx.input_ctx.dispatch_phase, position, buttons
+                    this.identity.element, cx.node, cx.input_ctx.dispatch_phase, position, buttons
                 );
             }
             #[cfg(debug_assertions)]
@@ -170,7 +170,7 @@ pub(super) fn handle_pointer_region(
             let mut action_cx = action::PointerActionCx::new(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
@@ -200,7 +200,7 @@ pub(super) fn handle_pointer_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PointerActionHooks::default,
                 |hooks| hooks.on_wheel.clone(),
             );
@@ -225,7 +225,7 @@ pub(super) fn handle_pointer_region(
             let mut action_cx = action::PointerActionCx::new(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
@@ -255,7 +255,7 @@ pub(super) fn handle_pointer_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PointerActionHooks::default,
                 |hooks| hooks.on_pinch_gesture.clone(),
             );
@@ -279,7 +279,7 @@ pub(super) fn handle_pointer_region(
             let mut action_cx = action::PointerActionCx::new(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
@@ -313,7 +313,7 @@ pub(super) fn handle_pointer_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PointerActionHooks::default,
                 |hooks| hooks.on_pointer_up.clone(),
             );
@@ -346,7 +346,7 @@ pub(super) fn handle_pointer_region(
                 let mut action_cx = action::PointerActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     None,
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -376,7 +376,7 @@ pub(super) fn handle_pointer_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PointerActionHooks::default,
                 |hooks| hooks.on_pointer_cancel.clone(),
             );
@@ -398,7 +398,7 @@ pub(super) fn handle_pointer_region(
                 let mut action_cx = action::PointerActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     None,
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),

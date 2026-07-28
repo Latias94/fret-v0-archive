@@ -14,7 +14,7 @@ pub(super) fn handle_timer_event(
     let hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.element,
+        this.identity.element,
         crate::action::TimerActionHooks::default,
         |hooks| hooks.on_timer.clone(),
     );
@@ -23,7 +23,7 @@ pub(super) fn handle_timer_event(
         let mut action_cx = action::FocusActionCx::new(
             &mut *cx.app,
             window,
-            this.element,
+            this.identity.element,
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),
@@ -53,7 +53,7 @@ pub(super) fn try_key_hook(
     let hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.element,
+        this.identity.element,
         crate::action::KeyActionHooks::default,
         |hooks| match cx.input_ctx.dispatch_phase {
             fret_runtime::InputDispatchPhase::Capture => hooks.on_key_down_capture.clone(),
@@ -81,7 +81,7 @@ pub(super) fn try_key_hook(
         let mut action_cx = action::FocusActionCx::new(
             &mut *cx.app,
             window,
-            this.element,
+            this.identity.element,
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),

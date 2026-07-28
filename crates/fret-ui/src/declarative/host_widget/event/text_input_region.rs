@@ -30,7 +30,7 @@ pub(super) fn handle_text_input_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::TextInputRegionActionHooks::default,
                 |hooks| hooks.on_text_input.clone(),
             );
@@ -41,7 +41,7 @@ pub(super) fn handle_text_input_region(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     source_test_id.clone(),
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -56,7 +56,7 @@ pub(super) fn handle_text_input_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::TextInputRegionActionHooks::default,
                 |hooks| hooks.on_ime.clone(),
             );
@@ -67,7 +67,7 @@ pub(super) fn handle_text_input_region(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     source_test_id.clone(),
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -82,7 +82,7 @@ pub(super) fn handle_text_input_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::TextInputRegionActionHooks::default,
                 |hooks| hooks.on_clipboard_read_text.clone(),
             );
@@ -93,7 +93,7 @@ pub(super) fn handle_text_input_region(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     source_test_id.clone(),
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -108,7 +108,7 @@ pub(super) fn handle_text_input_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::TextInputRegionActionHooks::default,
                 |hooks| hooks.on_clipboard_read_failed.clone(),
             );
@@ -119,7 +119,7 @@ pub(super) fn handle_text_input_region(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     source_test_id.clone(),
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -134,7 +134,7 @@ pub(super) fn handle_text_input_region(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::TextInputRegionActionHooks::default,
                 |hooks| hooks.on_set_selection.clone(),
             );
@@ -145,7 +145,7 @@ pub(super) fn handle_text_input_region(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     source_test_id,
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),

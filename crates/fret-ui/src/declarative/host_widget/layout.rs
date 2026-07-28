@@ -24,20 +24,20 @@ pub(super) fn spacing_px_for_basis(length: crate::element::SpacingLength, basis:
 
 impl ElementKernelState {
     pub(super) fn layout_impl(&mut self, cx: &mut LayoutCx<'_>) -> Size {
-        let _element_id = self.element;
+        let _element_id = self.identity.element;
         let Some(window) = cx.window else {
             return Size::new(Px(0.0), Px(0.0));
         };
 
         if cx.pass_kind == crate::layout_pass::LayoutPassKind::Final {
             cx.tree
-                .queue_layout_bounds_for_element(self.element, cx.bounds);
+                .queue_layout_bounds_for_element(self.identity.element, cx.bounds);
         }
 
         crate::elements::with_observed_deps_for_element(
             cx.app,
             window,
-            self.element,
+            self.identity.element,
             |models, globals| {
                 for &(model, invalidation) in models {
                     (cx.observe_model)(model, invalidation);
@@ -56,11 +56,11 @@ impl ElementKernelState {
             super::sync_internal_drag_region_route(cx.app, window, cx.node, &instance);
         }
 
-        self.render_transform = None;
-        self.scroll_child_transform = None;
-        self.managed_surface_hit_test_mask = None;
+        self.products.render_transform = None;
+        self.products.scroll_child_transform = None;
+        self.products.managed_surface_hit_test_mask = None;
 
-        self.hit_testable = match &instance {
+        self.products.hit_testable = match &instance {
             ElementInstance::Pressable(_) => true,
             ElementInstance::PointerRegion(p) => p.enabled,
             ElementInstance::TextInputRegion(p) => p.enabled,
@@ -90,7 +90,7 @@ impl ElementKernelState {
             ElementInstance::Spinner(_) => false,
             _ => true,
         };
-        self.hit_test_children = match &instance {
+        self.products.hit_test_children = match &instance {
             ElementInstance::Pressable(_) => true,
             ElementInstance::PointerRegion(_) => true,
             ElementInstance::TextInputRegion(_) => true,
@@ -118,11 +118,11 @@ impl ElementKernelState {
             ElementInstance::Spinner(_) => false,
             _ => true,
         };
-        self.semantics_present = match &instance {
+        self.products.semantics_present = match &instance {
             ElementInstance::InteractivityGate(p) => p.present,
             _ => true,
         };
-        self.semantics_children = match &instance {
+        self.products.semantics_children = match &instance {
             ElementInstance::InteractivityGate(p) => p.present,
             _ => true,
         };
@@ -131,25 +131,25 @@ impl ElementKernelState {
                 record.semantics_decoration.is_some()
             })
             .unwrap_or(false);
-        self.semantics_hook = if has_semantics_decoration {
+        self.products.semantics_hook = if has_semantics_decoration {
             super::SemanticsHookKind::Full
         } else {
             Self::classify_semantics_hook(&instance)
         };
-        self.focus_traversal_children = match &instance {
+        self.products.focus_traversal_children = match &instance {
             ElementInstance::Pressable(p) => p.enabled,
             ElementInstance::InteractivityGate(p) => p.present && p.interactive,
             ElementInstance::FocusTraversalGate(p) => p.traverse,
             ElementInstance::Spinner(_) => false,
             _ => true,
         };
-        self.is_text_input = matches!(
+        self.products.is_text_input = matches!(
             &instance,
             ElementInstance::TextInput(_)
                 | ElementInstance::TextArea(_)
                 | ElementInstance::TextInputRegion(_)
         );
-        self.is_focusable = match &instance {
+        self.products.is_focusable = match &instance {
             ElementInstance::TextInput(_)
             | ElementInstance::TextArea(_)
             | ElementInstance::TextInputRegion(_) => true,
@@ -158,11 +158,11 @@ impl ElementKernelState {
             ElementInstance::Semantics(p) => p.focusable && !p.disabled && !p.hidden,
             _ => false,
         };
-        self.can_scroll_descendant = matches!(
+        self.products.can_scroll_descendant = matches!(
             &instance,
             ElementInstance::Scroll(_) | ElementInstance::VirtualList(_)
         );
-        self.clips_hit_test = match &instance {
+        self.products.clips_hit_test = match &instance {
             ElementInstance::Container(p) => matches!(p.layout.overflow, Overflow::Clip),
             ElementInstance::Semantics(p) => matches!(p.layout.overflow, Overflow::Clip),
             ElementInstance::SemanticFlex(p) => matches!(p.flex.layout.overflow, Overflow::Clip),
@@ -219,7 +219,7 @@ impl ElementKernelState {
             | ElementInstance::SelectableText(_) => true,
             ElementInstance::Spacer(_) => true,
         };
-        self.clip_hit_test_corner_radii = match &instance {
+        self.products.clip_hit_test_corner_radii = match &instance {
             ElementInstance::Container(p) if matches!(p.layout.overflow, Overflow::Clip) => {
                 if p.corner_radii.top_left.0 > 0.0
                     || p.corner_radii.top_right.0 > 0.0
@@ -694,7 +694,7 @@ impl ElementKernelState {
                     window,
                     Rect::new(cx.bounds.origin, cx.available),
                 ) {
-                    self.render_transform = Some(props.transform);
+                    self.products.render_transform = Some(props.transform);
                     return size;
                 }
 
@@ -739,7 +739,7 @@ impl ElementKernelState {
                     }
                 }
 
-                self.render_transform = Some(props.transform);
+                self.products.render_transform = Some(props.transform);
                 desired
             }
             ElementInstance::FractionalRenderTransform(props) => {
@@ -754,7 +754,7 @@ impl ElementKernelState {
                     let tx = size.width.0 * props.translate_x_fraction;
                     let ty = size.height.0 * props.translate_y_fraction;
                     if tx.is_finite() && ty.is_finite() && (tx != 0.0 || ty != 0.0) {
-                        self.render_transform =
+                        self.products.render_transform =
                             Some(Transform2D::translation(Point::new(Px(tx), Px(ty))));
                     }
                     return size;
@@ -804,7 +804,7 @@ impl ElementKernelState {
                 let tx = desired.width.0 * props.translate_x_fraction;
                 let ty = desired.height.0 * props.translate_y_fraction;
                 if tx.is_finite() && ty.is_finite() && (tx != 0.0 || ty != 0.0) {
-                    self.render_transform =
+                    self.products.render_transform =
                         Some(Transform2D::translation(Point::new(Px(tx), Px(ty))));
                 }
 
@@ -856,7 +856,8 @@ impl ElementKernelState {
                             Px(layout.rect.origin.x.0 - cx.bounds.origin.x.0),
                             Px(layout.rect.origin.y.0 - cx.bounds.origin.y.0),
                         );
-                        self.render_transform = Some(fret_core::Transform2D::translation(delta));
+                        self.products.render_transform =
+                            Some(fret_core::Transform2D::translation(delta));
 
                         if let Some(out) = props.layout_out {
                             let _ = cx.app.models_mut().update(&out, |v| {
@@ -926,7 +927,7 @@ impl ElementKernelState {
                     Px(layout.rect.origin.x.0 - cx.bounds.origin.x.0),
                     Px(layout.rect.origin.y.0 - cx.bounds.origin.y.0),
                 );
-                self.render_transform = Some(fret_core::Transform2D::translation(delta));
+                self.products.render_transform = Some(fret_core::Transform2D::translation(delta));
 
                 if let Some(out) = props.layout_out {
                     let _ = cx.app.models_mut().update(&out, |v| {
@@ -1043,81 +1044,81 @@ impl ElementKernelState {
                 };
 
                 let scale_bits = cx.scale_factor.to_bits();
-                let can_reuse_metrics = self.text_cache.metrics.is_some()
-                    && self.text_cache.last_text.as_ref() == Some(&props.text)
-                    && self.text_cache.last_style.as_ref() == Some(&style)
-                    && self.text_cache.last_wrap == Some(props.wrap)
-                    && self.text_cache.last_overflow == Some(props.overflow)
-                    && self.text_cache.last_align == Some(props.align)
-                    && self.text_cache.last_ink_overflow == Some(props.ink_overflow)
-                    && self.text_cache.last_measure_width == Some(measure_width)
-                    && self.text_cache.measured_scale_factor_bits == Some(scale_bits)
-                    && self.text_cache.last_font_stack_key == Some(font_stack_key);
+                let can_reuse_metrics = self.products.text_cache.metrics.is_some()
+                    && self.products.text_cache.last_text.as_ref() == Some(&props.text)
+                    && self.products.text_cache.last_style.as_ref() == Some(&style)
+                    && self.products.text_cache.last_wrap == Some(props.wrap)
+                    && self.products.text_cache.last_overflow == Some(props.overflow)
+                    && self.products.text_cache.last_align == Some(props.align)
+                    && self.products.text_cache.last_ink_overflow == Some(props.ink_overflow)
+                    && self.products.text_cache.last_measure_width == Some(measure_width)
+                    && self.products.text_cache.measured_scale_factor_bits == Some(scale_bits)
+                    && self.products.text_cache.last_font_stack_key == Some(font_stack_key);
 
-                let prepared_matches = self.text_cache.blob.is_some()
-                    && self.text_cache.prepared_scale_factor_bits == Some(scale_bits)
-                    && self.text_cache.last_align == Some(props.align)
-                    && self.text_cache.last_width == Some(measure_width);
+                let prepared_matches = self.products.text_cache.blob.is_some()
+                    && self.products.text_cache.prepared_scale_factor_bits == Some(scale_bits)
+                    && self.products.text_cache.last_align == Some(props.align)
+                    && self.products.text_cache.last_width == Some(measure_width);
 
                 let metrics = if can_reuse_metrics && prepared_matches {
-                    self.text_cache.metrics.unwrap_or_else(|| {
+                    self.products.text_cache.metrics.unwrap_or_else(|| {
                         debug_assert!(
                             false,
                             "text cache metrics missing while reuse conditions are satisfied"
                         );
                         let input = fret_core::TextInput::plain(props.text.clone(), style.clone());
-                        if let Some(blob) = self.text_cache.blob.take() {
+                        if let Some(blob) = self.products.text_cache.blob.take() {
                             cx.services.text().release(blob);
                         }
                         let (blob, metrics) = cx.services.text().prepare(&input, constraints);
-                        self.text_cache.blob = Some(blob);
-                        self.text_cache.metrics = Some(metrics);
-                        self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                        self.text_cache.measured_scale_factor_bits = Some(scale_bits);
-                        self.text_cache.last_text = Some(props.text.clone());
-                        self.text_cache.last_rich = None;
-                        self.text_cache.last_style = Some(style);
-                        self.text_cache.last_wrap = Some(props.wrap);
-                        self.text_cache.last_overflow = Some(props.overflow);
-                        self.text_cache.last_width = Some(measure_width);
-                        self.text_cache.last_measure_width = Some(measure_width);
-                        self.text_cache.last_font_stack_key = Some(font_stack_key);
-                        self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                        self.products.text_cache.blob = Some(blob);
+                        self.products.text_cache.metrics = Some(metrics);
+                        self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                        self.products.text_cache.measured_scale_factor_bits = Some(scale_bits);
+                        self.products.text_cache.last_text = Some(props.text.clone());
+                        self.products.text_cache.last_rich = None;
+                        self.products.text_cache.last_style = Some(style);
+                        self.products.text_cache.last_wrap = Some(props.wrap);
+                        self.products.text_cache.last_overflow = Some(props.overflow);
+                        self.products.text_cache.last_width = Some(measure_width);
+                        self.products.text_cache.last_measure_width = Some(measure_width);
+                        self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                        self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
                         metrics
                     })
                 } else {
                     let input = fret_core::TextInput::plain(props.text.clone(), style.clone());
-                    if let Some(blob) = self.text_cache.blob.take() {
+                    if let Some(blob) = self.products.text_cache.blob.take() {
                         cx.services.text().release(blob);
                     }
                     let (blob, metrics) = cx.services.text().prepare(&input, constraints);
-                    self.text_cache.blob = Some(blob);
-                    self.text_cache.metrics = Some(metrics);
-                    self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.measured_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.last_text = Some(props.text.clone());
-                    self.text_cache.last_rich = None;
-                    self.text_cache.last_style = Some(style);
-                    self.text_cache.last_wrap = Some(props.wrap);
-                    self.text_cache.last_overflow = Some(props.overflow);
-                    self.text_cache.last_align = Some(props.align);
-                    self.text_cache.last_width = Some(measure_width);
-                    self.text_cache.last_measure_width = Some(measure_width);
-                    self.text_cache.last_font_stack_key = Some(font_stack_key);
-                    self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                    self.products.text_cache.blob = Some(blob);
+                    self.products.text_cache.metrics = Some(metrics);
+                    self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.measured_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.last_text = Some(props.text.clone());
+                    self.products.text_cache.last_rich = None;
+                    self.products.text_cache.last_style = Some(style);
+                    self.products.text_cache.last_wrap = Some(props.wrap);
+                    self.products.text_cache.last_overflow = Some(props.overflow);
+                    self.products.text_cache.last_align = Some(props.align);
+                    self.products.text_cache.last_width = Some(measure_width);
+                    self.products.text_cache.last_measure_width = Some(measure_width);
+                    self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                    self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
                     metrics
                 };
 
                 let (pad_top, pad_bottom) = if props.ink_overflow
                     == crate::element::TextInkOverflow::AutoPad
-                    && let Some(blob) = self.text_cache.blob
+                    && let Some(blob) = self.products.text_cache.blob
                 {
                     crate::text::coords::compute_text_ink_overflow_padding(cx.services.text(), blob)
                 } else {
                     (Px(0.0), Px(0.0))
                 };
-                self.text_cache.ink_pad_top = pad_top;
-                self.text_cache.ink_pad_bottom = pad_bottom;
+                self.products.text_cache.ink_pad_top = pad_top;
+                self.products.text_cache.ink_pad_bottom = pad_bottom;
 
                 let desired = Size::new(
                     metrics.size.width,
@@ -1203,28 +1204,29 @@ impl ElementKernelState {
                 };
 
                 let scale_bits = cx.scale_factor.to_bits();
-                let can_reuse_metrics = self.text_cache.metrics.is_some()
+                let can_reuse_metrics = self.products.text_cache.metrics.is_some()
                     && self
+                        .products
                         .text_cache
                         .last_rich
                         .as_ref()
                         .is_some_and(|rich| rich.shaping_eq(&props.rich))
-                    && self.text_cache.last_style.as_ref() == Some(&style)
-                    && self.text_cache.last_wrap == Some(props.wrap)
-                    && self.text_cache.last_overflow == Some(props.overflow)
-                    && self.text_cache.last_align == Some(props.align)
-                    && self.text_cache.last_ink_overflow == Some(props.ink_overflow)
-                    && self.text_cache.last_measure_width == Some(measure_width)
-                    && self.text_cache.measured_scale_factor_bits == Some(scale_bits)
-                    && self.text_cache.last_font_stack_key == Some(font_stack_key);
+                    && self.products.text_cache.last_style.as_ref() == Some(&style)
+                    && self.products.text_cache.last_wrap == Some(props.wrap)
+                    && self.products.text_cache.last_overflow == Some(props.overflow)
+                    && self.products.text_cache.last_align == Some(props.align)
+                    && self.products.text_cache.last_ink_overflow == Some(props.ink_overflow)
+                    && self.products.text_cache.last_measure_width == Some(measure_width)
+                    && self.products.text_cache.measured_scale_factor_bits == Some(scale_bits)
+                    && self.products.text_cache.last_font_stack_key == Some(font_stack_key);
 
-                let prepared_matches = self.text_cache.blob.is_some()
-                    && self.text_cache.prepared_scale_factor_bits == Some(scale_bits)
-                    && self.text_cache.last_align == Some(props.align)
-                    && self.text_cache.last_width == Some(measure_width);
+                let prepared_matches = self.products.text_cache.blob.is_some()
+                    && self.products.text_cache.prepared_scale_factor_bits == Some(scale_bits)
+                    && self.products.text_cache.last_align == Some(props.align)
+                    && self.products.text_cache.last_width == Some(measure_width);
 
                 let metrics = if can_reuse_metrics && prepared_matches {
-                    self.text_cache.metrics.unwrap_or_else(|| {
+                    self.products.text_cache.metrics.unwrap_or_else(|| {
                         debug_assert!(
                             false,
                             "text cache metrics missing while reuse conditions are satisfied"
@@ -1234,23 +1236,23 @@ impl ElementKernelState {
                             style.clone(),
                             props.rich.spans.clone(),
                         );
-                        if let Some(blob) = self.text_cache.blob.take() {
+                        if let Some(blob) = self.products.text_cache.blob.take() {
                             cx.services.text().release(blob);
                         }
                         let (blob, metrics) = cx.services.text().prepare(&input, constraints);
-                        self.text_cache.blob = Some(blob);
-                        self.text_cache.metrics = Some(metrics);
-                        self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                        self.text_cache.measured_scale_factor_bits = Some(scale_bits);
-                        self.text_cache.last_text = None;
-                        self.text_cache.last_rich = Some(props.rich.clone());
-                        self.text_cache.last_style = Some(style);
-                        self.text_cache.last_wrap = Some(props.wrap);
-                        self.text_cache.last_overflow = Some(props.overflow);
-                        self.text_cache.last_width = Some(measure_width);
-                        self.text_cache.last_measure_width = Some(measure_width);
-                        self.text_cache.last_font_stack_key = Some(font_stack_key);
-                        self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                        self.products.text_cache.blob = Some(blob);
+                        self.products.text_cache.metrics = Some(metrics);
+                        self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                        self.products.text_cache.measured_scale_factor_bits = Some(scale_bits);
+                        self.products.text_cache.last_text = None;
+                        self.products.text_cache.last_rich = Some(props.rich.clone());
+                        self.products.text_cache.last_style = Some(style);
+                        self.products.text_cache.last_wrap = Some(props.wrap);
+                        self.products.text_cache.last_overflow = Some(props.overflow);
+                        self.products.text_cache.last_width = Some(measure_width);
+                        self.products.text_cache.last_measure_width = Some(measure_width);
+                        self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                        self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
                         metrics
                     })
                 } else {
@@ -1259,37 +1261,37 @@ impl ElementKernelState {
                         style.clone(),
                         props.rich.spans.clone(),
                     );
-                    if let Some(blob) = self.text_cache.blob.take() {
+                    if let Some(blob) = self.products.text_cache.blob.take() {
                         cx.services.text().release(blob);
                     }
                     let (blob, metrics) = cx.services.text().prepare(&input, constraints);
-                    self.text_cache.blob = Some(blob);
-                    self.text_cache.metrics = Some(metrics);
-                    self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.measured_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.last_text = None;
-                    self.text_cache.last_rich = Some(props.rich.clone());
-                    self.text_cache.last_style = Some(style);
-                    self.text_cache.last_wrap = Some(props.wrap);
-                    self.text_cache.last_overflow = Some(props.overflow);
-                    self.text_cache.last_align = Some(props.align);
-                    self.text_cache.last_width = Some(measure_width);
-                    self.text_cache.last_measure_width = Some(measure_width);
-                    self.text_cache.last_font_stack_key = Some(font_stack_key);
-                    self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                    self.products.text_cache.blob = Some(blob);
+                    self.products.text_cache.metrics = Some(metrics);
+                    self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.measured_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.last_text = None;
+                    self.products.text_cache.last_rich = Some(props.rich.clone());
+                    self.products.text_cache.last_style = Some(style);
+                    self.products.text_cache.last_wrap = Some(props.wrap);
+                    self.products.text_cache.last_overflow = Some(props.overflow);
+                    self.products.text_cache.last_align = Some(props.align);
+                    self.products.text_cache.last_width = Some(measure_width);
+                    self.products.text_cache.last_measure_width = Some(measure_width);
+                    self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                    self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
                     metrics
                 };
 
                 let (pad_top, pad_bottom) = if props.ink_overflow
                     == crate::element::TextInkOverflow::AutoPad
-                    && let Some(blob) = self.text_cache.blob
+                    && let Some(blob) = self.products.text_cache.blob
                 {
                     crate::text::coords::compute_text_ink_overflow_padding(cx.services.text(), blob)
                 } else {
                     (Px(0.0), Px(0.0))
                 };
-                self.text_cache.ink_pad_top = pad_top;
-                self.text_cache.ink_pad_bottom = pad_bottom;
+                self.products.text_cache.ink_pad_top = pad_top;
+                self.products.text_cache.ink_pad_bottom = pad_bottom;
 
                 let desired = Size::new(
                     metrics.size.width,
@@ -1375,28 +1377,29 @@ impl ElementKernelState {
                 };
 
                 let scale_bits = cx.scale_factor.to_bits();
-                let can_reuse_metrics = self.text_cache.metrics.is_some()
+                let can_reuse_metrics = self.products.text_cache.metrics.is_some()
                     && self
+                        .products
                         .text_cache
                         .last_rich
                         .as_ref()
                         .is_some_and(|rich| rich.shaping_eq(&props.rich))
-                    && self.text_cache.last_style.as_ref() == Some(&style)
-                    && self.text_cache.last_wrap == Some(props.wrap)
-                    && self.text_cache.last_overflow == Some(props.overflow)
-                    && self.text_cache.last_align == Some(props.align)
-                    && self.text_cache.last_ink_overflow == Some(props.ink_overflow)
-                    && self.text_cache.last_measure_width == Some(measure_width)
-                    && self.text_cache.measured_scale_factor_bits == Some(scale_bits)
-                    && self.text_cache.last_font_stack_key == Some(font_stack_key);
+                    && self.products.text_cache.last_style.as_ref() == Some(&style)
+                    && self.products.text_cache.last_wrap == Some(props.wrap)
+                    && self.products.text_cache.last_overflow == Some(props.overflow)
+                    && self.products.text_cache.last_align == Some(props.align)
+                    && self.products.text_cache.last_ink_overflow == Some(props.ink_overflow)
+                    && self.products.text_cache.last_measure_width == Some(measure_width)
+                    && self.products.text_cache.measured_scale_factor_bits == Some(scale_bits)
+                    && self.products.text_cache.last_font_stack_key == Some(font_stack_key);
 
-                let prepared_matches = self.text_cache.blob.is_some()
-                    && self.text_cache.prepared_scale_factor_bits == Some(scale_bits)
-                    && self.text_cache.last_align == Some(props.align)
-                    && self.text_cache.last_width == Some(measure_width);
+                let prepared_matches = self.products.text_cache.blob.is_some()
+                    && self.products.text_cache.prepared_scale_factor_bits == Some(scale_bits)
+                    && self.products.text_cache.last_align == Some(props.align)
+                    && self.products.text_cache.last_width == Some(measure_width);
 
                 let metrics = if can_reuse_metrics && prepared_matches {
-                    self.text_cache.metrics.unwrap_or_else(|| {
+                    self.products.text_cache.metrics.unwrap_or_else(|| {
                         debug_assert!(
                             false,
                             "text cache metrics missing while reuse conditions are satisfied"
@@ -1406,23 +1409,23 @@ impl ElementKernelState {
                             style.clone(),
                             props.rich.spans.clone(),
                         );
-                        if let Some(blob) = self.text_cache.blob.take() {
+                        if let Some(blob) = self.products.text_cache.blob.take() {
                             cx.services.text().release(blob);
                         }
                         let (blob, metrics) = cx.services.text().prepare(&input, constraints);
-                        self.text_cache.blob = Some(blob);
-                        self.text_cache.metrics = Some(metrics);
-                        self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                        self.text_cache.measured_scale_factor_bits = Some(scale_bits);
-                        self.text_cache.last_text = None;
-                        self.text_cache.last_rich = Some(props.rich.clone());
-                        self.text_cache.last_style = Some(style);
-                        self.text_cache.last_wrap = Some(props.wrap);
-                        self.text_cache.last_overflow = Some(props.overflow);
-                        self.text_cache.last_width = Some(measure_width);
-                        self.text_cache.last_measure_width = Some(measure_width);
-                        self.text_cache.last_font_stack_key = Some(font_stack_key);
-                        self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                        self.products.text_cache.blob = Some(blob);
+                        self.products.text_cache.metrics = Some(metrics);
+                        self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                        self.products.text_cache.measured_scale_factor_bits = Some(scale_bits);
+                        self.products.text_cache.last_text = None;
+                        self.products.text_cache.last_rich = Some(props.rich.clone());
+                        self.products.text_cache.last_style = Some(style);
+                        self.products.text_cache.last_wrap = Some(props.wrap);
+                        self.products.text_cache.last_overflow = Some(props.overflow);
+                        self.products.text_cache.last_width = Some(measure_width);
+                        self.products.text_cache.last_measure_width = Some(measure_width);
+                        self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                        self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
                         metrics
                     })
                 } else {
@@ -1431,37 +1434,37 @@ impl ElementKernelState {
                         style.clone(),
                         props.rich.spans.clone(),
                     );
-                    if let Some(blob) = self.text_cache.blob.take() {
+                    if let Some(blob) = self.products.text_cache.blob.take() {
                         cx.services.text().release(blob);
                     }
                     let (blob, metrics) = cx.services.text().prepare(&input, constraints);
-                    self.text_cache.blob = Some(blob);
-                    self.text_cache.metrics = Some(metrics);
-                    self.text_cache.prepared_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.measured_scale_factor_bits = Some(scale_bits);
-                    self.text_cache.last_text = None;
-                    self.text_cache.last_rich = Some(props.rich.clone());
-                    self.text_cache.last_style = Some(style);
-                    self.text_cache.last_wrap = Some(props.wrap);
-                    self.text_cache.last_overflow = Some(props.overflow);
-                    self.text_cache.last_align = Some(props.align);
-                    self.text_cache.last_width = Some(measure_width);
-                    self.text_cache.last_measure_width = Some(measure_width);
-                    self.text_cache.last_font_stack_key = Some(font_stack_key);
-                    self.text_cache.last_ink_overflow = Some(props.ink_overflow);
+                    self.products.text_cache.blob = Some(blob);
+                    self.products.text_cache.metrics = Some(metrics);
+                    self.products.text_cache.prepared_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.measured_scale_factor_bits = Some(scale_bits);
+                    self.products.text_cache.last_text = None;
+                    self.products.text_cache.last_rich = Some(props.rich.clone());
+                    self.products.text_cache.last_style = Some(style);
+                    self.products.text_cache.last_wrap = Some(props.wrap);
+                    self.products.text_cache.last_overflow = Some(props.overflow);
+                    self.products.text_cache.last_align = Some(props.align);
+                    self.products.text_cache.last_width = Some(measure_width);
+                    self.products.text_cache.last_measure_width = Some(measure_width);
+                    self.products.text_cache.last_font_stack_key = Some(font_stack_key);
+                    self.products.text_cache.last_ink_overflow = Some(props.ink_overflow);
                     metrics
                 };
 
                 let (pad_top, pad_bottom) = if props.ink_overflow
                     == crate::element::TextInkOverflow::AutoPad
-                    && let Some(blob) = self.text_cache.blob
+                    && let Some(blob) = self.products.text_cache.blob
                 {
                     crate::text::coords::compute_text_ink_overflow_padding(cx.services.text(), blob)
                 } else {
                     (Px(0.0), Px(0.0))
                 };
-                self.text_cache.ink_pad_top = pad_top;
-                self.text_cache.ink_pad_bottom = pad_bottom;
+                self.products.text_cache.ink_pad_top = pad_top;
+                self.products.text_cache.ink_pad_bottom = pad_bottom;
 
                 let desired = Size::new(
                     metrics.size.width,
@@ -1548,14 +1551,14 @@ impl ElementKernelState {
                 let on_layout = crate::elements::with_element_state(
                     &mut *cx.app,
                     window,
-                    self.element,
+                    self.identity.element,
                     crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_layout.clone(),
                 );
                 if let Some(on_layout) = on_layout {
                     let mut managed_cx = crate::managed_surface::ManagedSurfaceLayoutCx::new(cx);
                     (on_layout)(&mut managed_cx);
-                    self.managed_surface_hit_test_mask = managed_cx
+                    self.products.managed_surface_hit_test_mask = managed_cx
                         .take_hit_test_rects()
                         .map(crate::managed_surface::ManagedSurfaceHitTestMask::new);
                 }
@@ -1642,14 +1645,14 @@ impl ElementKernelState {
                     window,
                     Rect::new(cx.bounds.origin, cx.available),
                 ) {
-                    self.scroll_child_transform = Some(super::ScrollChildTransform {
+                    self.products.scroll_child_transform = Some(super::ScrollChildTransform {
                         handle: props.scroll_handle,
                         axis: props.axis,
                     });
                     return size;
                 }
                 let size = self.layout_positioned_container_impl(cx, window, props.layout);
-                self.scroll_child_transform = Some(super::ScrollChildTransform {
+                self.products.scroll_child_transform = Some(super::ScrollChildTransform {
                     handle: props.scroll_handle,
                     axis: props.axis,
                 });

@@ -809,13 +809,17 @@ Production `Node` no longer owns a behavior trait or trait object. It carries th
 `#[cfg(test)] TestNodeBehavior` trait, which is absent from production compilation. All 26 `Node`
 fields now have exact retained-owner coverage, and the recursively sealed `ElementKernelState` data
 graph contains no user code or drop glue. This closes production dynamic-dispatch retention and the
-Node owner-coverage debt. It does not complete ADR 0342's phase topology: `ElementKernelState`
-remains one universal retained dispatcher until static `ElementRecord` matching and the
-record/local/products split land. This is stronger migration evidence, not a complete
-retained-product, safe-point, or old-epoch-zero proof.
+Node owner-coverage debt. `ElementKernelState` now owns exactly three recursively sealed blocks:
+`KernelElementIdentity` for stable element identity, `KernelLocalState` for concrete text and panel
+interaction state, and `KernelPhaseProducts` for caches, resource handles, transforms, and derived
+phase flags. Its retained-owner inventory locks that three-field shape. This lands the structural
+record/local/products ownership split without pretending the identity-only block is the final
+`ElementRecord`: all phase methods still enter through one universal dispatcher and recover the
+current `ElementInstance`. Static record-kind routing, code-free release batches, safe-point proof,
+and old-epoch-zero proof remain open.
 
-The latest owner-closure checkpoint records 131 exact retained fields, sixteen retained owners, two
-exact field debts, zero owner-coverage debts, forty removed identifiers, four migrated
+The latest owner-closure checkpoint records 131 exact retained fields, seventeen retained owners, two
+exact field debts, zero owner-coverage debts, forty-one removed identifiers, four migrated
 element-state families, and two generic-state boundaries across 6,869 production Rust
 files. All 76 `WindowElementState` fields are now accounted for: 74 recursively close over code-free
 values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
@@ -837,8 +841,9 @@ implemented trait identity, so local aliases and cross-module re-exports of `Dro
 glue.
 
 Strict mode now rejects exactly those two field debts. This remains partial evidence: the universal
-`ElementKernelState` phase dispatcher, static `ElementRecord` dispatch, record/local/products
-decomposition, code-free release batches, and complete Window product are still open.
+`ElementKernelState` phase dispatcher, static `ElementRecord` dispatch, promotion of the
+identity-only block into that record, code-free release batches, and the complete Window product
+are still open.
 
 The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
 Element child vectors now die with the active frame path instead of crossing frames solely to reuse

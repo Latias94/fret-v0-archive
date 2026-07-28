@@ -175,7 +175,7 @@ legacy_access_identifiers = [
 # explicit policy review.
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "9fb664110b5d96deef8c4b9f68de23878a4186ee5a139e65894a8dd0a2bbd823"
+reference_inventory_sha256 = "260a3d63df7193ffeb5afb5da8d0347103bdd01c7cfb11793250e2edc307aa04"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the
@@ -965,6 +965,13 @@ rust_paths = ["crate::text_area::TextArea"]
 path = "crates/fret-ui/src/resizable_panel_group/widget.rs"
 item = "BoundResizablePanelGroup"
 rust_paths = ["crate::resizable_panel_group::BoundResizablePanelGroup"]
+
+[[retained_owner]]
+path = "crates/fret-ui/src/declarative/host_widget.rs"
+item = "ElementKernelState"
+rust_paths = ["crate::declarative::ElementKernelState"]
+field_inventory_sha256 = "7b52acf42345400ccf42731e2e1dca2784e87dd7e1f2846d9f94800b34d74e2e"
+fully_analyzed_fields = ["identity", "local", "products"]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/node_storage.rs"

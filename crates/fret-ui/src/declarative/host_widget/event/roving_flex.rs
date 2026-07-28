@@ -82,7 +82,7 @@ pub(super) fn handle_roving_flex(
     let key_hooks = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.element,
+        this.identity.element,
         crate::action::RovingActionHooks::default,
         |hooks| hooks.on_key_down.clone(),
     );
@@ -96,7 +96,7 @@ pub(super) fn handle_roving_flex(
         let mut action_cx = action::FocusActionCx::new(
             &mut *cx.app,
             window,
-            this.element,
+            this.identity.element,
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),
@@ -163,7 +163,7 @@ pub(super) fn handle_roving_flex(
     let navigate_hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.element,
+        this.identity.element,
         crate::action::RovingActionHooks::default,
         |hooks| hooks.on_navigate.clone(),
     );
@@ -175,7 +175,7 @@ pub(super) fn handle_roving_flex(
         let mut action_cx = action::ActionCx::new(
             &mut *cx.app,
             window,
-            this.element,
+            this.identity.element,
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),
@@ -210,7 +210,7 @@ pub(super) fn handle_roving_flex(
         let hook = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            this.element,
+            this.identity.element,
             crate::action::RovingActionHooks::default,
             |hooks| hooks.on_typeahead.clone(),
         );
@@ -220,7 +220,7 @@ pub(super) fn handle_roving_flex(
             let mut action_cx = action::ActionCx::new(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
@@ -262,7 +262,7 @@ pub(super) fn handle_roving_flex(
     let hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.element,
+        this.identity.element,
         crate::action::RovingActionHooks::default,
         |hooks| hooks.on_active_change.clone(),
     );
@@ -271,7 +271,7 @@ pub(super) fn handle_roving_flex(
         let mut action_cx = action::ActionCx::new(
             &mut *cx.app,
             window,
-            this.element,
+            this.identity.element,
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),

@@ -2520,6 +2520,43 @@ products distinct owners and dispatch exhaustively by sealed `ElementRecord` kin
 | `python3 tools/check_workstream_catalog.py`, `python3 tools/check_adr_supersession.py`, `python3 tools/check_layering.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass: 544 workstream directories, 47 standalone docs, 104 package roles, valid JSON | Evidence, ADR ownership, package boundaries, and workstream metadata remain coherent |
 | `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |
 
+## U9 retained kernel ownership split evidence (partial checkpoint 2026-07-29)
+
+U9 remains open. This slice replaces the twenty-two flat fields of `ElementKernelState` with three
+sealed owners: `KernelElementIdentity`, `KernelLocalState`, and `KernelPhaseProducts`. Stable element
+identity is now structurally separate from concrete text/panel interaction state and from caches,
+resource handles, transforms, and derived phase flags. All production phase paths access those
+owners directly; no forwarding getter or compatibility field preserves the flat shape.
+
+The retention policy promotes `ElementKernelState` to an exact retained owner, binds its field
+inventory digest, and recursively analyzes all three fields. The full ledger therefore rises from
+sixteen to seventeen retained owners while keeping 131 exact retained fields, the same two
+`WindowElementState` typed-state debts, and zero owner-coverage debt. The generic element-state
+reference digest changed only because the audited calls now sit beside nested owner paths; no
+accessor call was added, removed, or rewritten.
+
+This is not static phase dispatch. `KernelElementIdentity` intentionally contains only
+`GlobalElementId` and is not named `ElementRecord`. Every `NodeKernel::Element` arm still delegates
+to one universal inherent-method state that recovers and matches `ElementInstance`. Final sealed
+record-kind routing, code-free release batches, remaining scan/index products, interaction epoch
+snapshots, and the complete Window product remain explicit U9 work.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| `cargo check -p fret-ui --all-targets` after introducing the three owners but before migrating all accesses | Expected fail: 125 missing-flat-field errors | The new structure has no forwarding compatibility layer; every old `self`/`this` field access had to move to an explicit owner |
+| `cargo check -p fret-ui --all-targets` | Pass | Production and test-only kernel paths type-check with the three owner blocks |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | The ownership split adds no accessor workaround or lint debt |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,330/1,330 | Input, accessibility, layout, measure, prepaint, paint, semantics, text, cache, cleanup, and stack-safety behavior remains unchanged |
+| `cargo nextest run -p fret-ui --lib -E 'test(/scroll/) or test(/scrollbar/)' --no-fail-fast` | Pass: 181/181 | The final local identity-copy simplification preserves scroll, scrollbar, virtual-list, selection, semantics, cache, and invalidation behavior |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 140/140 | Exact owner inventory, recursive type closure, aliases, and policy failure modes remain covered |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 17 owners, 0 coverage debts, 4 migrated states, 2 generic boundaries, 41 removed identifiers, and 6,869 Rust files | The new outer owner is exact and recursively code-free; only `WindowElementState.next_state` and `rendered_state` remain declared debts |
+| `python3 tools/test_vnext_mechanism_rust_tests.py` and `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 7468e877ab --print-contract-digest` | Pass: 6/6; digest remains `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` | Production-only field ownership changes do not alter or weaken the protected behavior corpus |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` and `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: allowance unchanged at 37,881; surface gate passes | The private split adds no legacy callsite or public responsibility |
+| `python3 tools/check_layering.py`, `python3 tools/check_adr_supersession.py`, `python3 tools/check_workstream_catalog.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass: 104 package roles, coherent ADR graph, 544 workstream directories, and valid JSON | The split remains inside `fret-ui` and its contract evidence is coherent |
+| `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean after the ownership migration |
+
 ## U9 WindowFrame reverse-index evidence (partial checkpoint 2026-07-28)
 
 U9 remains open. This slice replaces the unbounded element-identity lookups over

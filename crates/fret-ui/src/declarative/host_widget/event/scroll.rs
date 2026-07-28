@@ -139,6 +139,7 @@ pub(super) fn handle_virtual_list(
     props: crate::element::VirtualListProps,
     event: &Event,
 ) -> bool {
+    let element = this.identity.element;
     // Wheel events should be handled by the *innermost* scrollable under the pointer. If we scroll
     // ancestors during the capture phase, nested scrollables (code blocks, tables, editors) never
     // see the wheel delta.
@@ -166,14 +167,8 @@ pub(super) fn handle_virtual_list(
         Event::Pointer(fret_core::PointerEvent::Wheel {
             delta, modifiers, ..
         }) => {
-            (consumed, needs_visible_range_rerender) = apply_virtual_list_scroll_delta(
-                cx,
-                window,
-                this.element,
-                &props,
-                *delta,
-                *modifiers,
-            );
+            (consumed, needs_visible_range_rerender) =
+                apply_virtual_list_scroll_delta(cx, window, element, &props, *delta, *modifiers);
         }
         Event::Pointer(fret_core::PointerEvent::Down {
             pointer_type,
@@ -219,14 +214,8 @@ pub(super) fn handle_virtual_list(
                 && let Some(delta) =
                     cx.update_touch_pan(*pointer_id, *position, TOUCH_PAN_SCROLL_THRESHOLD_PX)
             {
-                (consumed, needs_visible_range_rerender) = apply_virtual_list_scroll_delta(
-                    cx,
-                    window,
-                    this.element,
-                    &props,
-                    delta,
-                    *modifiers,
-                );
+                (consumed, needs_visible_range_rerender) =
+                    apply_virtual_list_scroll_delta(cx, window, element, &props, delta, *modifiers);
                 if consumed && cx.captured != Some(cx.node) {
                     cx.capture_pointer(cx.node);
                     cx.mark_touch_pan_captured(*pointer_id);
@@ -273,7 +262,7 @@ pub(super) fn handle_virtual_list(
             let retained = crate::elements::mark_retained_virtual_list_needs_reconcile_if_present(
                 &mut *cx.app,
                 window,
-                this.element,
+                element,
                 crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
             );
             if !retained {
@@ -297,6 +286,7 @@ pub(super) fn handle_scroll(
     props: crate::element::ScrollProps,
     event: &Event,
 ) -> bool {
+    let element = this.identity.element;
     // Same rationale as `handle_virtual_list`: let the deepest scrollable consume wheel deltas
     // first, then fall back to ancestors in bubble.
     if cx.input_ctx.dispatch_phase == fret_runtime::InputDispatchPhase::Capture
@@ -345,7 +335,7 @@ pub(super) fn handle_scroll(
             if crate::runtime_config::ui_runtime_config().debug_scroll_wheel {
                 eprintln!(
                     "scroll wheel element={:?} handle_key={} axis={:?} delta=({:.3},{:.3}) prev=({:.3},{:.3}) next=({:.3},{:.3}) max=({:.3},{:.3})",
-                    this.element,
+                    element,
                     handle.binding_key(),
                     props.axis,
                     delta_x.0,
@@ -387,7 +377,7 @@ pub(super) fn handle_scroll(
                 has_delta && (clamp_x_max || clamp_x_min || clamp_y_max || clamp_y_min);
             (consumed, clamped_at_edge)
         } else {
-            crate::elements::with_scroll_state(&mut *cx.app, window, this.element, |state| {
+            crate::elements::with_scroll_state(&mut *cx.app, window, element, |state| {
                 let prev = state.scroll_handle.offset();
                 let max = state.scroll_handle.max_offset();
                 let desired = Point::new(Px(prev.x.0 - delta_x.0), Px(prev.y.0 - delta_y.0));
@@ -505,7 +495,7 @@ pub(super) fn handle_scroll(
                 (prev.x.0 - next.x.0).abs() > SCROLL_CONSUMED_EPS
                     || (prev.y.0 - next.y.0).abs() > SCROLL_CONSUMED_EPS
             } else {
-                crate::elements::with_scroll_state(&mut *cx.app, window, this.element, |state| {
+                crate::elements::with_scroll_state(&mut *cx.app, window, element, |state| {
                     let prev = state.scroll_handle.offset();
                     let desired = Point::new(Px(prev.x.0 - delta_x.0), Px(prev.y.0 - delta_y.0));
                     state.scroll_handle.set_offset(desired);

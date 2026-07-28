@@ -659,11 +659,15 @@ zero-consumer `ResizableSplit` identifiers are tombstoned, and focused command r
 variant explicitly. The deleted `dispatch_node_kernel` macro is a production tombstone, and a
 token-aware source rule rejects wildcard arms in the kernel owner so a future variant cannot inherit
 implicit lifecycle behavior.
-This still justifies partial alignment only: `ElementKernelState` remains a universal retained
-phase dispatcher behind those explicit entry matches rather than the target record/local/products
-topology. Static exhaustive `ElementRecord`-kind phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook carrier,
-element-local `Any` state, code-free release batches, and a complete Window-level render product
-remain open.
+`ElementKernelState` now has an explicit retained-owner split: `KernelElementIdentity` owns stable
+identity, `KernelLocalState` owns concrete interaction state, and `KernelPhaseProducts` owns caches,
+resource handles, transforms, and derived phase flags. The retention ledger locks the outer owner to
+those exact three fields. This still justifies partial alignment only: the identity block is not yet
+the final sealed `ElementRecord`, and every explicit `NodeKernel` arm still delegates to the same
+universal inherent-method dispatcher, which recovers and matches `ElementInstance`. Static
+exhaustive record-kind phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook
+carrier, element-local `Any` state, code-free release batches, and a complete Window-level render
+product remain open.
 
 The mechanism baseline binds this contract replacement to this ADR. Its contract digest moves from
 `ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f` to
@@ -885,8 +889,9 @@ full alignment:
   Pressable dispatch access the ledger through a crate-private `EventCx` capability; the generic
   public `PointerRegionState` and private `PressablePressTracking` carriers no longer exist. The
   Pressable source boundary permits generic element state only for `PressableActionHooks`.
-- `crates/fret-ui/src/declarative/host_widget.rs` retains `ElementKernelState` as the universal
-  inherent-method phase dispatcher pending the record/local/products split.
+- `crates/fret-ui/src/declarative/host_widget.rs` retains `ElementKernelState` as three sealed
+  ownership blocks for identity, local interaction state, and phase products. It remains the
+  universal inherent-method dispatcher pending static `ElementRecord`-kind routing.
 - `crates/fret-ui/src/declarative/frame.rs` stores the current `ElementRecord`/`ElementInstance`
   projection in `WindowFrame.instances`.
 - `crates/fret-ui/src/canvas.rs` now limits boundary publication to

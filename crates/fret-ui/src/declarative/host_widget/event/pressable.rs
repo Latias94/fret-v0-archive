@@ -41,7 +41,11 @@ pub(super) fn handle_pressable(
                 // globally pressed. Clear pressed + capture to avoid stuck Active visuals.
                 if cx.captured == Some(cx.node)
                     && !buttons.left
-                    && crate::elements::is_pressed_pressable(&mut *cx.app, window, this.element)
+                    && crate::elements::is_pressed_pressable(
+                        &mut *cx.app,
+                        window,
+                        this.identity.element,
+                    )
                 {
                     let _ = cx.take_pointer_down(*pointer_id, MouseButton::Left);
                     cx.release_pointer_capture();
@@ -57,7 +61,7 @@ pub(super) fn handle_pressable(
                 let hook = crate::elements::with_element_state(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     crate::action::PressableActionHooks::default,
                     |hooks| hooks.on_pointer_move.clone(),
                 );
@@ -83,7 +87,7 @@ pub(super) fn handle_pressable(
                     let mut action_cx = action::PointerActionCx::new(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         props.a11y.test_id.clone(),
                         Some(&mut cx.notify_requested),
                         Some(&mut cx.notify_requested_location),
@@ -113,7 +117,7 @@ pub(super) fn handle_pressable(
                 let hook = crate::elements::with_element_state(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     crate::action::PressableActionHooks::default,
                     |hooks| hooks.on_pointer_down.clone(),
                 );
@@ -140,7 +144,7 @@ pub(super) fn handle_pressable(
                     let mut action_cx = action::PointerActionCx::new(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         props.a11y.test_id.clone(),
                         Some(&mut cx.notify_requested),
                         Some(&mut cx.notify_requested_location),
@@ -178,7 +182,7 @@ pub(super) fn handle_pressable(
                 if let Some(prev_node) = crate::elements::set_pressed_pressable_with_node(
                     &mut *cx.app,
                     window,
-                    Some((this.element, cx.node)),
+                    Some((this.identity.element, cx.node)),
                 ) {
                     cx.invalidate(prev_node, Invalidation::Paint);
                 }
@@ -199,7 +203,7 @@ pub(super) fn handle_pressable(
                 let hook = crate::elements::with_element_state(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     crate::action::PressableActionHooks::default,
                     |hooks| hooks.on_pointer_up.clone(),
                 );
@@ -234,7 +238,7 @@ pub(super) fn handle_pressable(
                     let mut action_cx = action::PointerActionCx::new(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         props.a11y.test_id.clone(),
                         Some(&mut cx.notify_requested),
                         Some(&mut cx.notify_requested_location),
@@ -261,8 +265,11 @@ pub(super) fn handle_pressable(
                     return;
                 }
 
-                let pressed =
-                    crate::elements::is_pressed_pressable(&mut *cx.app, window, this.element);
+                let pressed = crate::elements::is_pressed_pressable(
+                    &mut *cx.app,
+                    window,
+                    this.identity.element,
+                );
 
                 cx.release_pointer_capture();
                 if let Some(prev_node) =
@@ -308,7 +315,7 @@ pub(super) fn handle_pressable(
                     let (hook, focus_hook) = crate::elements::with_element_state(
                         &mut *cx.app,
                         window,
-                        this.element,
+                        this.identity.element,
                         crate::action::PressableActionHooks::default,
                         |hooks| (hooks.on_activate.clone(), hooks.on_activate_focus.clone()),
                     );
@@ -317,7 +324,7 @@ pub(super) fn handle_pressable(
                         let mut action_cx = action::ActionCx::new(
                             &mut *cx.app,
                             window,
-                            this.element,
+                            this.identity.element,
                             props.a11y.test_id.clone(),
                             Some(&mut cx.notify_requested),
                             Some(&mut cx.notify_requested_location),
@@ -328,7 +335,7 @@ pub(super) fn handle_pressable(
                         let mut action_cx = action::FocusActionCx::new(
                             &mut *cx.app,
                             window,
-                            this.element,
+                            this.identity.element,
                             props.a11y.test_id.clone(),
                             Some(&mut cx.notify_requested),
                             Some(&mut cx.notify_requested_location),
@@ -346,7 +353,7 @@ pub(super) fn handle_pressable(
             _ => {}
         },
         Event::PointerCancel(_) => {
-            if !crate::elements::is_pressed_pressable(&mut *cx.app, window, this.element) {
+            if !crate::elements::is_pressed_pressable(&mut *cx.app, window, this.identity.element) {
                 return;
             }
             if cx.captured == Some(cx.node) {
@@ -373,7 +380,7 @@ pub(super) fn handle_pressable(
             if let Some(prev_node) = crate::elements::set_pressed_pressable_with_node(
                 &mut *cx.app,
                 window,
-                Some((this.element, cx.node)),
+                Some((this.identity.element, cx.node)),
             ) {
                 cx.invalidate(prev_node, Invalidation::Paint);
             }
@@ -388,7 +395,8 @@ pub(super) fn handle_pressable(
             if !props.key_activation.allows(*key) {
                 return;
             }
-            let pressed = crate::elements::is_pressed_pressable(&mut *cx.app, window, this.element);
+            let pressed =
+                crate::elements::is_pressed_pressable(&mut *cx.app, window, this.identity.element);
             if !pressed {
                 return;
             }
@@ -402,7 +410,7 @@ pub(super) fn handle_pressable(
             let (hook, focus_hook) = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PressableActionHooks::default,
                 |hooks| (hooks.on_activate.clone(), hooks.on_activate_focus.clone()),
             );
@@ -411,7 +419,7 @@ pub(super) fn handle_pressable(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     props.a11y.test_id.clone(),
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -422,7 +430,7 @@ pub(super) fn handle_pressable(
                 let mut action_cx = action::FocusActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.element,
+                    this.identity.element,
                     props.a11y.test_id.clone(),
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -439,7 +447,7 @@ pub(super) fn handle_pressable(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 crate::action::PressableActionHooks::default,
                 |hooks| hooks.on_clipboard_write_completed.clone(),
             );
@@ -451,7 +459,7 @@ pub(super) fn handle_pressable(
             let mut action_cx = action::ActionCx::new(
                 &mut *cx.app,
                 window,
-                this.element,
+                this.identity.element,
                 props.a11y.test_id.clone(),
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
