@@ -1295,7 +1295,7 @@ impl UiTree {
                                 let captured_is_pressable = self
                                     .window
                                     .and_then(|window| {
-                                        crate::declarative::element_record_for_node(
+                                        crate::declarative::frame_element_record_for_node(
                                             app,
                                             window,
                                             captured_node,
@@ -1379,7 +1379,7 @@ impl UiTree {
                                         let window = self.window?;
                                         loop {
                                             let record =
-                                                crate::declarative::element_record_for_node(
+                                                crate::declarative::frame_element_record_for_node(
                                                     app, window, node,
                                                 );
                                             if let Some(record) = record
@@ -1613,7 +1613,7 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::element_record_for_node(app, window, *node_id)
+                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -1631,7 +1631,7 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::element_record_for_node(app, window, *node_id)
+                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -1650,7 +1650,7 @@ impl UiTree {
                         .iter()
                         .enumerate()
                         .find_map(|(chain_index, (node_id, _))| {
-                            crate::declarative::element_record_for_node(app, window, *node_id)
+                            crate::declarative::frame_element_record_for_node(app, window, *node_id)
                                 .and_then(|record| {
                                     matches!(
                                         &record.instance,
@@ -2887,7 +2887,7 @@ impl UiTree {
                             let Some(hook) = hook else {
                                 continue;
                             };
-                            let source_test_id = crate::declarative::element_record_for_node(
+                            let source_test_id = crate::declarative::frame_element_record_for_node(
                                 app, window, layer_root,
                             )
                             .and_then(|record| {

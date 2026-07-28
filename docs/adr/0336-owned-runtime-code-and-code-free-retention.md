@@ -810,17 +810,22 @@ Production `Node` no longer owns a behavior trait or trait object. It carries th
 fields now have exact retained-owner coverage, and the recursively sealed `ElementKernelState` data
 graph contains no user code or drop glue. This closes production dynamic-dispatch retention and the
 Node owner-coverage debt. `ElementKernelState` now owns exactly three recursively sealed blocks:
-`KernelElementIdentity` for stable element identity, `KernelLocalState` for concrete text and panel
-interaction state, and `KernelPhaseProducts` for caches, resource handles, transforms, and derived
-phase flags. Its retained-owner inventory locks that three-field shape. This lands the structural
-record/local/products ownership split without pretending the identity-only block is the final
-`ElementRecord`: all phase methods still enter through one universal dispatcher and recover the
-current `ElementInstance`. Static record-kind routing, code-free release batches, safe-point proof,
-and old-epoch-zero proof remain open.
+an exact `ElementRecord`, `KernelLocalState` for concrete text and panel interaction state, and
+`KernelPhaseProducts` for caches, resource handles, transforms, and derived phase flags. The
+retained record currently contains only stable `GlobalElementId` plus the exhaustive
+`KernelElementKind`; it is installed when an element node is created and replaced through one
+UiTree operation on reuse. Same-identity kind replacement preserves the identity binding generation,
+while an element rebind advances it. The callback-capable current-frame owner is now named
+`FrameElementRecord`, so it cannot be confused with the code-free retained record. Phase entry
+rejects a frame element or kind that disagrees with the retained record. This establishes the
+record spine without claiming the final style, semantics, handler, and portable-product payloads:
+all phase methods still enter through one universal dispatcher and recover the current
+`ElementInstance`. Static record-kind routing, code-free release batches, safe-point proof, and
+old-epoch-zero proof remain open.
 
-The latest owner-closure checkpoint records 131 exact retained fields, seventeen retained owners, two
-exact field debts, zero owner-coverage debts, forty-one removed identifiers, four migrated
-element-state families, and two generic-state boundaries across 6,869 production Rust
+The latest owner-closure checkpoint records 131 unique exact retained fields, eighteen retained
+owners, two exact field debts, zero owner-coverage debts, forty-five removed identifiers, four
+migrated element-state families, and two generic-state boundaries across 6,870 production Rust
 files. All 76 `WindowElementState` fields are now accounted for: 74 recursively close over code-free
 values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
 rejected anywhere in a recursively analyzed retained graph; the three identity-diagnostic source
@@ -841,8 +846,8 @@ implemented trait identity, so local aliases and cross-module re-exports of `Dro
 glue.
 
 Strict mode now rejects exactly those two field debts. This remains partial evidence: the universal
-`ElementKernelState` phase dispatcher, static `ElementRecord` dispatch, promotion of the
-identity-only block into that record, code-free release batches, and the complete Window product
+`ElementKernelState` phase dispatcher, static `ElementRecord` payload dispatch, completion of the
+record beyond its identity/kind spine, code-free release batches, and the complete Window product
 are still open.
 
 The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
@@ -867,7 +872,7 @@ name. This closes one code-free generic-state consumer, but the callback-bearing
 `LayerInteractionActionHooks` family remains part of the HandlerId migration debt.
 
 `WindowFrame` element identity lookup no longer scans every mounted record. The frame owns one
-`ElementRecordStore` that updates its `NodeId -> ElementRecord` product and
+`FrameElementRecordStore` that updates its `NodeId -> FrameElementRecord` product and
 `GlobalElementId -> NodeId candidates` reverse index through the same insert/remove boundary.
 Replacing a node removes its previous identity binding, removal clears the reverse binding, and a
 duplicate element identity fails closed instead of selecting an iteration-order winner. A cache-hit

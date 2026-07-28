@@ -558,9 +558,13 @@ impl<'a> ElementContext<'a> {
 
     pub(crate) fn sync_focused_element_from_focused_node(&mut self, focused: Option<NodeId>) {
         self.window_state.focused_element = focused.and_then(|node| {
-            crate::declarative::frame::element_record_for_node(&mut *self.app, self.window, node)
-                .map(|record| record.element)
-                .or_else(|| self.window_state.element_for_node(node))
+            crate::declarative::frame::frame_element_record_for_node(
+                &mut *self.app,
+                self.window,
+                node,
+            )
+            .map(|record| record.element)
+            .or_else(|| self.window_state.element_for_node(node))
         });
     }
 

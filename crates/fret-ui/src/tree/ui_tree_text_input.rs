@@ -48,7 +48,8 @@ impl UiTree {
         let bounds = self.nodes.get(focus).map(|n| n.bounds).unwrap_or_default();
 
         if let Some(window) = self.window
-            && let Some(record) = crate::declarative::element_record_for_node(app, window, focus)
+            && let Some(record) =
+                crate::declarative::frame_element_record_for_node(app, window, focus)
         {
             let element = record.element;
             if let crate::declarative::ElementInstance::TextInputRegion(props) = record.instance {
@@ -139,7 +140,8 @@ impl UiTree {
         let mut text_input_invalidation = Invalidation::Layout;
 
         if let Some(window) = self.window
-            && let Some(record) = crate::declarative::element_record_for_node(app, window, focus)
+            && let Some(record) =
+                crate::declarative::frame_element_record_for_node(app, window, focus)
         {
             let element = record.element;
             if let crate::declarative::ElementInstance::TextInput(props) = &record.instance {
@@ -202,7 +204,8 @@ impl UiTree {
         let mut text_input_invalidation = Invalidation::Layout;
 
         if let Some(window) = self.window
-            && let Some(record) = crate::declarative::element_record_for_node(app, window, focus)
+            && let Some(record) =
+                crate::declarative::frame_element_record_for_node(app, window, focus)
         {
             let element = record.element;
             if let crate::declarative::ElementInstance::TextInput(props) = &record.instance {

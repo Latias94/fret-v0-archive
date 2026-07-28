@@ -954,8 +954,9 @@ impl UiTree {
         };
 
         for (rank, entry) in profile.entries.iter().enumerate() {
-            let kind = crate::declarative::frame::element_record_for_node(app, window, entry.node)
-                .map(|r| r.instance.kind_name());
+            let kind =
+                crate::declarative::frame::frame_element_record_for_node(app, window, entry.node)
+                    .map(|r| r.instance.kind_name());
 
             let element_path: Option<String> = self
                 .nodes
@@ -1027,8 +1028,9 @@ impl UiTree {
         };
 
         for (rank, entry) in profile.entries.iter().enumerate() {
-            let kind = crate::declarative::frame::element_record_for_node(app, window, entry.node)
-                .map(|r| r.instance.kind_name());
+            let kind =
+                crate::declarative::frame::frame_element_record_for_node(app, window, entry.node)
+                    .map(|r| r.instance.kind_name());
 
             let element_path: Option<String> = self
                 .nodes
@@ -1711,7 +1713,7 @@ impl UiTree {
                 marked = marked.saturating_add(1);
             }
             if mark_wrapped_text_dirty
-                && crate::declarative::frame::element_record_for_node(app, window, node)
+                && crate::declarative::frame::frame_element_record_for_node(app, window, node)
                     .is_some_and(|record| match &record.instance {
                         crate::declarative::frame::ElementInstance::Text(props) => {
                             props.wrap != fret_core::TextWrap::None
@@ -2431,7 +2433,9 @@ impl UiTree {
                         let mut element: Option<GlobalElementId> = None;
                         let mut element_kind: Option<&'static str> = None;
                         if let Some(record) =
-                            crate::declarative::frame::element_record_for_node(app, window, h.node)
+                            crate::declarative::frame::frame_element_record_for_node(
+                                app, window, h.node,
+                            )
                         {
                             element = Some(record.element);
                             element_kind = Some(record.instance.kind_name());
@@ -2443,7 +2447,7 @@ impl UiTree {
                                 let mut child_element: Option<GlobalElementId> = None;
                                 let mut child_kind: Option<&'static str> = None;
                                 if let Some(record) =
-                                    crate::declarative::frame::element_record_for_node(
+                                    crate::declarative::frame::frame_element_record_for_node(
                                         app, window, child,
                                     )
                                 {
@@ -2766,7 +2770,7 @@ impl UiTree {
                                 let mut element: Option<GlobalElementId> = None;
                                 let mut element_kind: Option<&'static str> = None;
                                 if let Some(record) =
-                                    crate::declarative::frame::element_record_for_node(
+                                    crate::declarative::frame::frame_element_record_for_node(
                                         app, window, h.node,
                                     )
                                 {
@@ -2780,7 +2784,7 @@ impl UiTree {
                                         let mut child_element: Option<GlobalElementId> = None;
                                         let mut child_kind: Option<&'static str> = None;
                                         if let Some(record) =
-                                            crate::declarative::frame::element_record_for_node(
+                                            crate::declarative::frame::frame_element_record_for_node(
                                                 app, window, child,
                                             )
                                         {

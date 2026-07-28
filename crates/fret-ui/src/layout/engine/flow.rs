@@ -1,7 +1,7 @@
 use crate::declarative::frame::{
-    ElementInstance, element_record_for_node, inherited_text_style_for_node,
+    ElementInstance, frame_element_record_for_node, inherited_text_style_for_node,
     layout_direction_for_node, layout_style_for_node, ordered_flex_children,
-    with_element_record_for_node,
+    with_frame_element_record_for_node,
 };
 use crate::layout_constraints::{AvailableSpace, LayoutSize};
 use crate::layout_engine::TaffyLayoutEngine;
@@ -398,17 +398,18 @@ fn build_flow_subtree_impl(
         } else {
             taffy::style_helpers::auto()
         })];
-        let child_is_layout_container = with_element_record_for_node(app, window, child, |r| {
-            matches!(
-                &r.instance,
-                ElementInstance::Flex(_)
-                    | ElementInstance::SemanticFlex(_)
-                    | ElementInstance::RovingFlex(_)
-                    | ElementInstance::Stack(_)
-                    | ElementInstance::Grid(_)
-            )
-        })
-        .unwrap_or(false);
+        let child_is_layout_container =
+            with_frame_element_record_for_node(app, window, child, |r| {
+                matches!(
+                    &r.instance,
+                    ElementInstance::Flex(_)
+                        | ElementInstance::SemanticFlex(_)
+                        | ElementInstance::RovingFlex(_)
+                        | ElementInstance::Stack(_)
+                        | ElementInstance::Grid(_)
+                )
+            })
+            .unwrap_or(false);
 
         // Prevent wrappers from stretching intrinsic/auto-sized children (e.g. spacers), but still
         // stretch layout containers (Flex/Grid/Stack/...) when the wrapper provides a definite box.
@@ -437,7 +438,7 @@ fn build_flow_subtree_impl(
             style.size.height = Dimension::percent(1.0);
         }
 
-        let _ = with_element_record_for_node(app, window, node, |r| {
+        let _ = with_frame_element_record_for_node(app, window, node, |r| {
             if let ElementInstance::Container(p) = &r.instance {
                 apply_container_insets(&mut style, p, sf);
             }
@@ -450,7 +451,7 @@ fn build_flow_subtree_impl(
         return;
     }
 
-    let instance = element_record_for_node(app, window, node).map(|r| r.instance);
+    let instance = frame_element_record_for_node(app, window, node).map(|r| r.instance);
     match instance {
         Some(ElementInstance::InteractivityGate(props)) if !props.present => {
             let style = style_for_item_in_parent(
@@ -823,7 +824,7 @@ fn build_flow_subtree_impl(
             style.justify_items = Some(AlignItems::FlexStart);
             style.justify_content = Some(JustifyContent::FlexStart);
 
-            let _ = with_element_record_for_node(app, window, node, |r| {
+            let _ = with_frame_element_record_for_node(app, window, node, |r| {
                 if let ElementInstance::Container(p) = &r.instance {
                     apply_container_insets(&mut style, p, sf);
                 }
@@ -1227,7 +1228,7 @@ fn style_for_item_in_parent(
         _ => None,
     });
     if let ParentLayoutKind::Flex { direction, .. } = parent_kind {
-        let spacer_min = with_element_record_for_node(app, window, node, |r| {
+        let spacer_min = with_frame_element_record_for_node(app, window, node, |r| {
             if let ElementInstance::Spacer(p) = &r.instance {
                 Some(p.min)
             } else {
@@ -1403,7 +1404,7 @@ fn passthrough_wrapper_child(
         return None;
     }
 
-    with_element_record_for_node(app, window, node, |r| match &r.instance {
+    with_frame_element_record_for_node(app, window, node, |r| match &r.instance {
         ElementInstance::InteractivityGate(gate) if gate.present => {
             Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
         }

@@ -13,7 +13,7 @@ pub(super) fn handle_scrollbar(
     props: crate::element::ScrollbarProps,
     event: &Event,
 ) -> bool {
-    let element = this.identity.element;
+    let element = this.record.element();
     let Event::Pointer(pe) = event else {
         return true;
     };

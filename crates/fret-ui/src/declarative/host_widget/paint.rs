@@ -123,7 +123,7 @@ fn pop_text_clip(scene: &mut fret_core::Scene) {
 
 impl ElementKernelState {
     pub(super) fn paint_impl(&mut self, cx: &mut PaintCx<'_>) {
-        let _element_id = self.identity.element;
+        let _element_id = self.record.element();
         let Some(window) = cx.window else {
             return;
         };
@@ -132,13 +132,13 @@ impl ElementKernelState {
         let total_started = debug_enabled.then(Instant::now);
         let observed_deps_presence = cx
             .tree
-            .paint_observed_deps_presence_contains(self.identity.element);
+            .paint_observed_deps_presence_contains(self.record.element());
         let should_query_observed_deps = observed_deps_presence.unwrap_or(true);
         let (models_len, models_loop, globals_len, globals_loop) = if should_query_observed_deps {
             crate::elements::with_observed_deps_for_element(
                 cx.app,
                 window,
-                self.identity.element,
+                self.record.element(),
                 |models, globals| {
                     let models_started = debug_enabled.then(Instant::now);
                     for &(model, invalidation) in models {
@@ -187,7 +187,7 @@ impl ElementKernelState {
         }
 
         let instance_started = cx.tree.debug_enabled().then(Instant::now);
-        let record = with_element_record_for_node(cx.app, window, cx.node, |record| {
+        let record = with_frame_element_record_for_node(cx.app, window, cx.node, |record| {
             let inherited_text_style = match &record.instance {
                 ElementInstance::Text(_)
                 | ElementInstance::StyledText(_)
@@ -790,7 +790,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_paint_text_prepare(elapsed);
                         cx.tree.debug_record_paint_text_prepare_hotspot(
                             cx.node,
-                            Some(self.identity.element),
+                            Some(self.record.element()),
                             "Text",
                             props.text.len().min(u32::MAX as usize) as u32,
                             constraints,
@@ -1061,7 +1061,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_paint_text_prepare(elapsed);
                         cx.tree.debug_record_paint_text_prepare_hotspot(
                             cx.node,
-                            Some(self.identity.element),
+                            Some(self.record.element()),
                             "StyledText",
                             props.rich.text.len().min(u32::MAX as usize) as u32,
                             constraints,
@@ -1346,7 +1346,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_paint_text_prepare(elapsed);
                         cx.tree.debug_record_paint_text_prepare_hotspot(
                             cx.node,
-                            Some(self.identity.element),
+                            Some(self.record.element()),
                             "SelectableText",
                             props.rich.text.len().min(u32::MAX as usize) as u32,
                             constraints,
@@ -1407,7 +1407,7 @@ impl ElementKernelState {
                 crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| {
                         crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
                             &props.rich.text,
@@ -1445,7 +1445,7 @@ impl ElementKernelState {
                 let (dragging, last_pointer_pos) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| (state.dragging, state.last_pointer_pos),
                 );
                 if focused
@@ -1457,7 +1457,7 @@ impl ElementKernelState {
                     crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
-                        self.identity.element,
+                        self.record.element(),
                         |state| {
                             state.caret = crate::text_edit::utf8::clamp_to_grapheme_boundary(
                                 &props.rich.text,
@@ -1534,7 +1534,7 @@ impl ElementKernelState {
                 crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| {
                         state.interactive_span_bounds = interactive_span_bounds;
                     },
@@ -1553,7 +1553,7 @@ impl ElementKernelState {
                 let (anchor, caret) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| (state.selection_anchor, state.caret),
                 );
                 let start = anchor.min(caret);
@@ -1614,7 +1614,7 @@ impl ElementKernelState {
                     let mut node = cx.node;
                     while let Some(parent) = cx.tree.node_parent_in_layer_tree(node) {
                         node = parent;
-                        let Some(record) = crate::declarative::frame::element_record_for_node(
+                        let Some(record) = crate::declarative::frame::frame_element_record_for_node(
                             cx.app, window, node,
                         ) else {
                             continue;
@@ -1768,7 +1768,7 @@ impl ElementKernelState {
                     let requested_refresh = crate::elements::with_virtual_list_state(
                         &mut *cx.app,
                         window,
-                        self.identity.element,
+                        self.record.element(),
                         |state| {
                             let axis = props.axis;
                             state.metrics.ensure_with_mode(
@@ -1873,7 +1873,7 @@ impl ElementKernelState {
                 let on_paint = crate::elements::with_element_state(
                     cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     crate::canvas::CanvasPaintHooks::default,
                     |hooks| hooks.on_paint.clone(),
                 );
@@ -1907,7 +1907,7 @@ impl ElementKernelState {
                 let on_paint = crate::elements::with_element_state(
                     cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_paint.clone(),
                 );
@@ -2152,7 +2152,7 @@ impl ElementKernelState {
                 let (hovered, dragging) = crate::elements::with_scrollbar_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| (state.hovered, state.dragging_thumb),
                 );
 
@@ -2171,7 +2171,7 @@ impl ElementKernelState {
                         cx.tree.debug_record_scrollbar_telemetry(
                             crate::tree::UiDebugScrollbarTelemetry {
                                 node: cx.node,
-                                element: Some(self.identity.element),
+                                element: Some(self.record.element()),
                                 axis: if is_horizontal {
                                     crate::tree::UiDebugScrollAxis::X
                                 } else {
@@ -2213,7 +2213,7 @@ impl ElementKernelState {
                     cx.tree.debug_record_scrollbar_telemetry(
                         crate::tree::UiDebugScrollbarTelemetry {
                             node: cx.node,
-                            element: Some(self.identity.element),
+                            element: Some(self.record.element()),
                             axis: if is_horizontal {
                                 crate::tree::UiDebugScrollAxis::X
                             } else {

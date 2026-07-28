@@ -12,9 +12,9 @@ impl UiTree {
 
     pub(crate) fn create_element_node(
         &mut self,
-        element: crate::elements::GlobalElementId,
+        record: crate::declarative::ElementRecord,
     ) -> NodeId {
-        let node = Node::new_element(element);
+        let node = Node::new_element(record);
         self.insert_node(node)
     }
 

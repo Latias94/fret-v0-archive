@@ -2,9 +2,9 @@ use super::prelude::*;
 use slotmap::SecondaryMap;
 use std::{borrow::Cow, sync::Arc};
 
-#[path = "frame/element_record_store.rs"]
-mod element_record_store;
-pub(crate) use element_record_store::ElementRecordStore;
+#[path = "frame/frame_element_record_store.rs"]
+mod frame_element_record_store;
+pub(crate) use frame_element_record_store::FrameElementRecordStore;
 
 #[derive(Default)]
 pub(crate) struct ElementFrame {
@@ -14,7 +14,7 @@ pub(crate) struct ElementFrame {
 pub(crate) struct WindowFrame {
     pub(super) frame_id: FrameId,
     pub(super) revision: u64,
-    pub(crate) instances: ElementRecordStore,
+    pub(crate) instances: FrameElementRecordStore,
     pub(crate) children: SecondaryMap<NodeId, Arc<[NodeId]>>,
     pub(crate) accessibility_hook_stamps: SecondaryMap<NodeId, AccessibilityHookStamp>,
 }
@@ -24,7 +24,7 @@ impl Default for WindowFrame {
         Self {
             frame_id: FrameId(0),
             revision: 0,
-            instances: ElementRecordStore::default(),
+            instances: FrameElementRecordStore::default(),
             children: SecondaryMap::new(),
             accessibility_hook_stamps: SecondaryMap::new(),
         }
@@ -95,63 +95,69 @@ pub(crate) enum ElementInstance {
 }
 
 impl ElementInstance {
-    pub fn kind_name(&self) -> &'static str {
+    pub(crate) const fn kernel_kind(&self) -> super::KernelElementKind {
+        use super::KernelElementKind;
+
         match self {
-            Self::Container(_) => "Container",
-            Self::Semantics(_) => "Semantics",
-            Self::SemanticFlex(_) => "SemanticFlex",
-            Self::FocusScope(_) => "FocusScope",
-            Self::LayoutQueryRegion(_) => "LayoutQueryRegion",
-            Self::InteractivityGate(_) => "InteractivityGate",
-            Self::HitTestGate(_) => "HitTestGate",
-            Self::FocusTraversalGate(_) => "FocusTraversalGate",
-            Self::ForegroundScope(_) => "ForegroundScope",
-            Self::Opacity(_) => "Opacity",
-            Self::EffectLayer(_) => "EffectLayer",
-            Self::BackdropSourceGroup(_) => "BackdropSourceGroup",
-            Self::MaskLayer(_) => "MaskLayer",
-            Self::CompositeGroup(_) => "CompositeGroup",
-            Self::ViewCache(_) => "ViewCache",
-            Self::VisualTransform(_) => "VisualTransform",
-            Self::RenderTransform(_) => "RenderTransform",
-            Self::FractionalRenderTransform(_) => "FractionalRenderTransform",
-            Self::Anchored(_) => "Anchored",
-            Self::Pressable(_) => "Pressable",
-            Self::PointerRegion(_) => "PointerRegion",
-            Self::TextInputRegion(_) => "TextInputRegion",
-            Self::InternalDragRegion(_) => "InternalDragRegion",
-            Self::ExternalDragRegion(_) => "ExternalDragRegion",
-            Self::LayerInteractionRoot(_) => "LayerInteractionRoot",
-            Self::RovingFlex(_) => "RovingFlex",
-            Self::Stack(_) => "Stack",
-            Self::Spacer(_) => "Spacer",
-            Self::Text(_) => "Text",
-            Self::StyledText(_) => "StyledText",
-            Self::SelectableText(_) => "SelectableText",
-            Self::TextInput(_) => "TextInput",
-            Self::TextArea(_) => "TextArea",
-            Self::ResizablePanelGroup(_) => "ResizablePanelGroup",
-            Self::VirtualList(_) => "VirtualList",
-            Self::Flex(_) => "Flex",
-            Self::Grid(_) => "Grid",
-            Self::Image(_) => "Image",
-            Self::Canvas(_) => "Canvas",
-            Self::ManagedSurface(_) => "ManagedSurface",
-            Self::ViewportSurface(_) => "ViewportSurface",
-            Self::SvgIcon(_) => "SvgIcon",
-            Self::SvgImage(_) => "SvgImage",
-            Self::Spinner(_) => "Spinner",
-            Self::HoverRegion(_) => "HoverRegion",
-            Self::WheelRegion(_) => "WheelRegion",
-            Self::ScrollContentTransform(_) => "ScrollContentTransform",
-            Self::Scroll(_) => "Scroll",
-            Self::Scrollbar(_) => "Scrollbar",
+            Self::Container(_) => KernelElementKind::Container,
+            Self::Semantics(_) => KernelElementKind::Semantics,
+            Self::SemanticFlex(_) => KernelElementKind::SemanticFlex,
+            Self::FocusScope(_) => KernelElementKind::FocusScope,
+            Self::LayoutQueryRegion(_) => KernelElementKind::LayoutQueryRegion,
+            Self::InteractivityGate(_) => KernelElementKind::InteractivityGate,
+            Self::HitTestGate(_) => KernelElementKind::HitTestGate,
+            Self::FocusTraversalGate(_) => KernelElementKind::FocusTraversalGate,
+            Self::ForegroundScope(_) => KernelElementKind::ForegroundScope,
+            Self::Opacity(_) => KernelElementKind::Opacity,
+            Self::EffectLayer(_) => KernelElementKind::EffectLayer,
+            Self::BackdropSourceGroup(_) => KernelElementKind::BackdropSourceGroup,
+            Self::MaskLayer(_) => KernelElementKind::MaskLayer,
+            Self::CompositeGroup(_) => KernelElementKind::CompositeGroup,
+            Self::ViewCache(_) => KernelElementKind::ViewCache,
+            Self::VisualTransform(_) => KernelElementKind::VisualTransform,
+            Self::RenderTransform(_) => KernelElementKind::RenderTransform,
+            Self::FractionalRenderTransform(_) => KernelElementKind::FractionalRenderTransform,
+            Self::Anchored(_) => KernelElementKind::Anchored,
+            Self::Pressable(_) => KernelElementKind::Pressable,
+            Self::PointerRegion(_) => KernelElementKind::PointerRegion,
+            Self::TextInputRegion(_) => KernelElementKind::TextInputRegion,
+            Self::InternalDragRegion(_) => KernelElementKind::InternalDragRegion,
+            Self::ExternalDragRegion(_) => KernelElementKind::ExternalDragRegion,
+            Self::LayerInteractionRoot(_) => KernelElementKind::LayerInteractionRoot,
+            Self::RovingFlex(_) => KernelElementKind::RovingFlex,
+            Self::Stack(_) => KernelElementKind::Stack,
+            Self::Spacer(_) => KernelElementKind::Spacer,
+            Self::Text(_) => KernelElementKind::Text,
+            Self::StyledText(_) => KernelElementKind::StyledText,
+            Self::SelectableText(_) => KernelElementKind::SelectableText,
+            Self::TextInput(_) => KernelElementKind::TextInput,
+            Self::TextArea(_) => KernelElementKind::TextArea,
+            Self::ResizablePanelGroup(_) => KernelElementKind::ResizablePanelGroup,
+            Self::VirtualList(_) => KernelElementKind::VirtualList,
+            Self::Flex(_) => KernelElementKind::Flex,
+            Self::Grid(_) => KernelElementKind::Grid,
+            Self::Image(_) => KernelElementKind::Image,
+            Self::Canvas(_) => KernelElementKind::Canvas,
+            Self::ManagedSurface(_) => KernelElementKind::ManagedSurface,
+            Self::ViewportSurface(_) => KernelElementKind::ViewportSurface,
+            Self::SvgIcon(_) => KernelElementKind::SvgIcon,
+            Self::SvgImage(_) => KernelElementKind::SvgImage,
+            Self::Spinner(_) => KernelElementKind::Spinner,
+            Self::HoverRegion(_) => KernelElementKind::HoverRegion,
+            Self::WheelRegion(_) => KernelElementKind::WheelRegion,
+            Self::ScrollContentTransform(_) => KernelElementKind::ScrollContentTransform,
+            Self::Scroll(_) => KernelElementKind::Scroll,
+            Self::Scrollbar(_) => KernelElementKind::Scrollbar,
         }
+    }
+
+    pub fn kind_name(&self) -> &'static str {
+        self.kernel_kind().name()
     }
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct ElementRecord {
+pub(crate) struct FrameElementRecord {
     pub element: GlobalElementId,
     pub instance: ElementInstance,
     pub inherited_foreground: Option<Color>,
@@ -188,22 +194,22 @@ impl Default for LayerInteractionRootProps {
     }
 }
 
-pub(crate) fn element_record_for_node(
+pub(crate) fn frame_element_record_for_node(
     app: &mut Application,
     window: AppWindowId,
     node: NodeId,
-) -> Option<ElementRecord> {
+) -> Option<FrameElementRecord> {
     app.global::<ElementFrame>()
         .and_then(|frame| frame.windows.get(&window))
         .and_then(|w| w.instances.get(node))
         .cloned()
 }
 
-pub(crate) fn with_element_record_for_node<R>(
+pub(crate) fn with_frame_element_record_for_node<R>(
     app: &mut Application,
     window: AppWindowId,
     node: NodeId,
-    f: impl FnOnce(&ElementRecord) -> R,
+    f: impl FnOnce(&FrameElementRecord) -> R,
 ) -> Option<R> {
     app.global::<ElementFrame>()
         .and_then(|frame| frame.windows.get(&window))
@@ -228,7 +234,7 @@ pub(crate) fn inherited_text_style_for_node(
     window: AppWindowId,
     node: NodeId,
 ) -> Option<fret_core::TextStyleRefinement> {
-    with_element_record_for_node(app, window, node, |record| {
+    with_frame_element_record_for_node(app, window, node, |record| {
         record.inherited_text_style.clone()
     })
     .flatten()
@@ -239,11 +245,11 @@ pub(crate) fn layout_direction_for_node(
     window: AppWindowId,
     node: NodeId,
 ) -> fret_core::LayoutDirection {
-    with_element_record_for_node(app, window, node, |record| record.layout_direction)
+    with_frame_element_record_for_node(app, window, node, |record| record.layout_direction)
         .unwrap_or_default()
 }
 
-pub(crate) fn effective_test_id_arc_for_record(record: &ElementRecord) -> Option<&Arc<str>> {
+pub(crate) fn effective_test_id_arc_for_record(record: &FrameElementRecord) -> Option<&Arc<str>> {
     let instance_test_id = match &record.instance {
         ElementInstance::Semantics(props) => props.test_id.as_ref(),
         ElementInstance::TextInput(props) => props.test_id.as_ref(),
@@ -259,7 +265,7 @@ pub(crate) fn effective_test_id_arc_for_record(record: &ElementRecord) -> Option
         .or(instance_test_id)
 }
 
-pub(crate) fn effective_test_id_for_record(record: &ElementRecord) -> Option<&str> {
+pub(crate) fn effective_test_id_for_record(record: &FrameElementRecord) -> Option<&str> {
     effective_test_id_arc_for_record(record).map(AsRef::as_ref)
 }
 
@@ -768,7 +774,7 @@ pub(crate) fn layout_style_for_node(
     window: AppWindowId,
     node: NodeId,
 ) -> LayoutStyle {
-    with_element_record_for_node(app, window, node, |r| {
+    with_frame_element_record_for_node(app, window, node, |r| {
         layout_style_for_instance(&r.instance)
     })
     .unwrap_or_default()

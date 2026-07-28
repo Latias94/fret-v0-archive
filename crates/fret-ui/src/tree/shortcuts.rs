@@ -79,7 +79,7 @@ impl UiTree {
         node: NodeId,
     ) -> Option<Arc<str>> {
         let window = self.window?;
-        crate::declarative::frame::with_element_record_for_node(app, window, node, |r| {
+        crate::declarative::frame::with_frame_element_record_for_node(app, window, node, |r| {
             r.key_context.clone()
         })
         .flatten()
@@ -1262,7 +1262,7 @@ mod tests {
         crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
             window_frame.instances.insert(
                 focusable,
-                crate::declarative::frame::ElementRecord {
+                crate::declarative::frame::FrameElementRecord {
                     element: crate::elements::GlobalElementId(11),
                     instance: crate::declarative::frame::ElementInstance::Stack(
                         crate::element::StackProps::default(),

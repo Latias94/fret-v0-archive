@@ -1,4 +1,4 @@
-use super::{ElementInstance, ElementRecord};
+use super::{ElementInstance, FrameElementRecord};
 use crate::elements::GlobalElementId;
 use fret_core::NodeId;
 use slotmap::SecondaryMap;
@@ -21,18 +21,18 @@ enum ElementRecordLookup {
 /// indexes must only change through this type so replacing or removing a record cannot leave a
 /// stale reverse binding behind.
 #[derive(Default)]
-pub(crate) struct ElementRecordStore {
-    by_node: SecondaryMap<NodeId, ElementRecord>,
+pub(crate) struct FrameElementRecordStore {
+    by_node: SecondaryMap<NodeId, FrameElementRecord>,
     by_element: HashMap<GlobalElementId, ElementCandidates>,
 }
 
-impl ElementRecordStore {
+impl FrameElementRecordStore {
     #[cfg(feature = "diagnostics")]
     pub(crate) fn len(&self) -> usize {
         self.by_node.len()
     }
 
-    pub(crate) fn get(&self, node: NodeId) -> Option<&ElementRecord> {
+    pub(crate) fn get(&self, node: NodeId) -> Option<&FrameElementRecord> {
         self.by_node.get(node)
     }
 
@@ -41,11 +41,15 @@ impl ElementRecordStore {
         self.by_node.contains_key(node)
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (NodeId, &ElementRecord)> {
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (NodeId, &FrameElementRecord)> {
         self.by_node.iter()
     }
 
-    pub(crate) fn insert(&mut self, node: NodeId, record: ElementRecord) -> Option<ElementRecord> {
+    pub(crate) fn insert(
+        &mut self,
+        node: NodeId,
+        record: FrameElementRecord,
+    ) -> Option<FrameElementRecord> {
         let element = record.element;
         let replaced = self.by_node.insert(node, record);
 
@@ -61,7 +65,7 @@ impl ElementRecordStore {
         replaced
     }
 
-    pub(crate) fn remove(&mut self, node: NodeId) -> Option<ElementRecord> {
+    pub(crate) fn remove(&mut self, node: NodeId) -> Option<FrameElementRecord> {
         let removed = self.by_node.remove(node)?;
         self.remove_reverse_binding(removed.element, node);
         Some(removed)
@@ -125,8 +129,8 @@ mod tests {
     use crate::element::SpacerProps;
     use slotmap::SlotMap;
 
-    fn test_element_record(element: GlobalElementId) -> ElementRecord {
-        ElementRecord {
+    fn test_element_record(element: GlobalElementId) -> FrameElementRecord {
+        FrameElementRecord {
             element,
             instance: ElementInstance::Spacer(SpacerProps::default()),
             inherited_foreground: None,
@@ -140,7 +144,7 @@ mod tests {
     #[test]
     fn resolves_one_candidate_in_ten_thousand_records() {
         let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
-        let mut records = ElementRecordStore::default();
+        let mut records = FrameElementRecordStore::default();
         let mut target = None;
 
         for raw in 0..10_000_u64 {
@@ -165,7 +169,7 @@ mod tests {
     fn replacing_the_same_identity_keeps_one_reverse_binding() {
         let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
         let node = nodes.insert(());
-        let mut records = ElementRecordStore::default();
+        let mut records = FrameElementRecordStore::default();
         let element = GlobalElementId(10);
 
         records.insert(node, test_element_record(element));
@@ -184,7 +188,7 @@ mod tests {
     fn rebinding_a_node_removes_the_old_element_binding() {
         let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
         let node = nodes.insert(());
-        let mut records = ElementRecordStore::default();
+        let mut records = FrameElementRecordStore::default();
         let old_element = GlobalElementId(11);
         let new_element = GlobalElementId(12);
 
@@ -208,7 +212,7 @@ mod tests {
     fn removal_clears_the_reverse_binding() {
         let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
         let node = nodes.insert(());
-        let mut records = ElementRecordStore::default();
+        let mut records = FrameElementRecordStore::default();
         let element = GlobalElementId(21);
         records.insert(node, test_element_record(element));
 
@@ -228,7 +232,7 @@ mod tests {
         let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
         let first = nodes.insert(());
         let second = nodes.insert(());
-        let mut records = ElementRecordStore::default();
+        let mut records = FrameElementRecordStore::default();
         let element = GlobalElementId(31);
 
         records.insert(first, test_element_record(element));

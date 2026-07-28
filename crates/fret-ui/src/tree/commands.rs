@@ -1120,7 +1120,7 @@ impl UiTree {
     ) -> (bool, bool) {
         if let Some(window) = self.window
             && let Some((is_focusable, traverse_children)) =
-                crate::declarative::frame::with_element_record_for_node(
+                crate::declarative::frame::with_frame_element_record_for_node(
                     app,
                     window,
                     node,
@@ -1388,28 +1388,30 @@ impl UiTree {
             return DeclarativeCommandAvailabilityInterest::all();
         };
 
-        let built_in_interest =
-            crate::declarative::frame::with_element_record_for_node(app, window, node, |record| {
-                match &record.instance {
-                    crate::declarative::frame::ElementInstance::ManagedSurface(_) => {
-                        DeclarativeCommandAvailabilityInterest::all()
-                    }
-                    crate::declarative::frame::ElementInstance::SelectableText(_) => {
-                        DeclarativeCommandAvailabilityInterest::selectable_text_edit()
-                    }
-                    crate::declarative::frame::ElementInstance::TextInput(_)
-                    | crate::declarative::frame::ElementInstance::TextArea(_) => {
-                        DeclarativeCommandAvailabilityInterest::text_edit()
-                    }
-                    crate::declarative::frame::ElementInstance::FocusScope(props)
-                        if props.trap_focus =>
-                    {
-                        DeclarativeCommandAvailabilityInterest::focus_traversal()
-                    }
-                    _ => DeclarativeCommandAvailabilityInterest::none(),
+        let built_in_interest = crate::declarative::frame::with_frame_element_record_for_node(
+            app,
+            window,
+            node,
+            |record| match &record.instance {
+                crate::declarative::frame::ElementInstance::ManagedSurface(_) => {
+                    DeclarativeCommandAvailabilityInterest::all()
                 }
-            })
-            .unwrap_or_else(DeclarativeCommandAvailabilityInterest::all);
+                crate::declarative::frame::ElementInstance::SelectableText(_) => {
+                    DeclarativeCommandAvailabilityInterest::selectable_text_edit()
+                }
+                crate::declarative::frame::ElementInstance::TextInput(_)
+                | crate::declarative::frame::ElementInstance::TextArea(_) => {
+                    DeclarativeCommandAvailabilityInterest::text_edit()
+                }
+                crate::declarative::frame::ElementInstance::FocusScope(props)
+                    if props.trap_focus =>
+                {
+                    DeclarativeCommandAvailabilityInterest::focus_traversal()
+                }
+                _ => DeclarativeCommandAvailabilityInterest::none(),
+            },
+        )
+        .unwrap_or_else(DeclarativeCommandAvailabilityInterest::all);
         if built_in_interest.all {
             return built_in_interest;
         }

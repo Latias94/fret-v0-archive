@@ -265,7 +265,7 @@ impl UiTree {
                             let mut next = if focus_is_text_input {
                                 if let Some(focus) = self.focus
                                     && let Some(snapshot) =
-                                        crate::declarative::frame::with_element_record_for_node(
+                                        crate::declarative::frame::with_frame_element_record_for_node(
                                             app,
                                             window,
                                             focus,

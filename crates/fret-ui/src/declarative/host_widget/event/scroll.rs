@@ -1,5 +1,5 @@
 use super::ElementKernelState;
-use crate::declarative::frame::element_record_for_node;
+use crate::declarative::frame::frame_element_record_for_node;
 use crate::declarative::prelude::*;
 use fret_core::Modifiers;
 
@@ -21,7 +21,7 @@ fn foreign_touch_capture_is_pressable(cx: &mut EventCx<'_>, window: AppWindowId)
     if captured == cx.node {
         return false;
     }
-    element_record_for_node(&mut *cx.app, window, captured).is_some_and(|record| {
+    frame_element_record_for_node(&mut *cx.app, window, captured).is_some_and(|record| {
         matches!(
             record.instance,
             crate::declarative::frame::ElementInstance::Pressable(_)
@@ -139,7 +139,7 @@ pub(super) fn handle_virtual_list(
     props: crate::element::VirtualListProps,
     event: &Event,
 ) -> bool {
-    let element = this.identity.element;
+    let element = this.record.element();
     // Wheel events should be handled by the *innermost* scrollable under the pointer. If we scroll
     // ancestors during the capture phase, nested scrollables (code blocks, tables, editors) never
     // see the wheel delta.
@@ -286,7 +286,7 @@ pub(super) fn handle_scroll(
     props: crate::element::ScrollProps,
     event: &Event,
 ) -> bool {
-    let element = this.identity.element;
+    let element = this.record.element();
     // Same rationale as `handle_virtual_list`: let the deepest scrollable consume wheel deltas
     // first, then fall back to ancestors in bubble.
     if cx.input_ctx.dispatch_phase == fret_runtime::InputDispatchPhase::Capture

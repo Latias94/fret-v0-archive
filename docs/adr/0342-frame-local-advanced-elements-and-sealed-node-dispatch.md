@@ -619,9 +619,9 @@ mounted list host, avoiding writes to an already-finalized cache fingerprint. De
 dependency freshness remains open under ADR 0343; this checkpoint does not claim that the
 post-prepaint callback path is the final virtualizer architecture.
 
-`tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
-owners, two exact temporary debts, zero incomplete-owner coverage debts, and forty-one removed
-production identifiers across 6,869 Rust files. It additionally freezes four migrated element-state
+`tools/check_code_retention_zones.py` now validates 131 unique exact retained fields, eighteen
+retained owners, two exact temporary debts, zero incomplete-owner coverage debts, and forty-five
+removed production identifiers across 6,870 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
 Zero-debt mode correctly rejects the two remaining debts. The code-free
 `LayerInteractionLastRequest` generic-state mailbox is also deleted rather than moved into another
@@ -659,13 +659,18 @@ zero-consumer `ResizableSplit` identifiers are tombstoned, and focused command r
 variant explicitly. The deleted `dispatch_node_kernel` macro is a production tombstone, and a
 token-aware source rule rejects wildcard arms in the kernel owner so a future variant cannot inherit
 implicit lifecycle behavior.
-`ElementKernelState` now has an explicit retained-owner split: `KernelElementIdentity` owns stable
-identity, `KernelLocalState` owns concrete interaction state, and `KernelPhaseProducts` owns caches,
-resource handles, transforms, and derived phase flags. The retention ledger locks the outer owner to
-those exact three fields. This still justifies partial alignment only: the identity block is not yet
-the final sealed `ElementRecord`, and every explicit `NodeKernel` arm still delegates to the same
-universal inherent-method dispatcher, which recovers and matches `ElementInstance`. Static
-exhaustive record-kind phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook
+`ElementKernelState` now has an explicit retained-owner split: an exact `ElementRecord` owns stable
+identity plus exhaustive `KernelElementKind`, `KernelLocalState` owns concrete interaction state,
+and `KernelPhaseProducts` owns caches, resource handles, transforms, and derived phase flags. The
+retention ledger locks both the record's two fields and the outer owner's three fields. Node creation
+and reuse install the record together with the indexed element projection; same-identity kind
+replacement does not impersonate an identity rebind, while a changed identity advances the binding
+generation. The former callback-capable `ElementRecord` is explicitly `FrameElementRecord`, and
+phase entry rejects any frame identity or kind that disagrees with the retained record. This still
+justifies partial alignment only: the retained record does not yet contain final style, semantics,
+handler, or portable-product payloads, and every explicit `NodeKernel` arm still delegates to the
+same universal inherent-method dispatcher, which recovers and matches `ElementInstance`. Static
+exhaustive record-payload phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook
 carrier, element-local `Any` state, code-free release batches, and a complete Window-level render
 product remain open.
 
@@ -840,10 +845,19 @@ mechanism baseline transition is therefore explicitly bound to this Accepted ADR
 `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` rather than weakening the
 full-body control-flow oracle.
 
+The retained-record spine raises the protected inventory from 1,030 to 1,032 tests by adding exact
+kind-transition and non-element rejection regressions. Renaming the callback-capable frame carrier
+and its lookup helpers to `FrameElementRecord` refreshes twenty-two full-body fingerprints whose
+test logic and assertions are otherwise unchanged; no protected name, assertion fingerprint,
+fixture case, threshold, or minimum is removed. The mechanism baseline transition is explicitly
+bound to this Accepted ADR from
+`2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` to
+`8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3`.
+
 The earlier branch-level `[change_control]` entry historically bound the U9 comparison point
 `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to the Accepted
 `FixedSplit` compatibility removal. The historical text above preserves that prior review trail;
-the current `[change_control]` table binds only the production-behavior quarantine transition.
+the current `[change_control]` table binds only the retained-record spine transition.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
@@ -892,7 +906,8 @@ full alignment:
 - `crates/fret-ui/src/declarative/host_widget.rs` retains `ElementKernelState` as three sealed
   ownership blocks for identity, local interaction state, and phase products. It remains the
   universal inherent-method dispatcher pending static `ElementRecord`-kind routing.
-- `crates/fret-ui/src/declarative/frame.rs` stores the current `ElementRecord`/`ElementInstance`
+- `crates/fret-ui/src/declarative/frame.rs` stores the current
+  `FrameElementRecord`/`ElementInstance`
   projection in `WindowFrame.instances`.
 - `crates/fret-ui/src/canvas.rs` now limits boundary publication to
   `BoundarySceneFragmentProduct`, directly produces sealed entries, and requires a complete hosted

@@ -167,7 +167,7 @@ impl ElementKernelState {
                 let on_event = crate::elements::with_element_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_event.clone(),
                 );

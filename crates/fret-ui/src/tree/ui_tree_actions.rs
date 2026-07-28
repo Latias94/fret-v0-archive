@@ -70,7 +70,7 @@ impl UiTree {
         let source_node = self.live_attached_node_for_element(app, target);
         let source_test_id = source_node
             .and_then(|node| {
-                crate::declarative::frame::with_element_record_for_node(
+                crate::declarative::frame::with_frame_element_record_for_node(
                     app,
                     window,
                     node,

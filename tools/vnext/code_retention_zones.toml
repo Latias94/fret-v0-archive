@@ -5,6 +5,10 @@ production_rust_roots = ["crates", "ecosystem", "apps"]
 identifiers = [
     "Widget",
     "ElementHostWidget",
+    "KernelElementIdentity",
+    "ElementRecordStore",
+    "element_record_for_node",
+    "with_element_record_for_node",
     "ResizableSplit",
     "resizable_split",
     "resizable_split_log",
@@ -46,12 +50,13 @@ identifiers = [
     "ScrollDeferredUnboundedProbeState",
 ]
 
-# Frame identity resolution is bounded by ElementRecordStore's reverse index. A full frame-record
+# Frame identity resolution is bounded by FrameElementRecordStore's reverse index. A full
+# frame-record
 # scan can silently reintroduce an O(n) cache-hit fallback and is therefore forbidden in lowering.
 [[forbidden_token_sequence]]
 path = "crates/fret-ui/src/declarative/mount.rs"
 tokens = [".", "instances", ".", "iter", "(", ")"]
-reason = "WindowFrame identity resolution must use ElementRecordStore's authoritative reverse index"
+reason = "WindowFrame identity resolution must use FrameElementRecordStore's authoritative reverse index"
 
 # Every retained node lifecycle entry must enumerate the sealed NodeKernel variants. A wildcard arm
 # would turn a future kernel kind into an implicit no-review path.
@@ -175,7 +180,7 @@ legacy_access_identifiers = [
 # explicit policy review.
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "260a3d63df7193ffeb5afb5da8d0347103bdd01c7cfb11793250e2edc307aa04"
+reference_inventory_sha256 = "64bd97a700e586984f42fa8a8d8a158a11b8a20e1c424976d9563928c7fe4bd7"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the
@@ -882,6 +887,16 @@ item = "NodeKernel"
 rust_paths = ["crate::tree::node_storage::NodeKernel"]
 
 [[sealed_type]]
+path = "crates/fret-ui/src/declarative/element_record.rs"
+item = "ElementRecord"
+rust_paths = ["crate::declarative::ElementRecord"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/declarative/element_record.rs"
+item = "KernelElementKind"
+rust_paths = ["crate::declarative::KernelElementKind"]
+
+[[sealed_type]]
 path = "crates/fret-ui/src/declarative/host_widget.rs"
 item = "ElementKernelState"
 rust_paths = ["crate::declarative::ElementKernelState"]
@@ -967,11 +982,18 @@ item = "BoundResizablePanelGroup"
 rust_paths = ["crate::resizable_panel_group::BoundResizablePanelGroup"]
 
 [[retained_owner]]
+path = "crates/fret-ui/src/declarative/element_record.rs"
+item = "ElementRecord"
+rust_paths = ["crate::declarative::ElementRecord"]
+field_inventory_sha256 = "7d9110f3ae1e7e1bbb25990d6bd669c28055e689440dec634cf03195b0d750c6"
+fully_analyzed_fields = ["element", "kind"]
+
+[[retained_owner]]
 path = "crates/fret-ui/src/declarative/host_widget.rs"
 item = "ElementKernelState"
 rust_paths = ["crate::declarative::ElementKernelState"]
-field_inventory_sha256 = "7b52acf42345400ccf42731e2e1dca2784e87dd7e1f2846d9f94800b34d74e2e"
-fully_analyzed_fields = ["identity", "local", "products"]
+field_inventory_sha256 = "8e4f4e2a2ac342657328d80c9f7f19e0c77ca90ac44eb60c2791809f29991989"
+fully_analyzed_fields = ["record", "local", "products"]
 
 [[retained_owner]]
 path = "crates/fret-ui/src/tree/node_storage.rs"

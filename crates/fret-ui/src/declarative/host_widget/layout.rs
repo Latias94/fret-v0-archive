@@ -24,20 +24,20 @@ pub(super) fn spacing_px_for_basis(length: crate::element::SpacingLength, basis:
 
 impl ElementKernelState {
     pub(super) fn layout_impl(&mut self, cx: &mut LayoutCx<'_>) -> Size {
-        let _element_id = self.identity.element;
+        let _element_id = self.record.element();
         let Some(window) = cx.window else {
             return Size::new(Px(0.0), Px(0.0));
         };
 
         if cx.pass_kind == crate::layout_pass::LayoutPassKind::Final {
             cx.tree
-                .queue_layout_bounds_for_element(self.identity.element, cx.bounds);
+                .queue_layout_bounds_for_element(self.record.element(), cx.bounds);
         }
 
         crate::elements::with_observed_deps_for_element(
             cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             |models, globals| {
                 for &(model, invalidation) in models {
                     (cx.observe_model)(model, invalidation);
@@ -127,7 +127,7 @@ impl ElementKernelState {
             _ => true,
         };
         let has_semantics_decoration =
-            with_element_record_for_node(cx.app, window, cx.node, |record| {
+            with_frame_element_record_for_node(cx.app, window, cx.node, |record| {
                 record.semantics_decoration.is_some()
             })
             .unwrap_or(false);
@@ -1551,7 +1551,7 @@ impl ElementKernelState {
                 let on_layout = crate::elements::with_element_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     crate::managed_surface::ManagedSurfaceHooks::default,
                     |hooks| hooks.on_layout.clone(),
                 );

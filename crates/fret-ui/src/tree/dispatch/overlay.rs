@@ -34,13 +34,12 @@ impl UiTree {
                 continue;
             };
 
-            let source_test_id = crate::declarative::element_record_for_node(
-                app, window, layer.root,
-            )
-            .and_then(|record| {
-                crate::declarative::frame::effective_test_id_for_record(&record)
-                    .map(std::sync::Arc::from)
-            });
+            let source_test_id =
+                crate::declarative::frame_element_record_for_node(app, window, layer.root)
+                    .and_then(|record| {
+                        crate::declarative::frame::effective_test_id_for_record(&record)
+                            .map(std::sync::Arc::from)
+                    });
             let mut req = crate::action::LayerInteractionRequestCx::new(
                 crate::action::LayerInteractionReason::Escape,
             );

@@ -507,9 +507,9 @@ The following current paths demonstrate the behavior to preserve and the archite
 - `crates/fret-ui/src/declarative/mount.rs` implements
   `reconcile_retained_virtual_list_hosts`, creates `ElementContext` after prepaint, invokes row code,
   and mounts children. Its former full `WindowFrame.instances` identity scan is deleted;
-  `ElementRecordStore` now supplies a unique candidate that `UiTree` validates as live and attached.
-  This indexed transitional lookup is not the target transactional `VirtualMembershipIndex`, and
-  the retained mini-reconciliation path still requires replacement.
+  `FrameElementRecordStore` now supplies a unique current-frame candidate that `UiTree` validates
+  as live and attached. This indexed transitional lookup is not the target transactional
+  `VirtualMembershipIndex`, and the retained mini-reconciliation path still requires replacement.
 - `crates/fret-ui/src/tree/prepaint/virtual_list.rs` schedules retained-host reconciliation from
   prepaint window changes.
 - `crates/fret-ui/src/declarative/tests/virtual_list/retained.rs` and

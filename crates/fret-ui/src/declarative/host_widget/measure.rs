@@ -1,6 +1,7 @@
 use super::super::frame::ordered_flex_children;
 use super::super::frame::{
-    ElementInstance, element_record_for_node, layout_direction_for_node, layout_style_for_node,
+    ElementInstance, frame_element_record_for_node, layout_direction_for_node,
+    layout_style_for_node,
 };
 use super::super::layout_helpers::{
     absolute_child_envelope_size, absolute_child_envelope_size_if_definite,
@@ -584,7 +585,7 @@ impl ElementKernelState {
         crate::elements::with_observed_deps_for_element(
             cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             |models, globals| {
                 for &(model, invalidation) in models {
                     (cx.observe_model)(model, invalidation);
@@ -596,7 +597,7 @@ impl ElementKernelState {
         );
 
         let Some(record) =
-            crate::declarative::frame::element_record_for_node(cx.app, window, cx.node)
+            crate::declarative::frame::frame_element_record_for_node(cx.app, window, cx.node)
         else {
             return Size::new(Px(0.0), Px(0.0));
         };
@@ -1719,7 +1720,7 @@ impl ElementKernelState {
         let cached = crate::elements::with_scroll_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             |state| state.measure_probe(frame_id, key),
         );
         let max_child = if let Some(cached) = cached {
@@ -1736,7 +1737,7 @@ impl ElementKernelState {
             crate::elements::with_scroll_state(
                 &mut *cx.app,
                 window,
-                self.identity.element,
+                self.record.element(),
                 |state| state.cache_measure_probe(frame_id, key, measured),
             );
             measured
@@ -1754,7 +1755,7 @@ impl ElementKernelState {
         let content_extent = crate::elements::with_virtual_list_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             |state| {
                 state.metrics.ensure_with_mode(
                     props.measure_mode,
@@ -2012,7 +2013,7 @@ impl ElementKernelState {
         for &child in ordered_children {
             let layout_style = layout_style_for_node(cx.app, window, child);
 
-            let spacer_min = element_record_for_node(cx.app, window, child).and_then(|r| {
+            let spacer_min = frame_element_record_for_node(cx.app, window, child).and_then(|r| {
                 if let ElementInstance::Spacer(p) = r.instance {
                     Some(p.min)
                 } else {

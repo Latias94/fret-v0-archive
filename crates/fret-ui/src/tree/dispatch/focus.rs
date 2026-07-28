@@ -13,7 +13,7 @@ impl UiTree {
         snapshot.pre.get(node)?;
 
         loop {
-            if let Some(record) = declarative::element_record_for_node(app, window, node)
+            if let Some(record) = declarative::frame_element_record_for_node(app, window, node)
                 && matches!(
                     record.instance,
                     declarative::ElementInstance::FocusScope(p) if p.trap_focus
@@ -34,7 +34,7 @@ impl UiTree {
         let window = window?;
         let mut node = self.focus?;
         loop {
-            if let Some(record) = declarative::element_record_for_node(app, window, node)
+            if let Some(record) = declarative::frame_element_record_for_node(app, window, node)
                 && matches!(
                     record.instance,
                     declarative::ElementInstance::FocusScope(p) if p.trap_focus

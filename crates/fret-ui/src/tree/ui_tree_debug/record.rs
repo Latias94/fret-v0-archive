@@ -45,8 +45,9 @@ impl UiTree {
         while let Some(node) = cur {
             let element = self.nodes.get(node).and_then(|n| n.element);
             if let Some(element) = element {
-                let kind = crate::declarative::frame::element_record_for_node(app, window, node)
-                    .map(|record| record.instance.kind_name());
+                let kind =
+                    crate::declarative::frame::frame_element_record_for_node(app, window, node)
+                        .map(|record| record.instance.kind_name());
                 let element_path: Option<String> = {
                     #[cfg(feature = "diagnostics")]
                     {

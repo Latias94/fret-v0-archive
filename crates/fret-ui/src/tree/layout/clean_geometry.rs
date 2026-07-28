@@ -643,13 +643,18 @@ impl UiTree {
         }
         let record_started = self.debug_enabled.then(Instant::now);
         let (record_snapshot, contract_eval_elapsed) =
-            crate::declarative::frame::with_element_record_for_node(app, window, node, |record| {
-                Self::clean_geometry_record_snapshot(
-                    record,
-                    &node_state.children,
-                    self.debug_enabled,
-                )
-            })
+            crate::declarative::frame::with_frame_element_record_for_node(
+                app,
+                window,
+                node,
+                |record| {
+                    Self::clean_geometry_record_snapshot(
+                        record,
+                        &node_state.children,
+                        self.debug_enabled,
+                    )
+                },
+            )
             .ok_or_else(|| {
                 CleanGeometrySolveSkipRejection::new(
                     CleanGeometrySolveSkipRejectionReason::MissingElementRecord,
@@ -953,13 +958,17 @@ impl UiTree {
             .and_then(|entry| entry.element)
             .or_else(|| {
                 self.window.and_then(|window| {
-                    crate::declarative::frame::element_record_for_node(app, window, rejected_node)
-                        .map(|record| record.element)
+                    crate::declarative::frame::frame_element_record_for_node(
+                        app,
+                        window,
+                        rejected_node,
+                    )
+                    .map(|record| record.element)
                 })
             });
         let rejected_element_kind = rejection.element_kind.or_else(|| {
             self.window.and_then(|window| {
-                crate::declarative::frame::element_record_for_node(app, window, rejected_node)
+                crate::declarative::frame::frame_element_record_for_node(app, window, rejected_node)
                     .map(|record| record.instance.kind_name())
             })
         });
@@ -1194,7 +1203,7 @@ impl UiTree {
             .nodes
             .get(node)
             .map(|entry| entry.children.as_slice())?;
-        crate::declarative::frame::with_element_record_for_node(app, window, node, |record| {
+        crate::declarative::frame::with_frame_element_record_for_node(app, window, node, |record| {
             let kind = record.instance.kind_name();
             let Ok(contract) = Self::clean_geometry_node_contract(record, children, kind) else {
                 return None;
@@ -1243,7 +1252,7 @@ impl UiTree {
         prev_bounds: Rect,
         scale_factor: f32,
     ) -> Result<Vec<(NodeId, Rect)>, CleanGeometrySolveSkipRejection> {
-        let record = crate::declarative::frame::element_record_for_node(app, window, node)
+        let record = crate::declarative::frame::frame_element_record_for_node(app, window, node)
             .ok_or_else(|| {
                 CleanGeometrySolveSkipRejection::new(
                     CleanGeometrySolveSkipRejectionReason::MissingElementRecord,
@@ -1419,7 +1428,7 @@ impl UiTree {
     }
 
     fn clean_geometry_node_contract(
-        record: &crate::declarative::frame::ElementRecord,
+        record: &crate::declarative::frame::FrameElementRecord,
         children: &[NodeId],
         kind: &'static str,
     ) -> Result<CleanGeometryNodeContract, CleanGeometrySolveSkipRejection> {
@@ -1515,7 +1524,7 @@ impl UiTree {
     }
 
     fn clean_geometry_record_snapshot(
-        record: &crate::declarative::frame::ElementRecord,
+        record: &crate::declarative::frame::FrameElementRecord,
         children: &[NodeId],
         debug_enabled: bool,
     ) -> (CleanGeometryRecordSnapshot, Duration) {
@@ -1860,13 +1869,13 @@ impl UiTree {
         window: AppWindowId,
         node: NodeId,
     ) -> bool {
-        crate::declarative::frame::element_record_for_node(app, window, node).is_some_and(
+        crate::declarative::frame::frame_element_record_for_node(app, window, node).is_some_and(
             |record| Self::clean_geometry_absent_interactivity_gate_leaf_for_record(&record),
         )
     }
 
     fn clean_geometry_absent_interactivity_gate_leaf_for_record(
-        record: &crate::declarative::frame::ElementRecord,
+        record: &crate::declarative::frame::FrameElementRecord,
     ) -> bool {
         matches!(
             record.instance,
@@ -1887,13 +1896,13 @@ impl UiTree {
         if !entry.children.is_empty() {
             return false;
         }
-        crate::declarative::frame::element_record_for_node(app, window, node).is_some_and(
+        crate::declarative::frame::frame_element_record_for_node(app, window, node).is_some_and(
             |record| Self::clean_geometry_explicit_zero_driver_leaf_for_record(&record, true),
         )
     }
 
     fn clean_geometry_explicit_zero_driver_leaf_for_record(
-        record: &crate::declarative::frame::ElementRecord,
+        record: &crate::declarative::frame::FrameElementRecord,
         children_is_empty: bool,
     ) -> bool {
         if !children_is_empty {
@@ -2983,7 +2992,7 @@ impl UiTree {
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
             if let Some(record) =
-                crate::declarative::frame::element_record_for_node(app, window, node)
+                crate::declarative::frame::frame_element_record_for_node(app, window, node)
             {
                 match &record.instance {
                     crate::declarative::frame::ElementInstance::Text(props)
@@ -3427,7 +3436,8 @@ impl UiTree {
         prev_bounds: Rect,
         scale_factor: f32,
     ) -> Option<GlobalElementId> {
-        let Some(record) = crate::declarative::frame::element_record_for_node(app, window, node)
+        let Some(record) =
+            crate::declarative::frame::frame_element_record_for_node(app, window, node)
         else {
             return None;
         };
@@ -3473,7 +3483,7 @@ impl UiTree {
     }
 
     fn clean_geometry_apply_element_after_checked_child_bounds(
-        record: &crate::declarative::frame::ElementRecord,
+        record: &crate::declarative::frame::FrameElementRecord,
         children: &[NodeId],
     ) -> Option<GlobalElementId> {
         let supported = match &record.instance {
@@ -3518,7 +3528,7 @@ impl UiTree {
         window: AppWindowId,
         node: NodeId,
     ) -> bool {
-        crate::declarative::frame::with_element_record_for_node(app, window, node, |record| {
+        crate::declarative::frame::with_frame_element_record_for_node(app, window, node, |record| {
             matches!(
                 record.instance,
                 crate::declarative::frame::ElementInstance::Container(_)

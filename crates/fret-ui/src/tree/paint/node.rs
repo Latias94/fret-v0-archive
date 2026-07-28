@@ -703,7 +703,7 @@ impl UiTree {
             if record_widget_hotspot && should_record_hotspot {
                 let element = self.nodes.get(node).and_then(|n| n.element);
                 let element_kind = self.window.and_then(|window| {
-                    crate::declarative::frame::element_record_for_node(app, window, node)
+                    crate::declarative::frame::frame_element_record_for_node(app, window, node)
                         .map(|record| record.instance.kind_name())
                 });
                 let element_path = if self.debug_enabled {

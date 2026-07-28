@@ -1,3 +1,4 @@
+mod element_record;
 pub(crate) mod frame;
 mod host_widget;
 mod layout_helpers;
@@ -5,7 +6,8 @@ mod mount;
 mod paint_helpers;
 mod prelude;
 pub(crate) mod taffy_layout;
-pub(crate) use frame::{ElementInstance, element_record_for_node};
+pub(crate) use element_record::{ElementRecord, KernelElementKind};
+pub(crate) use frame::{ElementInstance, frame_element_record_for_node};
 #[cfg(feature = "diagnostics")]
 pub use frame::{LiveTestIdMatch, live_test_id_matches_for_window};
 pub(crate) use host_widget::{ElementKernelState, text_input_props_text_change_invalidation};

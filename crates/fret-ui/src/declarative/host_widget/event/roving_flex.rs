@@ -51,7 +51,7 @@ pub(super) fn handle_roving_flex(
             crate::declarative::mount::children_for_node_in_window_frame(app, window, node);
         for child in children {
             let Some(record) =
-                crate::declarative::frame::element_record_for_node(app, window, child)
+                crate::declarative::frame::frame_element_record_for_node(app, window, child)
             else {
                 continue;
             };
@@ -82,7 +82,7 @@ pub(super) fn handle_roving_flex(
     let key_hooks = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.identity.element,
+        this.record.element(),
         crate::action::RovingActionHooks::default,
         |hooks| hooks.on_key_down.clone(),
     );
@@ -96,7 +96,7 @@ pub(super) fn handle_roving_flex(
         let mut action_cx = action::FocusActionCx::new(
             &mut *cx.app,
             window,
-            this.identity.element,
+            this.record.element(),
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),
@@ -134,7 +134,7 @@ pub(super) fn handle_roving_flex(
     let mut roving_items: Vec<NodeId> = Vec::new();
     for &child in cx.children {
         let Some(record) =
-            crate::declarative::frame::element_record_for_node(cx.app, window, child)
+            crate::declarative::frame::frame_element_record_for_node(cx.app, window, child)
         else {
             continue;
         };
@@ -163,7 +163,7 @@ pub(super) fn handle_roving_flex(
     let navigate_hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.identity.element,
+        this.record.element(),
         crate::action::RovingActionHooks::default,
         |hooks| hooks.on_navigate.clone(),
     );
@@ -175,7 +175,7 @@ pub(super) fn handle_roving_flex(
         let mut action_cx = action::ActionCx::new(
             &mut *cx.app,
             window,
-            this.identity.element,
+            this.record.element(),
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),
@@ -210,7 +210,7 @@ pub(super) fn handle_roving_flex(
         let hook = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            this.identity.element,
+            this.record.element(),
             crate::action::RovingActionHooks::default,
             |hooks| hooks.on_typeahead.clone(),
         );
@@ -220,7 +220,7 @@ pub(super) fn handle_roving_flex(
             let mut action_cx = action::ActionCx::new(
                 &mut *cx.app,
                 window,
-                this.identity.element,
+                this.record.element(),
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
@@ -262,7 +262,7 @@ pub(super) fn handle_roving_flex(
     let hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.identity.element,
+        this.record.element(),
         crate::action::RovingActionHooks::default,
         |hooks| hooks.on_active_change.clone(),
     );
@@ -271,7 +271,7 @@ pub(super) fn handle_roving_flex(
         let mut action_cx = action::ActionCx::new(
             &mut *cx.app,
             window,
-            this.identity.element,
+            this.record.element(),
             None,
             Some(&mut cx.notify_requested),
             Some(&mut cx.notify_requested_location),

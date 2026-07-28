@@ -521,6 +521,8 @@
     "crates/fret-ui/src/elements/runtime.rs",
     "crates/fret-ui/src/elements/runtime/kernel_state.rs",
     "crates/fret-ui/src/declarative/host_widget/event/selectable_text.rs",
+    "crates/fret-ui/src/declarative/element_record.rs",
+    "crates/fret-ui/src/declarative/frame/frame_element_record_store.rs",
     "crates/fret-ui/src/declarative/mount.rs",
     "crates/fret-ui/src/declarative/tests/command_hooks.rs",
     "crates/fret-ui/src/declarative/tests/layout_queries.rs",

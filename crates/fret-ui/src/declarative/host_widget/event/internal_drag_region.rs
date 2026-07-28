@@ -19,7 +19,7 @@ pub(super) fn handle_internal_drag_region(
     let hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.identity.element,
+        this.record.element(),
         crate::action::InternalDragActionHooks::default,
         |hooks| hooks.on_internal_drag.clone(),
     );
@@ -40,7 +40,7 @@ pub(super) fn handle_internal_drag_region(
     let mut action_cx = action::DragActionCx::new(
         &mut *cx.app,
         window,
-        this.identity.element,
+        this.record.element(),
         None,
         Some(&mut cx.notify_requested),
         Some(&mut cx.notify_requested_location),

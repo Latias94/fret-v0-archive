@@ -98,9 +98,10 @@ fn assert_authoritative_compact_flow(
 ) {
     let page_node = ui.children(root)[0];
     let card_node = ui.children(page_node)[0];
-    let page_instance = crate::declarative::frame::element_record_for_node(app, window, page_node)
-        .map(|r| r.instance)
-        .expect("page instance for compact flow");
+    let page_instance =
+        crate::declarative::frame::frame_element_record_for_node(app, window, page_node)
+            .map(|r| r.instance)
+            .expect("page instance for compact flow");
     match page_instance {
         crate::declarative::frame::ElementInstance::Flex(props) => {
             assert_eq!(
@@ -160,7 +161,8 @@ fn descendant_text_nodes_for(
     let mut out = Vec::new();
     let mut stack = vec![root];
     while let Some(node) = stack.pop() {
-        if let Some(record) = crate::declarative::frame::element_record_for_node(app, window, node)
+        if let Some(record) =
+            crate::declarative::frame::frame_element_record_for_node(app, window, node)
             && matches!(
                 record.instance,
                 crate::declarative::frame::ElementInstance::Text(props) if props.text.as_ref() == text

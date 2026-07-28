@@ -1,5 +1,6 @@
+use super::ElementRecord;
 use super::frame::ElementInstance;
-use super::frame::with_element_record_for_node;
+use super::frame::with_frame_element_record_for_node;
 use super::prelude::*;
 use crate::widget::{CommandAvailability, CommandAvailabilityCx, CommandCx, MeasureCx, PrepaintCx};
 use fret_runtime::CommandId;
@@ -48,7 +49,7 @@ fn action_source_test_id_for_node(
     window: AppWindowId,
     node: NodeId,
 ) -> Option<std::sync::Arc<str>> {
-    with_element_record_for_node(app, window, node, |record| {
+    with_frame_element_record_for_node(app, window, node, |record| {
         super::frame::effective_test_id_arc_for_record(record).cloned()
     })
     .flatten()
@@ -144,10 +145,6 @@ enum SvgCacheKey {
     Bytes { ptr: usize, len: usize },
 }
 
-struct KernelElementIdentity {
-    element: GlobalElementId,
-}
-
 #[derive(Default)]
 struct KernelLocalState {
     text_input: Option<BoundTextInput>,
@@ -177,7 +174,7 @@ struct KernelPhaseProducts {
 }
 
 pub(crate) struct ElementKernelState {
-    identity: KernelElementIdentity,
+    record: ElementRecord,
     local: KernelLocalState,
     products: KernelPhaseProducts,
 }
@@ -196,9 +193,9 @@ struct ScrollChildTransform {
 }
 
 impl ElementKernelState {
-    pub(crate) fn new(element: GlobalElementId) -> Self {
+    pub(crate) fn new(record: ElementRecord) -> Self {
         Self {
-            identity: KernelElementIdentity { element },
+            record,
             local: KernelLocalState::default(),
             products: KernelPhaseProducts {
                 text_cache: TextCache::default(),
@@ -221,6 +218,14 @@ impl ElementKernelState {
                 clip_hit_test_corner_radii: None,
             },
         }
+    }
+
+    pub(crate) fn record(&self) -> ElementRecord {
+        self.record
+    }
+
+    pub(crate) fn replace_record(&mut self, record: ElementRecord) -> ElementRecord {
+        std::mem::replace(&mut self.record, record)
     }
 
     pub(crate) fn debug_type_name(&self) -> &'static str {
@@ -329,7 +334,32 @@ impl ElementKernelState {
         window: AppWindowId,
         node: NodeId,
     ) -> Option<ElementInstance> {
-        with_element_record_for_node(app, window, node, |r| r.instance.clone())
+        let (frame_element, instance) =
+            with_frame_element_record_for_node(app, window, node, |frame_record| {
+                (frame_record.element, frame_record.instance.clone())
+            })?;
+        let frame_kind = instance.kernel_kind();
+        if frame_element == self.record.element() && frame_kind == self.record.kind() {
+            return Some(instance);
+        }
+
+        tracing::error!(
+            ?node,
+            retained_element = self.record.element().0,
+            retained_kind = self.record.kind().name(),
+            frame_element = frame_element.0,
+            frame_kind = frame_kind.name(),
+            "retained element record disagrees with the current frame; phase dispatch rejected"
+        );
+        if crate::strict_runtime::strict_runtime_enabled() {
+            panic!(
+                "retained element record mismatch for {node:?}: retained={:?}, frame=({}, {})",
+                self.record,
+                frame_element.0,
+                frame_kind.name()
+            );
+        }
+        None
     }
 }
 
@@ -345,7 +375,7 @@ impl ElementKernelState {
         let managed_surface_command = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             crate::managed_surface::ManagedSurfaceHooks::default,
             |hooks| hooks.on_command.clone(),
         );
@@ -360,14 +390,14 @@ impl ElementKernelState {
         let action_hooks = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             crate::action::ActionRouteHooks::default,
             |hooks| hooks.on_command_handlers(),
         );
         let legacy_hook = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             crate::action::CommandActionHooks::default,
             |hooks| hooks.on_command.clone(),
         );
@@ -379,7 +409,7 @@ impl ElementKernelState {
                     let mut action_cx = crate::action::FocusActionCx::new(
                         &mut *cx.app,
                         window,
-                        self.identity.element,
+                        self.record.element(),
                         source_test_id.clone(),
                         Some(&mut cx.notify_requested),
                         Some(&mut cx.notify_requested_location),
@@ -407,7 +437,7 @@ impl ElementKernelState {
                     let mut action_cx = crate::action::FocusActionCx::new(
                         &mut *cx.app,
                         window,
-                        self.identity.element,
+                        self.record.element(),
                         source_test_id,
                         Some(&mut cx.notify_requested),
                         Some(&mut cx.notify_requested_location),
@@ -447,7 +477,7 @@ impl ElementKernelState {
                 let (outcome, range) = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| {
                         let outcome = crate::text_surface::apply_selectable_text_command(
                             &props.rich.text,
@@ -552,7 +582,7 @@ impl ElementKernelState {
         let managed_surface_availability = crate::elements::try_with_element_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             |hooks: &mut crate::managed_surface::ManagedSurfaceHooks| {
                 hooks.on_command_availability.clone()
             },
@@ -570,7 +600,7 @@ impl ElementKernelState {
         let action_hooks = crate::elements::try_with_element_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             |hooks: &mut crate::action::ActionRouteHooks| {
                 hooks.on_command_availability_handlers_for(command)
             },
@@ -579,7 +609,7 @@ impl ElementKernelState {
         let legacy_hook = crate::elements::try_with_element_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             |hooks: &mut crate::action::CommandAvailabilityActionHooks| {
                 hooks.on_command_availability.clone()
             },
@@ -593,7 +623,7 @@ impl ElementKernelState {
             let action_cx = crate::action::CommandAvailabilityActionCx::new(
                 &*cx.app,
                 window,
-                self.identity.element,
+                self.record.element(),
                 cx.node,
                 cx.focus,
                 focus_in_subtree,
@@ -642,7 +672,7 @@ impl ElementKernelState {
                 let has_selection = crate::elements::with_selectable_text_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| state.selection_anchor != state.caret,
                 );
                 if has_selection {
@@ -929,7 +959,7 @@ impl ElementKernelState {
                 let handle = crate::elements::with_scroll_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| {
                         external_handle
                             .as_ref()
@@ -1007,7 +1037,7 @@ impl ElementKernelState {
                     crate::elements::with_scroll_state(
                         &mut *cx.app,
                         window,
-                        self.identity.element,
+                        self.record.element(),
                         |state| state.scroll_handle.clone(),
                     )
                 };
@@ -1084,7 +1114,7 @@ impl ElementKernelState {
             let on_prepaint = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                self.identity.element,
+                self.record.element(),
                 crate::managed_surface::ManagedSurfaceHooks::default,
                 |hooks| hooks.on_prepaint.clone(),
             );
@@ -1103,7 +1133,7 @@ impl ElementKernelState {
         let on_prepaint = crate::elements::with_element_state(
             &mut *cx.app,
             window,
-            self.identity.element,
+            self.record.element(),
             crate::canvas::CanvasPaintHooks::default,
             |hooks| hooks.on_prepaint.clone(),
         );
@@ -1241,4 +1271,53 @@ fn scroll_handle_into_view(
 
     let next = handle.offset();
     (prev.x.0 - next.x.0).abs() > 0.01 || (prev.y.0 - next.y.0).abs() > 0.01
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slotmap::SlotMap;
+
+    #[test]
+    fn frame_instance_dispatch_requires_the_exact_retained_record() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let element = GlobalElementId(0xE001);
+        let mut nodes: SlotMap<NodeId, ()> = SlotMap::with_key();
+        let node = nodes.insert(());
+
+        app.with_global_mut_untracked(
+            crate::declarative::frame::ElementFrame::default,
+            |frame, _app| {
+                frame.windows.entry(window).or_default().instances.insert(
+                    node,
+                    crate::declarative::frame::FrameElementRecord {
+                        element,
+                        instance: ElementInstance::Spacer(SpacerProps::default()),
+                        inherited_foreground: None,
+                        inherited_text_style: None,
+                        semantics_decoration: None,
+                        key_context: None,
+                        layout_direction: fret_core::LayoutDirection::default(),
+                    },
+                );
+            },
+        );
+
+        let matching = ElementRecord::new(element, crate::declarative::KernelElementKind::Spacer);
+        let mut state = ElementKernelState::new(matching);
+        assert!(matches!(
+            state.instance(&mut app, window, node),
+            Some(ElementInstance::Spacer(_))
+        ));
+
+        state.replace_record(ElementRecord::new(
+            element,
+            crate::declarative::KernelElementKind::Stack,
+        ));
+        assert!(
+            state.instance(&mut app, window, node).is_none(),
+            "a frame instance with a different kind must fail closed"
+        );
+    }
 }

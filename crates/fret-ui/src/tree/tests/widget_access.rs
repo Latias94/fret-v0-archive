@@ -263,6 +263,79 @@ fn element_rebind_prunes_its_pointer_gesture_owner() {
 }
 
 #[test]
+fn retained_element_record_updates_kind_without_rebinding_identity() {
+    let mut ui = UiTree::new();
+    let element = crate::elements::GlobalElementId(0xD001);
+    let initial = crate::declarative::ElementRecord::new(
+        element,
+        crate::declarative::KernelElementKind::Spacer,
+    );
+    let node = ui.create_element_node(initial);
+    ui.set_root(node);
+    let stable = ui
+        .stable_node_handle_for_node(node)
+        .expect("the mounted element node has a stable identity handle");
+
+    let changed_kind = crate::declarative::ElementRecord::new(
+        element,
+        crate::declarative::KernelElementKind::Text,
+    );
+    ui.set_node_element_record(node, changed_kind);
+
+    assert_eq!(ui.node_element_record(node), Some(changed_kind));
+    assert!(
+        stable.is_current(&ui),
+        "changing a sealed behavior kind must not impersonate an element identity rebind"
+    );
+
+    let rebound = crate::declarative::ElementRecord::new(
+        crate::elements::GlobalElementId(0xD002),
+        crate::declarative::KernelElementKind::Text,
+    );
+    ui.set_node_element_record(node, rebound);
+
+    assert_eq!(ui.node_element_record(node), Some(rebound));
+    assert!(
+        !stable.is_current(&ui),
+        "changing retained element identity must invalidate the old stable binding"
+    );
+
+    ui.set_node_element(node, Some(crate::elements::GlobalElementId(0xD003)));
+    let rejected = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        ui.set_node_element_record(
+            node,
+            crate::declarative::ElementRecord::new(
+                crate::elements::GlobalElementId(0xD004),
+                crate::declarative::KernelElementKind::Stack,
+            ),
+        );
+    }));
+    assert!(
+        rejected.is_err(),
+        "a split record/index projection must panic"
+    );
+    assert_eq!(
+        ui.node_element_record(node),
+        Some(rebound),
+        "validation must run before mutating the retained record"
+    );
+}
+
+#[test]
+#[should_panic(expected = "cannot install")]
+fn retained_element_record_rejects_a_non_element_node() {
+    let mut ui = UiTree::new();
+    let node = ui.create_node(TestStack);
+    ui.set_node_element_record(
+        node,
+        crate::declarative::ElementRecord::new(
+            crate::elements::GlobalElementId(0xD003),
+            crate::declarative::KernelElementKind::Spacer,
+        ),
+    );
+}
+
+#[test]
 fn rebinding_a_tree_to_a_new_window_clears_pointer_gesture_owners() {
     let mut ui = UiTree::new();
     let node = ui.create_node(TestStack);

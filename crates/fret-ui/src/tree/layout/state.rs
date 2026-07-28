@@ -203,7 +203,7 @@ impl UiTree {
             else {
                 continue;
             };
-            let inv = crate::declarative::frame::element_record_for_node(app, window, node)
+            let inv = crate::declarative::frame::frame_element_record_for_node(app, window, node)
                 .map(|record| match record.instance {
                     crate::declarative::frame::ElementInstance::VirtualList(_) => {
                         Invalidation::Layout
@@ -527,7 +527,7 @@ impl UiTree {
                         vlist_gap,
                         vlist_scroll_margin,
                         vlist_scroll_handle,
-                    )) = crate::declarative::frame::with_element_record_for_node(
+                    )) = crate::declarative::frame::with_frame_element_record_for_node(
                         app,
                         window,
                         node,
@@ -638,9 +638,10 @@ impl UiTree {
                     }
 
                     if change_kind == crate::declarative::frame::ScrollHandleChangeKind::HitTestOnly
-                        && let Some(record) = crate::declarative::frame::element_record_for_node(
-                            &mut *app, window, node,
-                        )
+                        && let Some(record) =
+                            crate::declarative::frame::frame_element_record_for_node(
+                                &mut *app, window, node,
+                            )
                         && let crate::declarative::frame::ElementInstance::VirtualList(props) =
                             &record.instance
                         && Self::virtual_list_scroll_handle_requires_layout(
@@ -718,8 +719,9 @@ impl UiTree {
                 }
 
                 if inv == Invalidation::HitTestOnly
-                    && let Some(record) =
-                        crate::declarative::frame::element_record_for_node(&mut *app, window, node)
+                    && let Some(record) = crate::declarative::frame::frame_element_record_for_node(
+                        &mut *app, window, node,
+                    )
                     && let crate::declarative::frame::ElementInstance::Scroll(scroll_props) =
                         &record.instance
                     && scroll_props.windowed_paint
@@ -741,8 +743,9 @@ impl UiTree {
                         self.request_redraw_coalesced(app);
                     }
                 } else if inv == Invalidation::HitTestOnly
-                    && let Some(record) =
-                        crate::declarative::frame::element_record_for_node(&mut *app, window, node)
+                    && let Some(record) = crate::declarative::frame::frame_element_record_for_node(
+                        &mut *app, window, node,
+                    )
                     && let crate::declarative::frame::ElementInstance::VirtualList(props) =
                         &record.instance
                 {

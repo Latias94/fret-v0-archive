@@ -69,7 +69,7 @@ impl UiTree {
         window: AppWindowId,
         node: NodeId,
     ) -> Option<&'static str> {
-        crate::declarative::element_record_for_node(app, window, node)
+        crate::declarative::frame_element_record_for_node(app, window, node)
             .map(|record| record.instance.kind_name())
     }
 
@@ -82,7 +82,7 @@ impl UiTree {
         let mut node = Some(start);
         while let Some(id) = node {
             let focusable = if let Some(record) =
-                crate::declarative::element_record_for_node(app, window, id)
+                crate::declarative::frame_element_record_for_node(app, window, id)
             {
                 match &record.instance {
                     crate::declarative::ElementInstance::TextInput(_) => true,
@@ -151,7 +151,7 @@ impl UiTree {
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             let (focusable, traverse_children) = if let Some(record) =
-                crate::declarative::element_record_for_node(app, window, id)
+                crate::declarative::frame_element_record_for_node(app, window, id)
             {
                 let focusable = match &record.instance {
                     crate::declarative::ElementInstance::TextInput(_) => true,
@@ -214,7 +214,7 @@ impl UiTree {
         let mut stack = vec![root];
         while let Some(id) = stack.pop() {
             let (focusable, traverse_children) = if let Some(record) =
-                crate::declarative::element_record_for_node(app, window, id)
+                crate::declarative::frame_element_record_for_node(app, window, id)
             {
                 let focusable = match &record.instance {
                     crate::declarative::ElementInstance::TextInput(_) => true,

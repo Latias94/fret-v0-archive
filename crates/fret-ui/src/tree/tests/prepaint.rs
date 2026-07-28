@@ -12,8 +12,8 @@ fn virtual_list_element_record(
     element: GlobalElementId,
     len: usize,
     scroll_handle: crate::scroll::VirtualListScrollHandle,
-) -> crate::declarative::frame::ElementRecord {
-    crate::declarative::frame::ElementRecord {
+) -> crate::declarative::frame::FrameElementRecord {
+    crate::declarative::frame::FrameElementRecord {
         element,
         instance: crate::declarative::frame::ElementInstance::VirtualList(
             crate::element::VirtualListProps {

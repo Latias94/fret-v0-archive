@@ -78,10 +78,10 @@ impl UiTree {
             crate::runtime_config::ui_runtime_config().layout_trace_widget_fallback_solves;
 
         if trace_fallback_solves {
-            let label = crate::declarative::frame::element_record_for_node(app, window, node)
+            let label = crate::declarative::frame::frame_element_record_for_node(app, window, node)
                 .map(|r| r.instance);
             let missing_label = missing_child.and_then(|child| {
-                crate::declarative::frame::element_record_for_node(app, window, child)
+                crate::declarative::frame::frame_element_record_for_node(app, window, child)
                     .map(|r| r.instance)
             });
             let miss_debug = missing_child
@@ -101,12 +101,12 @@ impl UiTree {
         }
 
         if forbid_fallback_solves {
-            let label = crate::declarative::frame::element_record_for_node(app, window, node)
+            let label = crate::declarative::frame::frame_element_record_for_node(app, window, node)
                 .map(|r| format!("{:?}", r.instance))
                 .unwrap_or_default();
             let missing_label = missing_child
                 .and_then(|child| {
-                    crate::declarative::frame::element_record_for_node(app, window, child)
+                    crate::declarative::frame::frame_element_record_for_node(app, window, child)
                 })
                 .map(|r| format!("{:?}", r.instance));
             let path = self.debug_node_path(node);
@@ -191,35 +191,35 @@ impl UiTree {
                 .map(|h| {
                     let mut element: Option<GlobalElementId> = None;
                     let mut element_kind: Option<&'static str> = None;
-                    if let Some(record) =
-                        crate::declarative::frame::element_record_for_node(app, window, h.node)
-                    {
+                    if let Some(record) = crate::declarative::frame::frame_element_record_for_node(
+                        app, window, h.node,
+                    ) {
                         element = Some(record.element);
                         element_kind = Some(record.instance.kind_name());
                     }
-                    let top_children =
-                        self.debug_take_top_measure_children(h.node, 3)
-                            .into_iter()
-                            .map(|(child, r)| {
-                                let mut child_element: Option<GlobalElementId> = None;
-                                let mut child_kind: Option<&'static str> = None;
-                                if let Some(record) =
-                                    crate::declarative::frame::element_record_for_node(
-                                        app, window, child,
-                                    )
-                                {
-                                    child_element = Some(record.element);
-                                    child_kind = Some(record.instance.kind_name());
-                                }
-                                super::UiDebugLayoutEngineMeasureChildHotspot {
-                                    child,
-                                    measure_time: r.total_time,
-                                    calls: r.calls,
-                                    element: child_element,
-                                    element_kind: child_kind,
-                                }
-                            })
-                            .collect();
+                    let top_children = self
+                        .debug_take_top_measure_children(h.node, 3)
+                        .into_iter()
+                        .map(|(child, r)| {
+                            let mut child_element: Option<GlobalElementId> = None;
+                            let mut child_kind: Option<&'static str> = None;
+                            if let Some(record) =
+                                crate::declarative::frame::frame_element_record_for_node(
+                                    app, window, child,
+                                )
+                            {
+                                child_element = Some(record.element);
+                                child_kind = Some(record.instance.kind_name());
+                            }
+                            super::UiDebugLayoutEngineMeasureChildHotspot {
+                                child,
+                                measure_time: r.total_time,
+                                calls: r.calls,
+                                element: child_element,
+                                element_kind: child_kind,
+                            }
+                        })
+                        .collect();
                     super::UiDebugLayoutEngineMeasureHotspot {
                         node: h.node,
                         measure_time: h.total_time,
@@ -451,35 +451,35 @@ impl UiTree {
                 .map(|h| {
                     let mut element: Option<GlobalElementId> = None;
                     let mut element_kind: Option<&'static str> = None;
-                    if let Some(record) =
-                        crate::declarative::frame::element_record_for_node(app, window, h.node)
-                    {
+                    if let Some(record) = crate::declarative::frame::frame_element_record_for_node(
+                        app, window, h.node,
+                    ) {
                         element = Some(record.element);
                         element_kind = Some(record.instance.kind_name());
                     }
-                    let top_children =
-                        self.debug_take_top_measure_children(h.node, 3)
-                            .into_iter()
-                            .map(|(child, r)| {
-                                let mut child_element: Option<GlobalElementId> = None;
-                                let mut child_kind: Option<&'static str> = None;
-                                if let Some(record) =
-                                    crate::declarative::frame::element_record_for_node(
-                                        app, window, child,
-                                    )
-                                {
-                                    child_element = Some(record.element);
-                                    child_kind = Some(record.instance.kind_name());
-                                }
-                                super::UiDebugLayoutEngineMeasureChildHotspot {
-                                    child,
-                                    measure_time: r.total_time,
-                                    calls: r.calls,
-                                    element: child_element,
-                                    element_kind: child_kind,
-                                }
-                            })
-                            .collect();
+                    let top_children = self
+                        .debug_take_top_measure_children(h.node, 3)
+                        .into_iter()
+                        .map(|(child, r)| {
+                            let mut child_element: Option<GlobalElementId> = None;
+                            let mut child_kind: Option<&'static str> = None;
+                            if let Some(record) =
+                                crate::declarative::frame::frame_element_record_for_node(
+                                    app, window, child,
+                                )
+                            {
+                                child_element = Some(record.element);
+                                child_kind = Some(record.instance.kind_name());
+                            }
+                            super::UiDebugLayoutEngineMeasureChildHotspot {
+                                child,
+                                measure_time: r.total_time,
+                                calls: r.calls,
+                                element: child_element,
+                                element_kind: child_kind,
+                            }
+                        })
+                        .collect();
                     super::UiDebugLayoutEngineMeasureHotspot {
                         node: h.node,
                         measure_time: h.total_time,

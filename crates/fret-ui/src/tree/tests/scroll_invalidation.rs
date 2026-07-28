@@ -100,7 +100,7 @@ fn event_scroll_handle_invalidation_targets_live_bindings_across_layers_only() {
         ] {
             window_frame.instances.insert(
                 node,
-                crate::declarative::frame::ElementRecord {
+                crate::declarative::frame::FrameElementRecord {
                     element,
                     instance: crate::declarative::frame::ElementInstance::Scroll(
                         crate::element::ScrollProps {
@@ -222,7 +222,7 @@ fn event_scroll_target_invalidation_prefers_live_attached_node_over_stale_same_f
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(
             requester,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: requester_element,
                 instance: crate::declarative::frame::ElementInstance::Scroll(
                     crate::element::ScrollProps::default(),
@@ -237,7 +237,7 @@ fn event_scroll_target_invalidation_prefers_live_attached_node_over_stale_same_f
         for node in [stale_target, live_target] {
             window_frame.instances.insert(
                 node,
-                crate::declarative::frame::ElementRecord {
+                crate::declarative::frame::FrameElementRecord {
                     element: target_element,
                     instance: crate::declarative::frame::ElementInstance::Scroll(
                         crate::element::ScrollProps::default(),

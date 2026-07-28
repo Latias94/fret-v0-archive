@@ -159,10 +159,29 @@ pub(super) enum NodeKernel {
 }
 
 impl NodeKernel {
-    pub(super) fn element(element: GlobalElementId) -> Self {
+    pub(super) fn element(record: crate::declarative::ElementRecord) -> Self {
         Self::Element(Box::new(crate::declarative::ElementKernelState::new(
-            element,
+            record,
         )))
+    }
+
+    pub(super) fn element_record(&self) -> Option<crate::declarative::ElementRecord> {
+        match self {
+            Self::Element(element) => Some(element.record()),
+            #[cfg(test)]
+            Self::TestBehavior(_) => None,
+        }
+    }
+
+    pub(super) fn replace_element_record(
+        &mut self,
+        record: crate::declarative::ElementRecord,
+    ) -> Option<crate::declarative::ElementRecord> {
+        match self {
+            Self::Element(element) => Some(element.replace_record(record)),
+            #[cfg(test)]
+            Self::TestBehavior(_) => None,
+        }
     }
 
     #[cfg(test)]
@@ -682,11 +701,19 @@ mod tests {
 
     #[test]
     fn element_node_uses_the_sealed_kernel_state() {
-        let node = Node::new_element(crate::elements::GlobalElementId(42));
+        let element = crate::elements::GlobalElementId(42);
+        let record = crate::declarative::ElementRecord::new(
+            element,
+            crate::declarative::KernelElementKind::Spacer,
+        );
+        let node = Node::new_element(record);
 
-        assert!(matches!(node.kernel, Some(NodeKernel::Element(_))));
-        assert_eq!(node.element, None);
-        assert_eq!(node.element_binding_generation, 0);
+        assert_eq!(
+            node.kernel.as_ref().and_then(NodeKernel::element_record),
+            Some(record)
+        );
+        assert_eq!(node.element, Some(element));
+        assert_eq!(node.element_binding_generation, 1);
     }
 }
 
@@ -702,8 +729,11 @@ pub(super) struct PrepaintHitTestCache {
 }
 
 impl Node {
-    pub(super) fn new_element(element: GlobalElementId) -> Self {
-        Self::new_with_kernel(NodeKernel::element(element))
+    pub(super) fn new_element(record: crate::declarative::ElementRecord) -> Self {
+        let mut node = Self::new_with_kernel(NodeKernel::element(record));
+        node.element = Some(record.element());
+        node.element_binding_generation = 1;
+        node
     }
 
     fn new_with_kernel(kernel: NodeKernel) -> Self {

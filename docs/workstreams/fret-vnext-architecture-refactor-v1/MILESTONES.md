@@ -567,6 +567,33 @@ inherent methods still recover and match `ElementInstance`. Static exhaustive re
 code-free release batches, remaining scans and interaction snapshots, and the complete Window
 product remain open.
 
+### U9 retained element record spine checkpoint (2026-07-29)
+
+The identity-only block is replaced by an exact code-free `ElementRecord` containing stable
+`GlobalElementId` and exhaustive `KernelElementKind`. The callback-capable current-frame carrier is
+renamed to `FrameElementRecord`, and one exhaustive lowering from authoring `ElementKind` now
+constructs both the current-frame `ElementInstance` and its retained kind. Node creation installs
+the record together with the indexed element projection; reuse updates both through one `UiTree`
+operation. A same-identity kind transition preserves the binding generation, while an element
+rebind advances it and invalidates the old stable handle.
+
+Phase entry now compares the retained identity and kind with the current-frame record before
+recovering an `ElementInstance`. A mismatch fails closed, and installing a retained element record
+on a non-element node aborts the frame instead of allowing partially updated topology. Focused
+tests cover the atomic create path, same-identity kind transition, identity rebind, non-element
+rejection, and frame/retained mismatch.
+
+The retention gate reports 131 exact fields, two field debts, eighteen owners, zero owner-coverage
+debts, four migrated state families, two generic-state boundaries, forty-five removed identifiers,
+and 6,870 production Rust files. The mechanism baseline adds two regressions, protects 1,032 tests
+above its unchanged 995-test minimum, and advances to contract digest
+`8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3` without deleting a test,
+assertion fingerprint, fixture, or threshold. This remains a partial U9 checkpoint: the record still
+lacks final style, semantics, handler, and portable-product payloads, and every production phase
+still enters the universal `ElementKernelState` dispatcher before matching `ElementInstance`.
+Static record-kind routing, code-free release batches, remaining scans and interaction snapshots,
+and the complete Window product remain open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

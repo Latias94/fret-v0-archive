@@ -342,7 +342,8 @@ impl UiTree {
         };
 
         if let Some(window) = self.window
-            && let Some(record) = crate::declarative::element_record_for_node(app, window, focus)
+            && let Some(record) =
+                crate::declarative::frame_element_record_for_node(app, window, focus)
         {
             return match &record.instance {
                 crate::declarative::ElementInstance::TextInput(props) => {

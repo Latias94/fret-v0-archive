@@ -25,7 +25,7 @@ pub(super) fn handle_layer_interaction_root_observer(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.identity.element,
+                this.record.element(),
                 crate::action::LayerInteractionActionHooks::default,
                 |hooks| hooks.on_request.clone(),
             );
@@ -34,7 +34,7 @@ pub(super) fn handle_layer_interaction_root_observer(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.identity.element,
+                    this.record.element(),
                     None,
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -76,7 +76,7 @@ pub(super) fn handle_layer_interaction_root_observer(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.identity.element,
+                this.record.element(),
                 crate::action::LayerInteractionActionHooks::default,
                 |hooks| hooks.on_pointer_move.clone(),
             );
@@ -107,7 +107,7 @@ pub(super) fn handle_layer_interaction_root_observer(
             let mut action_cx = action::ActionCx::new(
                 &mut *cx.app,
                 window,
-                this.identity.element,
+                this.record.element(),
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),
@@ -143,7 +143,7 @@ pub(super) fn handle_layer_interaction_root(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.identity.element,
+                this.record.element(),
                 crate::action::LayerInteractionActionHooks::default,
                 |hooks| hooks.on_request.clone(),
             );
@@ -152,7 +152,7 @@ pub(super) fn handle_layer_interaction_root(
                 let mut action_cx = action::ActionCx::new(
                     &mut *cx.app,
                     window,
-                    this.identity.element,
+                    this.record.element(),
                     None,
                     Some(&mut cx.notify_requested),
                     Some(&mut cx.notify_requested_location),
@@ -182,7 +182,7 @@ pub(super) fn handle_layer_interaction_root(
             let hook = crate::elements::with_element_state(
                 &mut *cx.app,
                 window,
-                this.identity.element,
+                this.record.element(),
                 crate::action::LayerInteractionActionHooks::default,
                 |hooks| hooks.on_pointer_move.clone(),
             );
@@ -214,7 +214,7 @@ pub(super) fn handle_layer_interaction_root(
             let mut action_cx = action::ActionCx::new(
                 &mut *cx.app,
                 window,
-                this.identity.element,
+                this.record.element(),
                 None,
                 Some(&mut cx.notify_requested),
                 Some(&mut cx.notify_requested_location),

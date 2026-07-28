@@ -44,7 +44,7 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::element_record_for_node(app, window, *node_id)
+                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -62,7 +62,7 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::element_record_for_node(app, window, *node_id)
+                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -81,7 +81,7 @@ impl UiTree {
                         .iter()
                         .enumerate()
                         .find_map(|(chain_index, (node_id, _))| {
-                            crate::declarative::element_record_for_node(app, window, *node_id)
+                            crate::declarative::frame_element_record_for_node(app, window, *node_id)
                                 .and_then(|record| {
                                     matches!(
                                         &record.instance,

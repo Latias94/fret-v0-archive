@@ -18,7 +18,8 @@ fn layout_debug_node_info(
     window: AppWindowId,
     node: NodeId,
 ) -> DebugDumpNodeInfo {
-    let Some(record) = crate::declarative::frame::element_record_for_node(app, window, node) else {
+    let Some(record) = crate::declarative::frame::frame_element_record_for_node(app, window, node)
+    else {
         return DebugDumpNodeInfo::default();
     };
 

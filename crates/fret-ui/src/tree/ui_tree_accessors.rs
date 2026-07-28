@@ -50,6 +50,7 @@ impl UiTree {
         self.nodes.contains_key(node)
     }
 
+    #[cfg(test)]
     pub(crate) fn set_node_element(&mut self, node: NodeId, element: Option<GlobalElementId>) {
         let Some((old_element, new_element)) = self.nodes.get_mut(node).and_then(|n| {
             if n.element == element {
@@ -73,6 +74,65 @@ impl UiTree {
         {
             self.index_node_element_binding(node, new_element);
         }
+    }
+
+    pub(crate) fn set_node_element_record(
+        &mut self,
+        node: NodeId,
+        record: crate::declarative::ElementRecord,
+    ) {
+        let (old_element, new_element) = {
+            let entry = self
+                .nodes
+                .get_mut(node)
+                .unwrap_or_else(|| panic!("cannot install {record:?} on missing node {node:?}"));
+            let current_record = entry
+                .kernel
+                .as_ref()
+                .and_then(NodeKernel::element_record)
+                .unwrap_or_else(|| {
+                    panic!("cannot install {record:?} on non-element node {node:?}")
+                });
+            assert_eq!(
+                entry.element,
+                Some(current_record.element()),
+                "node element index projection disagrees with retained record for {node:?}"
+            );
+            let previous_record = entry
+                .kernel
+                .as_mut()
+                .and_then(|kernel| kernel.replace_element_record(record))
+                .expect("validated element kernel must accept its replacement record");
+            debug_assert_eq!(previous_record, current_record);
+            let new_element = record.element();
+            if entry.element == Some(new_element) {
+                return;
+            }
+            let old_element = entry.element;
+            entry.element = Some(new_element);
+            entry.element_binding_generation = entry.element_binding_generation.saturating_add(1);
+            (old_element, new_element)
+        };
+
+        self.cancel_node_pointer_gesture(node);
+
+        if let Some(old_element) = old_element {
+            self.unindex_node_element_binding(node, old_element);
+        }
+        if self.node_is_reachable_from_layer_forest(node) {
+            self.index_node_element_binding(node, new_element);
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn node_element_record(
+        &self,
+        node: NodeId,
+    ) -> Option<crate::declarative::ElementRecord> {
+        self.nodes
+            .get(node)
+            .and_then(|entry| entry.kernel.as_ref())
+            .and_then(NodeKernel::element_record)
     }
 
     pub(crate) fn sync_node_pointer_gesture_owner(

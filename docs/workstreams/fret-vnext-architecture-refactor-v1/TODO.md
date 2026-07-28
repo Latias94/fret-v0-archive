@@ -296,7 +296,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   prevented path keeps focus without adding a generic state entry; the unprevented, pointer-move,
   topmost-layer, delayed-touch, and canceled-touch paths remain green. The deleted carrier is a
   source-retention tombstone. Hook migration still keeps U9 open.
-- `WindowFrame` element identity lookup is now bounded by a private `ElementRecordStore` reverse
+- `WindowFrame` element identity lookup is now bounded by a private `FrameElementRecordStore` reverse
   index rather than a full `instances` scan. Insert, same-node replacement, and removal update both
   directions through one boundary; duplicate element identities fail closed. Retained virtual-list
   cache-hit recovery can use only the unique frame candidate and then delegates live-attachment
@@ -310,9 +310,9 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   traversal in declarative lowering while ignoring comments, literals, and test-only bait. Policy
   validation and scanning share the same Rust lexer. This closes one U9 identity scan, not the
   retained row callback or transactional virtual-list membership work.
-- The exact retention gate now binds seventeen retained owners, analyzes 131 exact retained fields,
-  reports two exact field debts and zero owner-coverage debts, and prevents resurrection of forty-one
-  removed production identifiers while scanning 6,869 Rust files. It also freezes
+- The exact retention gate now binds eighteen retained owners, analyzes 131 unique exact retained
+  fields, reports two exact field debts and zero owner-coverage debts, and prevents resurrection of
+  forty-five removed production identifiers while scanning 6,870 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
   enforces one Scroll file boundary that permits no generic element state;
@@ -360,13 +360,15 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   probes use `#[cfg(test)] TestNodeBehavior`. Every `NodeKernel` lifecycle entry now uses an
   explicit exhaustive match with no wildcard arm; `dispatch_node_kernel` is deleted and tombstoned,
   and the source gate rejects a future wildcard bypass in the sealed kernel owner.
-  `ElementKernelState` is now an exact three-field retained owner: `KernelElementIdentity`,
-  `KernelLocalState`, and `KernelPhaseProducts` separate stable identity, concrete local interaction
-  state, and derived phase products. Production arms still delegate to its universal inherent
-  methods, so promotion of the identity-only block into the final sealed `ElementRecord` and static
-  record-kind routing remain open. The mechanism
-  baseline protects 1,030 tests above its unchanged 995-test minimum and has contract digest
-  `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d`. ADR 0342 binds the exact
+  `ElementKernelState` is now an exact three-field retained owner: `ElementRecord`,
+  `KernelLocalState`, and `KernelPhaseProducts` separate stable identity/kind, concrete local
+  interaction state, and derived phase products. `ElementRecord` is an independent exact owner over
+  `GlobalElementId` and exhaustive `KernelElementKind`; creation and reuse install it atomically,
+  same-identity kind changes preserve binding generation, identity changes advance it, and phase
+  entry rejects a mismatched `FrameElementRecord`. Production arms still delegate to universal
+  inherent methods, so final record payloads and static record-kind routing remain open. The mechanism
+  baseline protects 1,032 tests above its unchanged 995-test minimum and has contract digest
+  `8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3`. ADR 0342 binds the exact
   229-test full-body fingerprint transition caused by moving focused probes onto the test-only
   interface; no test, assertion fingerprint, fixture, or threshold was removed. Its Rust oracles
   bind both assertion calls and each normalized test body, so moving an assertion into dead control
@@ -389,7 +391,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   path and re-export resolver out of `tools/check_code_retention_zones.py`; do not trade the current
   definition-bound alias and UFCS coverage for a literal source prefilter. Build one immutable
   production-source index shared by Drop, removed-symbol, migrated-state, and generic-state passes;
-  normal and strict policy runs must not repeatedly lex and parse the same 6,869-file corpus.
+  normal and strict policy runs must not repeatedly lex and parse the same 6,870-file corpus.
   Promote the global generic-access inventory from direct identifiers and explicit lexical aliases
   to exact accessor-definition identities before claiming arbitrary renamed re-export/glob
   coverage. The 6,348-line `elements/runtime.rs` also remains a visible decomposition target: split

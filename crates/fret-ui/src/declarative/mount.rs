@@ -1,12 +1,88 @@
 use super::frame::layout_style_for_instance;
 use super::frame::{
-    ElementFrame, ElementInstance, ElementRecord, LayerInteractionRootProps, WindowFrame,
+    ElementFrame, ElementInstance, FrameElementRecord, LayerInteractionRootProps, WindowFrame,
 };
 use super::prelude::*;
+use super::{ElementRecord, KernelElementKind};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use crate::tree::{UiDebugInvalidationDetail, UiDebugInvalidationSource};
+
+fn lower_element_kind(kind: ElementKind) -> ElementInstance {
+    match kind {
+        ElementKind::Container(props) => ElementInstance::Container(props),
+        ElementKind::Semantics(props) => ElementInstance::Semantics(props),
+        ElementKind::SemanticFlex(props) => ElementInstance::SemanticFlex(props),
+        ElementKind::FocusScope(props) => ElementInstance::FocusScope(props),
+        ElementKind::LayoutQueryRegion(props) => ElementInstance::LayoutQueryRegion(props),
+        ElementKind::InteractivityGate(props) => ElementInstance::InteractivityGate(props),
+        ElementKind::HitTestGate(props) => ElementInstance::HitTestGate(props),
+        ElementKind::FocusTraversalGate(props) => ElementInstance::FocusTraversalGate(props),
+        ElementKind::ForegroundScope(props) => ElementInstance::ForegroundScope(props),
+        ElementKind::Opacity(props) => ElementInstance::Opacity(props),
+        ElementKind::EffectLayer(props) => ElementInstance::EffectLayer(props),
+        ElementKind::BackdropSourceGroup(props) => ElementInstance::BackdropSourceGroup(props),
+        ElementKind::MaskLayer(props) => ElementInstance::MaskLayer(props),
+        ElementKind::CompositeGroup(props) => ElementInstance::CompositeGroup(props),
+        ElementKind::ViewCache(props) => ElementInstance::ViewCache(props),
+        ElementKind::VisualTransform(props) => ElementInstance::VisualTransform(props),
+        ElementKind::RenderTransform(props) => ElementInstance::RenderTransform(props),
+        ElementKind::FractionalRenderTransform(props) => {
+            ElementInstance::FractionalRenderTransform(props)
+        }
+        ElementKind::Anchored(props) => ElementInstance::Anchored(props),
+        ElementKind::Pressable(props) => ElementInstance::Pressable(props),
+        ElementKind::PointerRegion(props) => ElementInstance::PointerRegion(props),
+        ElementKind::TextInputRegion(props) => ElementInstance::TextInputRegion(props),
+        ElementKind::InternalDragRegion(props) => ElementInstance::InternalDragRegion(props),
+        ElementKind::ExternalDragRegion(props) => ElementInstance::ExternalDragRegion(props),
+        ElementKind::RovingFlex(props) => ElementInstance::RovingFlex(props),
+        ElementKind::Stack(props) => ElementInstance::Stack(props),
+        ElementKind::Column(props) => ElementInstance::Flex(FlexProps {
+            layout: props.layout,
+            direction: fret_core::Axis::Vertical,
+            gap: props.gap,
+            padding: props.padding,
+            justify: props.justify,
+            align: props.align,
+            wrap: false,
+        }),
+        ElementKind::Row(props) => ElementInstance::Flex(FlexProps {
+            layout: props.layout,
+            direction: fret_core::Axis::Horizontal,
+            gap: props.gap,
+            padding: props.padding,
+            justify: props.justify,
+            align: props.align,
+            wrap: false,
+        }),
+        ElementKind::Spacer(props) => ElementInstance::Spacer(props),
+        ElementKind::Text(props) => ElementInstance::Text(props),
+        ElementKind::StyledText(props) => ElementInstance::StyledText(props),
+        ElementKind::SelectableText(props) => ElementInstance::SelectableText(props),
+        ElementKind::TextInput(props) => ElementInstance::TextInput(props),
+        ElementKind::TextArea(props) => ElementInstance::TextArea(props),
+        ElementKind::ResizablePanelGroup(props) => ElementInstance::ResizablePanelGroup(props),
+        ElementKind::VirtualList(props) => ElementInstance::VirtualList(props),
+        ElementKind::Flex(props) => ElementInstance::Flex(props),
+        ElementKind::Grid(props) => ElementInstance::Grid(props),
+        ElementKind::Image(props) => ElementInstance::Image(props),
+        ElementKind::Canvas(props) => ElementInstance::Canvas(props),
+        ElementKind::ManagedSurface(props) => ElementInstance::ManagedSurface(props),
+        ElementKind::ViewportSurface(props) => ElementInstance::ViewportSurface(props),
+        ElementKind::SvgIcon(props) => ElementInstance::SvgIcon(props),
+        ElementKind::SvgImage(props) => ElementInstance::SvgImage(props),
+        ElementKind::Spinner(props) => ElementInstance::Spinner(props),
+        ElementKind::HoverRegion(props) => ElementInstance::HoverRegion(props),
+        ElementKind::WheelRegion(props) => ElementInstance::WheelRegion(props),
+        ElementKind::ScrollContentTransform(props) => {
+            ElementInstance::ScrollContentTransform(props)
+        }
+        ElementKind::Scroll(props) => ElementInstance::Scroll(props),
+        ElementKind::Scrollbar(props) => ElementInstance::Scrollbar(props),
+    }
+}
 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct AccessibilityHookKinds {
@@ -545,13 +621,13 @@ where
                 Vec::new();
             let theme = crate::Theme::global(&*app).snapshot();
             let accessibility_hook_kinds = AccessibilityHookKinds::from_app(&*app);
+            let root_record = ElementRecord::new(root_id, KernelElementKind::Stack);
 
             let seeded_root = window_state.node_entry(root_id).map(|e| e.node);
             let root_node = ui
                 .resolve_reusable_node_for_element_seeded(root_id, seeded_root)
                 .unwrap_or_else(|| {
-                    let node = ui.create_element_node(root_id);
-                    ui.set_node_element(node, Some(root_id));
+                    let node = ui.create_element_node(root_record);
                     window_state.set_node_entry(
                         root_id,
                         NodeEntry {
@@ -562,7 +638,7 @@ where
                     );
                     node
                 });
-            ui.set_node_element(root_node, Some(root_id));
+            ui.set_node_element_record(root_node, root_record);
 
             window_state.set_node_entry(
                 root_id,
@@ -596,7 +672,7 @@ where
                     .instances
                     .insert(
                         root_node,
-                        ElementRecord {
+                        FrameElementRecord {
                             element: root_id,
                             instance: ElementInstance::Stack(root_stack),
                             inherited_foreground: None,
@@ -1097,13 +1173,13 @@ where
             let mut scroll_bindings: Vec<crate::declarative::frame::ScrollHandleBinding> =
                 Vec::new();
             let accessibility_hook_kinds = AccessibilityHookKinds::from_app(&*app);
+            let root_record = ElementRecord::new(root_id, KernelElementKind::LayerInteractionRoot);
 
             let seeded_root = window_state.node_entry(root_id).map(|e| e.node);
             let root_node = ui
                 .resolve_reusable_node_for_element_seeded(root_id, seeded_root)
                 .unwrap_or_else(|| {
-                    let node = ui.create_element_node(root_id);
-                    ui.set_node_element(node, Some(root_id));
+                    let node = ui.create_element_node(root_record);
                     window_state.set_node_entry(
                         root_id,
                         NodeEntry {
@@ -1114,7 +1190,7 @@ where
                     );
                     node
                 });
-            ui.set_node_element(root_node, Some(root_id));
+            ui.set_node_element_record(root_node, root_record);
 
             window_state.set_node_entry(
                 root_id,
@@ -1136,7 +1212,7 @@ where
                     .instances
                     .insert(
                         root_node,
-                        ElementRecord {
+                        FrameElementRecord {
                             element: root_id,
                             instance: ElementInstance::LayerInteractionRoot(
                                 LayerInteractionRootProps::default(),
@@ -1521,8 +1597,8 @@ pub(crate) fn mount_detached_root(
     ui.begin_debug_frame_if_needed(frame_id);
     prepare_window_frame_for_frame(window_frame, frame_id);
 
-    let root_node = ui.create_element_node(root_id);
-    ui.set_node_element(root_node, Some(root_id));
+    let root_record = ElementRecord::new(root_id, KernelElementKind::Stack);
+    let root_node = ui.create_element_node(root_record);
     window_state.set_node_entry(
         root_id,
         NodeEntry {
@@ -1538,7 +1614,7 @@ pub(crate) fn mount_detached_root(
     root_stack.layout.size.height = crate::element::Length::Fill;
     let replaced = window_frame.instances.insert(
         root_node,
-        ElementRecord {
+        FrameElementRecord {
             element: root_id,
             instance: ElementInstance::Stack(root_stack),
             inherited_foreground: None,
@@ -1659,8 +1735,16 @@ fn mount_element(
         ElementKind::ViewCache(props) => Some(*props),
         _ => None,
     };
+    let widget_prepaint_enabled = matches!(&element.kind, ElementKind::Canvas(props) if props.prepaint)
+        || matches!(&element.kind, ElementKind::ManagedSurface(props) if props.prepaint);
+    let text_boundary_mode_override = match &element.kind {
+        ElementKind::TextInputRegion(props) => props.text_boundary_mode_override,
+        _ => None,
+    };
     let reuse_view_cache =
         view_cache_props.is_some() && window_state.should_reuse_view_cache_root(id);
+    let instance = lower_element_kind(element.kind);
+    let retained_record = ElementRecord::new(id, instance.kernel_kind());
 
     let span = if view_cache_props.is_some() && tracing::enabled!(tracing::Level::TRACE) {
         tracing::trace_span!(
@@ -1687,8 +1771,7 @@ fn mount_element(
     let node = ui
         .resolve_reusable_node_for_element_seeded(id, seeded)
         .unwrap_or_else(|| {
-            let node = ui.create_element_node(id);
-            ui.set_node_element(node, Some(id));
+            let node = ui.create_element_node(retained_record);
             window_state.set_node_entry(
                 id,
                 NodeEntry {
@@ -1699,12 +1782,8 @@ fn mount_element(
             );
             node
         });
-    ui.set_node_element(node, Some(id));
-    ui.set_node_widget_prepaint_enabled(
-        node,
-        matches!(&element.kind, ElementKind::Canvas(props) if props.prepaint)
-            || matches!(&element.kind, ElementKind::ManagedSurface(props) if props.prepaint),
-    );
+    ui.set_node_element_record(node, retained_record);
+    ui.set_node_widget_prepaint_enabled(node, widget_prepaint_enabled);
     ui.set_node_inherited_text_style_fingerprint(node, inherited_text_style_fingerprint);
 
     window_state.set_node_entry(
@@ -1733,8 +1812,8 @@ fn mount_element(
         span.record("node", tracing::field::debug(node));
     }
 
-    match &element.kind {
-        ElementKind::ViewCache(props) => {
+    match view_cache_props {
+        Some(props) => {
             let layout_definite = !matches!(props.layout.size.width, crate::element::Length::Auto)
                 && !matches!(props.layout.size.height, crate::element::Length::Auto);
             let contain_layout = props.boundary_hints.contain_layout_when_bounds_known;
@@ -1773,88 +1852,12 @@ fn mount_element(
                 ui.set_node_view_cache_needs_rerender(node, false);
             }
         }
-        _ => {
+        None => {
             ui.set_node_view_cache_flags(node, false, false, false);
         }
     }
 
-    match &element.kind {
-        ElementKind::TextInputRegion(props) => {
-            ui.set_node_text_boundary_mode_override(node, props.text_boundary_mode_override);
-        }
-        _ => {
-            ui.set_node_text_boundary_mode_override(node, None);
-        }
-    }
-
-    let instance = match element.kind {
-        ElementKind::Container(p) => ElementInstance::Container(p),
-        ElementKind::Semantics(p) => ElementInstance::Semantics(p),
-        ElementKind::SemanticFlex(p) => ElementInstance::SemanticFlex(p),
-        ElementKind::FocusScope(p) => ElementInstance::FocusScope(p),
-        ElementKind::LayoutQueryRegion(p) => ElementInstance::LayoutQueryRegion(p),
-        ElementKind::InteractivityGate(p) => ElementInstance::InteractivityGate(p),
-        ElementKind::HitTestGate(p) => ElementInstance::HitTestGate(p),
-        ElementKind::FocusTraversalGate(p) => ElementInstance::FocusTraversalGate(p),
-        ElementKind::ForegroundScope(p) => ElementInstance::ForegroundScope(p),
-        ElementKind::Opacity(p) => ElementInstance::Opacity(p),
-        ElementKind::EffectLayer(p) => ElementInstance::EffectLayer(p),
-        ElementKind::BackdropSourceGroup(p) => ElementInstance::BackdropSourceGroup(p),
-        ElementKind::MaskLayer(p) => ElementInstance::MaskLayer(p),
-        ElementKind::CompositeGroup(p) => ElementInstance::CompositeGroup(p),
-        ElementKind::ViewCache(p) => ElementInstance::ViewCache(p),
-        ElementKind::VisualTransform(p) => ElementInstance::VisualTransform(p),
-        ElementKind::RenderTransform(p) => ElementInstance::RenderTransform(p),
-        ElementKind::FractionalRenderTransform(p) => ElementInstance::FractionalRenderTransform(p),
-        ElementKind::Anchored(p) => ElementInstance::Anchored(p),
-        ElementKind::Pressable(p) => ElementInstance::Pressable(p),
-        ElementKind::PointerRegion(p) => ElementInstance::PointerRegion(p),
-        ElementKind::TextInputRegion(p) => ElementInstance::TextInputRegion(p),
-        ElementKind::InternalDragRegion(p) => ElementInstance::InternalDragRegion(p),
-        ElementKind::ExternalDragRegion(p) => ElementInstance::ExternalDragRegion(p),
-        ElementKind::RovingFlex(p) => ElementInstance::RovingFlex(p),
-        ElementKind::Stack(p) => ElementInstance::Stack(p),
-        ElementKind::Column(p) => ElementInstance::Flex(FlexProps {
-            layout: p.layout,
-            direction: fret_core::Axis::Vertical,
-            gap: p.gap,
-            padding: p.padding,
-            justify: p.justify,
-            align: p.align,
-            wrap: false,
-        }),
-        ElementKind::Row(p) => ElementInstance::Flex(FlexProps {
-            layout: p.layout,
-            direction: fret_core::Axis::Horizontal,
-            gap: p.gap,
-            padding: p.padding,
-            justify: p.justify,
-            align: p.align,
-            wrap: false,
-        }),
-        ElementKind::Spacer(p) => ElementInstance::Spacer(p),
-        ElementKind::Text(p) => ElementInstance::Text(p),
-        ElementKind::StyledText(p) => ElementInstance::StyledText(p),
-        ElementKind::SelectableText(p) => ElementInstance::SelectableText(p),
-        ElementKind::TextInput(p) => ElementInstance::TextInput(p),
-        ElementKind::TextArea(p) => ElementInstance::TextArea(p),
-        ElementKind::ResizablePanelGroup(p) => ElementInstance::ResizablePanelGroup(p),
-        ElementKind::VirtualList(p) => ElementInstance::VirtualList(p),
-        ElementKind::Flex(p) => ElementInstance::Flex(p),
-        ElementKind::Grid(p) => ElementInstance::Grid(p),
-        ElementKind::Image(p) => ElementInstance::Image(p),
-        ElementKind::Canvas(p) => ElementInstance::Canvas(p),
-        ElementKind::ManagedSurface(p) => ElementInstance::ManagedSurface(p),
-        ElementKind::ViewportSurface(p) => ElementInstance::ViewportSurface(p),
-        ElementKind::SvgIcon(p) => ElementInstance::SvgIcon(p),
-        ElementKind::SvgImage(p) => ElementInstance::SvgImage(p),
-        ElementKind::Spinner(p) => ElementInstance::Spinner(p),
-        ElementKind::HoverRegion(p) => ElementInstance::HoverRegion(p),
-        ElementKind::WheelRegion(p) => ElementInstance::WheelRegion(p),
-        ElementKind::ScrollContentTransform(p) => ElementInstance::ScrollContentTransform(p),
-        ElementKind::Scroll(p) => ElementInstance::Scroll(p),
-        ElementKind::Scrollbar(p) => ElementInstance::Scrollbar(p),
-    };
+    ui.set_node_text_boundary_mode_override(node, text_boundary_mode_override);
 
     let previous_record = window_frame.instances.get(node);
     let previous_instance = previous_record.map(|record| &record.instance);
@@ -1965,7 +1968,7 @@ fn mount_element(
         .instances
         .insert(
             node,
-            ElementRecord {
+            FrameElementRecord {
                 element: id,
                 instance,
                 inherited_foreground,
@@ -3564,8 +3567,8 @@ mod tests {
         }
     }
 
-    fn test_element_record(element: GlobalElementId) -> ElementRecord {
-        ElementRecord {
+    fn test_element_record(element: GlobalElementId) -> FrameElementRecord {
+        FrameElementRecord {
             element,
             instance: ElementInstance::Spacer(crate::element::SpacerProps::default()),
             inherited_foreground: None,

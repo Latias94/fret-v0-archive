@@ -303,7 +303,7 @@ impl UiTree {
                             // because the layout engine may skip visiting display-none nodes in a frame,
                             // leaving stale derived flags until the next layout pass.
                             if node.element.is_some()
-                        && crate::declarative::frame::element_record_for_node(app, window, id)
+                        && crate::declarative::frame::frame_element_record_for_node(app, window, id)
                             .is_some_and(|record| {
                                 matches!(
                                     record.instance,
@@ -364,12 +364,14 @@ impl UiTree {
                             let traverse_children =
                                 widget.map(|w| w.semantics_children()).unwrap_or(true);
                             let has_declarative_semantics_relations =
-                                crate::declarative::frame::element_record_for_node(app, window, id)
-                                    .is_some_and(|record| {
-                                        Self::element_record_has_declarative_semantics_relations(
-                                            &record,
-                                        )
-                                    });
+                                crate::declarative::frame::frame_element_record_for_node(
+                                    app, window, id,
+                                )
+                                .is_some_and(|record| {
+                                    Self::element_record_has_declarative_semantics_relations(
+                                        &record,
+                                    )
+                                });
                             let child_transform = prepaint
                                 .as_ref()
                                 .and_then(|p| p.children_render_transform_inv)
@@ -719,7 +721,7 @@ impl UiTree {
     }
 
     fn element_record_has_declarative_semantics_relations(
-        record: &crate::declarative::frame::ElementRecord,
+        record: &crate::declarative::frame::FrameElementRecord,
     ) -> bool {
         if record
             .semantics_decoration

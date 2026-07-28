@@ -376,7 +376,7 @@ fn selectable_text_clamps_selection_indices_on_paint() {
     ui.set_focus(Some(selectable_node));
 
     let record =
-        crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
+        crate::declarative::frame::frame_element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
     let element = record.element;
 
@@ -436,7 +436,7 @@ fn selectable_text_clamps_selection_indices_before_copy_shortcut() {
     ui.set_focus(Some(selectable_node));
 
     let record =
-        crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
+        crate::declarative::frame::frame_element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
     let element = record.element;
 

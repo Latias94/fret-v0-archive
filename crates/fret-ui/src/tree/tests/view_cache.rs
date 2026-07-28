@@ -1594,7 +1594,7 @@ fn view_cache_scroll_handle_window_update_marks_cache_root_needs_rerender() {
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(
             vlist_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: vlist_element,
                 instance: crate::declarative::frame::ElementInstance::VirtualList(
                     crate::element::VirtualListProps {
@@ -1696,7 +1696,7 @@ fn view_cache_scroll_windowed_paint_marks_cache_root_paint_dirty_without_rerende
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(
             scroll_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: scroll_element,
                 instance: crate::declarative::frame::ElementInstance::Scroll(
                     crate::element::ScrollProps {
@@ -1801,7 +1801,7 @@ fn view_cache_scroll_windowed_paint_revision_only_bump_after_internal_offset_upd
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(
             scroll_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: scroll_element,
                 instance: crate::declarative::frame::ElementInstance::Scroll(
                     crate::element::ScrollProps {
@@ -1967,7 +1967,7 @@ fn view_cache_virtual_list_revision_only_bump_after_internal_offset_update_marks
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(
             vlist_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: vlist_element,
                 instance: crate::declarative::frame::ElementInstance::VirtualList(
                     crate::element::VirtualListProps {
@@ -2121,7 +2121,7 @@ fn view_cache_scroll_handle_ignores_detached_same_frame_stale_bindings() {
         for (node, element) in [(live_scroll, live_element), (stale_scroll, stale_element)] {
             window_frame.instances.insert(
                 node,
-                crate::declarative::frame::ElementRecord {
+                crate::declarative::frame::FrameElementRecord {
                     element,
                     instance: crate::declarative::frame::ElementInstance::Scroll(
                         crate::element::ScrollProps {

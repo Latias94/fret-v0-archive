@@ -187,7 +187,7 @@ fn shortcuts_use_focus_barrier_key_context_scope_when_input_barrier_is_off() {
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(
             base_root,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(1),
                 instance: crate::declarative::frame::ElementInstance::Stack(
                     crate::element::StackProps::default(),
@@ -201,7 +201,7 @@ fn shortcuts_use_focus_barrier_key_context_scope_when_input_barrier_is_off() {
         );
         window_frame.instances.insert(
             overlay_root,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(2),
                 instance: crate::declarative::frame::ElementInstance::Stack(
                     crate::element::StackProps::default(),
@@ -290,7 +290,7 @@ fn shortcut_key_context_stack_uses_child_edges_for_focused_barrier_descendant() 
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
         window_frame.instances.insert(
             base_root,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(1),
                 instance: crate::declarative::frame::ElementInstance::Stack(
                     crate::element::StackProps::default(),
@@ -304,7 +304,7 @@ fn shortcut_key_context_stack_uses_child_edges_for_focused_barrier_descendant() 
         );
         window_frame.instances.insert(
             overlay_root,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(2),
                 instance: crate::declarative::frame::ElementInstance::Stack(
                     crate::element::StackProps::default(),
@@ -318,7 +318,7 @@ fn shortcut_key_context_stack_uses_child_edges_for_focused_barrier_descendant() 
         );
         window_frame.instances.insert(
             overlay_leaf,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element: crate::elements::GlobalElementId(3),
                 instance: crate::declarative::frame::ElementInstance::Stack(
                     crate::element::StackProps::default(),

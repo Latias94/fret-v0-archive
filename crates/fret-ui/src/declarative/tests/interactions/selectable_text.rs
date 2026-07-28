@@ -273,7 +273,7 @@ fn selectable_text_double_and_triple_click_select() {
 
     let selectable_node = ui.children(root)[0];
     let record =
-        crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
+        crate::declarative::frame::frame_element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
     let element = record.element;
 
@@ -521,9 +521,12 @@ fn selectable_text_double_click_respects_window_text_boundary_mode_under_render_
 
         let transform_node = ui.children(root)[0];
         let selectable_node = ui.children(transform_node)[0];
-        let record =
-            crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
-                .expect("selectable record");
+        let record = crate::declarative::frame::frame_element_record_for_node(
+            &mut app,
+            window,
+            selectable_node,
+        )
+        .expect("selectable record");
         let element = record.element;
 
         let selectable_bounds = ui
@@ -677,7 +680,7 @@ fn selectable_text_double_click_respects_window_text_boundary_mode_under_scroll_
     );
 
     let record =
-        crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
+        crate::declarative::frame::frame_element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
     let (a, b) =
         crate::elements::with_selectable_text_state(&mut app, window, record.element, |state| {
@@ -731,9 +734,12 @@ fn selectable_text_ctrl_arrow_word_navigation_respects_window_text_boundary_mode
         let selectable_node = ui.children(root)[0];
         ui.set_focus(Some(selectable_node));
 
-        let record =
-            crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
-                .expect("selectable record");
+        let record = crate::declarative::frame::frame_element_record_for_node(
+            &mut app,
+            window,
+            selectable_node,
+        )
+        .expect("selectable record");
         let element = record.element;
 
         crate::elements::with_selectable_text_state(&mut app, window, element, |state| {
@@ -1134,7 +1140,7 @@ fn selectable_text_arrow_up_down_uses_preferred_x_across_lines() {
 
     let selectable_node = ui.children(root)[0];
     let record =
-        crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
+        crate::declarative::frame::frame_element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
     let element = record.element;
 
@@ -1740,7 +1746,7 @@ fn selectable_text_sets_active_text_selection() {
 
     let selectable_node = ui.children(root)[0];
     let record =
-        crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
+        crate::declarative::frame::frame_element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
     let element = record.element;
 
@@ -1824,7 +1830,7 @@ fn selectable_text_set_text_selection_ignores_stale_detached_node_entry() {
 
     let selectable_node = ui.children(root)[0];
     let record =
-        crate::declarative::frame::element_record_for_node(&mut app, window, selectable_node)
+        crate::declarative::frame::frame_element_record_for_node(&mut app, window, selectable_node)
             .expect("selectable record");
     let element = record.element;
 

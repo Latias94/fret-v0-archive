@@ -2621,3 +2621,44 @@ alive after detachment and proves live-attachment validation rejects it.
 | `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,349 lines | The production owner remains unchanged; this checkpoint adds the object-scoped test fault while U9 runtime decomposition stays open |
 | `ce-code-review` with four focused Codex reviewers plus an independent Codex validator | Ready after fixes: the real post-topology frame fallback, alive-but-detached rejection, normalized test-body contract, refreshed counts, and inline mount-test coverage are all executable; no actionable finding remains | Cross-model review was intentionally skipped under repository policy; the validator independently confirmed the production-path and dead-control-flow findings before the fixes |
 | `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |
+
+## U9 retained element record spine evidence (partial checkpoint 2026-07-29)
+
+U9 remains open. This slice separates the callback-capable current-frame `FrameElementRecord` from
+the code-free retained `ElementRecord`. The retained record owns stable `GlobalElementId` and an
+exhaustive `KernelElementKind`; one exhaustive lowering constructs the current `ElementInstance`
+and retained kind without a second authoring-kind map. Node creation and reuse install the record
+together with the indexed element projection. Same-identity kind replacement preserves binding
+generation, while an identity rebind advances it and invalidates the prior stable handle.
+
+Phase entry requires both current-frame identity and kind to match the retained record before it
+recovers `ElementInstance`. A mismatch returns no phase instance in normal mode and panics in strict
+mode. Installing a record on a non-element node or observing a split record/index projection aborts
+the frame, so no caller can continue after partial topology mutation. This establishes the exact
+identity/kind spine; it is not the final ADR 0342 record. Final style, semantics, handler, and
+portable-product payloads, static record-kind phase dispatch, code-free release batches, remaining
+scans, interaction epoch snapshots, and the complete Window product remain open.
+
+The mechanism baseline adds two protected record regressions and refreshes twenty-two full-body
+fingerprints whose helper names now distinguish frame records from retained records. No protected
+test name, assertion fingerprint, fixture case, threshold, or minimum is removed. ADR 0342 binds
+the transition from `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d`
+to `8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3`.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| Focused `cargo nextest run -p fret-ui` expression for the four retained-record regressions | Pass: 4/4 | Atomic node creation, same-identity kind replacement, identity rebind, non-element rejection, and frame/retained mismatch are executable |
+| `cargo check -p fret-ui --all-targets` | Pass | The retained record, frame-store rename, and all production/test call sites type-check |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast` | Pass: 1,333/1,333 | The full input, accessibility, layout, measure, prepaint, paint, semantics, cache, cleanup, and stack-safety corpus accepts the record split |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | The new record and atomic update path add no warning or compatibility workaround |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 140/140 | Exact owner inventory, tombstones, recursive closure, and failure modes remain covered |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 18 owners, 0 coverage debts, 4 migrated states, 2 generic boundaries, 45 removed identifiers, and 6,870 Rust files | `ElementRecord` and `ElementKernelState` are exact recursively code-free owners; only `WindowElementState.next_state` and `rendered_state` remain debts |
+| `python3 tools/test_vnext_mechanism_rust_tests.py` and `python3 tools/test_generate_vnext_mechanism_oracles.py` | Pass: 6/6 and 9/9 | Rust test parsing and preview/write oracle generation remain protected |
+| `python3 tools/generate_vnext_mechanism_oracles.py --write` and `python3 tools/check_vnext_mechanism_baseline.py --compare-ref e0aff0c434 --print-contract-digest` | Pass: 1,032 protected tests above the unchanged 995 minimum; digest `8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3` | Two tests are additive; ADR 0342 authorizes only the audited helper-name fingerprint refresh |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The private record split adds no public authoring noun, legacy callsite, or responsibility |
+| `python3 tools/check_layering.py`, `python3 tools/check_adr_supersession.py`, `python3 tools/check_workstream_catalog.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass: 104 package roles, coherent ADR graph, 544 workstream directories, and valid JSON | The implementation, contract ownership, package boundaries, and workstream metadata remain coherent |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,348 lines | The universal runtime owner remains explicit U9 decomposition debt |
+| `ce-simplify-code` and `ce-code-review` over the complete slice | Ready after fix | Review moved record/index validation before retained-record mutation, added panic-after-state-preservation coverage, reduced phase lookup to cloning only `ElementInstance`, and verified all non-core Rust drift is symbol migration plus rustfmt |
+| `cargo fmt --all -- --check` and `git diff --check` | Pass | Workspace Rust formatting and patch whitespace are clean after the review fix |

@@ -54,7 +54,7 @@ impl ElementKernelState {
             scroll_by: self.products.can_scroll_descendant,
             ..AccessibilityActionCapabilities::default()
         };
-        let Some(instance) = crate::declarative::frame::with_element_record_for_node(
+        let Some(instance) = crate::declarative::frame::with_frame_element_record_for_node(
             cx.app,
             cx.window,
             cx.node,
@@ -138,7 +138,7 @@ impl ElementKernelState {
                 crate::elements::try_with_element_state(
                     cx.app,
                     cx.window,
-                    self.identity.element,
+                    self.record.element(),
                     |hooks: &mut AccessibilityActionHooks| {
                         (
                             hooks.on_set_numeric_value.clone(),
@@ -156,7 +156,7 @@ impl ElementKernelState {
                 if hook_stamp.set_numeric_value
                     && let Some(handler) = numeric_hooks.0
                 {
-                    cx.with_action_cx(self.identity.element, |action_cx| {
+                    cx.with_action_cx(self.record.element(), |action_cx| {
                         handler(action_cx, *value)
                     });
                     return;
@@ -166,7 +166,7 @@ impl ElementKernelState {
                 if hook_stamp.increment
                     && let Some(handler) = numeric_hooks.1
                 {
-                    cx.with_action_cx(self.identity.element, |action_cx| handler(action_cx));
+                    cx.with_action_cx(self.record.element(), |action_cx| handler(action_cx));
                     return;
                 }
             }
@@ -174,7 +174,7 @@ impl ElementKernelState {
                 if hook_stamp.decrement
                     && let Some(handler) = numeric_hooks.2
                 {
-                    cx.with_action_cx(self.identity.element, |action_cx| handler(action_cx));
+                    cx.with_action_cx(self.record.element(), |action_cx| handler(action_cx));
                     return;
                 }
             }
@@ -200,14 +200,14 @@ impl ElementKernelState {
                 let hook = crate::elements::try_with_element_state(
                     cx.app,
                     cx.window,
-                    self.identity.element,
+                    self.record.element(),
                     |hooks: &mut crate::action::TextInputRegionActionHooks| {
                         hooks.on_set_selection.clone()
                     },
                 )
                 .flatten();
                 if let Some(hook) = hook {
-                    cx.with_action_cx(self.identity.element, |action_cx| {
+                    cx.with_action_cx(self.record.element(), |action_cx| {
                         let _ = hook(action_cx, range.anchor(), range.focus());
                     });
                 }
@@ -218,7 +218,7 @@ impl ElementKernelState {
                 let (hook, focus_hook) = crate::elements::try_with_element_state(
                     cx.app,
                     cx.window,
-                    self.identity.element,
+                    self.record.element(),
                     |hooks: &mut PressableActionHooks| {
                         (hooks.on_activate.clone(), hooks.on_activate_focus.clone())
                     },
@@ -228,12 +228,12 @@ impl ElementKernelState {
                 // calls the hook directly; no keyboard event is synthesized and focus is only
                 // changed when a focus-capable hook explicitly requests it.
                 if let Some(hook) = hook {
-                    cx.with_action_cx(self.identity.element, |action_cx| {
+                    cx.with_action_cx(self.record.element(), |action_cx| {
                         hook(action_cx, ActivateReason::Keyboard);
                     });
                 }
                 if let Some(hook) = focus_hook {
-                    cx.with_focus_action_cx(self.identity.element, |action_cx| {
+                    cx.with_focus_action_cx(self.record.element(), |action_cx| {
                         hook(action_cx, ActivateReason::Keyboard);
                     });
                 }
@@ -250,7 +250,7 @@ impl ElementKernelState {
                 let changed = crate::elements::with_selectable_text_state(
                     cx.app,
                     cx.window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| {
                         let changed = state.selection_anchor != anchor || state.caret != caret;
                         state.selection_anchor = anchor;

@@ -45,7 +45,7 @@ fn prepaint_updates_virtual_list_window_and_marks_cache_root_dirty_on_escape() {
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
         frame.instances.insert(
             vlist_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element,
                 instance: crate::declarative::frame::ElementInstance::VirtualList(
                     crate::element::VirtualListProps {
@@ -207,7 +207,7 @@ fn prepaint_attributes_window_escape_to_scroll_offset_when_state_offset_was_sync
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
         frame.instances.insert(
             vlist_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element,
                 instance: crate::declarative::frame::ElementInstance::VirtualList(
                     crate::element::VirtualListProps {
@@ -317,7 +317,7 @@ fn prepaint_detects_render_window_insufficient_for_overscan_policy() {
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
         frame.instances.insert(
             vlist_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element,
                 instance: crate::declarative::frame::ElementInstance::VirtualList(
                     crate::element::VirtualListProps {
@@ -450,7 +450,7 @@ fn prepaint_marks_scroll_to_item_window_updates_with_distinct_invalidation_detai
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
         frame.instances.insert(
             vlist_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element,
                 instance: crate::declarative::frame::ElementInstance::VirtualList(
                     crate::element::VirtualListProps {
@@ -573,7 +573,7 @@ fn prepaint_caps_retained_host_prefetch_step_to_bound_attach_detach_delta() {
     crate::declarative::frame::with_window_frame_mut(&mut app, window, |frame| {
         frame.instances.insert(
             vlist_node,
-            crate::declarative::frame::ElementRecord {
+            crate::declarative::frame::FrameElementRecord {
                 element,
                 instance: crate::declarative::frame::ElementInstance::VirtualList(
                     crate::element::VirtualListProps {

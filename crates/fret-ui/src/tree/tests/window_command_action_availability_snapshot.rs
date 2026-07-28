@@ -273,7 +273,7 @@ fn action_availability_snapshot_caches_declarative_interest_within_publication()
         for (node, element) in [(root, root_element), (leaf, leaf_element)] {
             window_frame.instances.insert(
                 node,
-                crate::declarative::frame::ElementRecord {
+                crate::declarative::frame::FrameElementRecord {
                     element,
                     instance: crate::declarative::frame::ElementInstance::Stack(
                         crate::element::StackProps::default(),
@@ -332,7 +332,7 @@ fn action_availability_snapshot_reuses_declarative_interest_across_same_frame_re
         for (node, element) in [(root, root_element), (leaf, leaf_element)] {
             window_frame.instances.insert(
                 node,
-                crate::declarative::frame::ElementRecord {
+                crate::declarative::frame::FrameElementRecord {
                     element,
                     instance: crate::declarative::frame::ElementInstance::Stack(
                         crate::element::StackProps::default(),
@@ -411,7 +411,7 @@ fn action_availability_snapshot_keeps_interest_cache_for_scroll_hit_test_only_in
         for (node, element) in [(root, root_element), (leaf, leaf_element)] {
             window_frame.instances.insert(
                 node,
-                crate::declarative::frame::ElementRecord {
+                crate::declarative::frame::FrameElementRecord {
                     element,
                     instance: crate::declarative::frame::ElementInstance::Stack(
                         crate::element::StackProps::default(),

@@ -19,7 +19,7 @@ pub(super) fn handle_external_drag_region(
     let hook = crate::elements::with_element_state(
         &mut *cx.app,
         window,
-        this.identity.element,
+        this.record.element(),
         crate::action::ExternalDragActionHooks::default,
         |hooks| hooks.on_external_drag.clone(),
     );
@@ -31,7 +31,7 @@ pub(super) fn handle_external_drag_region(
     let mut action_cx = action::ExternalDragActionCx::new(
         &mut *cx.app,
         window,
-        this.identity.element,
+        this.record.element(),
         None,
         Some(&mut cx.notify_requested),
         Some(&mut cx.notify_requested_location),

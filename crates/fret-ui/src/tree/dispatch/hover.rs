@@ -101,7 +101,7 @@ impl UiTree {
             return;
         };
 
-        let source_test_id = crate::declarative::element_record_for_node(app, window, node)
+        let source_test_id = crate::declarative::frame_element_record_for_node(app, window, node)
             .and_then(|record| {
                 crate::declarative::frame::effective_test_id_for_record(&record)
                     .map(std::sync::Arc::from)

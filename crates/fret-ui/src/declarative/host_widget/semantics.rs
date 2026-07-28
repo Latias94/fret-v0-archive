@@ -72,7 +72,7 @@ impl ElementKernelState {
     }
 
     pub(super) fn semantics_impl(&mut self, cx: &mut SemanticsCx<'_>) {
-        let _element_id = self.identity.element;
+        let _element_id = self.record.element();
         let Some(window) = cx.window else {
             return;
         };
@@ -98,7 +98,7 @@ impl ElementKernelState {
                     let (anchor, caret) = crate::elements::with_selectable_text_state(
                         &mut *cx.app,
                         window,
-                        self.identity.element,
+                        self.record.element(),
                         |state| (state.selection_anchor, state.caret),
                     );
                     let mut anchor = anchor.min(text.len());
@@ -487,7 +487,7 @@ impl ElementKernelState {
                 let handle = crate::elements::with_scroll_state(
                     &mut *cx.app,
                     window,
-                    self.identity.element,
+                    self.record.element(),
                     |state| {
                         external_handle
                             .as_ref()
@@ -539,9 +539,11 @@ impl ElementKernelState {
             _ => {}
         }
 
-        if let Some(Some(decoration)) = with_element_record_for_node(cx.app, window, cx.node, |r| {
-            r.semantics_decoration.clone()
-        }) {
+        if let Some(Some(decoration)) =
+            with_frame_element_record_for_node(cx.app, window, cx.node, |r| {
+                r.semantics_decoration.clone()
+            })
+        {
             if let Some(role) = decoration.role {
                 cx.set_role(role);
             }

@@ -260,7 +260,7 @@ impl UiTree {
                 let element_kind = self
                     .window
                     .and_then(|window| {
-                        crate::declarative::frame::element_record_for_node(app, window, node)
+                        crate::declarative::frame::frame_element_record_for_node(app, window, node)
                             .map(|record| record.instance.kind_name())
                     })
                     .unwrap_or("<unknown>");
@@ -288,7 +288,7 @@ impl UiTree {
             if wants_exclusive || wants_inclusive {
                 let element = self.nodes.get(node).and_then(|n| n.element);
                 let element_kind = self.window.and_then(|window| {
-                    crate::declarative::frame::element_record_for_node(app, window, node)
+                    crate::declarative::frame::frame_element_record_for_node(app, window, node)
                         .map(|record| record.instance.kind_name())
                 });
                 let element_path = if self.debug_enabled {
@@ -452,11 +452,12 @@ impl UiTree {
         node: NodeId,
         bounds: Rect,
     ) {
-        if let Some(element) =
-            crate::declarative::frame::with_element_record_for_node(app, window, node, |record| {
-                record.element
-            })
-        {
+        if let Some(element) = crate::declarative::frame::with_frame_element_record_for_node(
+            app,
+            window,
+            node,
+            |record| record.element,
+        ) {
             self.queue_layout_bounds_for_element(element, bounds);
         }
     }
@@ -617,7 +618,7 @@ impl UiTree {
             }
             let element = self.nodes.get(node).and_then(|n| n.element);
             let element_kind = self.window.and_then(|window| {
-                crate::declarative::frame::element_record_for_node(app, window, node)
+                crate::declarative::frame::frame_element_record_for_node(app, window, node)
                     .map(|record| record.instance.kind_name())
             });
             let element_path = if self.debug_enabled {
