@@ -54,7 +54,6 @@ pub(crate) use interaction_hooks::{
     LayerInteractionActionHooks, PressableActionHooks, PressableHoverActionHooks,
     SelectableTextActionHooks,
 };
-pub(crate) use payload::LayerInteractionLastRequest;
 pub(crate) use roving::RovingActionHooks;
 pub(crate) use text_input::{TextInputEditRequests, TextInputRegionActionHooks};
 

@@ -1067,28 +1067,7 @@ impl UiTree {
                             });
 
                             if !hit_is_inside_layer && !hit_is_inside_branch {
-                                let (window, root_element, tick_id) = if let Some(window) =
-                                    self.window
-                                    && let Some(root_element) =
-                                        self.nodes.get(candidate.root).and_then(|n| n.element)
-                                {
-                                    let tick_id = app.tick_id();
-                                    crate::elements::with_element_state(
-                                        app,
-                                        window,
-                                        root_element,
-                                        crate::action::LayerInteractionLastRequest::default,
-                                        |st| {
-                                            st.tick_id = tick_id;
-                                            st.reason = None;
-                                            st.default_prevented = false;
-                                        },
-                                    );
-                                    (Some(window), Some(root_element), Some(tick_id))
-                                } else {
-                                    (None, None, None)
-                                };
-                                self.dispatch_event_to_node_chain_observer(
+                                let observer_outcome = self.dispatch_event_to_node_chain_observer(
                                     app,
                                     services,
                                     &input_ctx,
@@ -1097,32 +1076,10 @@ impl UiTree {
                                     Some(&snapshot),
                                     &mut invalidation_visited,
                                 );
-                                let mut clear_focus = true;
-                                if let (Some(window), Some(root_element), Some(tick_id)) =
-                                    (window, root_element, tick_id)
-                                {
-                                    let prevented = crate::elements::with_element_state(
-                                        app,
-                                        window,
-                                        root_element,
-                                        crate::action::LayerInteractionLastRequest::default,
-                                        |st| {
-                                            st.tick_id == tick_id
-                                                && matches!(
-                                                    st.reason,
-                                                    Some(
-                                                        crate::action::LayerInteractionReason::OutsidePress {
-                                                            ..
-                                                        }
-                                                    )
-                                                )
-                                                && st.default_prevented
-                                        },
+                                let clear_focus =
+                                    !observer_outcome.prevented_default_actions.contains(
+                                        fret_runtime::DefaultAction::ClearFocusOnOutsidePress,
                                     );
-                                    if prevented {
-                                        clear_focus = false;
-                                    }
-                                }
                                 if clear_focus {
                                     self.set_focus(None);
                                 }

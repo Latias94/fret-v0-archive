@@ -116,8 +116,10 @@ pub enum InputDispatchPhase {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
 pub enum DefaultAction {
     FocusOnPointerDown,
+    ClearFocusOnOutsidePress,
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

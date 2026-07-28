@@ -19,10 +19,21 @@ Implemented:
 
 - Dispatch phase enum: `crates/fret-runtime/src/input.rs` (`InputDispatchPhase::{Preview,Capture,Bubble}`).
 - `prevent_default` plumbing: `crates/fret-runtime/src/input.rs` (`DefaultAction`, `DefaultActionSet`) and `crates/fret-ui/src/widget.rs` (`EventCx::{prevent_default,default_prevented}`).
-- Observer pass contract: outside-press uses `Widget::event_observer` with `ObserverCx` (Preview phase) so routing state (focus/capture/propagation/default actions) cannot be mutated: `crates/fret-ui/src/widget.rs`, `crates/fret-ui/src/tree/dispatch.rs`.
-- Default actions step (v1): `DefaultAction::FocusOnPointerDown` is applied by default during event dispatch and can be suppressed via `prevent_default`: `crates/fret-ui/src/tree/dispatch.rs`.
+- Observer pass contract: outside press uses `Widget::event_observer` with `ObserverCx` (Preview
+  phase), cannot mutate focus/capture/propagation/defaults through the public observer context, and
+  lets framework-owned adapters return the exact start node's prevented `DefaultActionSet` as a
+  stack-local dispatch receipt. The public policy entry remains
+  `LayerInteractionRequestCx::prevent_default()`:
+  `crates/fret-ui/src/widget.rs`, `crates/fret-ui/src/tree/dispatch/observer.rs`.
+- Default actions step (v1): `DefaultAction::{FocusOnPointerDown, ClearFocusOnOutsidePress}` are
+  caller-owned defaults. Ordinary dispatch uses `EventCx::prevent_default`; outside-press policy
+  uses `LayerInteractionRequestCx::prevent_default` and a private observer adapter:
+  `crates/fret-ui/src/tree/dispatch/{window,observer}.rs`,
+  `crates/fret-ui/src/tree/ui_tree_outside_press.rs`.
+  `DefaultAction` is non-exhaustive because mechanism-owned defaults may grow; downstream code may
+  construct known actions but must preserve an unknown-action fallback when matching.
 - Capture-phase dispatch (root → target): key down/up and pointer interactions (down/up/wheel/pinch/cancel, and move when buttons are pressed or capture is active): `crates/fret-ui/src/tree/dispatch.rs`.
-- Per-layer pointer-move observation: when overlay policies opt in (e.g. Radix menu safe-hover corridors), pointer-move observers still run even when hit-tested pointer dispatch is suppressed by pointer occlusion: `crates/fret-ui/src/tree/dispatch.rs`, `crates/fret-ui/src/declarative/host_widget/event/dismissible.rs`, `ecosystem/fret-ui-kit/src/window_overlays/render.rs`.
+- Per-layer pointer-move observation: when overlay policies opt in (e.g. Radix menu safe-hover corridors), pointer-move observers still run even when hit-tested pointer dispatch is suppressed by pointer occlusion: `crates/fret-ui/src/tree/dispatch.rs`, `crates/fret-ui/src/declarative/host_widget/event/layer_interaction.rs`.
 - Tests: `crates/fret-ui/src/tree/tests/prevent_default.rs`.
 - Tests: `crates/fret-ui/src/tree/tests/dispatch_phase.rs`.
 - Dispatch-path action availability query (retained `UiTree`):
@@ -32,7 +43,8 @@ Implemented:
 
 Not implemented yet / known gaps:
 
-- Additional default actions beyond `FocusOnPointerDown` (intentionally deferred to keep v1 low risk).
+- Additional default actions beyond focus-on-pointer-down and outside-press focus clearing remain
+  deferred until a concrete cross-surface mechanism requires them.
 - Capture-phase coverage is still incremental for non-pointer/key event families and may need to be expanded as the contract hardens.
 
 ## Context
@@ -85,7 +97,8 @@ These problems tend to cause large rewrites if decided late because they cut acr
 - Input dispatch is primarily "hit-test then bubble to root", with pointer capture overriding hit-test.
 - A dedicated observer path exists for outside-press click-through overlay dismissal:
   - `InputDispatchPhase::Preview` is used for observer dispatch, routed through `Widget::event_observer`.
-  - invariants: observer dispatch must not mutate focus/capture/propagation/default actions (ADR 0069).
+  - invariants: observer dispatch must not mutate focus/capture/propagation or execute defaults;
+    the exact start node may return a data-only prevented-default receipt to its caller (ADR 0069).
 - Some default-behavior suppression exists but is *component-specific*:
   - `PressablePointerDownResult::{Continue,SkipDefault,...}` in `crates/fret-ui/src/action.rs`.
 - Command availability exists only as a minimal runner-facing snapshot (undo/redo):
@@ -138,6 +151,11 @@ Preview (Observer)  ->  Capture  ->  Bubble  ->  DefaultActions
 - **Preview** (a.k.a. Observer):
   - Used for click-through policies (outside press, hover transitions, diagnostics).
   - Must not mutate routing state (focus/capture/propagation). It may request redraw/invalidations.
+  - The public observer context cannot prevent defaults. A framework-owned adapter may return
+    prevented caller-owned defaults as a stack-local `DefaultActionSet`; only the exact dispatch
+    start node contributes this receipt, so ancestors cannot intercept a sibling layer's default
+    behavior. Outside-press authors use `LayerInteractionRequestCx::prevent_default()` rather than
+    gaining a general Preview mutation capability.
   - Supersedes `InputDispatchPhase::Observer` (same invariant, clearer naming).
 - **Capture**:
   - Runs from the dispatch root toward the target (root → leaf).
@@ -167,6 +185,7 @@ accidentally preventing unrelated defaults as the system evolves.
 Start with a conservative set of defaults that are hard-to-change and widely needed:
 
 - `DefaultAction::FocusOnPointerDown`
+- `DefaultAction::ClearFocusOnOutsidePress`
 
 Additional defaults (pressed/capture/activate/text selection) may be introduced later, but are
 explicitly out of scope for v1 to keep the migration low risk.

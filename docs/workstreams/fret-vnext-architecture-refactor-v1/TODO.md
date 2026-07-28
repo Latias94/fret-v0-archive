@@ -288,9 +288,17 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   target architecture after ADRs 0338 and 0342 had rejected those owners. Its four prose links now
   point at the normative vNext contracts or are removed, and both legacy ledgers retain
   zero-allowance tombstones so the reduction remains auditable.
+- Outside-press `prevent_default` no longer round-trips through the generic element-state maps.
+  `LayerInteractionLastRequest` and its unused Escape write are deleted. Preview dispatch now
+  returns a stack-local `DefaultActionSet`, records only the exact start node's prevented defaults,
+  and lets the caller decide whether `ClearFocusOnOutsidePress` runs. This introduces no Window
+  field, allocation, retained type, or tick-based side channel. A focused regression proves the
+  prevented path keeps focus without adding a generic state entry; the unprevented, pointer-move,
+  topmost-layer, delayed-touch, and canceled-touch paths remain green. The deleted carrier is a
+  source-retention tombstone. Hook migration still keeps U9 open.
 - The exact retention gate now binds sixteen retained owners, analyzes 131 exact retained fields,
   reports two exact field debts plus one owner-coverage debt, and prevents resurrection
-  of thirty-four removed production identifiers while scanning 6,871 Rust files. It also freezes
+  of thirty-five removed production identifiers while scanning 6,871 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
   enforces one Scroll file boundary that permits no generic element state;
@@ -323,8 +331,8 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   panel-fraction literals compiling as `Vec<f64>` while the retained binding expects `Vec<f32>`.
   U21/U22 must replace every public raw-ID control with a typed Entity-derived input, retain the
   code-free ID only after lowering, and add compile fixtures that reject the wrong state type.
-  The frozen v3 legacy-surface checkpoint has been monotonically reduced by 29 rows and 110
-  callsites (38,039 to 37,929). No allowance was expanded or replaced. U21 removes the remaining
+  The frozen v3 legacy-surface checkpoint now permits 37,927 callsites, down monotonically from the
+  38,039 baseline. No allowance was expanded or replaced. U21 removes the remaining
   public Model doctrine and U22 migrates consumers to the final controlled-state contract.
   Every one of the 76 `WindowElementState` fields is now classified in the owner ledger: 74 recurse
   to code-free values, while `rendered_state` and `next_state` remain explicit exact debts. The
@@ -335,8 +343,8 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   scope so a function or sibling module cannot authorize unrelated retained state. The production
   `Node::widget` trait object is gone; incomplete Node-owner coverage and the retained `Widget`
   lifecycle remain visible debt. The mechanism
-  baseline protects 1,021 tests above its unchanged 995-test minimum and has contract digest
-  `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25`. ADR 0342 binds the
+  baseline protects 1,023 tests above its unchanged 995-test minimum and has contract digest
+  `00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca`. ADR 0342 binds the
   panic-restoration access rename, the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`, and the additive Pressable cross-frame and
   direct owner-kind cancellation regressions; the layout-query, action-route, cache-hit,

@@ -809,8 +809,8 @@ tests. Full Node coverage and decomposition of the retained `Widget` lifecycle r
 stronger migration evidence, not a complete retained-product, safe-point, or old-epoch-zero proof.
 
 The latest owner-closure checkpoint raises the ledger to 131 exact retained fields, sixteen retained
-owners, two exact field debts, one owner-coverage debt, twenty-eight removed identifiers, four
-migrated element-state families, and two generic-state boundaries across 6,870 production Rust
+owners, two exact field debts, one owner-coverage debt, thirty-five removed identifiers, four
+migrated element-state families, and two generic-state boundaries across 6,871 production Rust
 files. All 76 `WindowElementState` fields are now accounted for: 74 recursively close over code-free
 values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
 rejected anywhere in a recursively analyzed retained graph; the three identity-diagnostic source
@@ -845,6 +845,15 @@ the immediately previous frame through normal access or explicit view-cache memb
 the next frame boundary destroys it. This removes one cross-frame user-vtable/drop-glue carrier but
 does not bless the remaining `rendered_state` and `next_state` maps. Those maps remain exact U9 debt
 until Entity/View, Resource, or sealed kernel state owns every value.
+
+Outside-press default prevention no longer uses those maps as a same-dispatch mailbox.
+`LayerInteractionLastRequest` and its unobserved Escape write are deleted. Preview dispatch now
+collects the exact start node's prevented `DefaultActionSet` on the stack and returns it to the
+mouse or delayed-touch caller; `DefaultAction::ClearFocusOnOutsidePress` determines whether the
+caller-owned focus-clear action runs. The receipt allocates nothing, retains nothing, and needs no
+tick or element-state identity. The removed carrier is tombstoned so it cannot return under its old
+name. This closes one code-free generic-state consumer, but the callback-bearing
+`LayerInteractionActionHooks` family remains part of the HandlerId migration debt.
 
 The sealed Scroll family now demonstrates the latter route for its complete mechanism graph.
 `ScrollState` lives in private `scroll/state.rs` and concretely owns the measure probe cache, layout

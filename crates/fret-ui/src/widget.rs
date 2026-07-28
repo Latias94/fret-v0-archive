@@ -435,7 +435,8 @@ pub(crate) struct ScrollHandleInvalidationRequest {
 /// Observer-only event context for the `InputDispatchPhase::Preview` pass.
 ///
 /// This pass exists to support "click-through outside-press" policies (ADR 0069) without allowing
-/// widgets to mutate input routing state (focus / capture / propagation / default actions).
+/// widgets to mutate focus, capture, propagation, or caller-owned defaults directly. Framework
+/// adapters may attach prevented defaults to the stack-local dispatch outcome.
 pub struct ObserverCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
@@ -450,6 +451,7 @@ pub struct ObserverCx<'a> {
     pub invalidations: Vec<(NodeId, Invalidation)>,
     pub notify_requested: bool,
     pub notify_requested_location: Option<UiSourceLocation>,
+    pub(crate) prevented_default_actions: DefaultActionSet,
 }
 
 impl<'a> ObserverCx<'a> {
@@ -478,6 +480,10 @@ impl<'a> ObserverCx<'a> {
             return;
         };
         self.app.request_redraw(window);
+    }
+
+    pub(crate) fn prevent_default(&mut self, action: DefaultAction) {
+        self.prevented_default_actions.insert(action);
     }
 
     /// Mark the current view as dirty and schedule a redraw.
@@ -1840,9 +1846,10 @@ pub trait Widget {
 
     /// Observer-phase event dispatch (`InputDispatchPhase::Preview`).
     ///
-    /// This pass must not mutate input routing state (focus / capture / propagation / default
-    /// actions). It exists to support outside-press dismissal and click-through overlay policies
-    /// (ADR 0069).
+    /// This pass must not mutate focus, capture, or propagation, and public observers cannot
+    /// directly execute or suppress caller-owned defaults. Framework adapters may record a
+    /// data-only default-action receipt through crate-private capabilities. The pass exists to
+    /// support outside-press dismissal and click-through overlay policies (ADR 0069).
     fn event_observer(&mut self, _cx: &mut ObserverCx<'_>, _event: &Event) {}
 
     fn debug_type_name(&self) -> &'static str {

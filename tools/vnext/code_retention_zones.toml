@@ -31,6 +31,7 @@ identifiers = [
     "PointerRegionState",
     "PressablePressTracking",
     "TouchPanScrollTracking",
+    "LayerInteractionLastRequest",
     "ScrollMeasureKey",
     "ScrollMeasureCacheState",
     "ScrollLayoutProbeKey",
@@ -154,7 +155,7 @@ legacy_access_identifiers = [
 # explicit policy review.
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "d7a5668c96fb24585bb04a7443e36129daa1529e0332b337631f222440b4f3af"
+reference_inventory_sha256 = "9fb664110b5d96deef8c4b9f68de23878a4186ee5a139e65894a8dd0a2bbd823"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the

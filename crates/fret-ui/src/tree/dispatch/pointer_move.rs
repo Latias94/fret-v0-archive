@@ -73,7 +73,7 @@ impl UiTree {
                 }
                 continue;
             }
-            if self.dispatch_event_to_node_chain_observer(
+            let observer_outcome = self.dispatch_event_to_node_chain_observer(
                 app,
                 services,
                 input_ctx,
@@ -81,7 +81,8 @@ impl UiTree {
                 event,
                 None,
                 invalidation_visited,
-            ) {
+            );
+            if observer_outcome.did_work {
                 *needs_redraw = true;
             }
             if barrier_root == Some(layer_root) {

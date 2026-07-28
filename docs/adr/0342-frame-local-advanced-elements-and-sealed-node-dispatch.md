@@ -620,11 +620,17 @@ dependency freshness remains open under ADR 0343; this checkpoint does not claim
 post-prepaint callback path is the final virtualizer architecture.
 
 `tools/check_code_retention_zones.py` now validates 131 exact retained fields, sixteen retained
-owners, two exact temporary debts, one incomplete-owner coverage debt, and thirty-four removed
+owners, two exact temporary debts, one incomplete-owner coverage debt, and thirty-five removed
 production identifiers across 6,871 Rust files. It additionally freezes four migrated element-state
 families against legacy generic access, `TypeId` dispatch, and production-reference inventory drift.
-Zero-debt mode correctly rejects the three remaining debts. The `SceneChunk` graph and all fifty
-retained `TextInput` fields are fully recursively classified. All 76 `WindowElementState` fields now
+Zero-debt mode correctly rejects the three remaining debts. The code-free
+`LayerInteractionLastRequest` generic-state mailbox is also deleted rather than moved into another
+retained store. Preview dispatch returns the exact start node's stack-local prevented
+`DefaultActionSet`; mouse and delayed-touch callers consume
+`DefaultAction::ClearFocusOnOutsidePress` directly, while Escape retains no unused outcome. The
+receipt crosses neither a frame nor a Window publication boundary. The `SceneChunk` graph and all
+fifty retained `TextInput` fields are fully recursively classified. All 76 `WindowElementState`
+fields now
 have exact owner-ledger coverage: 74 close over code-free values and the remaining `rendered_state`
 and `next_state` fields stay visible as the two exact temporary debts. Retained borrowed references
 are rejected, so identity-diagnostic source filenames are copied into `Arc<str>` at the retention
@@ -805,6 +811,13 @@ from 1,018 to 1,021 tests and the contract digest advances from
 `37888ee6283a82d24eafe427ffebd8bfba390afa6cdaf015905802fd31907edf` to
 `4c9a4651a8b10cb4cbed7e8c0cf5be1bdd86577fa8e19b51426525e2635a6c25`.
 
+The layer-interaction receipt checkpoint preserves those oracles, adds
+`layer_interaction_delayed_touch_outside_press_prevent_default_keeps_focus` and
+`layer_interaction_observer_receipt_ignores_ancestor_prevent_default`, and strengthens the existing
+mouse and Escape regressions without deleting an assertion. The protected inventory grows from
+1,021 to 1,023 tests and the contract digest advances to
+`00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca`.
+
 The earlier branch-level `[change_control]` entry historically bound the U9 comparison point
 `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to the Accepted
 `FixedSplit` compatibility removal. This additive checkpoint intentionally contains no current
@@ -878,6 +891,10 @@ full alignment:
   Rendered and candidate legacy-global observations retain only process-unique runtime-issued
   `LegacyGlobalId`; their `TypeId`, type metadata, and typed values remain in the runtime compatibility
   arena until U21/U23 replace that bridge with exact Resource dependencies.
+- `crates/fret-ui/src/tree/dispatch/observer.rs` returns prevented default actions as a stack-local
+  dispatch receipt. Layer interaction consumes `ClearFocusOnOutsidePress` directly in mouse and
+  delayed-touch callers; no retained node, Window state, or generic element state stores the
+  handshake.
 - `ecosystem/fret-code-editor/src/editor/{state.rs,mod.rs,paint/}` provides the first production
   lowering and indexed replay consumer, including fail-closed recovery after Canvas resource
   eviction. Docking and node minimap consumers prove that generic output transport is no longer

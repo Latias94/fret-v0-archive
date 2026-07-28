@@ -448,6 +448,28 @@ generic boundaries, and thirty-four removed identifiers across 6,871 Rust files.
 partial: the two generic maps, hook/user state carriers, Node/Widget closure, remaining scans and
 interaction snapshots, and the complete Window product are still open.
 
+### U9 Layer-interaction dispatch-receipt checkpoint (2026-07-28)
+
+Outside-press default prevention no longer uses a retained element-state handshake.
+`LayerInteractionLastRequest` is deleted rather than moved to another Window store, and the Escape
+path no longer writes an unobserved result. Preview dispatch returns the start node's stack-local
+`DefaultActionSet`; `DefaultAction::ClearFocusOnOutsidePress` carries the mechanism result back to
+both mouse and delayed-touch callers without allocation, tick matching, or cross-frame ownership.
+The original regression failed because the old path registered another generic state kind. The
+final regressions prove that mouse and delayed-touch prevention keep focus without changing the
+generic-state entry count, ancestors cannot suppress a sibling layer's caller-owned default, and
+Escape adds no generic state after its permitted key hooks are prepared. The sixteen-test focused
+selection passes. The generated oracle preserves every prior assertion, adds the delayed-touch and
+exact-start tests, and grows the mechanism baseline from 1,021 to 1,023 tests above its unchanged
+995-test minimum. Its digest advances to
+`00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca`. The retention gate still
+records 131 exact fields, two field debts, sixteen owners,
+one coverage debt, four migrated families, and two generic boundaries across 6,871 Rust files; the
+new deletion tombstone raises the removed-identifier count to thirty-five. Strict mode still
+rejects exactly the same three debts. U9 remains partial until hook and arbitrary user state leave
+the two generic maps and the Node/Widget, scan, interaction-snapshot, and complete Window-product
+gaps close.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

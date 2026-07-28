@@ -45713,7 +45713,7 @@ root = "docs"
 path = "docs/adr/0218-input-dispatch-phases-prevent-default-and-action-availability-v2.md"
 rule = "compat.fret-ui-kit"
 baseline = 3
-allowance = 3
+allowance = 2
 baseline_fingerprints = [
   "451bba816a7bbd11e7a40f363cd882feed4a1036de431f0e627dfca281481d23",
   "acbdcd7f3ac5a79a73caea7ce4f0ef5ef46ec1336f0464e0c992678d29b0be5b",
@@ -45721,7 +45721,6 @@ baseline_fingerprints = [
 ]
 allowance_fingerprints = [
   "451bba816a7bbd11e7a40f363cd882feed4a1036de431f0e627dfca281481d23",
-  "acbdcd7f3ac5a79a73caea7ce4f0ef5ef46ec1336f0464e0c992678d29b0be5b",
   "f8fe919348855a08481a336eb2f441236ec6148a100d48520be3a577b393d074",
 ]
 

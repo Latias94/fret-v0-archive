@@ -79,6 +79,67 @@ fn outside_press_observer_must_not_capture_pointer_or_break_click_through() {
 }
 
 #[test]
+fn layer_interaction_observer_receipt_ignores_ancestor_prevent_default() {
+    struct PreventDefaultAncestor;
+
+    impl Widget for PreventDefaultAncestor {
+        fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
+            if matches!(event, Event::Pointer(PointerEvent::Down { .. })) {
+                cx.prevent_default(fret_runtime::DefaultAction::ClearFocusOnOutsidePress);
+            }
+        }
+
+        fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
+            for &child in cx.children {
+                let _ = cx.layout_in(child, cx.bounds);
+            }
+            cx.available
+        }
+    }
+
+    let mut app = crate::test_host::TestHost::new();
+    let mut ui = UiTree::new();
+    ui.set_window(AppWindowId::default());
+
+    let ancestor = ui.create_node(PreventDefaultAncestor);
+    let start = ui.create_node(TestStack);
+    ui.set_children(ancestor, vec![start]);
+    ui.set_root(ancestor);
+
+    let mut services = FakeUiServices;
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(100.0), Px(100.0)),
+    );
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    let mut invalidation_visited = std::collections::HashMap::new();
+    let outcome = ui.dispatch_event_to_node_chain_observer(
+        &mut app,
+        &mut services,
+        &InputContext::default(),
+        start,
+        &Event::Pointer(PointerEvent::Down {
+            position: Point::new(Px(10.0), Px(10.0)),
+            button: fret_core::MouseButton::Left,
+            modifiers: fret_core::Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+        None,
+        &mut invalidation_visited,
+    );
+
+    assert!(
+        !outcome
+            .prevented_default_actions
+            .contains(fret_runtime::DefaultAction::ClearFocusOnOutsidePress),
+        "an ancestor observer cannot suppress a sibling layer's caller-owned default"
+    );
+}
+
+#[test]
 fn outside_press_observer_trusts_authoritative_hit_layer_root() {
     struct RecordObserverDown {
         observer: Model<u32>,

@@ -2046,6 +2046,11 @@ impl WindowElementState {
         self.transient_events.remove(&(element, key)).is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn legacy_element_state_entry_count_for_tests(&self) -> usize {
+        self.rendered_state.len() + self.next_state.len()
+    }
+
     fn advance_element_state_buffers(&mut self) {
         self.rendered_state = std::mem::take(&mut self.next_state);
         self.next_state.clear();

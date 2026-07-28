@@ -50,20 +50,11 @@ pub(super) fn handle_layer_interaction_root_observer(
                         }),
                     });
                 h(&mut action_cx, &mut req);
-                let tick_id = cx.app.tick_id();
-                let reason = req.reason;
-                let default_prevented = req.default_prevented();
-                crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    crate::action::LayerInteractionLastRequest::default,
-                    |st| {
-                        st.tick_id = tick_id;
-                        st.reason = Some(reason);
-                        st.default_prevented = default_prevented;
-                    },
-                );
+                if matches!(req.reason, LayerInteractionReason::OutsidePress { .. })
+                    && req.default_prevented()
+                {
+                    cx.prevent_default(fret_runtime::DefaultAction::ClearFocusOnOutsidePress);
+                }
                 cx.invalidate_self(Invalidation::Paint);
                 cx.request_redraw();
             }
@@ -169,20 +160,6 @@ pub(super) fn handle_layer_interaction_root(
                 let mut req =
                     action::LayerInteractionRequestCx::new(LayerInteractionReason::Escape);
                 h(&mut action_cx, &mut req);
-                let tick_id = cx.app.tick_id();
-                let reason = req.reason;
-                let default_prevented = req.default_prevented();
-                crate::elements::with_element_state(
-                    &mut *cx.app,
-                    window,
-                    this.element,
-                    crate::action::LayerInteractionLastRequest::default,
-                    |st| {
-                        st.tick_id = tick_id;
-                        st.reason = Some(reason);
-                        st.default_prevented = default_prevented;
-                    },
-                );
                 cx.invalidate_self(Invalidation::Paint);
                 cx.request_redraw();
                 cx.stop_propagation();

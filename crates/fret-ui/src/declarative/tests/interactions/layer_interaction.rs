@@ -152,6 +152,22 @@ fn layer_interaction_on_request_hook_runs_on_escape() {
     // Focus a descendant in the overlay so Escape bubbles up to the layer interaction root.
     let focused = ui.children(overlay_root)[0];
     ui.set_focus(Some(focused));
+    for node in [focused, overlay_root] {
+        let element = ui
+            .node_element(node)
+            .expect("declarative key target must have an element identity");
+        crate::elements::with_element_state(
+            &mut app,
+            window,
+            element,
+            crate::action::KeyActionHooks::default,
+            |_| {},
+        );
+    }
+    let legacy_state_entries_before =
+        crate::elements::with_window_state(&mut app, window, |state| {
+            state.legacy_element_state_entry_count_for_tests()
+        });
 
     ui.dispatch_event(
         &mut app,
@@ -171,6 +187,14 @@ fn layer_interaction_on_request_hook_runs_on_escape() {
     assert_eq!(
         source.map(|source| source.kind),
         Some(fret_runtime::CommandDispatchSourceKindV1::Keyboard)
+    );
+    let legacy_state_entries_after =
+        crate::elements::with_window_state(&mut app, window, |state| {
+            state.legacy_element_state_entry_count_for_tests()
+        });
+    assert_eq!(
+        legacy_state_entries_after, legacy_state_entries_before,
+        "Escape must not publish an unconsumed generic-state result"
     );
 }
 
@@ -398,6 +422,100 @@ fn layer_scroll_observer_ignores_stale_detached_node_entry() {
 
 #[test]
 fn layer_interaction_outside_press_prevent_default_keeps_focus() {
+    let (mut app, mut ui, mut services, window, focused) =
+        layer_interaction_prevent_default_focus_fixture();
+    let legacy_state_entries_before =
+        crate::elements::with_window_state(&mut app, window, |state| {
+            state.legacy_element_state_entry_count_for_tests()
+        });
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position: Point::new(Px(190.0), Px(70.0)),
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Mouse,
+        }),
+    );
+
+    assert_eq!(
+        ui.focus(),
+        Some(focused),
+        "expected preventDefault outside-press dismissal to keep focus stable"
+    );
+    let legacy_state_entries_after =
+        crate::elements::with_window_state(&mut app, window, |state| {
+            state.legacy_element_state_entry_count_for_tests()
+        });
+    assert_eq!(
+        legacy_state_entries_after, legacy_state_entries_before,
+        "the outside-press handshake must not add generic element state"
+    );
+}
+
+#[test]
+fn layer_interaction_delayed_touch_outside_press_prevent_default_keeps_focus() {
+    let (mut app, mut ui, mut services, window, focused) =
+        layer_interaction_prevent_default_focus_fixture();
+    let legacy_state_entries_before =
+        crate::elements::with_window_state(&mut app, window, |state| {
+            state.legacy_element_state_entry_count_for_tests()
+        });
+    let position = Point::new(Px(190.0), Px(70.0));
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Touch,
+        }),
+    );
+    assert_eq!(
+        ui.focus(),
+        Some(focused),
+        "touch outside press must remain pending until pointer-up"
+    );
+
+    ui.dispatch_event(
+        &mut app,
+        &mut services,
+        &fret_core::Event::Pointer(fret_core::PointerEvent::Up {
+            position,
+            button: MouseButton::Left,
+            modifiers: Modifiers::default(),
+            is_click: true,
+            click_count: 1,
+            pointer_id: fret_core::PointerId(0),
+            pointer_type: fret_core::PointerType::Touch,
+        }),
+    );
+
+    assert_eq!(
+        ui.focus(),
+        Some(focused),
+        "delayed touch preventDefault must keep focus stable after pointer-up"
+    );
+    let legacy_state_entries_after =
+        crate::elements::with_window_state(&mut app, window, |state| {
+            state.legacy_element_state_entry_count_for_tests()
+        });
+    assert_eq!(
+        legacy_state_entries_after, legacy_state_entries_before,
+        "the delayed touch handshake must not add generic element state"
+    );
+}
+
+fn layer_interaction_prevent_default_focus_fixture()
+-> (TestHost, UiTree, FakeTextService, AppWindowId, NodeId) {
     let mut app = TestHost::new();
     let mut ui: UiTree = UiTree::new();
     let window = AppWindowId::default();
@@ -444,24 +562,7 @@ fn layer_interaction_outside_press_prevent_default_keeps_focus() {
     let focused = ui.children(overlay_root)[0];
     ui.set_focus(Some(focused));
 
-    ui.dispatch_event(
-        &mut app,
-        &mut services,
-        &fret_core::Event::Pointer(fret_core::PointerEvent::Down {
-            position: Point::new(Px(190.0), Px(70.0)),
-            button: MouseButton::Left,
-            modifiers: Modifiers::default(),
-            click_count: 1,
-            pointer_id: fret_core::PointerId(0),
-            pointer_type: fret_core::PointerType::Mouse,
-        }),
-    );
-
-    assert_eq!(
-        ui.focus(),
-        Some(focused),
-        "expected preventDefault outside-press dismissal to keep focus stable"
-    );
+    (app, ui, services, window, focused)
 }
 
 #[test]

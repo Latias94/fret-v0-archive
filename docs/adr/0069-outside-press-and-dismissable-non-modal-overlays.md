@@ -87,12 +87,16 @@ When a `PointerEvent::Down` occurs and there is no pointer capture, the runtime 
     `InputDispatchPhase::Preview` (observer); the runtime ignores focus/capture/propagation requests during
     this pass (except for the explicit consume-on-outside-pointer-down suppression described
     above).
+  - Preventing a caller-owned default is a data receipt, not a routing mutation: only the exact
+    layer root that started observer dispatch contributes its stack-local `DefaultActionSet`.
+    Ancestors cannot prevent a sibling layer's default, and no result is retained across dispatch.
 - Focus clearing: to match Radix/DOM “click outside blurs” outcomes, the runtime applies a
   **default side effect** after outside-press observer dispatch: clear focus (set it to `None`).
   This is intentionally a *mechanism-level* effect that enables the subsequent hit-tested
   dispatch to move focus to the underlay target without fighting “stale overlay focus”.
   - If the dismiss handler calls `prevent_default()`, the runtime must not apply this default
-    focus-clearing side effect for that outside-press interaction.
+    focus-clearing side effect for that outside-press interaction. This is represented by
+    `DefaultAction::ClearFocusOnOutsidePress` in the observer dispatch receipt.
 - Touch pointers are treated differently to preserve scroll/drag ergonomics:
   - the runtime records a touch pointer-down-outside candidate on `PointerDown`,
   - cancels it once the pointer moves beyond a small slop threshold,

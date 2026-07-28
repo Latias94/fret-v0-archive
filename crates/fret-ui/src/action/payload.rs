@@ -63,23 +63,6 @@ impl LayerInteractionRequestCx {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LayerInteractionLastRequest {
-    pub tick_id: TickId,
-    pub reason: Option<LayerInteractionReason>,
-    pub default_prevented: bool,
-}
-
-impl Default for LayerInteractionLastRequest {
-    fn default() -> Self {
-        Self {
-            tick_id: TickId(0),
-            reason: None,
-            default_prevented: false,
-        }
-    }
-}
-
 /// Context passed to focus handoff handlers.
 ///
 /// The runtime only models the prevent-default handoff mechanism. Component layers may expose this

@@ -2391,3 +2391,50 @@ remain unchanged.
 | `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,308 lines | The remaining owner runtime is still an explicit U9 decomposition target |
 | `python3 tools/check_workstream_catalog.py` and `python3 tools/check_adr_supersession.py` | Pass | Workstream metadata and frozen ADR ownership remain coherent |
 | `cargo fmt --all -- --check`, `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`, and `git diff --check` | Pass | Rust formatting, workstream JSON syntax, and patch whitespace are clean |
+
+## U9 Layer-interaction dispatch-receipt evidence (partial checkpoint 2026-07-28)
+
+U9 remains open. This slice removes the retained `LayerInteractionLastRequest` mailbox instead of
+renaming or relocating it. Preview dispatch now returns an exact-start, stack-local
+`DefaultActionSet`; the mouse and delayed-touch outside-press callers consume
+`DefaultAction::ClearFocusOnOutsidePress` before applying their caller-owned focus-clear default.
+Ancestor observers cannot contribute to the receipt, Escape retains no unused result, and the
+public observer context gains no general prevent-default capability. `DefaultAction` is
+non-exhaustive so future mechanism-owned defaults do not force exhaustive downstream matches.
+
+The strengthened mouse regression failed against the retained implementation because the old
+handshake added another generic element-state entry. Review then added delayed-touch, exact-start,
+and Escape retention oracles. The first Escape count assertion exposed two legitimate lazy
+`KeyActionHooks` entries (`3 -> 5`), so the final test explicitly prepares those permitted hooks
+before proving that Escape itself adds nothing. This distinguishes removal of the mailbox from
+unrelated lazy authoring state instead of weakening the assertion.
+
+The production generic-state access inventory changed only by deleting the six mailbox accesses;
+no production access was added. Its audited digest is
+`9fb664110b5d96deef8c4b9f68de23878a4186ee5a139e65894a8dd0a2bbd823`. The removed identifier is
+tombstoned, raising that inventory to thirty-five. The frozen legacy allowance shrinks from 37,928
+to 37,927 callsites and a second preview is unchanged. The two typed-`Any` fields and incomplete
+`Node` owner remain the exact three strict-mode failures, so this checkpoint does not claim complete
+retained-state closure.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| Strengthened mouse generic-state assertion against the retained mailbox implementation | Expected fail: the outside-press handshake added a generic element-state entry | The regression distinguishes a same-dispatch stack receipt from retained typed state |
+| Escape generic-state assertion before permitted key-hook preparation | Expected fail: entry count `3 -> 5` | The final test prewarms the two legitimate `KeyActionHooks` entries and keeps the mailbox-removal oracle exact |
+| `cargo nextest run -p fret-ui -E 'test(/layer_interaction/) \| test(outside_press_observer_is_delayed_for_touch_until_pointer_up) \| test(outside_press_observer_is_canceled_for_touch_drags)' --no-fail-fast` | Pass: 16/16 | Mouse and delayed-touch focus behavior, exact-start isolation, Escape retention, click-through, root recreation, and topology paths remain coherent |
+| `cargo clippy -p fret-runtime -p fret-ui --lib --all-features -- -D warnings` | Pass | The runtime action contract and UI mechanism remain warning-free |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 136/136 | Parser, resolver, owner, tombstone, and bypass regressions remain green |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 fields, 2 field debts, 16 owners, 1 coverage debt, 4 migrated states, 2 generic boundaries, 35 removed identifiers, and 6,871 Rust files | The mailbox is absent and the audited generic-access inventory matches production |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 3 violations | Only `WindowElementState.next_state`, `WindowElementState.rendered_state`, and incomplete `Node` coverage remain |
+| `python3 tools/test_generate_vnext_mechanism_oracles.py` | Pass: 9/9 | Generator preview/write equivalence and manifest integrity remain protected |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref 8114c932cb49 --print-contract-digest` | Pass: 1,023 protected tests, digest `00c4f4d8a99df3cc298d60af30ff22e4dad276251073d2d6824185772af2daca` | The two new regressions are additive and every prior assertion remains protected |
+| `python3 tools/check_layering.py` | Pass: 104 package roles | The receipt stays within existing runtime/UI ownership boundaries |
+| `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass | The frozen public authoring surface does not expand |
+| `python3 tools/vnext/shrink_legacy_surface_checkpoint.py` | Pass: unchanged after the 37,928 to 37,927 reduction | No allowance or fingerprint was expanded or replaced |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,313 lines | The remaining owner runtime stays visible as a U9 decomposition target |
+| `ce-simplify-code` | Pass after one applied quality fix | A layer-specific boolean was replaced by the reusable `DefaultActionSet` mechanism; reuse and efficiency reviewers found no additional issue |
+| `ce-code-review` with seven Codex reviewers | Ready with fixes: four P2 findings applied; one transient P1 baseline report withdrawn after the official checker passed; no actionable finding remains | Delayed touch, exact-start isolation, Escape retention, public-boundary documentation, and non-exhaustive evolution are covered; Codex-only review follows repository policy |
+| `python3 tools/check_workstream_catalog.py`, `python3 tools/check_adr_supersession.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass | Workstream metadata, ADR ownership, and JSON syntax remain coherent |
+| `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean |

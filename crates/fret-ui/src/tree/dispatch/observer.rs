@@ -3,6 +3,11 @@ use std::collections::HashMap;
 
 use super::PendingInvalidation;
 
+pub(in crate::tree) struct ObserverDispatchOutcome {
+    pub(in crate::tree) did_work: bool,
+    pub(in crate::tree) prevented_default_actions: fret_runtime::DefaultActionSet,
+}
+
 impl UiTree {
     pub(in crate::tree) fn dispatch_event_to_node_chain_observer(
         &mut self,
@@ -13,7 +18,7 @@ impl UiTree {
         event: &Event,
         snapshot: Option<&UiDispatchSnapshot>,
         invalidation_visited: &mut impl InvalidationVisited,
-    ) -> bool {
+    ) -> ObserverDispatchOutcome {
         let pointer_id_for_capture: Option<fret_core::PointerId> = match event {
             Event::Pointer(PointerEvent::Move { pointer_id, .. })
             | Event::Pointer(PointerEvent::Down { pointer_id, .. })
@@ -26,6 +31,7 @@ impl UiTree {
 
         let mut pending_invalidations = HashMap::<NodeId, PendingInvalidation>::new();
         let mut did_work = false;
+        let mut prevented_default_actions = fret_runtime::DefaultActionSet::default();
 
         if event_position(event).is_some() {
             let chain = self.build_mapped_event_chain(start, event, snapshot);
@@ -54,8 +60,12 @@ impl UiTree {
                             invalidations: Vec::new(),
                             notify_requested: false,
                             notify_requested_location: None,
+                            prevented_default_actions: Default::default(),
                         };
                         widget.event_observer(&mut cx, &event_for_node);
+                        if node_id == start {
+                            prevented_default_actions = cx.prevented_default_actions;
+                        }
 
                         (
                             cx.invalidations,
@@ -96,7 +106,10 @@ impl UiTree {
                 std::mem::take(&mut pending_invalidations),
                 invalidation_visited,
             );
-            return did_work;
+            return ObserverDispatchOutcome {
+                did_work,
+                prevented_default_actions,
+            };
         }
 
         let mut node_id = start;
@@ -125,8 +138,12 @@ impl UiTree {
                         invalidations: Vec::new(),
                         notify_requested: false,
                         notify_requested_location: None,
+                        prevented_default_actions: Default::default(),
                     };
                     widget.event_observer(&mut cx, event);
+                    if node_id == start {
+                        prevented_default_actions = cx.prevented_default_actions;
+                    }
 
                     (
                         cx.invalidations,
@@ -179,6 +196,9 @@ impl UiTree {
             std::mem::take(&mut pending_invalidations),
             invalidation_visited,
         );
-        did_work
+        ObserverDispatchOutcome {
+            did_work,
+            prevented_default_actions,
+        }
     }
 }
