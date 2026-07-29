@@ -397,12 +397,16 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   `DockSpaceLayoutSnapshot` during paint; U9 cannot close until associated frame state removes that
   repeat without retaining another global/generic phase carrier. The Window Subscription drain now
   has a kernel-owned empty-to-ready source index, visits no source records while idle, and cannot
-  strand a late wake-panic accounting failure. Before U9 closes, split the now-stable migrated-state
-  path and re-export resolver out of `tools/check_code_retention_zones.py`; do not trade the current
-  definition-bound alias and UFCS coverage for a literal source prefilter. Build one immutable
-  production-source index shared by Drop, removed-symbol, migrated-state, and generic-state passes;
-  normal and strict policy runs must not repeatedly lex and parse the same 6,872-file corpus.
-  Promote the global generic-access inventory from direct identifiers and explicit lexical aliases
+  strand a late wake-panic accounting failure. The retention checker now builds one immutable,
+  build-local production-source snapshot shared by Drop, removed-symbol, migrated-state,
+  generic-state, universal-dispatch, boundary, and forbidden-token passes. Normal and strict runs
+  read, lex, and parse each selected source exactly once; no pass can fall back to filesystem I/O,
+  overlapping roots are deduplicated, configured paths require literal directory-entry spellings,
+  and module lookup uses exact snapshot paths instead of host filesystem case folding. Before U9
+  closes, split the now-stable migrated-state path and re-export
+  resolver out of `tools/check_code_retention_zones.py`; do not trade the current definition-bound
+  alias and UFCS coverage for a literal source prefilter. Promote the global generic-access
+  inventory from direct identifiers and explicit lexical aliases
   to exact accessor-definition identities before claiming arbitrary renamed re-export/glob
   coverage. The 6,348-line `elements/runtime.rs` also remains a visible decomposition target: split
   stable retained-product, identity-diagnostics, and owner-ledger responsibilities only as the two

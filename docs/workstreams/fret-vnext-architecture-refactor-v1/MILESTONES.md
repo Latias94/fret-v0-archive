@@ -628,6 +628,29 @@ layout, event/observer, accessibility, semantics, scroll, prepaint, measure, and
 code-free release batches; remaining scans and interaction snapshots; the two typed-state debts;
 and the complete Window product remain open.
 
+### U9 immutable production-source index checkpoint (2026-07-29)
+
+The retention checker now constructs one build-local, deeply immutable Rust source snapshot for
+all production analysis passes. The snapshot validates and reads each selected source once, parses
+and tokenizes it once, deduplicates overlapping roots, precomputes root views, and exposes exact
+case-sensitive path membership. Drop discovery, removed-symbol checks, migrated-state resolution,
+generic and universal reference inventories, boundary rules, forbidden-token rules, and lazy
+module-surface resolution consume only that snapshot; no analysis pass can perform later source
+I/O or parse a second copy.
+
+The deterministic regression observed the old normal and strict paths reading, lexing, and parsing
+one representative production source `(4, 3, 2)` times and now requires `(1, 1, 1)`. Snapshot tests
+also bind deep immutability, stable ordering, overlapping-root deduplication, build-local freshness,
+literal configured paths, exact-case lookup, post-build disk-mutation isolation, and fail-closed
+replacement during an open read. The production checker keeps the exact 6,872-file inventories and
+two declared debts unchanged while reducing the observed run from the 315.46-second pre-index
+baseline to 249.95 seconds on the same local checkout.
+
+This is not U9 completion. The stable migrated-state path and re-export resolver still need their
+own deep modules, generic-access policy still needs exact accessor-definition identities, and the
+remaining static phase families, two typed-state debts, release products, scans, and complete
+Window product remain open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

@@ -940,6 +940,13 @@ full alignment:
 - `crates/fret-ui/src/declarative/frame.rs` stores the current
   `FrameElementRecord`/`ElementInstance`
   projection in `WindowFrame.instances`.
+- `tools/check_code_retention_zones.py` builds one build-local, deeply immutable production Rust
+  snapshot through `tools/vnext_code_retention/source_index.py`. Drop discovery, removed-symbol,
+  migrated-state, generic and universal reference inventory, boundary, forbidden-token, and module
+  resolution passes consume that snapshot without later source I/O. Every selected source is read,
+  lexed, and parsed exactly once per normal or strict run. Configured roots and exact paths must
+  match literal directory-entry spellings, while exact snapshot membership prevents
+  case-insensitive host filesystems from resolving a differently cased Rust module name.
 - `crates/fret-ui/src/canvas.rs` now limits boundary publication to
   `BoundarySceneFragmentProduct`, directly produces sealed entries, and requires a complete hosted
   resource touch report before retained replay, but it still defines retained `CanvasPaintHooks`;

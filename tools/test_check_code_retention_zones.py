@@ -12,6 +12,8 @@ from pathlib import Path
 from types import ModuleType
 from unittest import mock
 
+from vnext_code_retention import source_index as SOURCE_INDEX
+
 
 def load_checker() -> ModuleType:
     path = Path(__file__).with_name("check_code_retention_zones.py")
@@ -392,6 +394,247 @@ class Fixture:
 
 
 class RetentionZoneAnalysisTests(unittest.TestCase):
+    def test_repository_checks_read_lex_and_parse_each_production_source_once(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(Path(directory))
+            fixture.write_policy("")
+            policy = CHECKER.load_policy(fixture.policy_path)
+            production_path = (fixture.root / "production/src/owner.rs").resolve()
+            production_source = production_path.read_text(encoding="utf-8")
+            original_read_source = SOURCE_INDEX._read_stable_source
+            original_lex_rust = CHECKER.lex_rust
+            original_parse_rust = CHECKER.parse_rust
+
+            for require_zero_debt in (False, True):
+                reads = 0
+                lexes = 0
+                parses = 0
+
+                def tracked_read_source(
+                    root: Path,
+                    path: Path,
+                    *,
+                    literal_spelling_is_known: bool = False,
+                ) -> str:
+                    nonlocal reads
+                    if path.resolve() == production_path:
+                        reads += 1
+                    return original_read_source(
+                        root,
+                        path,
+                        literal_spelling_is_known=literal_spelling_is_known,
+                    )
+
+                def tracked_lex_rust(source: str) -> object:
+                    nonlocal lexes
+                    if source == production_source:
+                        lexes += 1
+                    return original_lex_rust(source)
+
+                def tracked_parse_rust(path: str, source: str) -> object:
+                    nonlocal parses
+                    if path == "production/src/owner.rs":
+                        parses += 1
+                    return original_parse_rust(path, source)
+
+                with (
+                    mock.patch.object(
+                        SOURCE_INDEX,
+                        "_read_stable_source",
+                        new=tracked_read_source,
+                    ),
+                    mock.patch.object(CHECKER, "lex_rust", new=tracked_lex_rust),
+                    mock.patch.object(CHECKER, "parse_rust", new=tracked_parse_rust),
+                ):
+                    result = CHECKER.check_repository(
+                        fixture.root,
+                        policy,
+                        require_zero_debt=require_zero_debt,
+                    )
+
+                with self.subTest(require_zero_debt=require_zero_debt):
+                    self.assertEqual([], list(result.violations))
+                    self.assertEqual((1, 1, 1), (reads, lexes, parses))
+
+    def test_analysis_passes_do_not_read_sources_after_snapshot_build(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(Path(directory))
+            fixture.write_policy("")
+            policy = CHECKER.load_policy(fixture.policy_path)
+            source_index = CHECKER._build_source_index(fixture.root, policy)
+            fixture.write_source(
+                "struct TextInputInsertFilter;",
+                "production/src/owner.rs",
+            )
+            original_path_open = Path.open
+
+            def reject_rust_open(path: Path, *args: object, **kwargs: object):
+                if path.suffix == ".rs":
+                    raise AssertionError("analysis pass attempted direct Rust source I/O")
+                return original_path_open(path, *args, **kwargs)
+
+            with (
+                mock.patch.object(
+                    SOURCE_INDEX,
+                    "_read_stable_source",
+                    side_effect=AssertionError("analysis pass attempted indexed source I/O"),
+                ),
+                mock.patch.object(Path, "open", new=reject_rust_open),
+            ):
+                result = CHECKER._check_indexed_repository(
+                    policy,
+                    source_index,
+                )
+
+            self.assertEqual((), result.violations)
+
+    def test_source_snapshot_is_deduplicated_stable_and_build_local(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(Path(directory))
+            fixture.write_source(
+                "use crate::nested::Earlier as Alias; struct Later;",
+                "production/src/z.rs",
+            )
+            fixture.write_source("struct Earlier;", "production/src/nested/a.rs")
+            fixture.write_policy(removed_symbols(("production", "production/src")))
+            policy = CHECKER.load_policy(fixture.policy_path)
+
+            first = CHECKER._build_source_index(fixture.root, policy)
+            first_paths = tuple(record.path for record in first.records)
+            original = first.file("production/src/nested/a.rs").source
+            unit = first.file("production/src/nested/a.rs").unit
+            root_bindings = first.file("production/src/z.rs").unit.use_bindings_by_scope[()]
+            fixture.write_source("struct Changed;", "production/src/nested/a.rs")
+
+            self.assertEqual(tuple(sorted(set(first_paths))), first_paths)
+            self.assertEqual(3, len(first_paths))
+            self.assertFalse(first.contains("production/src/NESTED/a.rs"))
+            self.assertEqual(original, first.file("production/src/nested/a.rs").source)
+            with self.assertRaises(TypeError):
+                unit.items["Injected"] = ()
+            with self.assertRaises(TypeError):
+                unit.use_bindings_by_scope[()] = {}
+            with self.assertRaises(TypeError):
+                root_bindings["Injected"] = (("crate", "Injected"),)
+
+            second = CHECKER._build_source_index(fixture.root, policy)
+            self.assertIn(
+                "struct Changed;",
+                second.file("production/src/nested/a.rs").source,
+            )
+
+    def test_source_snapshot_rejects_nonliteral_root_and_exact_path_spelling(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(Path(directory))
+
+            with self.assertRaises(SOURCE_INDEX.SourceIndexError):
+                SOURCE_INDEX.ProductionRustIndex.build(
+                    fixture.root,
+                    ("PRODUCTION",),
+                    (),
+                    lambda path, text: (path, text),
+                )
+
+            with self.assertRaises(SOURCE_INDEX.SourceIndexError):
+                SOURCE_INDEX.ProductionRustIndex.build(
+                    fixture.root,
+                    (),
+                    ("production/src/OWNER.rs",),
+                    lambda path, text: (path, text),
+                )
+
+    def test_source_snapshot_rejects_a_file_replaced_while_reading(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Fixture(Path(directory))
+            root = fixture.root.resolve()
+            target = root / "production/src/owner.rs"
+            original_read = SOURCE_INDEX.os.read
+            replaced = False
+
+            def replace_after_first_read(descriptor: int, size: int) -> bytes:
+                nonlocal replaced
+                chunk = original_read(descriptor, size)
+                if chunk and not replaced:
+                    replaced = True
+                    target.replace(target.with_suffix(".previous"))
+                    target.write_text("struct Replacement;", encoding="utf-8")
+                return chunk
+
+            with (
+                mock.patch.object(
+                    SOURCE_INDEX.os,
+                    "read",
+                    new=replace_after_first_read,
+                ),
+                self.assertRaisesRegex(
+                    SOURCE_INDEX.SourceIndexError,
+                    "changed while reading",
+                ),
+            ):
+                SOURCE_INDEX._read_stable_source(root, target)
+
+    def test_source_snapshot_normalizes_checkout_line_endings(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            target = root / "source.rs"
+
+            for ending in (b"\r\n", b"\r", b"\n"):
+                with self.subTest(ending=ending):
+                    target.write_bytes(b"struct Source;" + ending)
+                    self.assertEqual(
+                        "struct Source;\n",
+                        SOURCE_INDEX._read_stable_source(root, target),
+                    )
+
+    def test_source_snapshot_rejects_symlinked_roots_and_files(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            production = root / "production"
+            production.mkdir()
+            source = production / "source.rs"
+            source.write_text("struct Source;", encoding="utf-8")
+            linked_root = root / "linked"
+            linked_file = production / "linked.rs"
+            try:
+                linked_root.symlink_to(production, target_is_directory=True)
+                linked_file.symlink_to(source)
+            except OSError as error:
+                self.skipTest(f"cannot create symlinks: {error}")
+
+            with self.assertRaisesRegex(
+                SOURCE_INDEX.SourceIndexError,
+                "root must not traverse symlinks",
+            ):
+                SOURCE_INDEX.ProductionRustIndex.build(
+                    root,
+                    ("linked",),
+                    (),
+                    lambda path, text: (path, text),
+                )
+
+            with self.assertRaisesRegex(
+                SOURCE_INDEX.SourceIndexError,
+                "traversal rejects symlinks",
+            ):
+                SOURCE_INDEX.ProductionRustIndex.build(
+                    root,
+                    ("production",),
+                    (),
+                    lambda path, text: (path, text),
+                )
+
+    def test_source_snapshot_rejects_non_utf8_rust_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            target = root / "source.rs"
+            target.write_bytes(b"struct Source;\xff")
+
+            with self.assertRaisesRegex(
+                SOURCE_INDEX.SourceIndexError,
+                "not valid UTF-8",
+            ):
+                SOURCE_INDEX._read_stable_source(root, target)
+
     def test_primitive_and_recursively_closed_local_types_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))

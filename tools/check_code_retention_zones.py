@@ -5,16 +5,20 @@ from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import re
 import sys
 import tomllib
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-from typing import Iterable, Sequence
+from types import MappingProxyType
+from typing import Iterable, Mapping, Sequence
 
 from vnext.rust_source import mask_comments_literals_and_cfg_test_items
+from vnext_code_retention.source_index import (
+    ProductionRustIndex,
+    SourceIndexError,
+)
 from vnext_mechanism_baseline.manifest_contract import (
     canonical_repo_relative_posix_path,
     resolve_repo_relative_path,
@@ -244,6 +248,7 @@ class RemovedSymbolPolicy:
 class ForbiddenTokenSequence:
     path: str
     tokens: tuple[str, ...]
+    analysis_tokens: tuple[str, ...]
     reason: str
 
 
@@ -335,21 +340,21 @@ class CheckResult:
     accepted_owner_coverage_debts: tuple[RetainedOwner, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Token:
     text: str
     start: int
     line: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Field:
     name: str
     tokens: tuple[Token, ...]
     line: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RustItem:
     name: str
     kind: str
@@ -360,29 +365,42 @@ class RustItem:
     scope: tuple[int, ...]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class RustUnit:
     path: str
-    items: dict[str, tuple[RustItem, ...]]
-    use_bindings_by_scope: dict[
-        tuple[int, ...], dict[str, tuple[tuple[str, ...], ...]]
+    items: Mapping[str, tuple[RustItem, ...]]
+    use_bindings_by_scope: Mapping[
+        tuple[int, ...], Mapping[str, tuple[tuple[str, ...], ...]]
     ]
-    use_globs_by_scope: dict[tuple[int, ...], tuple[tuple[str, ...], ...]]
-    inline_module_names: dict[int, str]
-    inline_module_scopes_by_path: dict[tuple[str, ...], tuple[int, ...]]
-    declared_type_names_by_scope: dict[tuple[int, ...], frozenset[str]]
-    declared_module_names_by_scope: dict[tuple[int, ...], frozenset[str]]
+    use_globs_by_scope: Mapping[tuple[int, ...], tuple[tuple[str, ...], ...]]
+    inline_module_names: Mapping[int, str]
+    inline_module_scopes_by_path: Mapping[tuple[str, ...], tuple[int, ...]]
+    declared_type_names_by_scope: Mapping[tuple[int, ...], frozenset[str]]
+    declared_module_names_by_scope: Mapping[tuple[int, ...], frozenset[str]]
+    tokens: tuple[Token, ...]
+    scopes: tuple[tuple[int, ...], ...]
+    delimiter_pairs: Mapping[int, int]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
+class IndexedRustSource:
+    source: str
+    unit: RustUnit
+
+    @property
+    def path(self) -> str:
+        return self.unit.path
+
+
+@dataclass(frozen=True, slots=True)
 class LexicalScopeLayer:
     scope: tuple[int, ...]
-    bindings: dict[str, tuple[tuple[str, ...], ...]]
+    bindings: Mapping[str, tuple[tuple[str, ...], ...]]
     globs: tuple[tuple[str, ...], ...]
     declared_type_names: frozenset[str]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class LexicalResolution:
     paths: frozenset[tuple[str, ...]]
     unresolved: bool
@@ -637,6 +655,7 @@ def load_policy(path: Path) -> Policy:
             ForbiddenTokenSequence(
                 source_path,
                 sequence,
+                tuple(token.text for token in _tokens(" ".join(sequence))),
                 _required_string(entry, "reason", context=context),
             )
         )
@@ -1287,7 +1306,7 @@ def _inline_module_scopes_by_path(
 
 
 def _visible_scope_chain(
-    inline_module_names: dict[int, str],
+    inline_module_names: Mapping[int, str],
     scope: tuple[int, ...],
 ) -> tuple[tuple[int, ...], ...]:
     module_positions = [
@@ -1597,13 +1616,25 @@ def parse_rust(path: str, source: str) -> RustUnit:
     inline_module_names = _inline_module_scope_names(tokens)
     return RustUnit(
         path,
-        {name: tuple(entries) for name, entries in items.items()},
-        use_bindings_by_scope,
-        use_globs_by_scope,
-        inline_module_names,
-        _inline_module_scopes_by_path(inline_module_names, scopes),
-        declared_type_names_by_scope,
-        declared_module_names_by_scope,
+        MappingProxyType(
+            {name: tuple(entries) for name, entries in items.items()}
+        ),
+        MappingProxyType(
+            {
+                scope: MappingProxyType(dict(bindings))
+                for scope, bindings in use_bindings_by_scope.items()
+            }
+        ),
+        MappingProxyType(dict(use_globs_by_scope)),
+        MappingProxyType(dict(inline_module_names)),
+        MappingProxyType(
+            _inline_module_scopes_by_path(inline_module_names, scopes)
+        ),
+        MappingProxyType(dict(declared_type_names_by_scope)),
+        MappingProxyType(dict(declared_module_names_by_scope)),
+        tuple(tokens),
+        scopes,
+        MappingProxyType(pairs),
     )
 
 
@@ -1813,7 +1844,7 @@ class ModuleImportSurface:
     path: str
     declared_type_names: frozenset[str]
     declared_module_names: frozenset[str]
-    bindings: dict[str, tuple[tuple[str, ...], ...]]
+    bindings: Mapping[str, tuple[tuple[str, ...], ...]]
     globs: tuple[tuple[str, ...], ...]
 
 
@@ -1857,15 +1888,16 @@ def _declared_rust_paths(
 class TypeGraph:
     def __init__(
         self,
-        root: Path,
-        units: dict[str, RustUnit],
+        source_index: ProductionRustIndex[IndexedRustSource],
+        units: Mapping[str, RustUnit],
         sealed_types: Sequence[SealedType],
         retained_owners: Sequence[RetainedOwner],
         generic_element_state_boundaries: Sequence[GenericElementStateBoundary],
         migrated_element_states: Sequence[MigratedElementState],
         drop_index: DropIndex,
     ) -> None:
-        self.root = root.resolve()
+        self.root = source_index.root
+        self.source_index = source_index
         self.units = units
         self.sealed_keys = frozenset(
             RetainedOwnerKey(entry.path, entry.item) for entry in sealed_types
@@ -1875,7 +1907,6 @@ class TypeGraph:
         self._module_surface_cache: dict[
             tuple[str, tuple[str, ...]], tuple[ModuleImportSurface, ...]
         ] = {}
-        self._rust_unit_cache: dict[str, RustUnit] = dict(units)
         self._scope_layer_cache: dict[
             tuple[str, tuple[int, ...]], tuple[LexicalScopeLayer, ...]
         ] = {}
@@ -1999,7 +2030,11 @@ class TypeGraph:
                 source_root.joinpath(*tail, "mod.rs"),
             )
         )
-        return tuple(candidate for candidate in candidates if candidate.is_file())
+        return tuple(
+            candidate
+            for candidate in candidates
+            if self.source_index.contains(candidate.relative_to(self.root).as_posix())
+        )
 
     def _module_surfaces(
         self,
@@ -2022,10 +2057,7 @@ class TypeGraph:
         surfaces: list[ModuleImportSurface] = []
         for candidate in dict.fromkeys(candidates):
             relative = candidate.relative_to(self.root).as_posix()
-            unit = self._rust_unit_cache.get(relative)
-            if unit is None:
-                unit = parse_rust(relative, candidate.read_text(encoding="utf-8"))
-                self._rust_unit_cache[relative] = unit
+            unit = _source_record(self.source_index, relative).unit
             source_module = _source_module_path(relative)
             if source_module is None or module_path[: len(source_module)] != source_module:
                 continue
@@ -2708,78 +2740,82 @@ def _resolve_inside_root(root: Path, relative: str) -> Path:
     return candidate
 
 
-def _production_rust_files(root: Path, roots: Sequence[str]) -> tuple[Path, ...]:
-    root = root.resolve()
-    files: set[Path] = set()
-
-    def raise_walk_error(error: OSError) -> None:
-        raise error
-
-    for relative in roots:
-        declared = root / relative
-        if declared.is_symlink():
-            raise PolicyError(f"production Rust root must not be a symlink: {relative!r}")
-        production_root = _resolve_inside_root(root, relative)
-        if not production_root.exists():
-            raise PolicyError(f"production Rust root does not exist: {relative!r}")
-        if not production_root.is_dir():
-            raise PolicyError(f"production Rust root is not a directory: {relative!r}")
-
-        for current, directories, filenames in os.walk(
-            production_root,
-            followlinks=False,
-            onerror=raise_walk_error,
-        ):
-            current_path = Path(current)
-            try:
-                current_path.resolve().relative_to(production_root)
-            except ValueError as error:
-                raise PolicyError(
-                    f"production Rust traversal escaped root {relative!r}: {current_path}"
-                ) from error
-
-            for name in (*directories, *filenames):
-                candidate = current_path / name
-                if not candidate.is_symlink():
-                    continue
-                try:
-                    candidate.resolve().relative_to(production_root)
-                except ValueError as error:
-                    rendered = candidate.relative_to(root).as_posix()
-                    raise PolicyError(
-                        f"production Rust symlink escapes declared root: {rendered}"
-                    ) from error
-                rendered = candidate.relative_to(root).as_posix()
-                raise PolicyError(
-                    "production Rust traversal rejects symlinks to remain cycle-complete: "
-                    f"{rendered}"
-                )
-
-            for name in filenames:
-                if not name.endswith(".rs"):
-                    continue
-                candidate = current_path / name
-                if candidate.is_file():
-                    files.add(candidate.resolve())
-    return tuple(sorted(files))
+def _policy_unit_paths(policy: Policy) -> set[str]:
+    paths = {selector.path for selector in policy.retained_zones}
+    paths.update(debt.selector.path for debt in policy.temporary_debts)
+    paths.update(allowance.selector.path for allowance in policy.frame_local_allowances)
+    paths.update(entry.path for entry in policy.sealed_types)
+    paths.update(owner.key.path for owner in policy.retained_owners)
+    paths.update(boundary.path for boundary in policy.generic_element_state_boundaries)
+    paths.update(
+        boundary.allowed_state_key.path
+        for boundary in policy.generic_element_state_boundaries
+        if boundary.allowed_state_key is not None
+    )
+    paths.update(state.key.path for state in policy.migrated_element_states.states)
+    return paths
 
 
-def _load_drop_index(root: Path, graph: TypeGraph) -> DropIndex:
+def _build_source_index(
+    root: Path,
+    policy: Policy,
+) -> ProductionRustIndex[IndexedRustSource]:
+    roots = {
+        *policy.removed_symbols.production_rust_roots,
+        *policy.migrated_element_states.production_rust_roots,
+        *policy.generic_element_state_access.production_rust_roots,
+        *policy.universal_element_dispatch_access.production_rust_roots,
+    }
+    for relative in _policy_unit_paths(policy):
+        roots.add(_crate_source_root(relative))
+
+    def record_factory(relative: str, source: str) -> IndexedRustSource:
+        return IndexedRustSource(source, parse_rust(relative, source))
+
+    try:
+        return ProductionRustIndex.build(
+            root,
+            tuple(sorted(roots)),
+            tuple(entry.path for entry in policy.forbidden_token_sequences),
+            record_factory,
+        )
+    except SourceIndexError as error:
+        raise PolicyError(str(error)) from error
+
+
+def _source_record(
+    source_index: ProductionRustIndex[IndexedRustSource],
+    relative: str,
+) -> IndexedRustSource:
+    try:
+        return source_index.file(relative)
+    except SourceIndexError as error:
+        raise PolicyError(str(error)) from error
+
+
+def _production_records(
+    source_index: ProductionRustIndex[IndexedRustSource],
+    roots: Sequence[str],
+) -> tuple[IndexedRustSource, ...]:
+    try:
+        return source_index.files_for_roots(roots)
+    except SourceIndexError as error:
+        raise PolicyError(str(error)) from error
+
+
+def _load_drop_index(
+    source_index: ProductionRustIndex[IndexedRustSource],
+    graph: TypeGraph,
+) -> DropIndex:
     crate_roots = sorted({_crate_source_root(path) for path in graph.units})
     exact: set[tuple[str, tuple[str, ...]]] = set()
     ambiguous_terminals: set[tuple[str, str]] = set()
-    resolved_root = root.resolve()
 
-    for path in _production_rust_files(root, crate_roots):
-        relative = path.relative_to(resolved_root).as_posix()
-        source = path.read_text(encoding="utf-8")
-        try:
-            lex_rust(source)
-        except ValueError as error:
-            raise RustParseError(f"{relative}: {error}") from error
-        masked = mask_comments_literals_and_cfg_test_items(source)
-        tokens = _tokens(masked)
-        scopes = _brace_scopes(tokens, path=relative)
+    for record in _production_records(source_index, crate_roots):
+        relative = record.path
+        unit = record.unit
+        tokens = unit.tokens
+        scopes = unit.scopes
         implementations = _trait_impl_targets(
             tokens,
             path=relative,
@@ -2787,7 +2823,6 @@ def _load_drop_index(root: Path, graph: TypeGraph) -> DropIndex:
         )
         if not implementations:
             continue
-        unit = parse_rust(relative, source)
         crate_root = _crate_source_root(relative)
         module_path = _crate_type_path(relative, "__item__")[:-1]
         for trait_path, target, scope in implementations:
@@ -2834,26 +2869,19 @@ def _load_drop_index(root: Path, graph: TypeGraph) -> DropIndex:
 
 
 def _removed_symbol_violations(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     policy: RemovedSymbolPolicy,
 ) -> tuple[tuple[Violation, ...], int]:
     if not policy.production_rust_roots:
         return (), 0
-    files = _production_rust_files(root, policy.production_rust_roots)
+    records = _production_records(source_index, policy.production_rust_roots)
     identifiers = frozenset(policy.identifiers)
     violations: list[Violation] = []
-    root = root.resolve()
-    for path in files:
-        source = path.read_text(encoding="utf-8")
+    for record in records:
+        source = record.source
         if not any(identifier in source for identifier in identifiers):
             continue
-        relative = path.relative_to(root).as_posix()
-        try:
-            lex_rust(source)
-        except ValueError as error:
-            raise RustParseError(f"{relative}: {error}") from error
-        masked = mask_comments_literals_and_cfg_test_items(source)
-        for token in _tokens(masked):
+        for token in record.unit.tokens:
             identifier = token.text.removeprefix("r#")
             if identifier not in identifiers or _IDENTIFIER_RE.fullmatch(token.text) is None:
                 continue
@@ -2861,11 +2889,11 @@ def _removed_symbol_violations(
                 Violation(
                     "removed-production-rust-symbol",
                     f"removed Rust identifier {identifier!r} must not be reintroduced",
-                    relative,
+                    record.path,
                     token.line,
                 )
             )
-    return tuple(violations), len(files)
+    return tuple(violations), len(records)
 
 
 def _call_end(
@@ -3056,11 +3084,11 @@ def _migrated_element_state_definitions(
 
 
 def _migrated_element_state_violations(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     policy: MigratedElementStatePolicy,
     graph: TypeGraph,
 ) -> tuple[tuple[Violation, ...], int, dict[RetainedOwnerKey, str]]:
-    files = _production_rust_files(root, policy.production_rust_roots)
+    records = _production_records(source_index, policy.production_rust_roots)
     definitions, definition_violations = _migrated_element_state_definitions(
         graph,
         policy,
@@ -3069,16 +3097,12 @@ def _migrated_element_state_violations(
     reference_entries: dict[RetainedOwnerKey, list[str]] = {
         state.key: [] for state in policy.states
     }
-    root = root.resolve()
-
-    for path in files:
-        source = path.read_text(encoding="utf-8")
-        relative = path.relative_to(root).as_posix()
-        unit = parse_rust(relative, source)
-        masked = mask_comments_literals_and_cfg_test_items(source)
-        tokens = _tokens(masked)
-        scopes = _brace_scopes(tokens, path=relative)
-        delimiter_pairs = _delimiter_pairs(tokens, path=relative)
+    for record in records:
+        relative = record.path
+        unit = record.unit
+        tokens = unit.tokens
+        scopes = unit.scopes
+        delimiter_pairs = unit.delimiter_pairs
         reference_cache: dict[
             tuple[RetainedOwnerKey, tuple[int, ...], tuple[str, ...]], bool
         ] = {}
@@ -3222,7 +3246,7 @@ def _migrated_element_state_violations(
             )
         )
 
-    return tuple(violations), len(files), reference_inventories
+    return tuple(violations), len(records), reference_inventories
 
 
 def _generic_element_state_access_identifiers(
@@ -3236,39 +3260,31 @@ def _generic_element_state_access_identifiers(
 
 
 def _identifier_reference_inventory(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     production_rust_roots: Sequence[str],
     identifiers: frozenset[str],
     graph: TypeGraph,
 ) -> tuple[str, int]:
-    files = _production_rust_files(root, production_rust_roots)
+    records = _production_records(source_index, production_rust_roots)
     reference_entries: list[str] = []
-    root = root.resolve()
-
-    sources = {path: path.read_text(encoding="utf-8") for path in files}
     candidate_spellings = set(identifiers)
-    parsed_units: dict[Path, RustUnit] = {}
-    inspected_alias_sources: set[Path] = set()
+    inspected_alias_sources: set[str] = set()
 
     # Follow explicit use/re-export aliases to a fixed point. This keeps the source prefilter cheap
     # while ensuring a later call through an already accepted alias is still inventoried.
     while True:
-        alias_sources = {
-            path
-            for path, source in sources.items()
-            if path not in inspected_alias_sources
-            and any(spelling in source for spelling in candidate_spellings)
-        }
+        alias_sources = tuple(
+            record
+            for record in records
+            if record.path not in inspected_alias_sources
+            and any(spelling in record.source for spelling in candidate_spellings)
+        )
         if not alias_sources:
             break
-        inspected_alias_sources.update(alias_sources)
+        inspected_alias_sources.update(record.path for record in alias_sources)
         discovered_aliases: set[str] = set()
-        for path in alias_sources:
-            relative = path.relative_to(root).as_posix()
-            unit = parsed_units.get(path)
-            if unit is None:
-                unit = parse_rust(relative, sources[path])
-                parsed_units[path] = unit
+        for record in alias_sources:
+            unit = record.unit
             for scope, bindings in unit.use_bindings_by_scope.items():
                 for alias in bindings:
                     resolved_paths, _ = graph.resolve_reference_paths(
@@ -3283,16 +3299,13 @@ def _identifier_reference_inventory(
                         discovered_aliases.add(alias)
         candidate_spellings.update(discovered_aliases)
 
-    for path, source in sources.items():
-        if not any(spelling in source for spelling in candidate_spellings):
+    for record in records:
+        if not any(spelling in record.source for spelling in candidate_spellings):
             continue
-        relative = path.relative_to(root).as_posix()
-        unit = parsed_units.get(path)
-        if unit is None:
-            unit = parse_rust(relative, source)
-            parsed_units[path] = unit
-        tokens = _tokens(mask_comments_literals_and_cfg_test_items(source))
-        scopes = _brace_scopes(tokens, path=relative)
+        relative = record.path
+        unit = record.unit
+        tokens = unit.tokens
+        scopes = unit.scopes
         for index, token in enumerate(tokens):
             if _IDENTIFIER_RE.fullmatch(token.text) is None:
                 continue
@@ -3313,17 +3326,17 @@ def _identifier_reference_inventory(
                     _reference_inventory_entry(relative, tokens, index)
                 )
 
-    return _reference_inventory_sha256(reference_entries), len(files)
+    return _reference_inventory_sha256(reference_entries), len(records)
 
 
 def _generic_element_state_access_reference_inventory(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     policy: GenericElementStateAccessPolicy,
     boundaries: Sequence[GenericElementStateBoundary],
     graph: TypeGraph,
 ) -> tuple[str, int]:
     return _identifier_reference_inventory(
-        root,
+        source_index,
         policy.production_rust_roots,
         _generic_element_state_access_identifiers(boundaries),
         graph,
@@ -3331,13 +3344,13 @@ def _generic_element_state_access_reference_inventory(
 
 
 def _generic_element_state_access_violations(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     policy: GenericElementStateAccessPolicy,
     boundaries: Sequence[GenericElementStateBoundary],
     graph: TypeGraph,
 ) -> tuple[tuple[Violation, ...], int, str]:
     observed, file_count = _generic_element_state_access_reference_inventory(
-        root,
+        source_index,
         policy,
         boundaries,
         graph,
@@ -3358,12 +3371,12 @@ def _generic_element_state_access_violations(
 
 
 def _universal_element_dispatch_access_violations(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     policy: IdentifierReferenceInventoryPolicy,
     graph: TypeGraph,
 ) -> tuple[tuple[Violation, ...], int, str]:
     observed, file_count = _identifier_reference_inventory(
-        root,
+        source_index,
         policy.production_rust_roots,
         frozenset(policy.identifiers),
         graph,
@@ -3384,12 +3397,11 @@ def _universal_element_dispatch_access_violations(
 
 
 def _generic_element_state_boundary_violations(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     boundaries: Sequence[GenericElementStateBoundary],
     graph: TypeGraph,
 ) -> tuple[Violation, ...]:
     violations: list[Violation] = []
-    root = root.resolve()
     for boundary in boundaries:
         allowed_definition: TypeDefinition | None = None
         if boundary.allowed_state_key is not None:
@@ -3407,13 +3419,11 @@ def _generic_element_state_boundary_violations(
                 continue
             allowed_definition = definitions[0]
 
-        source_path = _resolve_inside_root(root, boundary.path)
-        source = source_path.read_text(encoding="utf-8")
-        unit = parse_rust(boundary.path, source)
-        masked = mask_comments_literals_and_cfg_test_items(source)
-        tokens = _tokens(masked)
-        scopes = _brace_scopes(tokens, path=boundary.path)
-        delimiter_pairs = _delimiter_pairs(tokens, path=boundary.path)
+        record = _source_record(source_index, boundary.path)
+        unit = record.unit
+        tokens = unit.tokens
+        scopes = unit.scopes
+        delimiter_pairs = unit.delimiter_pairs
         access_identifiers = frozenset(boundary.access_identifiers)
         reference_cache: dict[
             tuple[RetainedOwnerKey, tuple[int, ...], tuple[str, ...]], bool
@@ -3469,58 +3479,50 @@ def _generic_element_state_boundary_violations(
     return tuple(violations)
 
 
-def _load_units(root: Path, policy: Policy) -> dict[str, RustUnit]:
-    paths = {selector.path for selector in policy.retained_zones}
-    paths.update(debt.selector.path for debt in policy.temporary_debts)
-    paths.update(allowance.selector.path for allowance in policy.frame_local_allowances)
-    paths.update(entry.path for entry in policy.sealed_types)
-    paths.update(owner.key.path for owner in policy.retained_owners)
-    paths.update(boundary.path for boundary in policy.generic_element_state_boundaries)
-    paths.update(
-        boundary.allowed_state_key.path
-        for boundary in policy.generic_element_state_boundaries
-        if boundary.allowed_state_key is not None
-    )
-    paths.update(state.key.path for state in policy.migrated_element_states.states)
-    units: dict[str, RustUnit] = {}
-    for relative in sorted(paths):
-        path = _resolve_inside_root(root, relative)
-        source = path.read_text(encoding="utf-8")
-        units[relative] = parse_rust(relative, source)
-    return units
+def _load_units(
+    source_index: ProductionRustIndex[IndexedRustSource],
+    policy: Policy,
+) -> dict[str, RustUnit]:
+    return {
+        relative: _source_record(source_index, relative).unit
+        for relative in sorted(_policy_unit_paths(policy))
+    }
 
 
 def _forbidden_token_sequence_violations(
-    root: Path,
+    source_index: ProductionRustIndex[IndexedRustSource],
     policies: Sequence[ForbiddenTokenSequence],
 ) -> tuple[Violation, ...]:
     violations: list[Violation] = []
     for policy in policies:
-        source = _resolve_inside_root(root, policy.path).read_text(encoding="utf-8")
-        tokens = lex_rust(mask_comments_literals_and_cfg_test_items(source))
-        width = len(policy.tokens)
+        record = _source_record(source_index, policy.path)
+        tokens = record.unit.tokens
+        width = len(policy.analysis_tokens)
         for start in range(len(tokens) - width + 1):
-            if tuple(token.text for token in tokens[start : start + width]) != policy.tokens:
+            if (
+                tuple(token.text for token in tokens[start : start + width])
+                != policy.analysis_tokens
+            ):
                 continue
             violations.append(
                 Violation(
                     "forbidden-token-sequence",
                     f"{policy.reason}: {' '.join(policy.tokens)}",
                     policy.path,
-                    source.count("\n", 0, tokens[start].start) + 1,
+                    tokens[start].line,
                 )
             )
             break
     return tuple(violations)
 
 
-def migrated_element_state_reference_inventory_sha256(
-    root: Path,
+def _build_type_graph(
     policy: Policy,
-) -> dict[RetainedOwnerKey, str]:
-    units = _load_units(root, policy)
+    source_index: ProductionRustIndex[IndexedRustSource],
+) -> tuple[dict[str, RustUnit], TypeGraph]:
+    units = _load_units(source_index, policy)
     graph = TypeGraph(
-        root,
+        source_index,
         units,
         policy.sealed_types,
         policy.retained_owners,
@@ -3528,9 +3530,18 @@ def migrated_element_state_reference_inventory_sha256(
         policy.migrated_element_states.states,
         DropIndex(frozenset(), frozenset()),
     )
-    graph.drop_index = _load_drop_index(root, graph)
+    graph.drop_index = _load_drop_index(source_index, graph)
+    return units, graph
+
+
+def migrated_element_state_reference_inventory_sha256(
+    root: Path,
+    policy: Policy,
+) -> dict[RetainedOwnerKey, str]:
+    source_index = _build_source_index(root, policy)
+    _, graph = _build_type_graph(policy, source_index)
     _, _, inventories = _migrated_element_state_violations(
-        root,
+        source_index,
         policy.migrated_element_states,
         graph,
     )
@@ -3541,18 +3552,10 @@ def generic_element_state_access_reference_inventory_sha256(
     root: Path,
     policy: Policy,
 ) -> str:
-    units = _load_units(root, policy)
-    graph = TypeGraph(
-        root,
-        units,
-        policy.sealed_types,
-        policy.retained_owners,
-        policy.generic_element_state_boundaries,
-        policy.migrated_element_states.states,
-        DropIndex(frozenset(), frozenset()),
-    )
+    source_index = _build_source_index(root, policy)
+    _, graph = _build_type_graph(policy, source_index)
     digest, _ = _generic_element_state_access_reference_inventory(
-        root,
+        source_index,
         policy.generic_element_state_access,
         policy.generic_element_state_boundaries,
         graph,
@@ -3564,18 +3567,10 @@ def universal_element_dispatch_access_reference_inventory_sha256(
     root: Path,
     policy: Policy,
 ) -> str:
-    units = _load_units(root, policy)
-    graph = TypeGraph(
-        root,
-        units,
-        policy.sealed_types,
-        policy.retained_owners,
-        policy.generic_element_state_boundaries,
-        policy.migrated_element_states.states,
-        DropIndex(frozenset(), frozenset()),
-    )
+    source_index = _build_source_index(root, policy)
+    _, graph = _build_type_graph(policy, source_index)
     digest, _ = _identifier_reference_inventory(
-        root,
+        source_index,
         policy.universal_element_dispatch_access.production_rust_roots,
         frozenset(policy.universal_element_dispatch_access.identifiers),
         graph,
@@ -3816,29 +3811,36 @@ def _retained_owner_findings(
 
 
 def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = False) -> CheckResult:
-    units = _load_units(root, policy)
-    graph = TypeGraph(
-        root,
-        units,
-        policy.sealed_types,
-        policy.retained_owners,
-        policy.generic_element_state_boundaries,
-        policy.migrated_element_states.states,
-        DropIndex(frozenset(), frozenset()),
+    source_index = _build_source_index(root, policy)
+    return _check_indexed_repository(
+        policy,
+        source_index,
+        require_zero_debt=require_zero_debt,
     )
-    graph.drop_index = _load_drop_index(root, graph)
+
+
+def _check_indexed_repository(
+    policy: Policy,
+    source_index: ProductionRustIndex[IndexedRustSource],
+    *,
+    require_zero_debt: bool = False,
+) -> CheckResult:
+    units, graph = _build_type_graph(policy, source_index)
     violations: list[Violation] = []
     violations.extend(
-        _forbidden_token_sequence_violations(root, policy.forbidden_token_sequences)
+        _forbidden_token_sequence_violations(
+            source_index,
+            policy.forbidden_token_sequences,
+        )
     )
     removed_symbol_violations, production_rust_file_count = _removed_symbol_violations(
-        root,
+        source_index,
         policy.removed_symbols,
     )
     violations.extend(removed_symbol_violations)
     violations.extend(
         _generic_element_state_boundary_violations(
-            root,
+            source_index,
             policy.generic_element_state_boundaries,
             graph,
         )
@@ -3848,7 +3850,7 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
         generic_element_state_access_file_count,
         _generic_element_state_access_reference_inventory_digest,
     ) = _generic_element_state_access_violations(
-        root,
+        source_index,
         policy.generic_element_state_access,
         policy.generic_element_state_boundaries,
         graph,
@@ -3859,7 +3861,7 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
         universal_element_dispatch_access_file_count,
         _universal_element_dispatch_access_reference_inventory_digest,
     ) = _universal_element_dispatch_access_violations(
-        root,
+        source_index,
         policy.universal_element_dispatch_access,
         graph,
     )
@@ -3869,7 +3871,7 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
         migrated_element_state_file_count,
         _migrated_element_state_reference_inventories,
     ) = _migrated_element_state_violations(
-        root,
+        source_index,
         policy.migrated_element_states,
         graph,
     )

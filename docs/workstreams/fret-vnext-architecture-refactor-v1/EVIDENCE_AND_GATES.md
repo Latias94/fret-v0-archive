@@ -2722,3 +2722,40 @@ complete Window product remain explicit U9 work.
 | `python3 tools/check_layering.py`, `python3 tools/check_adr_supersession.py`, `python3 tools/check_workstream_catalog.py`, `python3 tools/check_vnext_topology.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass: 104 dependency roles, coherent ADR graph, 544 workstream directories, 105 topology packages, and valid JSON | Static routing remains inside the UI mechanism owner and the execution metadata stays coherent |
 | `ce-simplify-code` and `ce-code-review` over the complete slice | Pass after fixes: all 3 final correctness/testing findings applied; no actionable finding remains | Qualified re-export calls now enter the inventory; the cross-kind regression covers all query shapes, composition, snapshot, and command mismatch. Project-standards review found no issue. Region projection hot-path cloning was removed; the shared immutable source-index optimization remains explicit U9 work rather than a narrow duplicate cache |
 | `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean after the review fixes and documentation receipt |
+
+## U9 immutable production-source index evidence (partial checkpoint 2026-07-29)
+
+U9 remains open. This slice replaces repeated production-source traversal with one build-local,
+deeply immutable snapshot. `check_repository` is the only normal/strict construction boundary;
+every selected Rust source is validated, read, lexed, parsed, and indexed once. Drop discovery,
+removed-symbol checks, migrated-state references, generic and universal access inventories,
+boundary checks, forbidden token sequences, and module-surface resolution consume snapshot records
+only. A pass cannot reopen a file, parse another copy, or combine an index with a different root.
+
+The index deduplicates overlapping roots, precomputes stable root views, rejects nonliteral
+configured path spellings, symlink traversal, and a file replaced during an open read, and keeps
+source, syntax, delimiter, scope, and nested binding maps immutable. Exact snapshot membership also
+closes a macOS-only false resolution where the Rust type `Effect` could be mistaken for the real
+module file `effect.rs`; module discovery now has the same case-sensitive behavior on every host.
+
+The original deterministic regression observed `(read, lex, parse) = (4, 3, 2)` for one production
+source in both normal and strict mode. The final contract requires `(1, 1, 1)` in both modes and
+asserts that no source I/O is possible after snapshot construction. Inventory digests and the
+production ledger remain unchanged. The local wall-clock measurement is supporting evidence only:
+the pre-index run took 315.46 seconds, while the final reviewed run took 249.95 seconds on the
+same checkout. Correctness is bound by call counts and exact inventories rather than timing.
+
+This checkpoint does not extract the stable migrated-state implementation or re-export resolver,
+does not yet promote generic access to exact accessor-definition selectors, and does not close the
+two typed-state debts or remaining static phase families.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| New per-file call-count regression against the previous checker | Expected fail in normal and strict modes: observed `(4, 3, 2)`, expected `(1, 1, 1)` | The old orchestrator reread and reparsed one production source across independent passes |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 153/153 | Single read/lex/parse, no post-build I/O even after disk mutation, deep immutability, stable ordering, root deduplication, build-local freshness, literal configured paths, exact-case membership, checkout-independent line endings, symlink and invalid-UTF-8 rejection, and replacement-during-read failure are executable |
+| `/usr/bin/time -p python3 tools/check_code_retention_zones.py` | Pass in 249.95 seconds: 131 exact fields, 2 field debts, 18 owners, 0 coverage debts, 4 migrated states, 2 generic boundaries, 3 universal identifiers, 45 removed identifiers, and 6,872 Rust files | The source index preserves every production inventory and debt coordinate; the timing is auxiliary to the deterministic call-count gate |
+| `/usr/bin/time -p python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail in 237.09 seconds: exactly 2 `temporary-debt-remains` violations | Strict mode rejects only `WindowElementState.next_state` and `WindowElementState.rendered_state`; it finds no hidden third debt |
+| `ce-simplify-code` over the complete slice | Pass after fixes | Reuse, quality, and efficiency reviews removed duplicate path/root state, made nested syntax mappings immutable, precomputed root views, reused token line metadata, and closed the source-open replacement window |
+| `ce-code-review` with four focused Codex reviewers plus an independent Codex validator | Pass after fixes: one merged P1 path-identity defect and one P2 test gap applied; the validator confirmed the P1 and its root/exact-path repair; no actionable finding remains | Correctness and maintainability independently reproduced wrong-case duplicate indexing; testing strengthened snapshot isolation against direct reads; project-standards found no issue. Cross-model review was intentionally skipped under repository policy |
