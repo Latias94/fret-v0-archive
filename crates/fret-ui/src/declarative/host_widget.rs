@@ -1,16 +1,19 @@
-use super::ElementRecord;
 use super::frame::ElementInstance;
 use super::frame::with_frame_element_record_for_node;
 use super::prelude::*;
-use crate::widget::{CommandAvailability, CommandAvailabilityCx, CommandCx, MeasureCx, PrepaintCx};
-use fret_runtime::CommandId;
+use super::{ElementRecord, KernelElementKind};
+use crate::widget::{MeasureCx, PrepaintCx};
 
 mod accessibility;
+mod command;
 mod event;
 mod layout;
 mod measure;
 mod paint;
+mod platform_text_input;
 mod semantics;
+
+pub(crate) use platform_text_input::PlatformTextInputFrame;
 
 fn sync_internal_drag_region_route(
     app: &mut Application,
@@ -167,7 +170,6 @@ struct KernelPhaseProducts {
     semantics_children: bool,
     semantics_hook: SemanticsHookKind,
     is_focusable: bool,
-    is_text_input: bool,
     can_scroll_descendant: bool,
     clips_hit_test: bool,
     clip_hit_test_corner_radii: Option<fret_core::Corners>,
@@ -212,7 +214,6 @@ impl ElementKernelState {
                 semantics_children: true,
                 semantics_hook: SemanticsHookKind::Full,
                 is_focusable: false,
-                is_text_input: false,
                 can_scroll_descendant: false,
                 clips_hit_test: true,
                 clip_hit_test_corner_radii: None,
@@ -328,7 +329,7 @@ impl ElementKernelState {
         }
     }
 
-    fn instance(
+    fn universal_element_instance(
         &self,
         app: &mut Application,
         window: AppWindowId,
@@ -361,348 +362,83 @@ impl ElementKernelState {
         }
         None
     }
+
+    fn frame_props<T>(
+        &self,
+        app: &mut Application,
+        window: AppWindowId,
+        node: NodeId,
+        expected_kind: KernelElementKind,
+        project: impl FnOnce(&ElementInstance) -> Option<T>,
+    ) -> Option<T> {
+        if self.record.kind() != expected_kind {
+            tracing::error!(
+                ?node,
+                retained_element = self.record.element().0,
+                retained_kind = self.record.kind().name(),
+                expected_kind = expected_kind.name(),
+                "static element route disagrees with the retained record; phase dispatch rejected"
+            );
+            if crate::strict_runtime::strict_runtime_enabled() {
+                panic!(
+                    "static element route mismatch for {node:?}: retained={}, expected={}",
+                    self.record.kind().name(),
+                    expected_kind.name()
+                );
+            }
+            return None;
+        }
+
+        with_frame_element_record_for_node(app, window, node, |frame_record| {
+            let frame_kind = frame_record.instance.kernel_kind();
+            if frame_record.element != self.record.element() || frame_kind != expected_kind {
+                tracing::error!(
+                    ?node,
+                    retained_element = self.record.element().0,
+                    retained_kind = self.record.kind().name(),
+                    frame_element = frame_record.element.0,
+                    frame_kind = frame_kind.name(),
+                    expected_kind = expected_kind.name(),
+                    "retained element record disagrees with the current frame; typed phase projection rejected"
+                );
+                if crate::strict_runtime::strict_runtime_enabled() {
+                    panic!(
+                        "typed phase projection mismatch for {node:?}: retained={:?}, frame=({}, {}), expected={}",
+                        self.record,
+                        frame_record.element.0,
+                        frame_kind.name(),
+                        expected_kind.name()
+                    );
+                }
+                return None;
+            }
+
+            let projected = project(&frame_record.instance);
+            if projected.is_none() {
+                tracing::error!(
+                    ?node,
+                    retained_element = self.record.element().0,
+                    retained_kind = self.record.kind().name(),
+                    expected_kind = expected_kind.name(),
+                    "typed phase projector rejected its statically selected element kind"
+                );
+                if crate::strict_runtime::strict_runtime_enabled() {
+                    panic!(
+                        "typed phase projector mismatch for {node:?}: retained={}, expected={}",
+                        self.record.kind().name(),
+                        expected_kind.name()
+                    );
+                }
+            }
+            projected
+        })
+        .flatten()
+    }
 }
 
 impl ElementKernelState {
     pub(crate) fn event_capture(&mut self, cx: &mut EventCx<'_>, event: &Event) {
         self.event_capture_impl(cx, event);
-    }
-
-    pub(crate) fn command(&mut self, cx: &mut CommandCx<'_>, command: &CommandId) -> bool {
-        let Some(window) = cx.window else {
-            return false;
-        };
-        let managed_surface_command = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            crate::managed_surface::ManagedSurfaceHooks::default,
-            |hooks| hooks.on_command.clone(),
-        );
-        if let Some(managed_surface_command) = managed_surface_command {
-            let mut managed_cx = crate::managed_surface::ManagedSurfaceCommandCx::new(cx);
-            if (managed_surface_command)(&mut managed_cx, command) {
-                managed_cx.stop_propagation();
-                return true;
-            }
-        }
-
-        let action_hooks = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            crate::action::ActionRouteHooks::default,
-            |hooks| hooks.on_command_handlers(),
-        );
-        let legacy_hook = crate::elements::with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            crate::action::CommandActionHooks::default,
-            |hooks| hooks.on_command.clone(),
-        );
-        if !action_hooks.is_empty() || legacy_hook.is_some() {
-            let source_test_id = action_source_test_id_for_node(cx.app, window, cx.node);
-            let mut requested_focus_target = None;
-            for hook in action_hooks {
-                let handled = {
-                    let mut action_cx = crate::action::FocusActionCx::new(
-                        &mut *cx.app,
-                        window,
-                        self.record.element(),
-                        source_test_id.clone(),
-                        Some(&mut cx.notify_requested),
-                        Some(&mut cx.notify_requested_location),
-                        &mut requested_focus_target,
-                        None,
-                    );
-                    hook(&mut action_cx, command.clone())
-                };
-                if let Some(target) = requested_focus_target.take()
-                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element(
-                        &mut *cx.app,
-                        Some(window),
-                        target,
-                    )
-                {
-                    cx.requested_focus = Some(node);
-                }
-                if handled {
-                    cx.stop_propagation();
-                    return true;
-                }
-            }
-            if let Some(hook) = legacy_hook {
-                let handled = {
-                    let mut action_cx = crate::action::FocusActionCx::new(
-                        &mut *cx.app,
-                        window,
-                        self.record.element(),
-                        source_test_id,
-                        Some(&mut cx.notify_requested),
-                        Some(&mut cx.notify_requested_location),
-                        &mut requested_focus_target,
-                        None,
-                    );
-                    hook(&mut action_cx, command.clone())
-                };
-                if let Some(target) = requested_focus_target.take()
-                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element(
-                        &mut *cx.app,
-                        Some(window),
-                        target,
-                    )
-                {
-                    cx.requested_focus = Some(node);
-                }
-                if handled {
-                    cx.stop_propagation();
-                    return true;
-                }
-            }
-        }
-
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
-            return false;
-        };
-
-        match instance {
-            ElementInstance::SelectableText(props) => {
-                if cx.focus != Some(cx.node) {
-                    return false;
-                }
-                if command.as_str() == "edit.copy" && !cx.input_ctx.caps.clipboard.text.write {
-                    return false;
-                }
-                let (outcome, range) = crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| {
-                        let outcome = crate::text_surface::apply_selectable_text_command(
-                            &props.rich.text,
-                            state,
-                            command.as_str(),
-                            cx.input_ctx.text_boundary_mode,
-                        );
-                        let range = match outcome {
-                            crate::text_surface::SelectableTextCommandOutcome::Handled {
-                                copy_range: Some(r),
-                                ..
-                            } => Some(r),
-                            _ => None,
-                        };
-                        (outcome, range)
-                    },
-                );
-
-                let crate::text_surface::SelectableTextCommandOutcome::Handled {
-                    needs_repaint,
-                    copy_range: _,
-                } = outcome
-                else {
-                    return false;
-                };
-
-                if let Some((start, end)) = range
-                    && end <= props.rich.text.len()
-                    && let Some(sel) = props.rich.text.get(start..end)
-                {
-                    let token = cx.app.next_clipboard_token();
-                    cx.app.push_effect(Effect::ClipboardWriteText {
-                        window,
-                        token,
-                        text: sel.to_string(),
-                    });
-                }
-
-                if needs_repaint {
-                    cx.invalidate_self(Invalidation::Paint);
-                    cx.request_redraw();
-                }
-
-                cx.stop_propagation();
-                true
-            }
-            ElementInstance::TextInput(props) => {
-                let input = self.text_input_for_model(cx.app, cx.window, props.model_id());
-                let text_change_invalidation = text_input_text_change_invalidation(&props);
-                input.set_enabled(props.enabled);
-                input.set_focusable(props.focusable);
-                input.set_read_only(props.read_only);
-                input.set_obscure_text(props.obscure_text);
-                input.set_chrome_style(props.chrome);
-                input.set_text_style(props.text_style);
-                input.set_placeholder(props.placeholder);
-                input.set_insert_filter(props.insert_filter);
-                input.set_text_change_invalidation(text_change_invalidation);
-                input.set_submit_command(props.submit_command);
-                input.set_cancel_command(props.cancel_command);
-                crate::text_input::BoundTextInput::command(input, cx, command)
-            }
-            ElementInstance::TextArea(props) => {
-                let area = self.text_area_for_model(cx.app, cx.window, props.model_id());
-                area.set_enabled(props.enabled);
-                area.set_focusable(props.focusable);
-                area.set_read_only(props.read_only);
-                area.set_allow_tab_input(props.allow_tab_input);
-                area.set_style(props.chrome);
-                area.set_text_style(props.text_style);
-                area.set_min_height(props.min_height);
-                area.set_max_height(props.max_height);
-                crate::text_area::BoundTextArea::command(area, cx, command)
-            }
-            ElementInstance::FocusScope(props) if props.trap_focus => {
-                let forward = match command.as_str() {
-                    "focus.next" => Some(true),
-                    "focus.previous" => Some(false),
-                    _ => None,
-                };
-                let Some(forward) = forward else {
-                    return false;
-                };
-
-                cx.tree
-                    .focus_traverse_in_roots(cx.app, &[cx.node], forward, Some(cx.node));
-                cx.stop_propagation();
-                true
-            }
-            _ => false,
-        }
-    }
-
-    pub(crate) fn command_availability(
-        &self,
-        cx: &mut CommandAvailabilityCx<'_>,
-        command: &CommandId,
-    ) -> CommandAvailability {
-        let Some(window) = cx.window else {
-            return CommandAvailability::NotHandled;
-        };
-        let managed_surface_availability = crate::elements::try_with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |hooks: &mut crate::managed_surface::ManagedSurfaceHooks| {
-                hooks.on_command_availability.clone()
-            },
-        )
-        .flatten();
-        if let Some(managed_surface_availability) = managed_surface_availability {
-            let mut managed_cx =
-                crate::managed_surface::ManagedSurfaceCommandAvailabilityCx::new(cx);
-            let availability = (managed_surface_availability)(&mut managed_cx, command);
-            if availability != CommandAvailability::NotHandled {
-                return availability;
-            }
-        }
-
-        let action_hooks = crate::elements::try_with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |hooks: &mut crate::action::ActionRouteHooks| {
-                hooks.on_command_availability_handlers_for(command)
-            },
-        )
-        .unwrap_or_default();
-        let legacy_hook = crate::elements::try_with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |hooks: &mut crate::action::CommandAvailabilityActionHooks| {
-                hooks.on_command_availability.clone()
-            },
-        )
-        .flatten();
-        if !action_hooks.is_empty() || legacy_hook.is_some() {
-            let focus_in_subtree = cx
-                .focus
-                .map(|focus| cx.tree.is_descendant(cx.node, focus))
-                .unwrap_or(false);
-            let action_cx = crate::action::CommandAvailabilityActionCx::new(
-                &*cx.app,
-                window,
-                self.record.element(),
-                cx.node,
-                cx.focus,
-                focus_in_subtree,
-                cx.input_ctx.clone(),
-            );
-            for hook in action_hooks {
-                let availability = hook(&action_cx, command.clone());
-                if availability != CommandAvailability::NotHandled {
-                    return availability;
-                }
-            }
-            if let Some(hook) = legacy_hook {
-                let availability = hook(&action_cx, command.clone());
-                if availability != CommandAvailability::NotHandled {
-                    return availability;
-                }
-            }
-        }
-
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
-            return CommandAvailability::NotHandled;
-        };
-
-        match instance {
-            ElementInstance::SelectableText(props) => {
-                if cx.focus != Some(cx.node) {
-                    return CommandAvailability::NotHandled;
-                }
-                match command.as_str() {
-                    "edit.select_all" => {
-                        // A focused selectable text surface should always be able to select its full
-                        // content (if non-empty), even though it is not an editable text input.
-                        let has_any_text = !props.rich.text.is_empty();
-                        if has_any_text {
-                            return CommandAvailability::Available;
-                        }
-                        return CommandAvailability::Blocked;
-                    }
-                    "edit.copy" => {
-                        if !cx.input_ctx.caps.clipboard.text.write {
-                            return CommandAvailability::Blocked;
-                        }
-                    }
-                    _ => return CommandAvailability::NotHandled,
-                }
-                let has_selection = crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| state.selection_anchor != state.caret,
-                );
-                if has_selection {
-                    CommandAvailability::Available
-                } else {
-                    CommandAvailability::Blocked
-                }
-            }
-            ElementInstance::TextInput(_props) => self
-                .local
-                .text_input
-                .as_ref()
-                .map(|input| {
-                    crate::text_input::BoundTextInput::command_availability(input, cx, command)
-                })
-                .unwrap_or(CommandAvailability::NotHandled),
-            ElementInstance::TextArea(_props) => self
-                .local
-                .text_area
-                .as_ref()
-                .map(|area| {
-                    crate::text_area::BoundTextArea::command_availability(area, cx, command)
-                })
-                .unwrap_or(CommandAvailability::NotHandled),
-            ElementInstance::FocusScope(props) if props.trap_focus => match command.as_str() {
-                "focus.next" | "focus.previous" => CommandAvailability::Available,
-                _ => CommandAvailability::NotHandled,
-            },
-            _ => CommandAvailability::NotHandled,
-        }
     }
 
     pub(crate) fn clips_hit_test(&self, _bounds: Rect) -> bool {
@@ -779,7 +515,6 @@ impl ElementKernelState {
         self.products.semantics_children = present;
         self.products.semantics_hook = SemanticsHookKind::Full;
         self.products.is_focusable = false;
-        self.products.is_text_input = false;
     }
 
     pub(crate) fn sync_hit_test_gate(&mut self, hit_test: bool) {
@@ -794,10 +529,6 @@ impl ElementKernelState {
 
     pub(crate) fn is_focusable(&self) -> bool {
         self.products.is_focusable
-    }
-
-    pub(crate) fn is_text_input(&self) -> bool {
-        self.products.is_text_input
     }
 
     pub(crate) fn accessibility_action_capabilities(
@@ -822,125 +553,6 @@ impl ElementKernelState {
         self.accessibility_action_impl(cx, action);
     }
 
-    pub(crate) fn platform_text_input_snapshot(
-        &self,
-    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
-        if let Some(input) = self.local.text_input.as_ref() {
-            return BoundTextInput::platform_text_input_snapshot(input);
-        }
-        if let Some(area) = self.local.text_area.as_ref() {
-            return crate::text_area::BoundTextArea::platform_text_input_snapshot(area);
-        }
-        None
-    }
-
-    pub(crate) fn platform_text_input_selected_range_utf16(
-        &self,
-    ) -> Option<fret_runtime::Utf16Range> {
-        if let Some(input) = self.local.text_input.as_ref() {
-            return BoundTextInput::platform_text_input_selected_range_utf16(input);
-        }
-        if let Some(area) = self.local.text_area.as_ref() {
-            return crate::text_area::BoundTextArea::platform_text_input_selected_range_utf16(area);
-        }
-        None
-    }
-
-    pub(crate) fn platform_text_input_marked_range_utf16(
-        &self,
-    ) -> Option<fret_runtime::Utf16Range> {
-        if let Some(input) = self.local.text_input.as_ref() {
-            return BoundTextInput::platform_text_input_marked_range_utf16(input);
-        }
-        if let Some(area) = self.local.text_area.as_ref() {
-            return crate::text_area::BoundTextArea::platform_text_input_marked_range_utf16(area);
-        }
-        None
-    }
-
-    pub(crate) fn platform_text_input_text_for_range_utf16(
-        &self,
-        range: fret_runtime::Utf16Range,
-    ) -> Option<String> {
-        if let Some(input) = self.local.text_input.as_ref() {
-            return BoundTextInput::platform_text_input_text_for_range_utf16(input, range);
-        }
-        if let Some(area) = self.local.text_area.as_ref() {
-            return crate::text_area::BoundTextArea::platform_text_input_text_for_range_utf16(
-                area, range,
-            );
-        }
-        None
-    }
-
-    pub(crate) fn platform_text_input_bounds_for_range_utf16(
-        &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_>,
-        range: fret_runtime::Utf16Range,
-    ) -> Option<Rect> {
-        if let Some(input) = self.local.text_input.as_mut() {
-            return BoundTextInput::platform_text_input_bounds_for_range_utf16(input, cx, range);
-        }
-        if let Some(area) = self.local.text_area.as_mut() {
-            return crate::text_area::BoundTextArea::platform_text_input_bounds_for_range_utf16(
-                area, cx, range,
-            );
-        }
-        None
-    }
-
-    pub(crate) fn platform_text_input_character_index_for_point_utf16(
-        &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_>,
-        point: Point,
-    ) -> Option<u32> {
-        if let Some(input) = self.local.text_input.as_mut() {
-            return BoundTextInput::platform_text_input_character_index_for_point_utf16(
-                input, cx, point,
-            );
-        }
-        if let Some(area) = self.local.text_area.as_mut() {
-            return crate::text_area::BoundTextArea::platform_text_input_character_index_for_point_utf16(area, cx, point);
-        }
-        None
-    }
-
-    pub(crate) fn platform_text_input_replace_text_in_range_utf16(
-        &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_>,
-        range: fret_runtime::Utf16Range,
-        text: &str,
-    ) -> bool {
-        if let Some(input) = self.local.text_input.as_mut() {
-            return BoundTextInput::platform_text_input_replace_text_in_range_utf16(
-                input, cx, range, text,
-            );
-        }
-        if let Some(area) = self.local.text_area.as_mut() {
-            return crate::text_area::BoundTextArea::platform_text_input_replace_text_in_range_utf16(area, cx, range, text);
-        }
-        false
-    }
-
-    pub(crate) fn platform_text_input_replace_and_mark_text_in_range_utf16(
-        &mut self,
-        cx: &mut crate::widget::PlatformTextInputCx<'_>,
-        range: fret_runtime::Utf16Range,
-        text: &str,
-        marked: Option<fret_runtime::Utf16Range>,
-        selected: Option<fret_runtime::Utf16Range>,
-    ) -> bool {
-        if let Some(input) = self.local.text_input.as_mut() {
-            return BoundTextInput::platform_text_input_replace_and_mark_text_in_range_utf16(
-                input, cx, range, text, marked, selected,
-            );
-        }
-        if let Some(area) = self.local.text_area.as_mut() {
-            return crate::text_area::BoundTextArea::platform_text_input_replace_and_mark_text_in_range_utf16(area, cx, range, text, marked, selected);
-        }
-        false
-    }
-
     pub(crate) fn scroll_by(
         &mut self,
         cx: &mut crate::widget::ScrollByCx<'_>,
@@ -949,7 +561,7 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return crate::widget::ScrollByResult::NotHandled;
         };
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
             return crate::widget::ScrollByResult::NotHandled;
         };
 
@@ -1025,7 +637,7 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return crate::widget::ScrollIntoViewResult::NotHandled;
         };
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
             return crate::widget::ScrollIntoViewResult::NotHandled;
         };
 
@@ -1100,7 +712,7 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
             return;
         };
 
@@ -1307,7 +919,7 @@ mod tests {
         let matching = ElementRecord::new(element, crate::declarative::KernelElementKind::Spacer);
         let mut state = ElementKernelState::new(matching);
         assert!(matches!(
-            state.instance(&mut app, window, node),
+            state.universal_element_instance(&mut app, window, node),
             Some(ElementInstance::Spacer(_))
         ));
 
@@ -1316,8 +928,42 @@ mod tests {
             crate::declarative::KernelElementKind::Stack,
         ));
         assert!(
-            state.instance(&mut app, window, node).is_none(),
+            state
+                .universal_element_instance(&mut app, window, node)
+                .is_none(),
             "a frame instance with a different kind must fail closed"
+        );
+        assert!(
+            state
+                .frame_props(
+                    &mut app,
+                    window,
+                    node,
+                    crate::declarative::KernelElementKind::Stack,
+                    |instance| matches!(instance, ElementInstance::Stack(_)).then_some(()),
+                )
+                .is_none(),
+            "a static route with a different frame kind must fail closed"
+        );
+    }
+
+    #[test]
+    fn retained_kind_revokes_text_input_capability_after_kind_change() {
+        let element = GlobalElementId(0xE002);
+        let mut state = ElementKernelState::new(ElementRecord::new(
+            element,
+            crate::declarative::KernelElementKind::TextInput,
+        ));
+
+        assert!(state.is_text_input());
+
+        state.replace_record(ElementRecord::new(
+            element,
+            crate::declarative::KernelElementKind::Spacer,
+        ));
+        assert!(
+            !state.is_text_input(),
+            "the retained record must revoke platform text input without waiting for another phase"
         );
     }
 }

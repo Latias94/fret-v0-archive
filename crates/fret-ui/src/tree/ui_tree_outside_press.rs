@@ -332,39 +332,4 @@ impl UiTree {
             }
         }
     }
-
-    pub(in crate::tree) fn focus_is_text_input(
-        &mut self,
-        app: &mut fret_runtime::Application,
-    ) -> bool {
-        let Some(focus) = self.focus else {
-            return false;
-        };
-
-        if let Some(window) = self.window
-            && let Some(record) =
-                crate::declarative::frame_element_record_for_node(app, window, focus)
-        {
-            return match &record.instance {
-                crate::declarative::ElementInstance::TextInput(props) => {
-                    app.models().revision_by_id(props.model_id()).is_some()
-                }
-                crate::declarative::ElementInstance::TextArea(props) => {
-                    app.models().revision_by_id(props.model_id()).is_some()
-                }
-                crate::declarative::ElementInstance::TextInputRegion(_) => true,
-                _ => false,
-            };
-        }
-
-        if self
-            .nodes
-            .get(focus)
-            .and_then(|n| n.kernel.as_ref())
-            .is_none()
-        {
-            return false;
-        }
-        self.with_node_kernel_mut(focus, |widget, _tree| widget.is_text_input())
-    }
 }

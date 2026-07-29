@@ -30,7 +30,7 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
             return;
         };
 
@@ -98,7 +98,7 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
             return;
         };
 
@@ -188,7 +188,7 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
             return;
         };
 

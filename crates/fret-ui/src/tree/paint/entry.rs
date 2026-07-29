@@ -263,34 +263,11 @@ impl UiTree {
                         },
                         || {
                             let mut next = if focus_is_text_input {
-                                if let Some(focus) = self.focus
-                                    && let Some(snapshot) =
-                                        crate::declarative::frame::with_frame_element_record_for_node(
-                                            app,
-                                            window,
-                                            focus,
-                                            |r| match &r.instance {
-                                                crate::declarative::ElementInstance::TextInputRegion(
-                                                    props,
-                                                ) => Some(
-                                                    super::super::ui_tree_text_input::text_input_region_platform_text_input_snapshot(props),
-                                                ),
-                                                _ => None,
-                                            },
-                                        )
-                                        .flatten()
-                                {
-                                    snapshot
-                                } else {
-                                    self.focus
-                                        .and_then(|focus| self.nodes.get(focus))
-                                        .and_then(|n| n.kernel.as_ref())
-                                        .and_then(|w| w.platform_text_input_snapshot())
-                                        .unwrap_or_else(|| fret_runtime::WindowTextInputSnapshot {
-                                            focus_is_text_input: true,
-                                            ..Default::default()
-                                        })
-                                }
+                                self.focused_platform_text_input_snapshot(app)
+                                    .unwrap_or_else(|| fret_runtime::WindowTextInputSnapshot {
+                                        focus_is_text_input: true,
+                                        ..Default::default()
+                                    })
                             } else {
                                 fret_runtime::WindowTextInputSnapshot::default()
                             };

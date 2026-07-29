@@ -1,6 +1,95 @@
 use super::*;
 
+// Preserve the stack-local Region snapshot selected above rather than heap-allocating it for
+// every platform text-input operation. The test-only branch has no production representation.
+#[allow(clippy::large_enum_variant)]
+enum FocusedPlatformTextInput {
+    Frame(crate::declarative::PlatformTextInputFrame),
+    #[cfg(test)]
+    TestBehavior,
+}
+
+fn empty_platform_text_input_query_result(
+    query: &fret_runtime::PlatformTextInputQuery,
+) -> fret_runtime::PlatformTextInputQueryResult {
+    match query {
+        fret_runtime::PlatformTextInputQuery::SelectedTextRange
+        | fret_runtime::PlatformTextInputQuery::MarkedTextRange => {
+            fret_runtime::PlatformTextInputQueryResult::Range(None)
+        }
+        fret_runtime::PlatformTextInputQuery::TextForRange { .. } => {
+            fret_runtime::PlatformTextInputQueryResult::Text(None)
+        }
+        fret_runtime::PlatformTextInputQuery::BoundsForRange { .. } => {
+            fret_runtime::PlatformTextInputQueryResult::Bounds(None)
+        }
+        fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { .. } => {
+            fret_runtime::PlatformTextInputQueryResult::Index(None)
+        }
+    }
+}
+
 impl UiTree {
+    fn focused_platform_text_input(
+        &self,
+        app: &mut fret_runtime::Application,
+    ) -> Option<(NodeId, FocusedPlatformTextInput)> {
+        let focus = self.focus?;
+        let kernel = self.nodes.get(focus)?.kernel.as_ref()?;
+
+        match kernel {
+            NodeKernel::Element(element) => {
+                let window = self.window?;
+                let frame = element.platform_text_input_frame(app, window, focus)?;
+                frame
+                    .model_is_live(app)
+                    .then_some((focus, FocusedPlatformTextInput::Frame(frame)))
+            }
+            #[cfg(test)]
+            NodeKernel::TestBehavior(behavior) => behavior
+                .is_text_input()
+                .then_some((focus, FocusedPlatformTextInput::TestBehavior)),
+        }
+    }
+
+    pub(in crate::tree) fn focus_is_text_input(
+        &mut self,
+        app: &mut fret_runtime::Application,
+    ) -> bool {
+        let Some(focus) = self.focus else {
+            return false;
+        };
+        let Some(kernel) = self.nodes.get(focus).and_then(|node| node.kernel.as_ref()) else {
+            return false;
+        };
+
+        match kernel {
+            NodeKernel::Element(element) => self
+                .window
+                .is_some_and(|window| element.platform_text_input_is_live(app, window, focus)),
+            #[cfg(test)]
+            NodeKernel::TestBehavior(behavior) => behavior.is_text_input(),
+        }
+    }
+
+    pub(in crate::tree) fn focused_platform_text_input_snapshot(
+        &self,
+        app: &mut fret_runtime::Application,
+    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
+        let (focus, route) = self.focused_platform_text_input(app)?;
+        if let FocusedPlatformTextInput::Frame(
+            crate::declarative::PlatformTextInputFrame::Region { props, .. },
+        ) = route
+        {
+            return Some(text_input_region_platform_text_input_snapshot(&props));
+        }
+
+        self.nodes
+            .get(focus)
+            .and_then(|node| node.kernel.as_ref())
+            .and_then(NodeKernel::platform_text_input_snapshot)
+    }
+
     pub fn platform_text_input_query(
         &mut self,
         app: &mut fret_runtime::Application,
@@ -8,61 +97,27 @@ impl UiTree {
         scale_factor: f32,
         query: &fret_runtime::PlatformTextInputQuery,
     ) -> fret_runtime::PlatformTextInputQueryResult {
-        let focus_is_text_input = self.focus_is_text_input(app);
-        if !focus_is_text_input {
-            return match query {
-                fret_runtime::PlatformTextInputQuery::SelectedTextRange
-                | fret_runtime::PlatformTextInputQuery::MarkedTextRange => {
-                    fret_runtime::PlatformTextInputQueryResult::Range(None)
-                }
-                fret_runtime::PlatformTextInputQuery::TextForRange { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Text(None)
-                }
-                fret_runtime::PlatformTextInputQuery::BoundsForRange { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Bounds(None)
-                }
-                fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Index(None)
-                }
-            };
-        }
-
-        let Some(focus) = self.focus else {
-            return match query {
-                fret_runtime::PlatformTextInputQuery::SelectedTextRange
-                | fret_runtime::PlatformTextInputQuery::MarkedTextRange => {
-                    fret_runtime::PlatformTextInputQueryResult::Range(None)
-                }
-                fret_runtime::PlatformTextInputQuery::TextForRange { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Text(None)
-                }
-                fret_runtime::PlatformTextInputQuery::BoundsForRange { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Bounds(None)
-                }
-                fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Index(None)
-                }
-            };
+        let Some((focus, route)) = self.focused_platform_text_input(app) else {
+            return empty_platform_text_input_query_result(query);
         };
 
         let bounds = self.nodes.get(focus).map(|n| n.bounds).unwrap_or_default();
 
-        if let Some(window) = self.window
-            && let Some(record) =
-                crate::declarative::frame_element_record_for_node(app, window, focus)
+        if let FocusedPlatformTextInput::Frame(
+            crate::declarative::PlatformTextInputFrame::Region { element, props },
+        ) = &route
         {
-            let element = record.element;
-            if let crate::declarative::ElementInstance::TextInputRegion(props) = record.instance {
-                let ctx = TextInputRegionPlatformCtx {
-                    window,
-                    element,
-                    node: focus,
-                    bounds,
-                    scale_factor,
-                    props: &props,
-                };
-                return text_input_region_platform_text_input_query_with_hooks(app, ctx, query);
-            }
+            let ctx = TextInputRegionPlatformCtx {
+                window: self
+                    .window
+                    .expect("validated frame route requires a window"),
+                element: *element,
+                node: focus,
+                bounds,
+                scale_factor,
+                props,
+            };
+            return text_input_region_platform_text_input_query_with_hooks(app, ctx, query);
         }
 
         match query {
@@ -129,40 +184,36 @@ impl UiTree {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
-        if !self.focus_is_text_input(app) {
-            return false;
-        }
-        let Some(focus) = self.focus else {
+        let Some((focus, route)) = self.focused_platform_text_input(app) else {
             return false;
         };
         let bounds = self.nodes.get(focus).map(|n| n.bounds).unwrap_or_default();
 
-        let mut text_input_invalidation = Invalidation::Layout;
+        let text_input_invalidation = match &route {
+            FocusedPlatformTextInput::Frame(frame) => frame.text_change_invalidation(),
+            #[cfg(test)]
+            FocusedPlatformTextInput::TestBehavior => Invalidation::Layout,
+        };
 
-        if let Some(window) = self.window
-            && let Some(record) =
-                crate::declarative::frame_element_record_for_node(app, window, focus)
+        if let FocusedPlatformTextInput::Frame(
+            crate::declarative::PlatformTextInputFrame::Region { element, props },
+        ) = &route
         {
-            let element = record.element;
-            if let crate::declarative::ElementInstance::TextInput(props) = &record.instance {
-                text_input_invalidation =
-                    crate::declarative::text_input_props_text_change_invalidation(props);
-            }
-            if let crate::declarative::ElementInstance::TextInputRegion(props) = record.instance {
-                let ctx = TextInputRegionPlatformCtx {
-                    window,
-                    element,
-                    node: focus,
-                    bounds,
-                    scale_factor,
-                    props: &props,
-                };
-                let (changed, requests) =
-                    text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
-                        app, ctx, range, text,
-                    );
-                return self.finish_text_input_region_edit(app, focus, changed, requests);
-            }
+            let ctx = TextInputRegionPlatformCtx {
+                window: self
+                    .window
+                    .expect("validated frame route requires a window"),
+                element: *element,
+                node: focus,
+                bounds,
+                scale_factor,
+                props,
+            };
+            let (changed, requests) =
+                text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
+                    app, ctx, range, text,
+                );
+            return self.finish_text_input_region_edit(app, focus, changed, requests);
         }
 
         let changed = self.with_node_kernel_mut(focus, |w, _tree| {
@@ -193,40 +244,36 @@ impl UiTree {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
-        if !self.focus_is_text_input(app) {
-            return false;
-        }
-        let Some(focus) = self.focus else {
+        let Some((focus, route)) = self.focused_platform_text_input(app) else {
             return false;
         };
         let bounds = self.nodes.get(focus).map(|n| n.bounds).unwrap_or_default();
 
-        let mut text_input_invalidation = Invalidation::Layout;
+        let text_input_invalidation = match &route {
+            FocusedPlatformTextInput::Frame(frame) => frame.text_change_invalidation(),
+            #[cfg(test)]
+            FocusedPlatformTextInput::TestBehavior => Invalidation::Layout,
+        };
 
-        if let Some(window) = self.window
-            && let Some(record) =
-                crate::declarative::frame_element_record_for_node(app, window, focus)
+        if let FocusedPlatformTextInput::Frame(
+            crate::declarative::PlatformTextInputFrame::Region { element, props },
+        ) = &route
         {
-            let element = record.element;
-            if let crate::declarative::ElementInstance::TextInput(props) = &record.instance {
-                text_input_invalidation =
-                    crate::declarative::text_input_props_text_change_invalidation(props);
-            }
-            if let crate::declarative::ElementInstance::TextInputRegion(props) = record.instance {
-                let ctx = TextInputRegionPlatformCtx {
-                    window,
-                    element,
-                    node: focus,
-                    bounds,
-                    scale_factor,
-                    props: &props,
-                };
-                let (changed, requests) =
-                    text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
-                        app, ctx, range, text, marked, selected,
-                    );
-                return self.finish_text_input_region_edit(app, focus, changed, requests);
-            }
+            let ctx = TextInputRegionPlatformCtx {
+                window: self
+                    .window
+                    .expect("validated frame route requires a window"),
+                element: *element,
+                node: focus,
+                bounds,
+                scale_factor,
+                props,
+            };
+            let (changed, requests) =
+                text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
+                    app, ctx, range, text, marked, selected,
+                );
+            return self.finish_text_input_region_edit(app, focus, changed, requests);
         }
 
         let changed = self.with_node_kernel_mut(focus, |w, _tree| {
@@ -293,7 +340,7 @@ impl UiTree {
     }
 }
 
-pub(in crate::tree) fn text_input_region_platform_text_input_snapshot(
+fn text_input_region_platform_text_input_snapshot(
     props: &crate::element::TextInputRegionProps,
 ) -> fret_runtime::WindowTextInputSnapshot {
     let value = props.a11y_value.as_deref().unwrap_or("");
@@ -418,8 +465,7 @@ fn text_input_region_platform_text_input_query(
     }
 }
 
-#[derive(Clone, Copy)]
-pub(in crate::tree) struct TextInputRegionPlatformCtx<'a> {
+struct TextInputRegionPlatformCtx<'a> {
     window: fret_core::AppWindowId,
     element: crate::GlobalElementId,
     node: fret_core::NodeId,
@@ -428,7 +474,7 @@ pub(in crate::tree) struct TextInputRegionPlatformCtx<'a> {
     props: &'a crate::element::TextInputRegionProps,
 }
 
-pub(in crate::tree) fn text_input_region_platform_text_input_query_with_hooks(
+fn text_input_region_platform_text_input_query_with_hooks(
     app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     query: &fret_runtime::PlatformTextInputQuery,
@@ -459,21 +505,13 @@ pub(in crate::tree) fn text_input_region_platform_text_input_query_with_hooks(
                 }
             }
 
-            match query {
-                fret_runtime::PlatformTextInputQuery::BoundsForRange { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Bounds(None)
-                }
-                fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { .. } => {
-                    fret_runtime::PlatformTextInputQueryResult::Index(None)
-                }
-                _ => unreachable!(),
-            }
+            empty_platform_text_input_query_result(query)
         }
         _ => text_input_region_platform_text_input_query(ctx.props, query),
     }
 }
 
-pub(in crate::tree) fn text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
+fn text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
     app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     range: fret_runtime::Utf16Range,
@@ -507,7 +545,7 @@ pub(in crate::tree) fn text_input_region_platform_text_input_replace_text_in_ran
     (changed, edit_cx.finish())
 }
 
-pub(in crate::tree) fn text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
+fn text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
     app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     range: fret_runtime::Utf16Range,

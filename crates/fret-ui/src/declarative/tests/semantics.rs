@@ -924,6 +924,126 @@ fn declarative_text_input_region_platform_query_hook_can_answer_bounds_and_index
 }
 
 #[test]
+fn retained_kind_revokes_stale_text_input_region_platform_hooks_and_snapshot() {
+    let mut app = TestHost::new();
+
+    let mut ui = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+
+    let bounds = Rect::new(
+        Point::new(Px(0.0), Px(0.0)),
+        Size::new(Px(240.0), Px(120.0)),
+    );
+    let mut services = FakeTextService::default();
+    let region_id: std::cell::RefCell<Option<crate::GlobalElementId>> = Default::default();
+    let query_calls = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let replace_calls = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+    let replace_and_mark_calls = std::rc::Rc::new(std::cell::Cell::new(0_u32));
+
+    let root = render_root(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "stale-platform-text-input-region",
+        |cx| {
+            let mut props = crate::element::TextInputRegionProps::default();
+            props.layout.size.width = crate::element::Length::Fill;
+            props.layout.size.height = crate::element::Length::Fill;
+            props.a11y_value = Some("stale".into());
+            props.a11y_text_selection = Some((0, 0));
+
+            let query_calls = query_calls.clone();
+            let replace_calls = replace_calls.clone();
+            let replace_and_mark_calls = replace_and_mark_calls.clone();
+            let region = cx.text_input_region(props, |cx| {
+                cx.text_input_region_on_platform_text_input_query(std::sync::Arc::new(
+                    move |_cx, _query| {
+                        query_calls.set(query_calls.get() + 1);
+                        Some(fret_runtime::PlatformTextInputQueryResult::Bounds(Some(
+                            Rect::default(),
+                        )))
+                    },
+                ));
+                cx.text_input_region_on_platform_text_input_replace_text_in_range_utf16(
+                    std::sync::Arc::new(move |_cx, _range, _text| {
+                        replace_calls.set(replace_calls.get() + 1);
+                        true
+                    }),
+                );
+                cx.text_input_region_on_platform_text_input_replace_and_mark_text_in_range_utf16(
+                    std::sync::Arc::new(move |_cx, _range, _text, _marked, _selected| {
+                        replace_and_mark_calls.set(replace_and_mark_calls.get() + 1);
+                        true
+                    }),
+                );
+                Vec::<AnyElement>::new()
+            });
+            *region_id.borrow_mut() = Some(region.id);
+            vec![region]
+        },
+    );
+    ui.set_root(root);
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    let region_id = region_id.borrow().expect("region element id");
+    let region =
+        crate::elements::node_for_element(&mut app, window, region_id).expect("region node");
+    ui.set_focus(Some(region));
+
+    ui.set_node_element_record(
+        region,
+        crate::declarative::ElementRecord::new(
+            region_id,
+            crate::declarative::KernelElementKind::Spacer,
+        ),
+    );
+
+    assert_eq!(
+        ui.platform_text_input_query(
+            &mut app,
+            &mut services,
+            1.0,
+            &fret_runtime::PlatformTextInputQuery::BoundsForRange {
+                range: fret_runtime::Utf16Range::new(0, 0),
+            },
+        ),
+        fret_runtime::PlatformTextInputQueryResult::Bounds(None)
+    );
+    assert!(!ui.platform_text_input_replace_text_in_range_utf16(
+        &mut app,
+        &mut services,
+        1.0,
+        fret_runtime::Utf16Range::new(0, 0),
+        "X",
+    ));
+    assert!(
+        !ui.platform_text_input_replace_and_mark_text_in_range_utf16(
+            &mut app,
+            &mut services,
+            1.0,
+            fret_runtime::Utf16Range::new(0, 0),
+            "X",
+            Some(fret_runtime::Utf16Range::new(0, 1)),
+            None,
+        )
+    );
+
+    let mut scene = Scene::default();
+    ui.paint_all(&mut app, &mut services, bounds, &mut scene, 1.0);
+    let snapshot = app
+        .global::<fret_runtime::WindowTextInputSnapshotService>()
+        .and_then(|service| service.snapshot(window))
+        .expect("window text input snapshot");
+    assert!(!snapshot.focus_is_text_input);
+    assert_eq!(query_calls.get(), 0);
+    assert_eq!(replace_calls.get(), 0);
+    assert_eq!(replace_and_mark_calls.get(), 0);
+}
+
+#[test]
 fn declarative_text_input_region_platform_replace_hook_can_handle_replace_text() {
     let mut app = TestHost::new();
     app.set_global(fret_runtime::PlatformCapabilities::default());

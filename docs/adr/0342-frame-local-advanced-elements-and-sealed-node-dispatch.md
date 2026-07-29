@@ -666,13 +666,25 @@ retention ledger locks both the record's two fields and the outer owner's three 
 and reuse install the record together with the indexed element projection; same-identity kind
 replacement does not impersonate an identity rebind, while a changed identity advances the binding
 generation. The former callback-capable `ElementRecord` is explicitly `FrameElementRecord`, and
-phase entry rejects any frame identity or kind that disagrees with the retained record. This still
-justifies partial alignment only: the retained record does not yet contain final style, semantics,
-handler, or portable-product payloads, and every explicit `NodeKernel` arm still delegates to the
-same universal inherent-method dispatcher, which recovers and matches `ElementInstance`. Static
-exhaustive record-payload phase dispatch, `CanvasPaintHooks`, the remaining `ManagedSurface` hook
-carrier, element-local `Any` state, code-free release batches, and a complete Window-level render
-product remain open.
+phase entry rejects any frame identity or kind that disagrees with the retained record. One
+exhaustive retained-kind capability table now projects the first two sealed routes for command,
+command-availability, and platform text-input entry: `KernelCommandRoute` and
+`KernelPlatformTextInputRoute`. The dedicated `command.rs` module
+projects only route-selected typed current-frame props after retained/frame identity and kind
+agreement. `platform_text_input.rs` selects only the exact retained TextInput or TextArea local
+slot, failing closed when that slot is absent. The same typed frame projection authorizes
+`TextInputRegion` query, edit, and post-paint snapshot hooks, so a stale Region frame cannot revive
+capability after the retained kind changes. Source policy forbids either module from falling back
+through `universal_element_instance(...)`. An exact production-wide reference inventory freezes
+that dispatcher plus both raw frame-record accessors and follows explicit aliases and local
+re-exports; sibling-helper extraction therefore requires an audited inventory update. Platform
+text-input capability is a retained-kind fact rather than a layout-derived phase flag. This still
+justifies partial alignment only: the retained record does
+not yet contain final style, semantics, handler, or portable-product payloads; the other explicit
+`NodeKernel` phase families still delegate to the universal inherent-method dispatcher. Remaining
+static record-payload routing, `CanvasPaintHooks`, the remaining `ManagedSurface` hook carrier,
+element-local `Any` state, code-free release batches, and a complete Window-level render product
+remain open.
 
 The mechanism baseline binds this contract replacement to this ADR. Its contract digest moves from
 `ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f` to
@@ -854,10 +866,24 @@ bound to this Accepted ADR from
 `2c73b6f39ce002bf78a0a00978e764dd1a65f330cc435aab6ded4c8d236f090d` to
 `8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3`.
 
+The first static retained-kind phase checkpoint raises the protected inventory from 1,032 to 1,034
+tests by adding cross-kind local-slot isolation and stale-Region hook/snapshot regressions. The
+additive stale-capability regression in `host_widget.rs` remains outside the current mechanism-
+baseline source domains, while the complete `fret-ui` library corpus grows to 1,336 tests. No
+protected test, assertion fingerprint, fixture case, threshold, or minimum is removed. The
+mechanism baseline transition is explicitly bound to this Accepted ADR from
+`8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3` to
+`0037d1375a84483f68a4ff3cfd191d8965dcda1a206a1d4fb4b6db7b41398bd2`.
+Retention policy also binds the architectural change directly: both route enums are sealed, their
+shared capability table exhaustively classifies `KernelElementKind`, the command and platform-text
+modules may not call the universal instance dispatcher, and the three universal frame-access
+identifiers have an exact production reference inventory.
+
 The earlier branch-level `[change_control]` entry historically bound the U9 comparison point
 `72e35475393353d016ae3cdc3448be1f897f55c53e2c00d567c5cd0b3cc91d0b` to the Accepted
 `FixedSplit` compatibility removal. The historical text above preserves that prior review trail;
-the current `[change_control]` table binds only the retained-record spine transition.
+the current `[change_control]` table cumulatively binds the retained-record spine and first static
+retained-kind route transitions.
 
 Implementation is aligned only when all of the following are true on production, non-test paths:
 
@@ -904,8 +930,13 @@ full alignment:
   public `PointerRegionState` and private `PressablePressTracking` carriers no longer exist. The
   Pressable source boundary permits generic element state only for `PressableActionHooks`.
 - `crates/fret-ui/src/declarative/host_widget.rs` retains `ElementKernelState` as three sealed
-  ownership blocks for identity, local interaction state, and phase products. It remains the
-  universal inherent-method dispatcher pending static `ElementRecord`-kind routing.
+  ownership blocks for identity, local interaction state, and phase products. Its
+  `host_widget/command.rs` and `host_widget/platform_text_input.rs` modules are source-gated static
+  retained-kind dispatch islands. UiTree platform query, edit, and snapshot entry points consume
+  the same validated frame projection, and a production-wide reference inventory binds the
+  universal dispatcher and raw frame-record accessors across aliases and local re-exports. The root
+  and remaining phase modules still host the universal dispatcher pending their own
+  `ElementRecord`-kind routes.
 - `crates/fret-ui/src/declarative/frame.rs` stores the current
   `FrameElementRecord`/`ElementInstance`
   projection in `WindowFrame.instances`.

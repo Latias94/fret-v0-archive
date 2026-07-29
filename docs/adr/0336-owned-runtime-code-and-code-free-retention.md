@@ -817,16 +817,30 @@ retained record currently contains only stable `GlobalElementId` plus the exhaus
 UiTree operation on reuse. Same-identity kind replacement preserves the identity binding generation,
 while an element rebind advances it. The callback-capable current-frame owner is now named
 `FrameElementRecord`, so it cannot be confused with the code-free retained record. Phase entry
-rejects a frame element or kind that disagrees with the retained record. This establishes the
-record spine without claiming the final style, semantics, handler, and portable-product payloads:
-all phase methods still enter through one universal dispatcher and recover the current
-`ElementInstance`. Static record-kind routing, code-free release batches, safe-point proof, and
-old-epoch-zero proof remain open.
+rejects a frame element or kind that disagrees with the retained record. Command dispatch,
+command availability, and platform text-input operations are the first phase families to route
+from that retained kind. One exhaustive `KernelElementKind` capability table projects sealed
+`KernelCommandRoute` and `KernelPlatformTextInputRoute` values for the exact built-in capability.
+Command routes
+project typed current-frame props only when current-frame identity and kind agree with the retained
+record. Platform text routes first validate the same retained/frame identity and kind contract,
+then select only the exact retained TextInput or TextArea local slot. `TextInputRegion` query, edit,
+and post-paint snapshot paths use that validated frame projection too; a stale Region frame behind
+a non-text retained kind is rejected before any old hook can run. Platform text-input capability no
+longer depends on a layout-produced boolean. Source policy forbids either static family from calling
+the universal `ElementInstance` dispatcher. A production-wide exact reference inventory also binds
+the dispatcher and both raw frame-record accessors, including explicit aliases and cross-module
+re-exports, so moving a forbidden route into a sibling helper cannot evade review. This establishes
+the record spine and two static phase families
+without claiming the final style, semantics, handler, and portable-product payloads. Layout,
+event, observer, accessibility, semantics, scroll, prepaint, measure, and paint routing, code-free
+release batches, safe-point proof, and old-epoch-zero proof remain open.
 
 The latest owner-closure checkpoint records 131 unique exact retained fields, eighteen retained
 owners, two exact field debts, zero owner-coverage debts, forty-five removed identifiers, four
-migrated element-state families, and two generic-state boundaries across 6,870 production Rust
-files. All 76 `WindowElementState` fields are now accounted for: 74 recursively close over code-free
+migrated element-state families, two generic-state boundaries, and three universal-dispatch access
+identifiers across 6,872 production Rust files. All 76 `WindowElementState` fields are now accounted
+for: 74 recursively close over code-free
 values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
 rejected anywhere in a recursively analyzed retained graph; the three identity-diagnostic source
 filename carriers therefore own `Arc<str>` values copied at their retention boundaries. Exact
@@ -845,10 +859,9 @@ standard-library provenance or relying on terminal-name guessing. Destructor ind
 implemented trait identity, so local aliases and cross-module re-exports of `Drop` cannot hide drop
 glue.
 
-Strict mode now rejects exactly those two field debts. This remains partial evidence: the universal
-`ElementKernelState` phase dispatcher, static `ElementRecord` payload dispatch, completion of the
-record beyond its identity/kind spine, code-free release batches, and the complete Window product
-are still open.
+Strict mode now rejects exactly those two field debts. This remains partial evidence: the remaining
+universal `ElementKernelState` phase families, completion of the record beyond its identity/kind
+spine, code-free release batches, and the complete Window product are still open.
 
 The Window-owned `Vec<Vec<AnyElement>>` scratch pool and its take/restore APIs are also deleted.
 Element child vectors now die with the active frame path instead of crossing frames solely to reuse

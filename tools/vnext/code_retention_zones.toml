@@ -65,6 +65,31 @@ path = "crates/fret-ui/src/tree/node_storage.rs"
 tokens = ["_", "=>"]
 reason = "NodeKernel lifecycle routing must remain exhaustive without wildcard arms"
 
+# Built-in command and availability routing is selected by the retained KernelElementKind. Typed
+# frame projections may recover only the statically selected props; the universal instance clone
+# is not an admissible command dispatcher.
+[[forbidden_token_sequence]]
+path = "crates/fret-ui/src/declarative/host_widget/command.rs"
+tokens = ["universal_element_instance", "("]
+reason = "Command phases must route through exhaustive KernelElementKind capabilities, not the universal ElementInstance dispatcher"
+
+[[forbidden_token_sequence]]
+path = "crates/fret-ui/src/declarative/host_widget/platform_text_input.rs"
+tokens = ["universal_element_instance", "("]
+reason = "Platform text-input phases must select exact retained-kind local state, not the universal ElementInstance dispatcher"
+
+# The universal frame-instance dispatcher and raw frame-record accessors are global escape hatches.
+# Their exact production reference inventory prevents a forbidden route from moving into a sibling
+# helper, changing spelling through UFCS, or gaining a new alias without explicit policy review.
+[universal_element_dispatch_access]
+production_rust_roots = ["crates", "ecosystem", "apps"]
+identifiers = [
+    "universal_element_instance",
+    "frame_element_record_for_node",
+    "with_frame_element_record_for_node",
+]
+reference_inventory_sha256 = "a40b098f1c1049c139051f5a0bff6799ab1324d78949cf76a4f01914cb70c3cf"
+
 [migrated_element_states]
 production_rust_roots = ["crates", "ecosystem", "apps"]
 
@@ -180,7 +205,7 @@ legacy_access_identifiers = [
 # explicit policy review.
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "64bd97a700e586984f42fa8a8d8a158a11b8a20e1c424976d9563928c7fe4bd7"
+reference_inventory_sha256 = "337ce6f9033a39bd20a6380a8870e2f51920a88ff9eff3ee1cb6edfc7180ed57"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the
@@ -895,6 +920,16 @@ rust_paths = ["crate::declarative::ElementRecord"]
 path = "crates/fret-ui/src/declarative/element_record.rs"
 item = "KernelElementKind"
 rust_paths = ["crate::declarative::KernelElementKind"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/declarative/element_record.rs"
+item = "KernelCommandRoute"
+rust_paths = ["crate::declarative::KernelCommandRoute"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/declarative/element_record.rs"
+item = "KernelPlatformTextInputRoute"
+rust_paths = ["crate::declarative::KernelPlatformTextInputRoute"]
 
 [[sealed_type]]
 path = "crates/fret-ui/src/declarative/host_widget.rs"

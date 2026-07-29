@@ -2662,3 +2662,63 @@ to `8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3`.
 | `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` is 6,348 lines | The universal runtime owner remains explicit U9 decomposition debt |
 | `ce-simplify-code` and `ce-code-review` over the complete slice | Ready after fix | Review moved record/index validation before retained-record mutation, added panic-after-state-preservation coverage, reduced phase lookup to cloning only `ElementInstance`, and verified all non-core Rust drift is symbol migration plus rustfmt |
 | `cargo fmt --all -- --check` and `git diff --check` | Pass | Workspace Rust formatting and patch whitespace are clean after the review fix |
+
+## U9 static command and platform-text routing evidence (partial checkpoint 2026-07-29)
+
+U9 remains open. Command dispatch, command availability, and platform text input are the first
+phase families to select behavior directly from the code-free retained `KernelElementKind`.
+One exhaustive `KernelElementKind` capability table contains no wildcard arm and projects sealed
+`KernelCommandRoute` and `KernelPlatformTextInputRoute` values, so every future element kind
+requires an explicit capability decision. The command
+phase obtains only route-selected typed props after retained and current-frame identity and kind
+agree. Platform text input selects only the exact retained TextInput or TextArea local slot and
+fails closed when that slot is absent. `TextInputRegion` query, edit, and post-paint snapshot paths
+use the same validated retained/frame projection, so a stale Region frame cannot invoke old hooks
+after a retained-kind change. The retention-policy source gate rejects the universal dispatcher in
+either static module. A production-wide exact reference inventory additionally binds
+`universal_element_instance`, `frame_element_record_for_node`, and
+`with_frame_element_record_for_node`; resolved explicit aliases, local re-exports, and module-
+qualified calls through those re-exports are included, so UFCS spelling or sibling-helper
+extraction cannot silently bypass review.
+
+The original red regression changed one retained node from TextInput to Spacer without another
+layout and observed that the old layout-derived `KernelPhaseProducts::is_text_input` remained true.
+The final implementation deletes that duplicate product and derives platform text-input capability
+from retained kind. The permanent regression
+`retained_kind_revokes_text_input_capability_after_kind_change` proves immediate revocation.
+Command availability likewise selects the exact TextInput or TextArea local slot authorized by its
+retained route. A same-node TextInput-to-TextArea-to-TextInput regression seeds both local slots and
+proves that ordinary and composed edits, every platform query shape, and the Window snapshot reach
+only the slot selected by the current retained kind. The same regression creates a retained/frame
+kind mismatch and proves command availability and dispatch reject it without changing either model,
+focus, or effects.
+Another regression leaves a stale TextInputRegion frame behind a non-text retained record and
+proves that query, both edit forms, and snapshot publication reject it before any old hook runs.
+
+This checkpoint does not complete the final record payload or static phase conversion. Layout,
+event/observer, accessibility, semantics, scroll, prepaint, measure, and paint still enter the
+universal dispatcher. Final style, semantics, handler, and portable-product payloads, code-free
+release batches, remaining scans and interaction snapshots, the two typed-state debts, and the
+complete Window product remain explicit U9 work.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| Red run of `retained_kind_rejects_stale_text_input_phase_products_after_kind_change` before implementation | Expected fail | The stale layout product incorrectly kept TextInput capability after a retained `TextInput -> Spacer` transition |
+| Review regression run of `cargo nextest run -p fret-ui --lib --no-fail-fast --status-level fail` | Expected fail: 1/1 at `publish_window_runtime_snapshots_refreshes_pending_shortcut_overlay_input_context` | The former fixture mixed a `TestBehavior` retained kernel with an unrelated mutable frame instance; replacing it with a dynamic test-kernel capability preserves the snapshot contract without restoring frame-first authority |
+| Focused `cargo nextest run -p fret-ui --lib` expression for retained-kind revocation, retained/frame mismatch, command-hook focus, TextInput rebind/release, cross-kind local slots, and stale Region hooks | Pass: 6/6 | Static capability, exact typed projection, hook ordering, non-owning local-state lifetime, slot isolation, and Region revocation remain executable together |
+| `cargo nextest run -p fret-ui --lib -E 'test(/command_hooks/) or test(/text_input/) or test(/text_area/) or test(/focus_scope/)' --no-fail-fast` | Pass: 125/125 | The affected command, platform text, IME, snapshot, and focus-scope behavior corpus accepts static routing |
+| `cargo check -p fret-ui --all-targets` | Pass | Both new phase modules and all target-specific call sites type-check |
+| `cargo nextest run -p fret-ui --lib --no-fail-fast --status-level fail` after the fixture correction | Pass: 1,336/1,336 | The complete UI mechanism corpus accepts capability revocation, typed frame projection, and authoritative test-kernel routing |
+| `cargo clippy -p fret-ui --all-targets -- -D warnings` | Pass | The frame-local Region snapshot keeps its deliberate allocation-free large variant with a scoped rationale; no warning is suppressed outside that representation choice |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 145/145 | Direct dispatch movement, same-file aliases, bare imported re-exports, and both crate- and module-qualified calls through an already accepted re-export all drift the global inventory |
+| `python3 tools/check_code_retention_zones.py` | Pass: 131 exact fields, 2 field debts, 18 owners, 0 coverage debts, 4 migrated states, 2 generic boundaries, 3 universal-dispatch identifiers, 45 removed identifiers, and 6,872 production Rust files | Static routes and all universal frame access references are source-gated; only `WindowElementState.next_state` and `rendered_state` remain debts |
+| `python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail: exactly 2 violations | Strict mode rejects only `WindowElementState.next_state` and `rendered_state`; no hidden third debt entered with static routing |
+| `python3 tools/test_vnext_mechanism_rust_tests.py` and `python3 tools/test_generate_vnext_mechanism_oracles.py` | Pass: 6/6 and 9/9 | Test discovery and preview/write oracle generation remain protected |
+| `python3 tools/check_vnext_mechanism_baseline.py --compare-ref e0aff0c434 --print-contract-digest` and `--verify-compiled-inventory` | Pass: 1,034 protected tests; digest `0037d1375a84483f68a4ff3cfd191d8965dcda1a206a1d4fb4b6db7b41398bd2`; compiled inventory complete | The two new regressions are additive, the corrected test bodies are bound, and no protected assertion, fixture case, threshold, or minimum is weakened |
+| `python3 tools/report_largest_files.py --top 30 --min-lines 800` | Pass: report generated; `crates/fret-ui/src/elements/runtime.rs` remains visible at 6,348 lines | Direct counts are 969 lines for `host_widget.rs`, 439 for `command.rs`, and 367 for `platform_text_input.rs`; extraction does not hide the remaining universal owner |
+| `cargo nextest run -p fret-ui --lib retained_kind_revokes_stale_text_input_region_platform_hooks_and_snapshot --no-fail-fast` and `python3 tools/check_surface_policy.py --compare-ref a48b4b16044c0465053315c10dc58c1e3c7e0077` | Pass: 1/1 and surface policy clean after one expected gate failure | Removing an unnecessary legacy `PlatformCapabilities` global from the new fixture preserves the regression without expanding the frozen five-callsite allowance |
+| `python3 tools/check_layering.py`, `python3 tools/check_adr_supersession.py`, `python3 tools/check_workstream_catalog.py`, `python3 tools/check_vnext_topology.py`, and `jq empty docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` | Pass: 104 dependency roles, coherent ADR graph, 544 workstream directories, 105 topology packages, and valid JSON | Static routing remains inside the UI mechanism owner and the execution metadata stays coherent |
+| `ce-simplify-code` and `ce-code-review` over the complete slice | Pass after fixes: all 3 final correctness/testing findings applied; no actionable finding remains | Qualified re-export calls now enter the inventory; the cross-kind regression covers all query shapes, composition, snapshot, and command mismatch. Project-standards review found no issue. Region projection hot-path cloning was removed; the shared immutable source-index optimization remains explicit U9 work rather than a narrow duplicate cache |
+| `cargo fmt --all -- --check` and `git diff --check` | Pass | Rust formatting and patch whitespace are clean after the review fixes and documentation receipt |

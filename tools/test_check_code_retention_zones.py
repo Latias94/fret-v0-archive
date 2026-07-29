@@ -221,6 +221,26 @@ def generic_element_state_access(
     )
 
 
+def universal_element_dispatch_access(
+    roots: tuple[str, ...] = ("src",),
+    identifiers: tuple[str, ...] = (
+        "universal_element_instance",
+        "frame_element_record_for_node",
+        "with_frame_element_record_for_node",
+    ),
+) -> str:
+    rendered_roots = ", ".join(repr(value) for value in roots)
+    rendered_identifiers = ", ".join(repr(value) for value in identifiers)
+    return textwrap.dedent(
+        f"""
+        [universal_element_dispatch_access]
+        production_rust_roots = [{rendered_roots}]
+        identifiers = [{rendered_identifiers}]
+        reference_inventory_sha256 = "AUTO"
+        """
+    )
+
+
 def retained_owner(
     path: str,
     item: str,
@@ -294,6 +314,8 @@ class Fixture:
             body += migrated_element_states(("production",))
         if "[generic_element_state_access]" not in body:
             body += generic_element_state_access()
+        if "[universal_element_dispatch_access]" not in body:
+            body += universal_element_dispatch_access()
         if "[[retained_owner]]" not in body:
             source = (self.root / "production/src/owner.rs").read_text(encoding="utf-8")
             unit = CHECKER.parse_rust("production/src/owner.rs", source)
@@ -328,6 +350,12 @@ class Fixture:
                         provisional,
                     )
                 )
+                universal_dispatch_inventory = (
+                    CHECKER.universal_element_dispatch_access_reference_inventory_sha256(
+                        self.root,
+                        provisional,
+                    )
+                )
             except (CHECKER.PolicyError, CHECKER.RustParseError):
                 return
             for state in provisional.migrated_element_states.states:
@@ -345,6 +373,15 @@ class Fixture:
                 rendered = rendered.replace(
                     generic_placeholder,
                     generic_inventory,
+                    1,
+                )
+            universal_dispatch_placeholder = (
+                provisional.universal_element_dispatch_access.reference_inventory_sha256
+            )
+            if universal_dispatch_placeholder in placeholders:
+                rendered = rendered.replace(
+                    universal_dispatch_placeholder,
+                    universal_dispatch_inventory,
                     1,
                 )
         self.policy_path.write_text(rendered, encoding="utf-8")
@@ -2859,6 +2896,157 @@ class ForbiddenTokenSequenceTests(unittest.TestCase):
                     CHECKER.load_policy(fixture.policy_path)
 
 
+class UniversalElementDispatchAccessTests(unittest.TestCase):
+    def test_inventory_rejects_dispatch_moved_into_sibling_helper(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod dispatch; mod helper;")
+            fixture.write_source(
+                "pub fn universal_element_instance() {}",
+                "src/dispatch.rs",
+            )
+            fixture.write_source("pub fn route() {}", "src/helper.rs")
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    identifiers=("universal_element_instance",),
+                )
+            )
+
+            fixture.write_source(
+                "pub fn route() { crate::dispatch::universal_element_instance(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_explicit_dispatch_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod dispatch; mod helper;")
+            fixture.write_source(
+                "pub fn universal_element_instance() {}",
+                "src/dispatch.rs",
+            )
+            fixture.write_source("pub fn route() {}", "src/helper.rs")
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    identifiers=("universal_element_instance",),
+                )
+            )
+
+            fixture.write_source(
+                "use crate::dispatch::universal_element_instance as hidden_dispatch; "
+                "pub fn route() { hidden_dispatch(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_new_call_through_existing_reexport_alias(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                "mod dispatch; mod helper; pub fn universal_element_instance() {}"
+            )
+            fixture.write_source(
+                "pub use crate::universal_element_instance as hidden_dispatch;",
+                "src/dispatch.rs",
+            )
+            fixture.write_source(
+                "use crate::dispatch::hidden_dispatch; pub fn route() {}",
+                "src/helper.rs",
+            )
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    identifiers=("universal_element_instance",),
+                )
+            )
+
+            fixture.write_source(
+                "use crate::dispatch::hidden_dispatch; "
+                "pub fn route() { hidden_dispatch(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_qualified_call_through_existing_reexport_alias(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                "mod dispatch; mod helper; pub fn universal_element_instance() {}"
+            )
+            fixture.write_source(
+                "pub use crate::universal_element_instance as hidden_dispatch;",
+                "src/dispatch.rs",
+            )
+            fixture.write_source("pub fn route() {}", "src/helper.rs")
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    identifiers=("universal_element_instance",),
+                )
+            )
+
+            fixture.write_source(
+                "pub fn route() { crate::dispatch::hidden_dispatch(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_module_qualified_call_through_reexport_alias(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                "mod dispatch; mod helper; pub fn universal_element_instance() {}"
+            )
+            fixture.write_source(
+                "pub use crate::universal_element_instance as hidden_dispatch;",
+                "src/dispatch.rs",
+            )
+            fixture.write_source(
+                "use crate::dispatch; pub fn route() {}",
+                "src/helper.rs",
+            )
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    identifiers=("universal_element_instance",),
+                )
+            )
+
+            fixture.write_source(
+                "use crate::dispatch; "
+                "pub fn route() { dispatch::hidden_dispatch(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+
 class GenericElementStateBoundaryTests(unittest.TestCase):
     POLICY = generic_element_state_boundary()
 
@@ -3665,6 +3853,7 @@ class PolicyAndCliTests(unittest.TestCase):
                 "schema_version = 1\n"
                 + body
                 + removed_symbols(("production",))
+                + universal_element_dispatch_access().replace("AUTO", "0" * 64)
                 + retained_owner(
                     "production/src/owner.rs",
                     "FixtureOwner",
@@ -3722,6 +3911,7 @@ class PolicyAndCliTests(unittest.TestCase):
             fixture.policy_path.write_text(
                 "schema_version = 1\n"
                 + removed_symbols(("production",))
+                + universal_element_dispatch_access().replace("AUTO", "0" * 64)
                 + retained_owner(
                     "production/src/owner.rs",
                     "FixtureOwner",

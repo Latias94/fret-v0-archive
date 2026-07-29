@@ -365,14 +365,24 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   interaction state, and derived phase products. `ElementRecord` is an independent exact owner over
   `GlobalElementId` and exhaustive `KernelElementKind`; creation and reuse install it atomically,
   same-identity kind changes preserve binding generation, identity changes advance it, and phase
-  entry rejects a mismatched `FrameElementRecord`. Production arms still delegate to universal
-  inherent methods, so final record payloads and static record-kind routing remain open. The mechanism
-  baseline protects 1,032 tests above its unchanged 995-test minimum and has contract digest
-  `8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3`. ADR 0342 binds the exact
+  entry rejects a mismatched `FrameElementRecord`. One exhaustive retained-kind capability table
+  now projects sealed command/availability and platform text-input routes. Command routes project
+  only exact typed frame props after identity/kind agreement; platform text routes select only the
+  exact retained TextInput or TextArea local slot. UiTree Region query, edit, and snapshot entry
+  points consume the same validated frame projection, so stale Region hooks cannot outlive a
+  retained-kind change. Both static families are source-gated against the universal
+  `ElementInstance` dispatcher, while a production-wide exact reference inventory binds that
+  dispatcher and both raw frame-record accessors through explicit aliases and local re-exports.
+  Platform text-input capability is no longer a layout-derived flag.
+  Remaining production phase families still delegate to universal inherent methods, so final
+  record payloads and the rest of static record-kind routing remain open. The mechanism
+  baseline protects 1,034 tests above its unchanged 995-test minimum and has contract digest
+  `0037d1375a84483f68a4ff3cfd191d8965dcda1a206a1d4fb4b6db7b41398bd2`. ADR 0342 binds the exact
   229-test full-body fingerprint transition caused by moving focused probes onto the test-only
-  interface; no test, assertion fingerprint, fixture, or threshold was removed. Its Rust oracles
-  bind both assertion calls and each normalized test body, so moving an assertion into dead control
-  flow is contract drift. ADR 0342 also binds the
+  interface and the two additive cross-kind/stale-Region regressions; no prior test, assertion
+  fingerprint, fixture, or threshold was removed. Its Rust oracles bind both assertion calls and
+  each normalized test body, so moving an assertion into dead control flow is contract drift. ADR
+  0342 also binds the
   panic-restoration access rename, the replacement of the retained split probe with the same
   no-widget-fallback assertion on declarative `Flex`, and the additive Pressable cross-frame and
   direct owner-kind cancellation regressions; the layout-query, action-route, cache-hit,
@@ -391,7 +401,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   path and re-export resolver out of `tools/check_code_retention_zones.py`; do not trade the current
   definition-bound alias and UFCS coverage for a literal source prefilter. Build one immutable
   production-source index shared by Drop, removed-symbol, migrated-state, and generic-state passes;
-  normal and strict policy runs must not repeatedly lex and parse the same 6,870-file corpus.
+  normal and strict policy runs must not repeatedly lex and parse the same 6,872-file corpus.
   Promote the global generic-access inventory from direct identifiers and explicit lexical aliases
   to exact accessor-definition identities before claiming arbitrary renamed re-export/glob
   coverage. The 6,348-line `elements/runtime.rs` also remains a visible decomposition target: split
@@ -401,5 +411,8 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   interests, and interaction epoch snapshots remain open. The exact `WindowFrame` element-identity
   scan is closed and protected against source re-entry. Strict mode currently rejects only the two
   `WindowElementState` typed-any fields. The structural identity/local/products grouping is landed
-  and owner-inventory locked; static exhaustive `ElementRecord` dispatch, code-free release
-  batches, and the complete Window-frame product remain outside this checkpoint.
+  and owner-inventory locked. Command/availability and platform text-input dispatch are the first
+  two static retained-kind families; their raw universal access points now have an exact global
+  reference inventory. Layout, event/observer, accessibility, semantics, scroll, prepaint, measure,
+  and paint routing, code-free release batches, and the complete Window-frame product remain outside
+  this checkpoint.

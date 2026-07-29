@@ -280,6 +280,13 @@ class GenericElementStateAccessPolicy:
 
 
 @dataclass(frozen=True)
+class IdentifierReferenceInventoryPolicy:
+    production_rust_roots: tuple[str, ...]
+    identifiers: tuple[str, ...]
+    reference_inventory_sha256: str
+
+
+@dataclass(frozen=True)
 class Policy:
     retained_zones: tuple[Selector, ...]
     temporary_debts: tuple[Debt, ...]
@@ -291,6 +298,7 @@ class Policy:
     migrated_element_states: MigratedElementStatePolicy
     removed_symbols: RemovedSymbolPolicy
     forbidden_token_sequences: tuple[ForbiddenTokenSequence, ...]
+    universal_element_dispatch_access: IdentifierReferenceInventoryPolicy
 
 
 @dataclass(frozen=True)
@@ -321,6 +329,8 @@ class CheckResult:
     migrated_element_state_count: int
     generic_element_state_access_file_count: int
     generic_element_state_boundary_count: int
+    universal_element_dispatch_access_file_count: int
+    universal_element_dispatch_access_identifier_count: int
     retained_owner_count: int
     accepted_owner_coverage_debts: tuple[RetainedOwner, ...]
 
@@ -643,6 +653,47 @@ def load_policy(path: Path) -> Policy:
         )
         raise PolicyError(f"forbidden_token_sequence entries must not duplicate: {labels}")
 
+    universal_dispatch_entry = data.get("universal_element_dispatch_access")
+    if not isinstance(universal_dispatch_entry, dict):
+        raise PolicyError("universal_element_dispatch_access must be one TOML table")
+    universal_dispatch_roots = tuple(
+        _exact_repo_path(
+            value,
+            field="universal_element_dispatch_access.production_rust_roots",
+        )
+        for value in _string_array(
+            universal_dispatch_entry,
+            "production_rust_roots",
+            context="universal_element_dispatch_access",
+        )
+    )
+    universal_dispatch_identifiers = _string_array(
+        universal_dispatch_entry,
+        "identifiers",
+        context="universal_element_dispatch_access",
+    )
+    for identifier in universal_dispatch_identifiers:
+        if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
+            raise PolicyError(
+                "universal_element_dispatch_access.identifiers must contain canonical exact "
+                "Rust identifiers"
+            )
+    universal_dispatch_inventory_digest = _required_string(
+        universal_dispatch_entry,
+        "reference_inventory_sha256",
+        context="universal_element_dispatch_access",
+    )
+    if _SHA256_RE.fullmatch(universal_dispatch_inventory_digest) is None:
+        raise PolicyError(
+            "universal_element_dispatch_access.reference_inventory_sha256 must be lowercase "
+            "SHA-256"
+        )
+    universal_dispatch_access = IdentifierReferenceInventoryPolicy(
+        universal_dispatch_roots,
+        universal_dispatch_identifiers,
+        universal_dispatch_inventory_digest,
+    )
+
     migrated_entry = data.get("migrated_element_states")
     if not isinstance(migrated_entry, dict):
         raise PolicyError("migrated_element_states must be one TOML table")
@@ -819,16 +870,17 @@ def load_policy(path: Path) -> Policy:
     )
 
     return Policy(
-        retained,
-        tuple(debts),
-        tuple(allowances),
-        tuple(sealed),
-        tuple(owners),
-        generic_access,
-        tuple(generic_boundaries),
-        migrated,
-        removed,
-        tuple(forbidden_token_sequences),
+        retained_zones=retained,
+        temporary_debts=tuple(debts),
+        frame_local_allowances=tuple(allowances),
+        sealed_types=tuple(sealed),
+        retained_owners=tuple(owners),
+        generic_element_state_access=generic_access,
+        generic_element_state_boundaries=tuple(generic_boundaries),
+        migrated_element_states=migrated,
+        removed_symbols=removed,
+        forbidden_token_sequences=tuple(forbidden_token_sequences),
+        universal_element_dispatch_access=universal_dispatch_access,
     )
 
 
@@ -3183,52 +3235,99 @@ def _generic_element_state_access_identifiers(
     )
 
 
-def _generic_element_state_access_reference_inventory(
+def _identifier_reference_inventory(
     root: Path,
-    policy: GenericElementStateAccessPolicy,
-    boundaries: Sequence[GenericElementStateBoundary],
+    production_rust_roots: Sequence[str],
+    identifiers: frozenset[str],
     graph: TypeGraph,
 ) -> tuple[str, int]:
-    files = _production_rust_files(root, policy.production_rust_roots)
-    access_identifiers = _generic_element_state_access_identifiers(boundaries)
+    files = _production_rust_files(root, production_rust_roots)
     reference_entries: list[str] = []
     root = root.resolve()
 
-    for path in files:
-        source = path.read_text(encoding="utf-8")
-        # This inventory intentionally covers direct names and explicit aliases whose `use` target
-        # spells a policy identifier. Definition-bound renamed re-exports remain an explicit U9 gap.
-        if not any(identifier in source for identifier in access_identifiers):
+    sources = {path: path.read_text(encoding="utf-8") for path in files}
+    candidate_spellings = set(identifiers)
+    parsed_units: dict[Path, RustUnit] = {}
+    inspected_alias_sources: set[Path] = set()
+
+    # Follow explicit use/re-export aliases to a fixed point. This keeps the source prefilter cheap
+    # while ensuring a later call through an already accepted alias is still inventoried.
+    while True:
+        alias_sources = {
+            path
+            for path, source in sources.items()
+            if path not in inspected_alias_sources
+            and any(spelling in source for spelling in candidate_spellings)
+        }
+        if not alias_sources:
+            break
+        inspected_alias_sources.update(alias_sources)
+        discovered_aliases: set[str] = set()
+        for path in alias_sources:
+            relative = path.relative_to(root).as_posix()
+            unit = parsed_units.get(path)
+            if unit is None:
+                unit = parse_rust(relative, sources[path])
+                parsed_units[path] = unit
+            for scope, bindings in unit.use_bindings_by_scope.items():
+                for alias in bindings:
+                    resolved_paths, _ = graph.resolve_reference_paths(
+                        unit,
+                        (alias,),
+                        scope,
+                    )
+                    if any(
+                        resolved_path and resolved_path[-1] in identifiers
+                        for resolved_path in resolved_paths
+                    ):
+                        discovered_aliases.add(alias)
+        candidate_spellings.update(discovered_aliases)
+
+    for path, source in sources.items():
+        if not any(spelling in source for spelling in candidate_spellings):
             continue
         relative = path.relative_to(root).as_posix()
-        unit = parse_rust(relative, source)
+        unit = parsed_units.get(path)
+        if unit is None:
+            unit = parse_rust(relative, source)
+            parsed_units[path] = unit
         tokens = _tokens(mask_comments_literals_and_cfg_test_items(source))
         scopes = _brace_scopes(tokens, path=relative)
         for index, token in enumerate(tokens):
             if _IDENTIFIER_RE.fullmatch(token.text) is None:
                 continue
             identifier = token.text.removeprefix("r#")
-            has_visible_binding = any(
-                identifier in layer.bindings
-                for layer in graph.scope_layers(unit, scopes[index])
-            )
-            is_generic_access = identifier in access_identifiers or (
-                has_visible_binding
+            is_tracked_reference = identifier in identifiers or (
+                identifier in candidate_spellings
                 and _resolved_terminal_matches(
                     tokens,
                     index,
                     unit,
                     graph,
-                    access_identifiers,
+                    identifiers,
                     scopes[index],
                 )
             )
-            if is_generic_access:
+            if is_tracked_reference:
                 reference_entries.append(
                     _reference_inventory_entry(relative, tokens, index)
                 )
 
     return _reference_inventory_sha256(reference_entries), len(files)
+
+
+def _generic_element_state_access_reference_inventory(
+    root: Path,
+    policy: GenericElementStateAccessPolicy,
+    boundaries: Sequence[GenericElementStateBoundary],
+    graph: TypeGraph,
+) -> tuple[str, int]:
+    return _identifier_reference_inventory(
+        root,
+        policy.production_rust_roots,
+        _generic_element_state_access_identifiers(boundaries),
+        graph,
+    )
 
 
 def _generic_element_state_access_violations(
@@ -3250,6 +3349,32 @@ def _generic_element_state_access_violations(
             Violation(
                 "generic-element-state-access-reference-inventory-drift",
                 "generic element-state access reference inventory drifted: "
+                f"expected {policy.reference_inventory_sha256}, observed {observed}",
+            ),
+        ),
+        file_count,
+        observed,
+    )
+
+
+def _universal_element_dispatch_access_violations(
+    root: Path,
+    policy: IdentifierReferenceInventoryPolicy,
+    graph: TypeGraph,
+) -> tuple[tuple[Violation, ...], int, str]:
+    observed, file_count = _identifier_reference_inventory(
+        root,
+        policy.production_rust_roots,
+        frozenset(policy.identifiers),
+        graph,
+    )
+    if observed == policy.reference_inventory_sha256:
+        return (), file_count, observed
+    return (
+        (
+            Violation(
+                "universal-element-dispatch-access-reference-inventory-drift",
+                "universal element dispatch access reference inventory drifted: "
                 f"expected {policy.reference_inventory_sha256}, observed {observed}",
             ),
         ),
@@ -3430,6 +3555,29 @@ def generic_element_state_access_reference_inventory_sha256(
         root,
         policy.generic_element_state_access,
         policy.generic_element_state_boundaries,
+        graph,
+    )
+    return digest
+
+
+def universal_element_dispatch_access_reference_inventory_sha256(
+    root: Path,
+    policy: Policy,
+) -> str:
+    units = _load_units(root, policy)
+    graph = TypeGraph(
+        root,
+        units,
+        policy.sealed_types,
+        policy.retained_owners,
+        policy.generic_element_state_boundaries,
+        policy.migrated_element_states.states,
+        DropIndex(frozenset(), frozenset()),
+    )
+    digest, _ = _identifier_reference_inventory(
+        root,
+        policy.universal_element_dispatch_access.production_rust_roots,
+        frozenset(policy.universal_element_dispatch_access.identifiers),
         graph,
     )
     return digest
@@ -3707,6 +3855,16 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
     )
     violations.extend(generic_access_violations)
     (
+        universal_dispatch_access_violations,
+        universal_element_dispatch_access_file_count,
+        _universal_element_dispatch_access_reference_inventory_digest,
+    ) = _universal_element_dispatch_access_violations(
+        root,
+        policy.universal_element_dispatch_access,
+        graph,
+    )
+    violations.extend(universal_dispatch_access_violations)
+    (
         migrated_element_state_violations,
         migrated_element_state_file_count,
         _migrated_element_state_reference_inventories,
@@ -3880,18 +4038,28 @@ def check_repository(root: Path, policy: Policy, *, require_zero_debt: bool = Fa
             )
 
     return CheckResult(
-        tuple(violations),
-        tuple(sorted(accepted, key=lambda debt: debt.selector)),
-        len(retained_unique),
-        len(policy.frame_local_allowances),
-        production_rust_file_count,
-        len(policy.removed_symbols.identifiers),
-        migrated_element_state_file_count,
-        len(policy.migrated_element_states.states),
-        generic_element_state_access_file_count,
-        len(policy.generic_element_state_boundaries),
-        len(dict.fromkeys(owner.key for owner in policy.retained_owners)),
-        tuple(sorted(accepted_owner_coverage_debts, key=lambda owner: owner.key)),
+        violations=tuple(violations),
+        accepted_debts=tuple(sorted(accepted, key=lambda debt: debt.selector)),
+        retained_field_count=len(retained_unique),
+        frame_local_allowance_count=len(policy.frame_local_allowances),
+        production_rust_file_count=production_rust_file_count,
+        removed_identifier_count=len(policy.removed_symbols.identifiers),
+        migrated_element_state_file_count=migrated_element_state_file_count,
+        migrated_element_state_count=len(policy.migrated_element_states.states),
+        generic_element_state_access_file_count=generic_element_state_access_file_count,
+        generic_element_state_boundary_count=len(policy.generic_element_state_boundaries),
+        universal_element_dispatch_access_file_count=(
+            universal_element_dispatch_access_file_count
+        ),
+        universal_element_dispatch_access_identifier_count=len(
+            policy.universal_element_dispatch_access.identifiers
+        ),
+        retained_owner_count=len(
+            dict.fromkeys(owner.key for owner in policy.retained_owners)
+        ),
+        accepted_owner_coverage_debts=tuple(
+            sorted(accepted_owner_coverage_debts, key=lambda owner: owner.key)
+        ),
     )
 
 
@@ -3927,6 +4095,11 @@ def _parser() -> argparse.ArgumentParser:
         "--print-generic-element-state-access-reference-inventory",
         action="store_true",
         help="Print the exact production generic element-state access digest and exit.",
+    )
+    parser.add_argument(
+        "--print-universal-element-dispatch-access-reference-inventory",
+        action="store_true",
+        help="Print the exact production universal element-dispatch access digest and exit.",
     )
     parser.add_argument(
         "--require-zero-debt",
@@ -4007,6 +4180,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.print_generic_element_state_access_reference_inventory:
             print(generic_element_state_access_reference_inventory_sha256(root, policy))
             return 0
+        if args.print_universal_element_dispatch_access_reference_inventory:
+            print(
+                universal_element_dispatch_access_reference_inventory_sha256(root, policy)
+            )
+            return 0
         result = check_repository(root, policy, require_zero_debt=args.require_zero_debt)
     except (OSError, PolicyError, RustParseError, tomllib.TOMLDecodeError) as error:
         print(f"error: {error}", file=sys.stderr)
@@ -4033,6 +4211,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{result.generic_element_state_boundary_count} generic element-state boundary(s) with "
         f"an exact access-reference inventory across "
         f"{result.generic_element_state_access_file_count} production Rust file(s); "
+        f"{result.universal_element_dispatch_access_identifier_count} universal element-dispatch "
+        f"access identifier(s) with an exact reference inventory across "
+        f"{result.universal_element_dispatch_access_file_count} production Rust file(s); "
         f"{result.removed_identifier_count} removed identifier(s) absent from "
         f"{result.production_rust_file_count} production Rust file(s)"
     )
@@ -4060,6 +4241,7 @@ __all__ = [
     "ForbiddenTokenSequence",
     "GenericElementStateAccessPolicy",
     "GenericElementStateBoundary",
+    "IdentifierReferenceInventoryPolicy",
     "MigratedElementState",
     "MigratedElementStatePolicy",
     "Policy",
@@ -4075,4 +4257,5 @@ __all__ = [
     "migrated_element_state_reference_inventory_sha256",
     "parse_rust",
     "retained_owner_inventory_sha256",
+    "universal_element_dispatch_access_reference_inventory_sha256",
 ]

@@ -594,6 +594,40 @@ still enters the universal `ElementKernelState` dispatcher before matching `Elem
 Static record-kind routing, code-free release batches, remaining scans and interaction snapshots,
 and the complete Window product remain open.
 
+### U9 static command and platform-text routing checkpoint (2026-07-29)
+
+Command dispatch, command availability, and platform text input are the first production phase
+families that no longer recover a universal `ElementInstance`. One exhaustive retained-kind
+capability table derives sealed `KernelCommandRoute` and `KernelPlatformTextInputRoute` values from
+the retained `KernelElementKind`. Command props are cloned only after retained and current-frame
+identity and kind agree; platform text routes select only the exact retained TextInput or TextArea
+local slot. The layout-produced `KernelPhaseProducts::is_text_input` duplicate is deleted, so a
+same-identity `TextInput -> Spacer` transition revokes platform text capability immediately instead
+of waiting for another layout. Command availability selects the exact local TextInput or TextArea
+slot authorized by the retained route. UiTree query, both edit forms, and post-paint snapshot use a
+validated `PlatformTextInputFrame`, preventing an obsolete TextInputRegion frame from reviving hooks
+after the retained kind changes.
+
+The two phase families live in `host_widget/command.rs` and
+`host_widget/platform_text_input.rs`. Retention policy seals both route enums and rejects any
+`universal_element_instance(...)` fallback in either module. An exact production reference
+inventory also freezes that dispatcher and both raw frame-record accessors through explicit aliases
+and local re-exports. The extracted modules are 439 and 367 lines; `host_widget.rs` remains visible
+at 969 lines. Six focused regressions, 125 affected command/text/focus tests, the complete
+1,336-test `fret-ui` library suite, all-target check and Clippy, and all 145 retention-policy tests
+pass. The retention ledger remains at 131 exact fields, two exact debts, eighteen owners, zero
+coverage debts, four migrated state families, two generic boundaries, three universal-dispatch
+identifiers, and forty-five tombstoned identifiers across 6,872 production Rust files. The
+mechanism baseline protects 1,034 tests above its unchanged 995-test minimum and advances from the
+retained-record digest `8ab1b0150e6dde7afc5a57e29107191c4e72adffa866aac88dcb5f91d3e88fb3`
+to `0037d1375a84483f68a4ff3cfd191d8965dcda1a206a1d4fb4b6db7b41398bd2` with two additive tests and
+no removed oracle, fixture case, threshold, or minimum.
+
+This is not U9 completion. Final record style, semantics, handler, and portable payloads; static
+layout, event/observer, accessibility, semantics, scroll, prepaint, measure, and paint routing;
+code-free release batches; remaining scans and interaction snapshots; the two typed-state debts;
+and the complete Window product remain open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

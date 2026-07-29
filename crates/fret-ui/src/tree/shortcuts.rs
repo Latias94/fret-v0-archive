@@ -1197,11 +1197,17 @@ mod tests {
     }
 
     #[derive(Default)]
-    struct FocusableLeaf;
+    struct FocusableLeaf {
+        is_text_input: Arc<AtomicBool>,
+    }
 
     impl TestNodeBehavior for FocusableLeaf {
         fn is_focusable(&self) -> bool {
             true
+        }
+
+        fn is_text_input(&self) -> bool {
+            self.is_text_input.load(Ordering::SeqCst)
         }
 
         fn layout(&mut self, cx: &mut LayoutCx<'_>) -> Size {
@@ -1247,7 +1253,10 @@ mod tests {
         ui.set_window(window);
 
         let root = ui.create_node(RootStack);
-        let focusable = ui.create_node(FocusableLeaf);
+        let focus_is_text_input = Arc::new(AtomicBool::new(false));
+        let focusable = ui.create_node(FocusableLeaf {
+            is_text_input: Arc::clone(&focus_is_text_input),
+        });
         ui.add_child(root, focusable);
         ui.set_root(root);
         ui.set_focus(Some(focusable));
@@ -1258,23 +1267,6 @@ mod tests {
         );
         let mut services = FakeUiServices;
         ui.layout_in(&mut app, &mut services, root, bounds, 1.0);
-
-        crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-            window_frame.instances.insert(
-                focusable,
-                crate::declarative::frame::FrameElementRecord {
-                    element: crate::elements::GlobalElementId(11),
-                    instance: crate::declarative::frame::ElementInstance::Stack(
-                        crate::element::StackProps::default(),
-                    ),
-                    inherited_foreground: None,
-                    inherited_text_style: None,
-                    semantics_decoration: None,
-                    key_context: None,
-                    layout_direction: fret_core::LayoutDirection::default(),
-                },
-            );
-        });
 
         ui.dispatch_event(
             &mut app,
@@ -1305,16 +1297,7 @@ mod tests {
             "initial continuation set should reflect the non-text-input context"
         );
 
-        let value = app.models_mut().insert(String::new());
-        crate::declarative::frame::with_window_frame_mut(&mut app, window, |window_frame| {
-            let instance = window_frame
-                .instances
-                .instance_mut(focusable)
-                .expect("focused element record");
-            *instance = crate::declarative::frame::ElementInstance::TextInput(
-                crate::element::TextInputProps::new(value.id()),
-            );
-        });
+        focus_is_text_input.store(true, Ordering::SeqCst);
 
         ui.publish_window_runtime_snapshots(&mut app);
 
@@ -1371,7 +1354,7 @@ mod tests {
         ui.set_window(window);
 
         let root = ui.create_node(RootStack);
-        let second = ui.create_node(FocusableLeaf);
+        let second = ui.create_node(FocusableLeaf::default());
         let first = ui.create_node(FocusTargetCommand { target: second });
         ui.add_child(root, first);
         ui.add_child(root, second);

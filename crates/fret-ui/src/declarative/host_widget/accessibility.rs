@@ -180,7 +180,7 @@ impl ElementKernelState {
             }
             _ => {}
         }
-        let Some(instance) = self.instance(cx.app, cx.window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, cx.window, cx.node) else {
             return;
         };
         match (instance, action) {

@@ -48,7 +48,7 @@ impl ElementKernelState {
             },
         );
 
-        let Some(instance) = self.instance(cx.app, window, cx.node) else {
+        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
             return Size::new(Px(0.0), Px(0.0));
         };
 
@@ -143,12 +143,6 @@ impl ElementKernelState {
             ElementInstance::Spinner(_) => false,
             _ => true,
         };
-        self.products.is_text_input = matches!(
-            &instance,
-            ElementInstance::TextInput(_)
-                | ElementInstance::TextArea(_)
-                | ElementInstance::TextInputRegion(_)
-        );
         self.products.is_focusable = match &instance {
             ElementInstance::TextInput(_)
             | ElementInstance::TextArea(_)

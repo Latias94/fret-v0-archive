@@ -6,11 +6,15 @@ mod mount;
 mod paint_helpers;
 mod prelude;
 pub(crate) mod taffy_layout;
-pub(crate) use element_record::{ElementRecord, KernelElementKind};
+pub(crate) use element_record::{
+    ElementRecord, KernelCommandRoute, KernelElementKind, KernelPlatformTextInputRoute,
+};
 pub(crate) use frame::{ElementInstance, frame_element_record_for_node};
 #[cfg(feature = "diagnostics")]
 pub use frame::{LiveTestIdMatch, live_test_id_matches_for_window};
-pub(crate) use host_widget::{ElementKernelState, text_input_props_text_change_invalidation};
+pub(crate) use host_widget::{
+    ElementKernelState, PlatformTextInputFrame, text_input_props_text_change_invalidation,
+};
 pub(crate) use mount::node_contains_in_window_frame;
 pub(crate) use mount::node_for_element_in_window_frame;
 pub(crate) use mount::with_window_frame;

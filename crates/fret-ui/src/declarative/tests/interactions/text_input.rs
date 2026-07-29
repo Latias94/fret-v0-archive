@@ -450,6 +450,275 @@ fn text_input_same_node_rebind_and_owner_release_fail_closed() {
 }
 
 #[test]
+fn platform_text_input_routes_only_to_the_current_kind_when_local_slots_coexist() {
+    fn replace_frame_instance(
+        app: &mut TestHost,
+        window: AppWindowId,
+        node: NodeId,
+        instance: crate::declarative::ElementInstance,
+    ) -> crate::GlobalElementId {
+        crate::declarative::frame::with_window_frame_mut(app, window, |window_frame| {
+            let element = window_frame
+                .instances
+                .get(node)
+                .expect("current frame element record")
+                .element;
+            *window_frame
+                .instances
+                .instance_mut(node)
+                .expect("current frame element instance") = instance;
+            element
+        })
+    }
+
+    fn replace_frame_kind(
+        ui: &mut UiTree,
+        app: &mut TestHost,
+        window: AppWindowId,
+        node: NodeId,
+        instance: crate::declarative::ElementInstance,
+    ) {
+        let kind = instance.kernel_kind();
+        let element = replace_frame_instance(app, window, node, instance);
+        ui.set_node_element_record(node, crate::declarative::ElementRecord::new(element, kind));
+    }
+
+    fn assert_current_platform_text(
+        ui: &mut UiTree,
+        app: &mut TestHost,
+        services: &mut FakeTextService,
+        window: AppWindowId,
+        bounds: Rect,
+        expected_text: &str,
+        expected_selected: fret_runtime::Utf16Range,
+        expected_marked: fret_runtime::Utf16Range,
+    ) {
+        assert_eq!(
+            ui.platform_text_input_query(
+                app,
+                services,
+                1.0,
+                &fret_runtime::PlatformTextInputQuery::SelectedTextRange,
+            ),
+            fret_runtime::PlatformTextInputQueryResult::Range(Some(expected_selected))
+        );
+        assert_eq!(
+            ui.platform_text_input_query(
+                app,
+                services,
+                1.0,
+                &fret_runtime::PlatformTextInputQuery::MarkedTextRange,
+            ),
+            fret_runtime::PlatformTextInputQueryResult::Range(Some(expected_marked))
+        );
+        assert_eq!(
+            ui.platform_text_input_query(
+                app,
+                services,
+                1.0,
+                &fret_runtime::PlatformTextInputQuery::TextForRange {
+                    range: fret_runtime::Utf16Range::new(0, u32::MAX),
+                },
+            ),
+            fret_runtime::PlatformTextInputQueryResult::Text(Some(expected_text.to_string()))
+        );
+
+        let mut scene = Scene::default();
+        ui.paint_all(app, services, bounds, &mut scene, 1.0);
+        assert_eq!(
+            ui.platform_text_input_query(
+                app,
+                services,
+                1.0,
+                &fret_runtime::PlatformTextInputQuery::BoundsForRange {
+                    range: expected_marked,
+                },
+            ),
+            fret_runtime::PlatformTextInputQueryResult::Bounds(None)
+        );
+        assert_eq!(
+            ui.platform_text_input_query(
+                app,
+                services,
+                1.0,
+                &fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint {
+                    point: bounds.origin,
+                },
+            ),
+            fret_runtime::PlatformTextInputQueryResult::Index(Some(0))
+        );
+        let snapshot = app
+            .global::<fret_runtime::WindowTextInputSnapshotService>()
+            .and_then(|service| service.snapshot(window))
+            .cloned()
+            .expect("window text input snapshot");
+        assert!(snapshot.focus_is_text_input);
+        assert!(snapshot.is_composing);
+        assert_eq!(
+            snapshot.text_len_utf16,
+            u32::try_from(expected_text.encode_utf16().count()).expect("test text length")
+        );
+        assert_eq!(
+            snapshot.selection_utf16,
+            Some((expected_selected.start, expected_selected.end))
+        );
+        assert_eq!(
+            snapshot.marked_utf16,
+            Some((expected_marked.start, expected_marked.end))
+        );
+    }
+
+    let mut app = TestHost::new();
+    let input = app.models_mut().insert(String::from("input"));
+    let area = app.models_mut().insert(String::from("area"));
+    let mut ui = UiTree::new();
+    let window = AppWindowId::default();
+    ui.set_window(window);
+    let bounds = Rect::new(Point::new(Px(0.0), Px(0.0)), Size::new(Px(240.0), Px(80.0)));
+    let mut services = FakeTextService::default();
+
+    let root = render_root_for_frame(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "coexisting-platform-text-input-slots",
+        |cx| vec![cx.text_input(crate::element::TextInputProps::from_model_id(input.id()))],
+    );
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    let node = ui.children(root)[0];
+    ui.set_focus(Some(node));
+
+    assert!(ui.platform_text_input_replace_text_in_range_utf16(
+        &mut app,
+        &mut services,
+        1.0,
+        fret_runtime::Utf16Range::new(0, 5),
+        "I",
+    ));
+    assert_eq!(app.models().get_cloned(&input).as_deref(), Some("I"));
+    assert_eq!(app.models().get_cloned(&area).as_deref(), Some("area"));
+
+    replace_frame_kind(
+        &mut ui,
+        &mut app,
+        window,
+        node,
+        crate::declarative::ElementInstance::TextArea(
+            crate::element::TextAreaProps::from_model_id(area.id()),
+        ),
+    );
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    assert!(ui.platform_text_input_replace_text_in_range_utf16(
+        &mut app,
+        &mut services,
+        1.0,
+        fret_runtime::Utf16Range::new(0, 4),
+        "A",
+    ));
+    assert_eq!(app.models().get_cloned(&input).as_deref(), Some("I"));
+    assert_eq!(app.models().get_cloned(&area).as_deref(), Some("A"));
+
+    assert!(ui.platform_text_input_replace_and_mark_text_in_range_utf16(
+        &mut app,
+        &mut services,
+        1.0,
+        fret_runtime::Utf16Range::new(0, 1),
+        "AREA",
+        Some(fret_runtime::Utf16Range::new(0, 4)),
+        Some(fret_runtime::Utf16Range::new(1, 3)),
+    ));
+    assert_current_platform_text(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "AREAA",
+        fret_runtime::Utf16Range::new(1, 3),
+        fret_runtime::Utf16Range::new(0, 4),
+    );
+    assert_eq!(app.models().get_cloned(&input).as_deref(), Some("I"));
+    assert_eq!(app.models().get_cloned(&area).as_deref(), Some("A"));
+
+    replace_frame_kind(
+        &mut ui,
+        &mut app,
+        window,
+        node,
+        crate::declarative::ElementInstance::TextInput(
+            crate::element::TextInputProps::from_model_id(input.id()),
+        ),
+    );
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+
+    assert!(ui.platform_text_input_replace_and_mark_text_in_range_utf16(
+        &mut app,
+        &mut services,
+        1.0,
+        fret_runtime::Utf16Range::new(0, 1),
+        "INPUT",
+        Some(fret_runtime::Utf16Range::new(0, 5)),
+        Some(fret_runtime::Utf16Range::new(2, 5)),
+    ));
+    assert_current_platform_text(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "INPUTI",
+        fret_runtime::Utf16Range::new(2, 5),
+        fret_runtime::Utf16Range::new(0, 5),
+    );
+    assert_eq!(app.models().get_cloned(&input).as_deref(), Some("I"));
+    assert_eq!(app.models().get_cloned(&area).as_deref(), Some("A"));
+
+    replace_frame_kind(
+        &mut ui,
+        &mut app,
+        window,
+        node,
+        crate::declarative::ElementInstance::TextArea(
+            crate::element::TextAreaProps::from_model_id(area.id()),
+        ),
+    );
+    ui.layout_all(&mut app, &mut services, bounds, 1.0);
+    assert_current_platform_text(
+        &mut ui,
+        &mut app,
+        &mut services,
+        window,
+        bounds,
+        "AREAA",
+        fret_runtime::Utf16Range::new(1, 3),
+        fret_runtime::Utf16Range::new(0, 4),
+    );
+
+    let input_before_mismatch = app.models().get_cloned(&input);
+    let area_before_mismatch = app.models().get_cloned(&area);
+    let _ = app.take_effects();
+    replace_frame_instance(
+        &mut app,
+        window,
+        node,
+        crate::declarative::ElementInstance::TextInput(
+            crate::element::TextInputProps::from_model_id(input.id()),
+        ),
+    );
+
+    let select_all = CommandId::from("edit.select_all");
+    assert!(!ui.is_command_available(&mut app, &select_all));
+    assert!(!ui.dispatch_command(&mut app, &mut services, &select_all));
+    assert_eq!(app.models().get_cloned(&input), input_before_mismatch);
+    assert_eq!(app.models().get_cloned(&area), area_before_mismatch);
+    assert_eq!(ui.focus(), Some(node));
+    assert!(app.take_effects().is_empty());
+}
+
+#[test]
 fn fixed_height_text_input_model_change_invalidates_paint_only() {
     let mut app = TestHost::new();
     let model = app.models_mut().insert(String::new());

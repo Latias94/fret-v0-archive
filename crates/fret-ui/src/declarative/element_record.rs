@@ -57,6 +57,34 @@ pub(crate) enum KernelElementKind {
     Scrollbar,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KernelCommandRoute {
+    SelectableText,
+    TextInput,
+    TextArea,
+    FocusScope,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum KernelPlatformTextInputRoute {
+    Input,
+    Area,
+    Region,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct KernelStaticRoutes {
+    command: Option<KernelCommandRoute>,
+    platform_text_input: Option<KernelPlatformTextInputRoute>,
+}
+
+impl KernelStaticRoutes {
+    const NONE: Self = Self {
+        command: None,
+        platform_text_input: None,
+    };
+}
+
 impl KernelElementKind {
     pub(crate) const fn name(self) -> &'static str {
         match self {
@@ -109,6 +137,83 @@ impl KernelElementKind {
             Self::ScrollContentTransform => "ScrollContentTransform",
             Self::Scroll => "Scroll",
             Self::Scrollbar => "Scrollbar",
+        }
+    }
+
+    pub(crate) const fn command_route(self) -> Option<KernelCommandRoute> {
+        self.static_routes().command
+    }
+
+    pub(crate) const fn platform_text_input_route(self) -> Option<KernelPlatformTextInputRoute> {
+        self.static_routes().platform_text_input
+    }
+
+    const fn static_routes(self) -> KernelStaticRoutes {
+        match self {
+            Self::FocusScope => KernelStaticRoutes {
+                command: Some(KernelCommandRoute::FocusScope),
+                platform_text_input: None,
+            },
+            Self::TextInputRegion => KernelStaticRoutes {
+                command: None,
+                platform_text_input: Some(KernelPlatformTextInputRoute::Region),
+            },
+            Self::SelectableText => KernelStaticRoutes {
+                command: Some(KernelCommandRoute::SelectableText),
+                platform_text_input: None,
+            },
+            Self::TextInput => KernelStaticRoutes {
+                command: Some(KernelCommandRoute::TextInput),
+                platform_text_input: Some(KernelPlatformTextInputRoute::Input),
+            },
+            Self::TextArea => KernelStaticRoutes {
+                command: Some(KernelCommandRoute::TextArea),
+                platform_text_input: Some(KernelPlatformTextInputRoute::Area),
+            },
+            Self::Container
+            | Self::Semantics
+            | Self::SemanticFlex
+            | Self::LayoutQueryRegion
+            | Self::InteractivityGate
+            | Self::HitTestGate
+            | Self::FocusTraversalGate
+            | Self::ForegroundScope
+            | Self::Opacity
+            | Self::EffectLayer
+            | Self::BackdropSourceGroup
+            | Self::MaskLayer
+            | Self::CompositeGroup
+            | Self::ViewCache
+            | Self::VisualTransform
+            | Self::RenderTransform
+            | Self::FractionalRenderTransform
+            | Self::Anchored
+            | Self::Pressable
+            | Self::PointerRegion
+            | Self::InternalDragRegion
+            | Self::ExternalDragRegion
+            | Self::LayerInteractionRoot
+            | Self::RovingFlex
+            | Self::Stack
+            | Self::Spacer
+            | Self::Text
+            | Self::StyledText
+            | Self::ResizablePanelGroup
+            | Self::VirtualList
+            | Self::Flex
+            | Self::Grid
+            | Self::Image
+            | Self::Canvas
+            | Self::ManagedSurface
+            | Self::ViewportSurface
+            | Self::SvgIcon
+            | Self::SvgImage
+            | Self::Spinner
+            | Self::HoverRegion
+            | Self::WheelRegion
+            | Self::ScrollContentTransform
+            | Self::Scroll
+            | Self::Scrollbar => KernelStaticRoutes::NONE,
         }
     }
 }
