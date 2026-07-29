@@ -81,14 +81,24 @@ reason = "Platform text-input phases must select exact retained-kind local state
 # The universal frame-instance dispatcher and raw frame-record accessors are global escape hatches.
 # Their exact production reference inventory prevents a forbidden route from moving into a sibling
 # helper, changing spelling through UFCS, or gaining a new alias without explicit policy review.
+[[universal_element_dispatch_accessor]]
+path = "crates/fret-ui/src/declarative/host_widget.rs"
+item = "universal_element_instance"
+rust_paths = ["crate::declarative::host_widget::ElementKernelState::universal_element_instance"]
+
+[[universal_element_dispatch_accessor]]
+path = "crates/fret-ui/src/declarative/frame.rs"
+item = "frame_element_record_for_node"
+rust_paths = ["crate::declarative::frame::frame_element_record_for_node"]
+
+[[universal_element_dispatch_accessor]]
+path = "crates/fret-ui/src/declarative/frame.rs"
+item = "with_frame_element_record_for_node"
+rust_paths = ["crate::declarative::frame::with_frame_element_record_for_node"]
+
 [universal_element_dispatch_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-identifiers = [
-    "universal_element_instance",
-    "frame_element_record_for_node",
-    "with_frame_element_record_for_node",
-]
-reference_inventory_sha256 = "a40b098f1c1049c139051f5a0bff6799ab1324d78949cf76a4f01914cb70c3cf"
+reference_inventory_sha256 = "b6b93f7611e1c70f863e817b9addf60e46bc887b0c5f0057e172400b8669552f"
 
 [migrated_element_states]
 production_rust_roots = ["crates", "ecosystem", "apps"]
@@ -100,112 +110,126 @@ path = "crates/fret-ui/src/element.rs"
 item = "SelectableTextState"
 rust_paths = ["crate::element::SelectableTextState"]
 reference_inventory_sha256 = "e6c0042485cbd0eedd5a5749da8b399c66c4a5bec467524034dc090262e054c7"
-legacy_access_identifiers = [
-    "with_element_state",
-    "try_with_element_state",
-    "take_element_state",
-    "has_current_frame_state",
-    "try_with_current_frame_state",
-    "has_state",
-    "with_state_mut",
-    "try_with_state_mut",
-    "retained_subtree_has_state_access",
-    "root_state",
-    "slot_state",
-    "keyed_slot_state",
-    "state_for",
-    "with_state",
-    "with_state_for",
-    "has_element_state",
-    "legacy_element_state_kind_id",
-    "legacy_element_state_kind_id_if_registered",
-]
 
 [[migrated_element_state]]
 path = "crates/fret-ui/src/scroll/state.rs"
 item = "ScrollState"
 rust_paths = ["crate::scroll::ScrollState"]
 reference_inventory_sha256 = "b623d5f0c566844cfafb9da38f994c7b8839af7729a2da59c9a88b0064a3b8ad"
-legacy_access_identifiers = [
-    "with_element_state",
-    "try_with_element_state",
-    "take_element_state",
-    "has_current_frame_state",
-    "try_with_current_frame_state",
-    "has_state",
-    "with_state_mut",
-    "try_with_state_mut",
-    "retained_subtree_has_state_access",
-    "root_state",
-    "slot_state",
-    "keyed_slot_state",
-    "state_for",
-    "with_state",
-    "with_state_for",
-    "has_element_state",
-    "legacy_element_state_kind_id",
-    "legacy_element_state_kind_id_if_registered",
-]
 
 [[migrated_element_state]]
 path = "crates/fret-ui/src/element.rs"
 item = "ScrollbarState"
 rust_paths = ["crate::element::ScrollbarState"]
 reference_inventory_sha256 = "652987b6dc4b011c0138c01ef0cff52a4da8db6ca6899d3ea56d833df62f5651"
-legacy_access_identifiers = [
-    "with_element_state",
-    "try_with_element_state",
-    "take_element_state",
-    "has_current_frame_state",
-    "try_with_current_frame_state",
-    "has_state",
-    "with_state_mut",
-    "try_with_state_mut",
-    "retained_subtree_has_state_access",
-    "root_state",
-    "slot_state",
-    "keyed_slot_state",
-    "state_for",
-    "with_state",
-    "with_state_for",
-    "has_element_state",
-    "legacy_element_state_kind_id",
-    "legacy_element_state_kind_id_if_registered",
-]
 
 [[migrated_element_state]]
 path = "crates/fret-ui/src/virtual_list/state.rs"
 item = "VirtualListState"
 rust_paths = ["crate::virtual_list::VirtualListState"]
 reference_inventory_sha256 = "4c191d618094bf5666d91ba9716683219206627a4dd7d824258d09f2d7d19d47"
-legacy_access_identifiers = [
-    "with_element_state",
-    "try_with_element_state",
-    "take_element_state",
-    "has_current_frame_state",
-    "try_with_current_frame_state",
-    "has_state",
-    "with_state_mut",
-    "try_with_state_mut",
-    "retained_subtree_has_state_access",
-    "root_state",
-    "slot_state",
-    "keyed_slot_state",
-    "state_for",
-    "with_state",
-    "with_state_for",
-    "has_element_state",
-    "legacy_element_state_kind_id",
-    "legacy_element_state_kind_id_if_registered",
-]
 
-# Every direct production identifier and explicit lexical alias of a generic element-state accessor
-# is fingerprinted. File-level boundaries below constrain selected dispatch paths; this global
-# inventory prevents moving the same named access into an unlisted sibling helper without an
-# explicit policy review.
+# Every generic element-state accessor is bound to one exact function definition. The global
+# inventory follows direct paths, aliases, re-exports, globs, and fully classified method names;
+# an unrelated same-named function is not part of this contract.
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/access.rs"
+item = "with_element_state"
+rust_paths = ["crate::elements::access::with_element_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/access.rs"
+item = "try_with_element_state"
+rust_paths = ["crate::elements::access::try_with_element_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/access.rs"
+item = "has_element_state"
+rust_paths = ["crate::elements::access::has_element_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "try_with_current_frame_state"
+rust_paths = ["crate::elements::runtime::WindowElementState::try_with_current_frame_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "has_state"
+rust_paths = ["crate::elements::runtime::WindowElementState::has_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "with_state_mut"
+rust_paths = ["crate::elements::runtime::WindowElementState::with_state_mut"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "try_with_state_mut"
+rust_paths = ["crate::elements::runtime::WindowElementState::try_with_state_mut"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/cx.rs"
+item = "root_state"
+rust_paths = ["crate::elements::cx::ElementContext::root_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/cx.rs"
+item = "slot_state"
+rust_paths = ["crate::elements::cx::ElementContext::slot_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/cx.rs"
+item = "keyed_slot_state"
+rust_paths = ["crate::elements::cx::ElementContext::keyed_slot_state"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-ui/src/elements/cx.rs"
+item = "state_for"
+rust_paths = ["crate::elements::cx::ElementContext::state_for"]
+
+[[generic_element_state_accessor]]
+path = "ecosystem/fret/src/view/lane_barriers.rs"
+item = "root_state"
+rust_paths = ["crate::view::shell::AppUi::root_state"]
+
+[[generic_element_state_accessor]]
+path = "ecosystem/fret/src/view/lane_barriers.rs"
+item = "with_state"
+rust_paths = ["crate::view::shell::AppUi::with_state"]
+
+[[generic_element_state_accessor]]
+path = "ecosystem/fret/src/view/lane_barriers.rs"
+item = "slot_state"
+rust_paths = ["crate::view::shell::AppUi::slot_state"]
+
+[[generic_element_state_accessor]]
+path = "ecosystem/fret/src/view/lane_barriers.rs"
+item = "keyed_slot_state"
+rust_paths = ["crate::view::shell::AppUi::keyed_slot_state"]
+
+[[generic_element_state_accessor]]
+path = "ecosystem/fret/src/view/lane_barriers.rs"
+item = "state_for"
+rust_paths = ["crate::view::shell::AppUi::state_for"]
+
+[[generic_element_state_accessor]]
+path = "ecosystem/fret/src/view/lane_barriers.rs"
+item = "with_state_for"
+rust_paths = ["crate::view::shell::AppUi::with_state_for"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-runtime/src/application/legacy_element_state.rs"
+item = "legacy_element_state_kind_id"
+rust_paths = ["crate::application::Application::legacy_element_state_kind_id"]
+
+[[generic_element_state_accessor]]
+path = "crates/fret-runtime/src/application/legacy_element_state.rs"
+item = "legacy_element_state_kind_id_if_registered"
+rust_paths = ["crate::application::Application::legacy_element_state_kind_id_if_registered"]
+
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "337ce6f9033a39bd20a6380a8870e2f51920a88ff9eff3ee1cb6edfc7180ed57"
+reference_inventory_sha256 = "27c05a6eac685426ebddee1b233ccbb4d65348f1919c04bb4470c47a8d5fb480"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the
@@ -218,51 +242,11 @@ allowed_state_rust_paths = [
     "crate::action::PressableActionHooks",
     "crate::action::interaction_hooks::PressableActionHooks",
 ]
-access_identifiers = [
-    "with_element_state",
-    "try_with_element_state",
-    "take_element_state",
-    "has_current_frame_state",
-    "try_with_current_frame_state",
-    "has_state",
-    "with_state_mut",
-    "try_with_state_mut",
-    "retained_subtree_has_state_access",
-    "root_state",
-    "slot_state",
-    "keyed_slot_state",
-    "state_for",
-    "with_state",
-    "with_state_for",
-    "has_element_state",
-    "legacy_element_state_kind_id",
-    "legacy_element_state_kind_id_if_registered",
-]
 
 # Touch-pan transactions belong to the Window-owned pointer gesture ledger. Scroll dispatch must
 # not retain any generic element state, regardless of a private carrier's name or an accessor alias.
 [[generic_element_state_boundary]]
 path = "crates/fret-ui/src/declarative/host_widget/event/scroll.rs"
-access_identifiers = [
-    "with_element_state",
-    "try_with_element_state",
-    "take_element_state",
-    "has_current_frame_state",
-    "try_with_current_frame_state",
-    "has_state",
-    "with_state_mut",
-    "try_with_state_mut",
-    "retained_subtree_has_state_access",
-    "root_state",
-    "slot_state",
-    "keyed_slot_state",
-    "state_for",
-    "with_state",
-    "with_state_for",
-    "has_element_state",
-    "legacy_element_state_kind_id",
-    "legacy_element_state_kind_id_if_registered",
-]
 
 # Exact temporary debt only. Clean retained fields are added under [[retained_zone]] as U9
 # replaces these carriers. Exact zones and debts automatically count as fully analyzed owner

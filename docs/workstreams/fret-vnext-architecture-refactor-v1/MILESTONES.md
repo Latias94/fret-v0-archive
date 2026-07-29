@@ -651,6 +651,36 @@ own deep modules, generic-access policy still needs exact accessor-definition id
 remaining static phase families, two typed-state debts, release products, scans, and complete
 Window product remain open.
 
+### U9 definition-bound retention analyzer checkpoint (2026-07-29)
+
+The 4,200-line retention checker is now an approximately 1,800-line composition and CLI boundary over one-way
+deep modules for immutable contracts, Rust syntax, reference resolution, shared reference scans,
+retained-type analysis, and migrated-state enforcement. No package module imports the CLI, the
+resolver consumes only the immutable source index plus neutral declared Rust paths, and retained
+policy, Cargo trust, and Drop classification stay outside the resolver. The CLI directly re-exports
+moved implementation objects so existing tool consumers keep one type and function identity rather
+than a copied compatibility implementation.
+
+Generic element-state and universal dispatch inventories now bind nineteen and three exact
+source/function definitions with one canonical local Rust path each. Definition identity includes
+the Cargo package root, and method definitions bind the nominal `impl` owner rather than a re-export
+or the file containing the `impl`. Direct references, function-namespace globs and re-exports,
+explicit UFCS, use aliases, simple local function-item aliases, and fully classified methods share
+one index. Unrelated same-named functions and same-shaped `crate::` paths in another package do not
+enter the contract; missing, ambiguous, empty, or misbound definitions fail closed. Removed
+identifier-list fields are rejected rather than silently ignored. Candidate-name closure remains
+only a prefilter before exact resolution, not a correctness boundary.
+
+All 180 checker regressions pass. The production normal gate passes across 6,872 Rust files in
+71.04 seconds, down from this slice's unfiltered 440-second run and the source-index checkpoint's
+249.95-second observation. Strict mode takes 66.14 seconds and rejects exactly the same two
+`WindowElementState` typed-state debts. Timings are supporting evidence; exact inventories,
+definition identity tests, and strict debt coordinates remain the contract.
+
+This is not U9 completion. The two typed-state maps, remaining static phase families, code-free
+release batches, subtree/membership indexes, interaction epoch snapshot, and complete Window
+product remain open.
+
 ## M3 - Renderers, hosts, and live adapter
 
 Units: U12-U13, U11, U18-U19.

@@ -2759,3 +2759,40 @@ two typed-state debts or remaining static phase families.
 | `/usr/bin/time -p python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail in 237.09 seconds: exactly 2 `temporary-debt-remains` violations | Strict mode rejects only `WindowElementState.next_state` and `WindowElementState.rendered_state`; it finds no hidden third debt |
 | `ce-simplify-code` over the complete slice | Pass after fixes | Reuse, quality, and efficiency reviews removed duplicate path/root state, made nested syntax mappings immutable, precomputed root views, reused token line metadata, and closed the source-open replacement window |
 | `ce-code-review` with four focused Codex reviewers plus an independent Codex validator | Pass after fixes: one merged P1 path-identity defect and one P2 test gap applied; the validator confirmed the P1 and its root/exact-path repair; no actionable finding remains | Correctness and maintainability independently reproduced wrong-case duplicate indexing; testing strengthened snapshot isolation against direct reads; project-standards found no issue. Cross-model review was intentionally skipped under repository policy |
+
+## U9 definition-bound retention analyzer evidence (partial checkpoint 2026-07-29)
+
+U9 remains open. This slice turns the stable source-index checkpoint into one-way analysis modules
+and removes terminal accessor names as a policy identity boundary. `contracts.py` owns immutable
+policy/result values; `rust_syntax.py` owns the parsed Rust model; `reference_resolver.py` owns
+scope, alias, glob, and re-export resolution; `reference_scan.py` owns exact definition-bound
+reference inventories; `retained_type_analysis.py` owns retained policy, Cargo trust, and Drop
+classification; and `migrated_state.py` owns the one-way migrated-state rule. None imports the CLI
+or accepts callback/service injection from it. `check_code_retention_zones.py` remains the policy
+loader, composition root, compatibility re-export facade, and CLI.
+
+The generic access contract binds nineteen production functions and methods; the universal
+dispatch contract binds three. A source path, exact function item, Cargo package root, and one
+canonical local Rust path form the policy coordinate. Direct paths, lexical aliases, local and
+cross-module re-exports, function-namespace globs, explicit UFCS, simple local function-item aliases,
+and fully classified methods resolve through the same index. Local alias taint follows casts,
+borrows, and transitive bindings but does not confuse accessor call results or destructuring with a
+function item. An unrelated same-named function, local boundary helper, or identical `crate::` path
+in another package is excluded. Missing, duplicate, empty, or incorrectly owned definitions emit a
+stale-accessor or policy error. Deprecated identifier-list fields are explicit policy errors.
+Candidate-name closure is only an optimization before exact resolution. The audited inventory
+refresh removed old terminal-name false positives in test modules and ordinary `root_state` or
+`with_state` variables; it introduced no unaudited production accessor reference.
+
+This checkpoint does not remove the two typed-state maps, finish static retained-kind phase
+routing, produce code-free release batches, close every subtree/membership scan, implement the
+interaction epoch snapshot, or establish the complete Window product.
+
+### Observed verification
+
+| Command | Result | Evidence |
+| --- | --- | --- |
+| Focused deep-module, universal-dispatch, generic-boundary, migrated-state, and policy/CLI tests | Pass: 73/73 | One-way imports, object-identity re-exports, exact aliases/re-exports, package-root identity, UFCS, local function-item taint, deprecated-field rejection, and shared migrated-state enforcement are executable together |
+| `python3 tools/test_check_code_retention_zones.py` | Pass: 180/180 | Same-name and cross-package exclusion, function-namespace glob reachability, exact nominal `impl` ownership, missing/ambiguous/empty definition failure, snapshot-only analysis, exact boundary calls, and deep-module architecture join the immutable-index corpus |
+| `/usr/bin/time -p python3 tools/check_code_retention_zones.py` | Pass in 71.04 seconds: 131 exact fields, 2 field debts, 18 owners, 0 coverage debts, 4 migrated states, 2 generic boundaries, 19 generic access definitions, 3 universal definitions, 45 removed identifiers, and 6,872 Rust files | The production policy resolves every exact accessor definition and the audited inventories exclude terminal-name and cross-package false positives |
+| `/usr/bin/time -p python3 tools/check_code_retention_zones.py --require-zero-debt` | Expected fail in 66.14 seconds: exactly 2 `temporary-debt-remains` violations | Strict mode still rejects only `WindowElementState.next_state` and `WindowElementState.rendered_state`; a production-policy unit test pins exactly these two coordinates in CI |

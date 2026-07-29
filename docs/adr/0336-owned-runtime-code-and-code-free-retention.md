@@ -838,8 +838,9 @@ release batches, safe-point proof, and old-epoch-zero proof remain open.
 
 The latest owner-closure checkpoint records 131 unique exact retained fields, eighteen retained
 owners, two exact field debts, zero owner-coverage debts, forty-five removed identifiers, four
-migrated element-state families, two generic-state boundaries, and three universal-dispatch access
-identifiers across 6,872 production Rust files. All 76 `WindowElementState` fields are now accounted
+migrated element-state families, two generic-state boundaries, nineteen exact generic-access
+definitions, and three exact universal-dispatch definitions across 6,872 production Rust files.
+All 76 `WindowElementState` fields are now accounted
 for: 74 recursively close over code-free
 values, while `rendered_state` and `next_state` remain explicit exact debts. Borrowed references are
 rejected anywhere in a recursively analyzed retained graph; the three identity-diagnostic source
@@ -858,6 +859,19 @@ nominal module path, so a local glob resolves the actual definition instead of b
 standard-library provenance or relying on terminal-name guessing. Destructor indexing resolves the
 implemented trait identity, so local aliases and cross-module re-exports of `Drop` cannot hide drop
 glue.
+
+The production source gate is split into one-way modules for immutable contracts, Rust syntax,
+reference resolution, shared reference scans, retained-type policy, and migrated-state enforcement;
+none imports the CLI composition root. Generic-state and universal-dispatch access no longer use a
+terminal identifier list as policy identity. Each accessor is bound to one exact source/function,
+Cargo package root, and canonical local Rust definition path. Methods bind the nominal `impl` owner
+rather than a public re-export or implementation file. Direct paths, lexical aliases, re-exports,
+function-namespace globs, explicit UFCS, simple local function-item bindings, and fully classified
+method names share that index. Unrelated same-named functions and identical `crate::` paths in
+another package remain outside it, while missing, ambiguous, empty, or misbound definitions fail
+closed. The former identifier-list fields are rejected as invalid policy rather than accepted as an
+implicit compatibility format. Candidate-name closure is only a prefilter before exact resolution,
+not a correctness boundary.
 
 Strict mode now rejects exactly those two field debts. This remains partial evidence: the remaining
 universal `ElementKernelState` phase families, completion of the record beyond its identity/kind

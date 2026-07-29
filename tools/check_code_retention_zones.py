@@ -4,406 +4,86 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import re
 import sys
 import tomllib
 from collections import Counter
-from dataclasses import dataclass
-from pathlib import Path, PurePosixPath
-from types import MappingProxyType
-from typing import Iterable, Mapping, Sequence
+from pathlib import Path
+from typing import Iterable, Sequence
 
-from vnext.rust_source import mask_comments_literals_and_cfg_test_items
 from vnext_code_retention.source_index import (
     ProductionRustIndex,
     SourceIndexError,
+)
+from vnext_code_retention.contracts import (
+    CheckResult,
+    Debt,
+    DefinitionReferenceInventoryPolicy,
+    Finding,
+    ForbiddenTokenSequence,
+    FrameLocalAllowance,
+    GenericElementStateAccessPolicy,
+    GenericElementStateBoundary,
+    MigratedElementState,
+    MigratedElementStatePolicy,
+    Policy,
+    PolicyError,
+    RemovedSymbolPolicy,
+    RetainedOwner,
+    RetainedOwnerKey,
+    SealedType,
+    Selector,
+    TrackedRustDefinition,
+    Violation,
+)
+from vnext_code_retention.migrated_state import (
+    migrated_element_state_violations as _migrated_element_state_violations,
+)
+from vnext_code_retention.reference_resolver import (
+    ReferenceResolver,
+    TypeDefinition,
+    TypeGraph,
+    _canonical_local_type_path,
+    _crate_source_root,
+    _crate_type_path,
+)
+from vnext_code_retention.reference_scan import (
+    TrackedDefinitionIndex,
+    _call_end,
+    _call_mentions_definition,
+    tracked_reference_inventory,
+)
+from vnext_code_retention.retained_type_analysis import (
+    DropIndex,
+    RetainedTypeAnalysis,
+    TypeAnalyzer,
+    declared_rust_paths as _declared_rust_paths,
+)
+from vnext_code_retention.rust_syntax import (
+    Field,
+    IndexedRustSource,
+    RustItem,
+    RustParseError,
+    RustUnit,
+    _FIELD_RE,
+    _IDENTIFIER_RE,
+    _tokens,
+    _trait_impl_targets,
+    canonical_type_signature,
+    lex_rust,
+    parse_rust,
+    retained_owner_inventory_sha256,
 )
 from vnext_mechanism_baseline.manifest_contract import (
     canonical_repo_relative_posix_path,
     resolve_repo_relative_path,
 )
-from vnext_mechanism_baseline.rust_tests import lex_rust
 
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_POLICY = "tools/vnext/code_retention_zones.toml"
 
-_IDENTIFIER_RE = re.compile(r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*\Z")
-_FIELD_RE = re.compile(
-    r"(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*)(?:\.(?:(?:r#)?[A-Za-z_][A-Za-z0-9_]*|[0-9]+))?\Z"
-)
-_TOKEN_RE = re.compile(
-    r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*"
-    r"|'[A-Za-z_][A-Za-z0-9_]*"
-    r"|::|->|=>|\.\.=|\.\."
-    r"|[0-9][A-Za-z0-9_.]*"
-    r"|[^\s]"
-)
-_OPEN_TO_CLOSE = {"(": ")", "[": "]", "{": "}"}
-_CLOSING = frozenset(_OPEN_TO_CLOSE.values())
-
-_PRIMITIVES = frozenset(
-    {
-        "bool",
-        "char",
-        "f32",
-        "f64",
-        "i8",
-        "i16",
-        "i32",
-        "i64",
-        "i128",
-        "isize",
-        "str",
-        "u8",
-        "u16",
-        "u32",
-        "u64",
-        "u128",
-        "usize",
-    }
-)
-_TYPE_SYNTAX_WORDS = frozenset(
-    {
-        "as",
-        "const",
-        "crate",
-        "dyn",
-        "extern",
-        "for",
-        "impl",
-        "in",
-        "mut",
-        "self",
-        "Self",
-        "static",
-        "std",
-        "super",
-        "where",
-    }
-)
-_AUTO_TRAITS = frozenset({"Send", "Sized", "Sync", "Unpin"})
-# Exact immutable value types from pinned registry dependencies. Trust requires both this nominal
-# path and Cargo provenance so a local module or dependency alias cannot impersonate the type.
-_TRUSTED_EXTERNAL_VALUE_TYPES = {
-    ("smol_str", "SmolStr"): ("smol_str", frozenset({"0.2"})),
-}
-_CORE_PRELUDE_GLOB_TYPES = frozenset(
-    {"Option", "Result", "Send", "Sized", "Sync", "Unpin"}
-)
-_STD_PRELUDE_GLOB_TYPES = _CORE_PRELUDE_GLOB_TYPES | {"Box", "String", "Vec"}
-_TRUSTED_TYPE_EXPORTS = {
-    **{
-        ("core", "prelude", version): _CORE_PRELUDE_GLOB_TYPES
-        for version in ("rust_2015", "rust_2018", "rust_2021", "rust_2024", "v1")
-    },
-    **{
-        ("std", "prelude", version): _STD_PRELUDE_GLOB_TYPES
-        for version in ("rust_2015", "rust_2018", "rust_2021", "rust_2024", "v1")
-    },
-    ("alloc", "prelude", "v1"): frozenset({"Box", "String", "Vec"}),
-    ("alloc", "borrow"): frozenset({"Cow"}),
-    ("std", "borrow"): frozenset({"Cow"}),
-    ("alloc", "boxed"): frozenset({"Box"}),
-    ("std", "boxed"): frozenset({"Box"}),
-    ("alloc", "collections"): frozenset(
-        {"BTreeMap", "BTreeSet", "BinaryHeap", "LinkedList", "VecDeque"}
-    ),
-    ("std", "collections"): frozenset(
-        {
-            "BTreeMap",
-            "BTreeSet",
-            "BinaryHeap",
-            "HashMap",
-            "HashSet",
-            "LinkedList",
-            "VecDeque",
-        }
-    ),
-    ("alloc", "collections", "binary_heap"): frozenset({"BinaryHeap"}),
-    ("alloc", "collections", "btree_map"): frozenset({"BTreeMap"}),
-    ("alloc", "collections", "btree_set"): frozenset({"BTreeSet"}),
-    ("alloc", "collections", "linked_list"): frozenset({"LinkedList"}),
-    ("alloc", "collections", "vec_deque"): frozenset({"VecDeque"}),
-    ("std", "collections", "binary_heap"): frozenset({"BinaryHeap"}),
-    ("std", "collections", "btree_map"): frozenset({"BTreeMap"}),
-    ("std", "collections", "btree_set"): frozenset({"BTreeSet"}),
-    ("std", "collections", "hash_map"): frozenset({"HashMap"}),
-    ("std", "collections", "hash_set"): frozenset({"HashSet"}),
-    ("std", "collections", "linked_list"): frozenset({"LinkedList"}),
-    ("std", "collections", "vec_deque"): frozenset({"VecDeque"}),
-    ("core", "marker"): frozenset({"PhantomData", "Send", "Sized", "Sync", "Unpin"}),
-    ("std", "marker"): frozenset({"PhantomData", "Send", "Sized", "Sync", "Unpin"}),
-    ("core", "cell"): frozenset({"RefCell"}),
-    ("std", "cell"): frozenset({"RefCell"}),
-    ("core", "ops"): frozenset({"Range", "RangeInclusive"}),
-    ("std", "ops"): frozenset({"Range", "RangeInclusive"}),
-    ("core", "option"): frozenset({"Option"}),
-    ("std", "option"): frozenset({"Option"}),
-    ("core", "result"): frozenset({"Result"}),
-    ("std", "result"): frozenset({"Result"}),
-    ("alloc", "rc"): frozenset({"Rc"}),
-    ("std", "rc"): frozenset({"Rc"}),
-    ("alloc", "string"): frozenset({"String"}),
-    ("std", "string"): frozenset({"String"}),
-    ("alloc", "sync"): frozenset({"Arc"}),
-    ("std", "sync"): frozenset({"Arc", "Mutex"}),
-    ("std", "sync", "atomic"): frozenset({"AtomicUsize"}),
-    ("alloc", "vec"): frozenset({"Vec"}),
-    ("std", "vec"): frozenset({"Vec"}),
-    ("arrayvec",): frozenset({"ArrayVec"}),
-    ("hashbrown",): frozenset({"HashMap", "HashSet"}),
-    ("smallvec",): frozenset({"SmallVec"}),
-}
-_TRUSTED_TYPE_EXPORT_ROOTS = frozenset(path[0] for path in _TRUSTED_TYPE_EXPORTS)
-_STABLE_CONTAINERS = (
-    frozenset().union(*_TRUSTED_TYPE_EXPORTS.values()).difference(_AUTO_TRAITS)
-    - {"Cow"}
-)
-_DIRECT_HAZARDS = {
-    "Any": "typed-any",
-    "AnyElement": "any-element",
-    "Future": "future",
-    "TypeId": "type-id",
-    "Waker": "waker",
-}
-_CALLBACK_TRAITS = frozenset({"Fn", "FnMut", "FnOnce"})
-_BORROWING_TYPE_PATHS = frozenset(
-    {
-        ("alloc", "borrow", "Cow"),
-        ("std", "borrow", "Cow"),
-    }
-)
 _SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
-class PolicyError(ValueError):
-    """The policy cannot be interpreted safely."""
-
-
-class RustParseError(ValueError):
-    """A selected Rust source cannot be parsed by this source gate."""
-
-
-@dataclass(frozen=True, order=True)
-class Selector:
-    path: str
-    item: str
-    field: str
-
-    @property
-    def label(self) -> str:
-        return f"{self.path}:{self.item}.{self.field}"
-
-
-@dataclass(frozen=True)
-class Debt:
-    selector: Selector
-    type_signature: str
-    hazards: tuple[str, ...]
-    reason: str
-
-
-@dataclass(frozen=True)
-class FrameLocalAllowance:
-    selector: Selector
-    category: str
-    type_signature: str
-    hazards: tuple[str, ...]
-    reason: str
-
-
-@dataclass(frozen=True)
-class SealedType:
-    path: str
-    item: str
-    rust_paths: tuple[tuple[str, ...], ...]
-
-
-@dataclass(frozen=True, order=True)
-class RetainedOwnerKey:
-    path: str
-    item: str
-
-    @property
-    def label(self) -> str:
-        return f"{self.path}:{self.item}"
-
-
-@dataclass(frozen=True)
-class RetainedOwner:
-    key: RetainedOwnerKey
-    rust_paths: tuple[tuple[str, ...], ...]
-    field_inventory_sha256: str
-    fully_analyzed_fields: tuple[str, ...]
-    temporary_coverage_debt: str | None
-
-
-@dataclass(frozen=True)
-class RemovedSymbolPolicy:
-    production_rust_roots: tuple[str, ...]
-    identifiers: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class ForbiddenTokenSequence:
-    path: str
-    tokens: tuple[str, ...]
-    analysis_tokens: tuple[str, ...]
-    reason: str
-
-
-@dataclass(frozen=True)
-class MigratedElementState:
-    key: RetainedOwnerKey
-    rust_paths: tuple[tuple[str, ...], ...]
-    reference_inventory_sha256: str
-    legacy_access_identifiers: tuple[str, ...]
-
-    @property
-    def label(self) -> str:
-        return self.key.label
-
-
-@dataclass(frozen=True)
-class MigratedElementStatePolicy:
-    production_rust_roots: tuple[str, ...]
-    states: tuple[MigratedElementState, ...]
-
-
-@dataclass(frozen=True)
-class GenericElementStateBoundary:
-    path: str
-    allowed_state_key: RetainedOwnerKey | None
-    allowed_state_rust_paths: tuple[tuple[str, ...], ...]
-    access_identifiers: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class GenericElementStateAccessPolicy:
-    production_rust_roots: tuple[str, ...]
-    reference_inventory_sha256: str
-
-
-@dataclass(frozen=True)
-class IdentifierReferenceInventoryPolicy:
-    production_rust_roots: tuple[str, ...]
-    identifiers: tuple[str, ...]
-    reference_inventory_sha256: str
-
-
-@dataclass(frozen=True)
-class Policy:
-    retained_zones: tuple[Selector, ...]
-    temporary_debts: tuple[Debt, ...]
-    frame_local_allowances: tuple[FrameLocalAllowance, ...]
-    sealed_types: tuple[SealedType, ...]
-    retained_owners: tuple[RetainedOwner, ...]
-    generic_element_state_access: GenericElementStateAccessPolicy
-    generic_element_state_boundaries: tuple[GenericElementStateBoundary, ...]
-    migrated_element_states: MigratedElementStatePolicy
-    removed_symbols: RemovedSymbolPolicy
-    forbidden_token_sequences: tuple[ForbiddenTokenSequence, ...]
-    universal_element_dispatch_access: IdentifierReferenceInventoryPolicy
-
-
-@dataclass(frozen=True)
-class Violation:
-    rule: str
-    message: str
-    path: str | None = None
-    line: int | None = None
-
-
-@dataclass(frozen=True)
-class Finding:
-    selector: Selector
-    type_signature: str
-    hazards: tuple[str, ...]
-    line: int
-
-
-@dataclass(frozen=True)
-class CheckResult:
-    violations: tuple[Violation, ...]
-    accepted_debts: tuple[Debt, ...]
-    retained_field_count: int
-    frame_local_allowance_count: int
-    production_rust_file_count: int
-    removed_identifier_count: int
-    migrated_element_state_file_count: int
-    migrated_element_state_count: int
-    generic_element_state_access_file_count: int
-    generic_element_state_boundary_count: int
-    universal_element_dispatch_access_file_count: int
-    universal_element_dispatch_access_identifier_count: int
-    retained_owner_count: int
-    accepted_owner_coverage_debts: tuple[RetainedOwner, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class Token:
-    text: str
-    start: int
-    line: int
-
-
-@dataclass(frozen=True, slots=True)
-class Field:
-    name: str
-    tokens: tuple[Token, ...]
-    line: int
-
-
-@dataclass(frozen=True, slots=True)
-class RustItem:
-    name: str
-    kind: str
-    generics: tuple[str, ...]
-    fields: tuple[Field, ...]
-    alias_tokens: tuple[Token, ...]
-    line: int
-    scope: tuple[int, ...]
-
-
-@dataclass(frozen=True, slots=True)
-class RustUnit:
-    path: str
-    items: Mapping[str, tuple[RustItem, ...]]
-    use_bindings_by_scope: Mapping[
-        tuple[int, ...], Mapping[str, tuple[tuple[str, ...], ...]]
-    ]
-    use_globs_by_scope: Mapping[tuple[int, ...], tuple[tuple[str, ...], ...]]
-    inline_module_names: Mapping[int, str]
-    inline_module_scopes_by_path: Mapping[tuple[str, ...], tuple[int, ...]]
-    declared_type_names_by_scope: Mapping[tuple[int, ...], frozenset[str]]
-    declared_module_names_by_scope: Mapping[tuple[int, ...], frozenset[str]]
-    tokens: tuple[Token, ...]
-    scopes: tuple[tuple[int, ...], ...]
-    delimiter_pairs: Mapping[int, int]
-
-
-@dataclass(frozen=True, slots=True)
-class IndexedRustSource:
-    source: str
-    unit: RustUnit
-
-    @property
-    def path(self) -> str:
-        return self.unit.path
-
-
-@dataclass(frozen=True, slots=True)
-class LexicalScopeLayer:
-    scope: tuple[int, ...]
-    bindings: Mapping[str, tuple[tuple[str, ...], ...]]
-    globs: tuple[tuple[str, ...], ...]
-    declared_type_names: frozenset[str]
-
-
-@dataclass(frozen=True, slots=True)
-class LexicalResolution:
-    paths: frozenset[tuple[str, ...]]
-    unresolved: bool
 
 
 def _exact_repo_path(value: object, *, field: str) -> str:
@@ -420,6 +100,19 @@ def _required_string(entry: dict[str, object], key: str, *, context: str) -> str
     if not isinstance(value, str) or not value.strip():
         raise PolicyError(f"{context}.{key} must be a non-empty string")
     return value
+
+
+def _reject_removed_field(
+    entry: dict[str, object],
+    field: str,
+    *,
+    context: str,
+    replacement: str,
+) -> None:
+    if field in entry:
+        raise PolicyError(
+            f"{context}.{field} was removed; declare {replacement} with exact Rust definitions"
+        )
 
 
 def _selector(entry: dict[str, object], *, context: str) -> Selector:
@@ -500,6 +193,52 @@ def _rust_path_array(
     if len(set(paths)) != len(paths):
         raise PolicyError(f"{context}.{key} must not contain duplicates")
     return tuple(paths)
+
+
+def _tracked_rust_definitions(
+    data: dict[str, object],
+    table: str,
+) -> tuple[TrackedRustDefinition, ...]:
+    definitions: list[TrackedRustDefinition] = []
+    for index, entry in enumerate(_table_list(data, table)):
+        context = f"{table}[{index}]"
+        source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
+        item = _required_string(entry, "item", context=context)
+        if item.startswith("r#") or _IDENTIFIER_RE.fullmatch(item) is None:
+            raise PolicyError(f"{context}.item must be one canonical exact Rust function name")
+        rust_paths = _rust_path_array(
+            entry,
+            "rust_paths",
+            item=item,
+            context=context,
+        )
+        if len(rust_paths) != 1:
+            raise PolicyError(
+                f"{context}.rust_paths must bind exactly one canonical definition path"
+            )
+        if rust_paths[0][0] != "crate":
+            raise PolicyError(
+                f"{context}.rust_paths must bind a local crate:: definition path"
+            )
+        definitions.append(
+            TrackedRustDefinition(
+                RetainedOwnerKey(source_path, item),
+                rust_paths,
+            )
+        )
+    if not definitions:
+        raise PolicyError(f"{table} must declare at least one exact definition")
+    duplicates = sorted(
+        key
+        for key, count in Counter(definition.key for definition in definitions).items()
+        if count > 1
+    )
+    if duplicates:
+        raise PolicyError(
+            f"{table} exact definitions must not contain duplicates: "
+            + ", ".join(key.label for key in duplicates)
+        )
+    return tuple(definitions)
 
 
 def load_policy(path: Path) -> Policy:
@@ -675,6 +414,12 @@ def load_policy(path: Path) -> Policy:
     universal_dispatch_entry = data.get("universal_element_dispatch_access")
     if not isinstance(universal_dispatch_entry, dict):
         raise PolicyError("universal_element_dispatch_access must be one TOML table")
+    _reject_removed_field(
+        universal_dispatch_entry,
+        "identifiers",
+        context="universal_element_dispatch_access",
+        replacement="[[universal_element_dispatch_accessor]]",
+    )
     universal_dispatch_roots = tuple(
         _exact_repo_path(
             value,
@@ -686,17 +431,10 @@ def load_policy(path: Path) -> Policy:
             context="universal_element_dispatch_access",
         )
     )
-    universal_dispatch_identifiers = _string_array(
-        universal_dispatch_entry,
-        "identifiers",
-        context="universal_element_dispatch_access",
+    universal_dispatch_definitions = _tracked_rust_definitions(
+        data,
+        "universal_element_dispatch_accessor",
     )
-    for identifier in universal_dispatch_identifiers:
-        if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
-            raise PolicyError(
-                "universal_element_dispatch_access.identifiers must contain canonical exact "
-                "Rust identifiers"
-            )
     universal_dispatch_inventory_digest = _required_string(
         universal_dispatch_entry,
         "reference_inventory_sha256",
@@ -707,9 +445,9 @@ def load_policy(path: Path) -> Policy:
             "universal_element_dispatch_access.reference_inventory_sha256 must be lowercase "
             "SHA-256"
         )
-    universal_dispatch_access = IdentifierReferenceInventoryPolicy(
+    universal_dispatch_access = DefinitionReferenceInventoryPolicy(
         universal_dispatch_roots,
-        universal_dispatch_identifiers,
+        universal_dispatch_definitions,
         universal_dispatch_inventory_digest,
     )
 
@@ -730,6 +468,12 @@ def load_policy(path: Path) -> Policy:
     migrated_states: list[MigratedElementState] = []
     for index, entry in enumerate(migrated_state_entries):
         context = f"migrated_element_state[{index}]"
+        _reject_removed_field(
+            entry,
+            "legacy_access_identifiers",
+            context=context,
+            replacement="[[generic_element_state_accessor]]",
+        )
         source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
         item = _required_string(entry, "item", context=context)
         if item.startswith("r#") or _IDENTIFIER_RE.fullmatch(item) is None:
@@ -751,23 +495,11 @@ def load_policy(path: Path) -> Policy:
             raise PolicyError(
                 f"{context}.reference_inventory_sha256 must be lowercase SHA-256"
             )
-        legacy_access_identifiers = _string_array(
-            entry,
-            "legacy_access_identifiers",
-            context=context,
-        )
-        for identifier in legacy_access_identifiers:
-            if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
-                raise PolicyError(
-                    f"{context}.legacy_access_identifiers must contain canonical exact "
-                    "Rust identifiers"
-                )
         migrated_states.append(
             MigratedElementState(
                 RetainedOwnerKey(source_path, item),
                 rust_paths,
                 reference_inventory_digest,
-                legacy_access_identifiers,
             )
         )
     duplicate_migrated_types = sorted(
@@ -785,6 +517,12 @@ def load_policy(path: Path) -> Policy:
     generic_boundaries: list[GenericElementStateBoundary] = []
     for index, entry in enumerate(_table_list(data, "generic_element_state_boundary")):
         context = f"generic_element_state_boundary[{index}]"
+        _reject_removed_field(
+            entry,
+            "access_identifiers",
+            context=context,
+            replacement="[[generic_element_state_accessor]]",
+        )
         source_path = _exact_repo_path(entry.get("path"), field=f"{context}.path")
         allowed_fields = (
             "allowed_state_path",
@@ -827,24 +565,11 @@ def load_policy(path: Path) -> Policy:
         else:
             allowed_state_key = None
             allowed_state_rust_paths = ()
-        access_identifiers = _string_array(
-            entry,
-            "access_identifiers",
-            context=context,
-        )
-        if not access_identifiers:
-            raise PolicyError(f"{context}.access_identifiers must not be empty")
-        for identifier in access_identifiers:
-            if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
-                raise PolicyError(
-                    f"{context}.access_identifiers must contain canonical exact Rust identifiers"
-                )
         generic_boundaries.append(
             GenericElementStateBoundary(
                 source_path,
                 allowed_state_key,
                 allowed_state_rust_paths,
-                access_identifiers,
             )
         )
     duplicate_generic_boundary_paths = sorted(
@@ -863,6 +588,12 @@ def load_policy(path: Path) -> Policy:
     generic_access_entry = data.get("generic_element_state_access")
     if not isinstance(generic_access_entry, dict):
         raise PolicyError("generic_element_state_access must be one TOML table")
+    _reject_removed_field(
+        generic_access_entry,
+        "identifiers",
+        context="generic_element_state_access",
+        replacement="[[generic_element_state_accessor]]",
+    )
     generic_access_roots = tuple(
         _exact_repo_path(
             value,
@@ -883,8 +614,13 @@ def load_policy(path: Path) -> Policy:
         raise PolicyError(
             "generic_element_state_access.reference_inventory_sha256 must be lowercase SHA-256"
         )
+    generic_access_definitions = _tracked_rust_definitions(
+        data,
+        "generic_element_state_accessor",
+    )
     generic_access = GenericElementStateAccessPolicy(
         generic_access_roots,
+        generic_access_definitions,
         generic_access_inventory_digest,
     )
 
@@ -901,1836 +637,6 @@ def load_policy(path: Path) -> Policy:
         forbidden_token_sequences=tuple(forbidden_token_sequences),
         universal_element_dispatch_access=universal_dispatch_access,
     )
-
-
-def _tokens(source: str) -> list[Token]:
-    result: list[Token] = []
-    line = 1
-    cursor = 0
-    for match in _TOKEN_RE.finditer(source):
-        line += source.count("\n", cursor, match.start())
-        result.append(Token(match.group(), match.start(), line))
-        cursor = match.end()
-    return result
-
-
-def _delimiter_pairs(tokens: Sequence[Token], *, path: str) -> dict[int, int]:
-    stack: list[tuple[str, int]] = []
-    pairs: dict[int, int] = {}
-    for index, token in enumerate(tokens):
-        if token.text in _OPEN_TO_CLOSE:
-            stack.append((_OPEN_TO_CLOSE[token.text], index))
-        elif token.text in _CLOSING:
-            if not stack or stack[-1][0] != token.text:
-                raise RustParseError(f"{path}:{token.line}: mismatched delimiter {token.text!r}")
-            _, opening = stack.pop()
-            pairs[opening] = index
-    if stack:
-        expected, opening = stack[-1]
-        token = tokens[opening]
-        raise RustParseError(
-            f"{path}:{token.line}: unterminated delimiter {token.text!r}; expected {expected!r}"
-        )
-    return pairs
-
-
-def _angle_end(tokens: Sequence[Token], start: int, *, path: str) -> int:
-    depth = 0
-    for index in range(start, len(tokens)):
-        if tokens[index].text == "<":
-            depth += 1
-        elif tokens[index].text == ">":
-            depth -= 1
-            if depth == 0:
-                return index
-    raise RustParseError(f"{path}:{tokens[start].line}: unterminated generic argument list")
-
-
-def _split_top_level(tokens: Sequence[Token], separator: str) -> list[tuple[Token, ...]]:
-    parts: list[tuple[Token, ...]] = []
-    start = 0
-    delimiter_stack: list[str] = []
-    angle_depth = 0
-    for index, token in enumerate(tokens):
-        text = token.text
-        if text in _OPEN_TO_CLOSE:
-            delimiter_stack.append(_OPEN_TO_CLOSE[text])
-        elif text in _CLOSING:
-            if delimiter_stack and delimiter_stack[-1] == text:
-                delimiter_stack.pop()
-        elif not delimiter_stack and text == "<":
-            angle_depth += 1
-        elif not delimiter_stack and text == ">" and angle_depth:
-            angle_depth -= 1
-        elif text == separator and not delimiter_stack and angle_depth == 0:
-            parts.append(tuple(tokens[start:index]))
-            start = index + 1
-    parts.append(tuple(tokens[start:]))
-    return parts
-
-
-def _strip_field_prefix(tokens: Sequence[Token]) -> tuple[Token, ...]:
-    index = 0
-    while index < len(tokens) and tokens[index].text == "#":
-        if index + 1 >= len(tokens) or tokens[index + 1].text != "[":
-            break
-        depth = 1
-        index += 2
-        while index < len(tokens) and depth:
-            depth += tokens[index].text == "["
-            depth -= tokens[index].text == "]"
-            index += 1
-    if index < len(tokens) and tokens[index].text == "pub":
-        index += 1
-        if index < len(tokens) and tokens[index].text == "(":
-            depth = 1
-            index += 1
-            while index < len(tokens) and depth:
-                depth += tokens[index].text == "("
-                depth -= tokens[index].text == ")"
-                index += 1
-    return tuple(tokens[index:])
-
-
-def _named_fields(tokens: Sequence[Token], *, prefix: str = "") -> tuple[Field, ...]:
-    fields: list[Field] = []
-    for segment in _split_top_level(tokens, ","):
-        segment = _strip_field_prefix(segment)
-        if not segment:
-            continue
-        colon = next((index for index, token in enumerate(segment) if token.text == ":"), None)
-        if colon is None or colon == 0 or colon + 1 >= len(segment):
-            continue
-        name_token = segment[colon - 1]
-        if _IDENTIFIER_RE.fullmatch(name_token.text) is None:
-            continue
-        name = name_token.text.removeprefix("r#")
-        fields.append(Field(prefix + name, tuple(segment[colon + 1 :]), name_token.line))
-    return tuple(fields)
-
-
-def _tuple_fields(tokens: Sequence[Token], *, prefix: str = "") -> tuple[Field, ...]:
-    fields: list[Field] = []
-    for index, segment in enumerate(_split_top_level(tokens, ",")):
-        segment = _strip_field_prefix(segment)
-        if segment:
-            fields.append(Field(f"{prefix}{index}", segment, segment[0].line))
-    return tuple(fields)
-
-
-def _generic_parameters(tokens: Sequence[Token]) -> tuple[str, ...]:
-    parameters: list[str] = []
-    for segment in _split_top_level(tokens, ","):
-        if not segment or segment[0].text.startswith("'"):
-            continue
-        if segment[0].text == "const":
-            continue
-        first = segment[0].text.removeprefix("r#")
-        if _IDENTIFIER_RE.fullmatch(first):
-            parameters.append(first)
-    return tuple(parameters)
-
-
-def _enum_fields(tokens: Sequence[Token]) -> tuple[Field, ...]:
-    fields: list[Field] = []
-    for variant in _split_top_level(tokens, ","):
-        variant = _strip_field_prefix(variant)
-        if not variant or _IDENTIFIER_RE.fullmatch(variant[0].text) is None:
-            continue
-        name = variant[0].text.removeprefix("r#")
-        if len(variant) > 1 and variant[1].text == "(":
-            fields.extend(_tuple_fields(variant[2:-1], prefix=f"{name}."))
-        elif len(variant) > 1 and variant[1].text == "{":
-            fields.extend(_named_fields(variant[2:-1], prefix=f"{name}."))
-    return tuple(fields)
-
-
-def _use_path(
-    tokens: Sequence[Token],
-    *,
-    path: str,
-) -> tuple[str, ...]:
-    tokens = tuple(tokens)
-    if tokens and tokens[0].text == "::":
-        tokens = tokens[1:]
-    if not tokens:
-        raise RustParseError(f"{path}: empty use path")
-
-    parts: list[str] = []
-    for index, token in enumerate(tokens):
-        if index % 2 == 0:
-            if _IDENTIFIER_RE.fullmatch(token.text) is None:
-                raise RustParseError(
-                    f"{path}:{token.line}: unsupported token {token.text!r} in use path"
-                )
-            parts.append(token.text.removeprefix("r#"))
-        elif token.text != "::":
-            raise RustParseError(
-                f"{path}:{token.line}: expected '::' in use path, found {token.text!r}"
-            )
-    if len(tokens) % 2 == 0:
-        raise RustParseError(f"{path}:{tokens[-1].line}: use path must end in an identifier")
-    return tuple(parts)
-
-
-def _join_use_path(
-    prefix: tuple[str, ...],
-    suffix: tuple[str, ...],
-    *,
-    path: str,
-    line: int,
-) -> tuple[str, ...]:
-    if not prefix:
-        return suffix
-    if suffix[0] == "self":
-        return (*prefix, *suffix[1:])
-    if suffix[0] in {"crate", "super"}:
-        raise RustParseError(
-            f"{path}:{line}: absolute or parent-relative use path cannot be nested under a group"
-        )
-    return (*prefix, *suffix)
-
-
-def _parse_use_tree(
-    tokens: Sequence[Token],
-    *,
-    prefix: tuple[str, ...],
-    path: str,
-) -> tuple[tuple[tuple[str, tuple[str, ...]], ...], tuple[tuple[str, ...], ...]]:
-    tokens = tuple(tokens)
-    if not tokens:
-        return (), ()
-
-    group_start = next((index for index, token in enumerate(tokens) if token.text == "{"), None)
-    if group_start is not None:
-        depth = 0
-        group_end = None
-        for index in range(group_start, len(tokens)):
-            depth += tokens[index].text == "{"
-            depth -= tokens[index].text == "}"
-            if depth == 0:
-                group_end = index
-                break
-        if group_end is None or group_end != len(tokens) - 1:
-            raise RustParseError(
-                f"{path}:{tokens[group_start].line}: grouped use tree must consume the whole branch"
-            )
-        base = tokens[:group_start]
-        if base:
-            if base[-1].text != "::":
-                raise RustParseError(
-                    f"{path}:{base[-1].line}: grouped use tree requires a preceding '::'"
-                )
-            base_path = _use_path(base[:-1], path=path)
-            nested_prefix = _join_use_path(
-                prefix,
-                base_path,
-                path=path,
-                line=base[0].line,
-            )
-        else:
-            nested_prefix = prefix
-
-        bindings: list[tuple[str, tuple[str, ...]]] = []
-        globs: list[tuple[str, ...]] = []
-        for branch in _split_top_level(tokens[group_start + 1 : group_end], ","):
-            branch_bindings, branch_globs = _parse_use_tree(
-                branch,
-                prefix=nested_prefix,
-                path=path,
-            )
-            bindings.extend(branch_bindings)
-            globs.extend(branch_globs)
-        return tuple(bindings), tuple(globs)
-
-    if tokens[-1].text == "*":
-        if len(tokens) == 1:
-            return (), (prefix,)
-        if len(tokens) < 3 or tokens[-2].text != "::":
-            raise RustParseError(
-                f"{path}:{tokens[-1].line}: malformed glob use tree"
-            )
-        glob_path = _join_use_path(
-            prefix,
-            _use_path(tokens[:-2], path=path),
-            path=path,
-            line=tokens[0].line,
-        )
-        return (), (glob_path,)
-
-    as_indices = [index for index, token in enumerate(tokens) if token.text == "as"]
-    if len(as_indices) > 1:
-        raise RustParseError(f"{path}:{tokens[0].line}: use tree has multiple 'as' clauses")
-    if as_indices:
-        as_index = as_indices[0]
-        if as_index == 0 or as_index + 2 != len(tokens):
-            raise RustParseError(f"{path}:{tokens[as_index].line}: malformed use rename")
-        alias_token = tokens[as_index + 1]
-        if _IDENTIFIER_RE.fullmatch(alias_token.text) is None:
-            raise RustParseError(
-                f"{path}:{alias_token.line}: use rename must end in one identifier"
-            )
-        alias = alias_token.text.removeprefix("r#")
-        target_suffix = _use_path(tokens[:as_index], path=path)
-    else:
-        alias = ""
-        target_suffix = _use_path(tokens, path=path)
-
-    target = _join_use_path(
-        prefix,
-        target_suffix,
-        path=path,
-        line=tokens[0].line,
-    )
-    if not target:
-        raise RustParseError(f"{path}:{tokens[0].line}: use tree resolves to an empty path")
-    if not alias:
-        alias = target[-1]
-    if alias == "_":
-        return (), ()
-    return ((alias, target),), ()
-
-
-def _brace_scopes(tokens: Sequence[Token], *, path: str) -> tuple[tuple[int, ...], ...]:
-    stack: list[int] = []
-    scopes: list[tuple[int, ...]] = []
-    for index, token in enumerate(tokens):
-        scopes.append(tuple(stack))
-        if token.text == "{":
-            stack.append(index)
-        elif token.text == "}":
-            if not stack:
-                raise RustParseError(f"{path}:{token.line}: unmatched '}}'")
-            stack.pop()
-    if stack:
-        token = tokens[stack[-1]]
-        raise RustParseError(f"{path}:{token.line}: unmatched '{{'")
-    return tuple(scopes)
-
-
-def _use_imports_by_scope(
-    tokens: Sequence[Token],
-    *,
-    path: str,
-    scopes: Sequence[tuple[int, ...]] | None = None,
-) -> tuple[
-    dict[tuple[int, ...], dict[str, tuple[tuple[str, ...], ...]]],
-    dict[tuple[int, ...], tuple[tuple[str, ...], ...]],
-]:
-    if scopes is None:
-        scopes = _brace_scopes(tokens, path=path)
-    collected: dict[tuple[int, ...], dict[str, set[tuple[str, ...]]]] = {}
-    collected_globs: dict[tuple[int, ...], set[tuple[str, ...]]] = {}
-    index = 0
-    while index < len(tokens):
-        text = tokens[index].text
-        is_precise_capture = index + 1 < len(tokens) and tokens[index + 1].text == "<"
-        if text == "use" and not is_precise_capture:
-            delimiter_stack: list[str] = []
-            terminator = None
-            for scan in range(index + 1, len(tokens)):
-                candidate = tokens[scan].text
-                if candidate in _OPEN_TO_CLOSE:
-                    delimiter_stack.append(_OPEN_TO_CLOSE[candidate])
-                elif candidate in _CLOSING:
-                    if not delimiter_stack or delimiter_stack[-1] != candidate:
-                        raise RustParseError(
-                            f"{path}:{tokens[scan].line}: mismatched delimiter in use declaration"
-                        )
-                    delimiter_stack.pop()
-                elif candidate == ";" and not delimiter_stack:
-                    terminator = scan
-                    break
-            if terminator is None:
-                raise RustParseError(f"{path}:{tokens[index].line}: unterminated use declaration")
-            scope = scopes[index]
-            if any(token.text == "$" for token in tokens[index + 1 : terminator]):
-                index = terminator + 1
-                continue
-            bindings, globs = _parse_use_tree(
-                tokens[index + 1 : terminator],
-                prefix=(),
-                path=path,
-            )
-            scope_bindings = collected.setdefault(scope, {})
-            for alias, target in bindings:
-                scope_bindings.setdefault(alias, set()).add(target)
-            collected_globs.setdefault(scope, set()).update(globs)
-            index = terminator + 1
-            continue
-        index += 1
-    return (
-        {
-            scope: {
-                alias: tuple(sorted(targets))
-                for alias, targets in sorted(bindings.items())
-            }
-            for scope, bindings in sorted(collected.items())
-        },
-        {
-            scope: tuple(sorted(globs))
-            for scope, globs in sorted(collected_globs.items())
-        },
-    )
-
-
-def _inline_module_scope_names(tokens: Sequence[Token]) -> dict[int, str]:
-    openings: dict[int, str] = {}
-    for index, token in enumerate(tokens):
-        if (
-            token.text != "mod"
-            or index + 2 >= len(tokens)
-            or _IDENTIFIER_RE.fullmatch(tokens[index + 1].text) is None
-        ):
-            continue
-        if tokens[index + 2].text == "{":
-            openings[index + 2] = tokens[index + 1].text.removeprefix("r#")
-    return openings
-
-
-def _inline_module_scopes_by_path(
-    inline_module_names: dict[int, str],
-    scopes: Sequence[tuple[int, ...]],
-) -> dict[tuple[str, ...], tuple[int, ...]]:
-    return {
-        (
-            *(
-                inline_module_names[parent]
-                for parent in scopes[opening]
-                if parent in inline_module_names
-            ),
-            name,
-        ): (*scopes[opening], opening)
-        for opening, name in inline_module_names.items()
-    }
-
-
-def _visible_scope_chain(
-    inline_module_names: Mapping[int, str],
-    scope: tuple[int, ...],
-) -> tuple[tuple[int, ...], ...]:
-    module_positions = [
-        position
-        for position, opening in enumerate(scope)
-        if opening in inline_module_names
-    ]
-    first_visible_depth = module_positions[-1] + 1 if module_positions else 0
-    return tuple(
-        scope[:depth]
-        for depth in range(len(scope), first_visible_depth - 1, -1)
-    )
-
-
-def _visible_scope_layers(
-    unit: RustUnit,
-    scope: tuple[int, ...],
-) -> tuple[LexicalScopeLayer, ...]:
-    return tuple(
-        LexicalScopeLayer(
-            visible_scope,
-            unit.use_bindings_by_scope.get(visible_scope, {}),
-            unit.use_globs_by_scope.get(visible_scope, ()),
-            unit.declared_type_names_by_scope.get(visible_scope, frozenset()),
-        )
-        for visible_scope in _visible_scope_chain(unit.inline_module_names, scope)
-    )
-
-
-def _effective_bindings(
-    layers: Sequence[LexicalScopeLayer],
-    layer_index: int,
-) -> dict[str, tuple[tuple[str, ...], ...]]:
-    bindings: dict[str, tuple[tuple[str, ...], ...]] = {}
-    for layer in reversed(layers[layer_index:]):
-        bindings.update(layer.bindings)
-    return bindings
-
-
-def _declared_type_names_by_scope(
-    tokens: Sequence[Token],
-    scopes: Sequence[tuple[int, ...]],
-) -> dict[tuple[int, ...], frozenset[str]]:
-    names: dict[tuple[int, ...], set[str]] = {}
-    item_kinds = frozenset({"enum", "mod", "struct", "trait", "type", "union"})
-    for index, token in enumerate(tokens):
-        if (
-            token.text in item_kinds
-            and index + 1 < len(tokens)
-            and _IDENTIFIER_RE.fullmatch(tokens[index + 1].text) is not None
-        ):
-            names.setdefault(scopes[index], set()).add(
-                tokens[index + 1].text.removeprefix("r#")
-            )
-            continue
-        if (
-            token.text == "extern"
-            and index + 2 < len(tokens)
-            and tokens[index + 1].text == "crate"
-            and _IDENTIFIER_RE.fullmatch(tokens[index + 2].text) is not None
-        ):
-            alias = tokens[index + 2].text.removeprefix("r#")
-            if (
-                index + 4 < len(tokens)
-                and tokens[index + 3].text == "as"
-                and _IDENTIFIER_RE.fullmatch(tokens[index + 4].text) is not None
-            ):
-                alias = tokens[index + 4].text.removeprefix("r#")
-            if alias != "_":
-                names.setdefault(scopes[index], set()).add(alias)
-    return {
-        scope: frozenset(sorted(scope_names))
-        for scope, scope_names in sorted(names.items())
-    }
-
-
-def _declared_module_names_by_scope(
-    tokens: Sequence[Token],
-    scopes: Sequence[tuple[int, ...]],
-) -> dict[tuple[int, ...], frozenset[str]]:
-    names: dict[tuple[int, ...], set[str]] = {}
-    for index, token in enumerate(tokens):
-        if (
-            token.text == "mod"
-            and index + 1 < len(tokens)
-            and _IDENTIFIER_RE.fullmatch(tokens[index + 1].text) is not None
-        ):
-            names.setdefault(scopes[index], set()).add(
-                tokens[index + 1].text.removeprefix("r#")
-            )
-    return {
-        scope: frozenset(sorted(scope_names))
-        for scope, scope_names in sorted(names.items())
-    }
-
-
-def _resolve_use_path(
-    type_path: tuple[str, ...],
-    bindings: dict[str, tuple[tuple[str, ...], ...]],
-    *,
-    resolving: frozenset[str] = frozenset(),
-) -> frozenset[tuple[str, ...]]:
-    if not type_path:
-        return frozenset()
-    alias = type_path[0]
-    targets = bindings.get(alias)
-    if targets is None:
-        return frozenset((type_path,))
-    if alias in resolving:
-        return frozenset()
-
-    resolved: set[tuple[str, ...]] = set()
-    next_resolving = resolving | {alias}
-    for target in targets:
-        combined = (*target, *type_path[1:])
-        resolved.update(
-            _resolve_use_path(combined, bindings, resolving=next_resolving)
-        )
-    return frozenset(resolved)
-
-
-def _trait_impl_targets(
-    tokens: Sequence[Token],
-    *,
-    path: str,
-    scopes: Sequence[tuple[int, ...]] | None = None,
-) -> frozenset[
-    tuple[tuple[str, ...], tuple[str, ...], tuple[int, ...]]
-]:
-    if scopes is None:
-        scopes = _brace_scopes(tokens, path=path)
-    implementations: set[
-        tuple[tuple[str, ...], tuple[str, ...], tuple[int, ...]]
-    ] = set()
-    for index, token in enumerate(tokens):
-        if token.text != "impl":
-            continue
-        cursor = index + 1
-        if cursor < len(tokens) and tokens[cursor].text == "<":
-            depth = 0
-            while cursor < len(tokens):
-                depth += tokens[cursor].text == "<"
-                depth -= tokens[cursor].text == ">"
-                cursor += 1
-                if depth == 0:
-                    break
-
-        angle_depth = 0
-        delimiter_depth = 0
-        for_index = None
-        end = None
-        for scan in range(cursor, len(tokens)):
-            text = tokens[scan].text
-            if text in {"(", "["}:
-                delimiter_depth += 1
-            elif text in {")", "]"} and delimiter_depth:
-                delimiter_depth -= 1
-            elif not delimiter_depth and text == "<":
-                angle_depth += 1
-            elif not delimiter_depth and text == ">" and angle_depth:
-                angle_depth -= 1
-            elif not delimiter_depth and angle_depth == 0 and text == "for":
-                for_index = scan
-                break
-            elif not delimiter_depth and angle_depth == 0 and text in {"{", ";"}:
-                end = scan
-                break
-        if for_index is None or end is not None:
-            continue
-        trait_identifiers: list[str] = []
-        angle_depth = 0
-        delimiter_depth = 0
-        for candidate in tokens[cursor:for_index]:
-            text = candidate.text
-            if text in {"(", "["}:
-                delimiter_depth += 1
-            elif text in {")", "]"} and delimiter_depth:
-                delimiter_depth -= 1
-            elif not delimiter_depth and text == "<":
-                angle_depth += 1
-            elif not delimiter_depth and text == ">" and angle_depth:
-                angle_depth -= 1
-            elif (
-                not delimiter_depth
-                and angle_depth == 0
-                and _IDENTIFIER_RE.fullmatch(text)
-            ):
-                trait_identifiers.append(text.removeprefix("r#"))
-        if not trait_identifiers:
-            continue
-
-        target_identifiers: list[str] = []
-        for scan in range(for_index + 1, len(tokens)):
-            text = tokens[scan].text
-            if text in {"<", "where", "{"}:
-                break
-            if _IDENTIFIER_RE.fullmatch(text):
-                target_identifiers.append(text.removeprefix("r#"))
-        if target_identifiers:
-            implementations.add(
-                (
-                    tuple(trait_identifiers),
-                    tuple(target_identifiers),
-                    scopes[index],
-                )
-            )
-    return frozenset(implementations)
-
-
-def parse_rust(path: str, source: str) -> RustUnit:
-    try:
-        lex_rust(source)
-    except ValueError as error:
-        raise RustParseError(f"{path}: {error}") from error
-    masked = mask_comments_literals_and_cfg_test_items(source)
-    tokens = _tokens(masked)
-    pairs = _delimiter_pairs(tokens, path=path)
-    scopes = _brace_scopes(tokens, path=path)
-    items: dict[str, list[RustItem]] = {}
-
-    for index, token in enumerate(tokens):
-        if token.text not in {"struct", "enum", "type"} or index + 1 >= len(tokens):
-            continue
-        name_token = tokens[index + 1]
-        if _IDENTIFIER_RE.fullmatch(name_token.text) is None:
-            continue
-        name = name_token.text.removeprefix("r#")
-        cursor = index + 2
-        generics: tuple[str, ...] = ()
-        if cursor < len(tokens) and tokens[cursor].text == "<":
-            end = _angle_end(tokens, cursor, path=path)
-            generics = _generic_parameters(tokens[cursor + 1 : end])
-            cursor = end + 1
-
-        if token.text == "type":
-            equals = None
-            terminator = None
-            delimiter_stack: list[str] = []
-            angle_depth = 0
-            for scan in range(cursor, len(tokens)):
-                text = tokens[scan].text
-                if text in _OPEN_TO_CLOSE:
-                    delimiter_stack.append(_OPEN_TO_CLOSE[text])
-                elif text in _CLOSING and delimiter_stack:
-                    delimiter_stack.pop()
-                elif not delimiter_stack and text == "<":
-                    angle_depth += 1
-                elif not delimiter_stack and text == ">" and angle_depth:
-                    angle_depth -= 1
-                elif not delimiter_stack and angle_depth == 0 and text == "=":
-                    equals = scan
-                elif not delimiter_stack and angle_depth == 0 and text == ";":
-                    terminator = scan
-                    break
-                elif not delimiter_stack and angle_depth == 0 and text == "{" and equals is None:
-                    break
-            if equals is None or terminator is None or equals + 1 >= terminator:
-                continue
-            item = RustItem(
-                name,
-                "type",
-                generics,
-                (),
-                tuple(tokens[equals + 1 : terminator]),
-                name_token.line,
-                scopes[index],
-            )
-            items.setdefault(name, []).append(item)
-            continue
-
-        body_index = None
-        for scan in range(cursor, len(tokens)):
-            if tokens[scan].text in {"{", "(", ";"}:
-                body_index = scan
-                break
-        if body_index is None:
-            raise RustParseError(f"{path}:{name_token.line}: missing body for {token.text} {name}")
-        opening = tokens[body_index].text
-        fields: tuple[Field, ...] = ()
-        if opening in {"{", "("}:
-            end = pairs[body_index]
-            body = tokens[body_index + 1 : end]
-            if token.text == "enum":
-                fields = _enum_fields(body)
-            elif opening == "{":
-                fields = _named_fields(body)
-            else:
-                fields = _tuple_fields(body)
-        item = RustItem(
-            name,
-            token.text,
-            generics,
-            fields,
-            (),
-            name_token.line,
-            scopes[index],
-        )
-        items.setdefault(name, []).append(item)
-
-    use_bindings_by_scope, use_globs_by_scope = _use_imports_by_scope(
-        tokens,
-        path=path,
-        scopes=scopes,
-    )
-    declared_type_names_by_scope = _declared_type_names_by_scope(tokens, scopes)
-    declared_module_names_by_scope = _declared_module_names_by_scope(tokens, scopes)
-    inline_module_names = _inline_module_scope_names(tokens)
-    return RustUnit(
-        path,
-        MappingProxyType(
-            {name: tuple(entries) for name, entries in items.items()}
-        ),
-        MappingProxyType(
-            {
-                scope: MappingProxyType(dict(bindings))
-                for scope, bindings in use_bindings_by_scope.items()
-            }
-        ),
-        MappingProxyType(dict(use_globs_by_scope)),
-        MappingProxyType(dict(inline_module_names)),
-        MappingProxyType(
-            _inline_module_scopes_by_path(inline_module_names, scopes)
-        ),
-        MappingProxyType(dict(declared_type_names_by_scope)),
-        MappingProxyType(dict(declared_module_names_by_scope)),
-        tuple(tokens),
-        scopes,
-        MappingProxyType(pairs),
-    )
-
-
-def canonical_type_signature(tokens: Sequence[Token]) -> str:
-    return " ".join(token.text for token in tokens)
-
-
-def retained_owner_inventory_sha256(item: RustItem) -> str:
-    payload = "\n".join(
-        f"{field.name}\0{canonical_type_signature(field.tokens)}" for field in item.fields
-    )
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def _crate_type_path(path: str, item: str) -> tuple[str, ...]:
-    parts = PurePosixPath(path).parts
-    try:
-        src_index = max(index for index, part in enumerate(parts) if part == "src")
-    except ValueError as error:
-        raise PolicyError(f"Rust source path has no src component: {path!r}") from error
-    source_parts = list(parts[src_index + 1 :])
-    if not source_parts or not source_parts[-1].endswith(".rs"):
-        raise PolicyError(f"Rust source path must end in .rs: {path!r}")
-    filename = source_parts.pop()
-    if filename not in {"lib.rs", "main.rs", "mod.rs"}:
-        source_parts.append(filename.removesuffix(".rs"))
-    return ("crate", *source_parts, item)
-
-
-def _crate_source_root(path: str) -> str:
-    parts = PurePosixPath(path).parts
-    try:
-        src_index = max(index for index, part in enumerate(parts) if part == "src")
-    except ValueError as error:
-        raise PolicyError(f"Rust source path has no src component: {path!r}") from error
-    return PurePosixPath(*parts[: src_index + 1]).as_posix()
-
-
-def _source_module_path(path: str) -> tuple[str, ...] | None:
-    if "src" not in PurePosixPath(path).parts:
-        return None
-    return _crate_type_path(path, "__item__")[:-1]
-
-
-def _scope_module_path(
-    unit: RustUnit,
-    scope: tuple[int, ...],
-) -> tuple[str, ...] | None:
-    source_module = _source_module_path(unit.path)
-    if source_module is None:
-        return None
-    return (
-        *source_module,
-        *(
-            unit.inline_module_names[opening]
-            for opening in scope
-            if opening in unit.inline_module_names
-        ),
-    )
-
-
-def _external_crate_type_path(path: str, item: str) -> tuple[str, ...] | None:
-    parts = PurePosixPath(path).parts
-    try:
-        src_index = max(index for index, part in enumerate(parts) if part == "src")
-    except ValueError as error:
-        raise PolicyError(f"Rust source path has no src component: {path!r}") from error
-    if src_index == 0:
-        return None
-    local_path = _crate_type_path(path, item)
-    crate_name = parts[src_index - 1].replace("-", "_")
-    return (crate_name, *local_path[1:])
-
-
-def _canonical_local_type_path(
-    source_path: str,
-    type_path: tuple[str, ...],
-) -> tuple[str, ...] | None:
-    if not type_path:
-        return None
-    if type_path[0] == "crate":
-        return type_path
-
-    module_path = list(_crate_type_path(source_path, "__item__")[:-1])
-    cursor = 0
-    if type_path[0] == "self":
-        cursor = 1
-    else:
-        while cursor < len(type_path) and type_path[cursor] == "super":
-            if len(module_path) == 1:
-                return None
-            module_path.pop()
-            cursor += 1
-        if cursor == 0:
-            return None
-    return (*module_path, *type_path[cursor:])
-
-
-def _qualified_type_path(tokens: Sequence[Token], index: int) -> tuple[str, ...]:
-    parts = [tokens[index].text.removeprefix("r#")]
-    cursor = index
-    while (
-        cursor >= 2
-        and tokens[cursor - 1].text == "::"
-        and _IDENTIFIER_RE.fullmatch(tokens[cursor - 2].text) is not None
-    ):
-        parts.append(tokens[cursor - 2].text.removeprefix("r#"))
-        cursor -= 2
-    parts.reverse()
-    return tuple(parts)
-
-
-def _is_trusted_stable_container(
-    type_path: tuple[str, ...],
-) -> bool:
-    if not type_path or type_path[-1] not in _STABLE_CONTAINERS:
-        return False
-    if len(type_path) == 1:
-        return True
-
-    trusted_exports = _TRUSTED_TYPE_EXPORTS.get(type_path[:-1])
-    return trusted_exports is not None and type_path[-1] in trusted_exports
-
-
-def _is_trusted_auto_trait(type_path: tuple[str, ...]) -> bool:
-    if not type_path or type_path[-1] not in _AUTO_TRAITS:
-        return False
-    return len(type_path) == 1 or (
-        len(type_path) == 3
-        and type_path[0] in {"core", "std"}
-        and type_path[1] == "marker"
-    )
-
-
-def _generic_arguments(tokens: Sequence[Token], index: int) -> tuple[tuple[Token, ...], ...]:
-    if index + 1 >= len(tokens) or tokens[index + 1].text != "<":
-        return ()
-    depth = 0
-    end = None
-    for scan in range(index + 1, len(tokens)):
-        if tokens[scan].text == "<":
-            depth += 1
-        elif tokens[scan].text == ">":
-            depth -= 1
-            if depth == 0:
-                end = scan
-                break
-    if end is None:
-        return ()
-    return tuple(_split_top_level(tokens[index + 2 : end], ","))
-
-
-def _substitute(
-    tokens: Sequence[Token],
-    substitutions: dict[str, tuple[Token, ...]],
-) -> tuple[Token, ...]:
-    result: list[Token] = []
-    for token in tokens:
-        replacement = substitutions.get(token.text.removeprefix("r#"))
-        result.extend(replacement if replacement is not None else (token,))
-    return tuple(result)
-
-
-def _array_length_token_indexes(tokens: Sequence[Token]) -> frozenset[int]:
-    """Return tokens that occur only inside an array-length const expression.
-
-    Array lengths are values, not nominal types. Treating the identifier in
-    ``[T; CAPACITY]`` as a type makes a fully sealed data product fail closed
-    for the wrong reason; the element type ``T`` must still be analyzed.
-    """
-
-    delimiter_stack: list[tuple[str, bool]] = []
-    ignored: set[int] = set()
-    for index, token in enumerate(tokens):
-        inside_array_length = any(in_length for _, in_length in delimiter_stack)
-        if token.text in _OPEN_TO_CLOSE:
-            if inside_array_length:
-                ignored.add(index)
-            delimiter_stack.append((_OPEN_TO_CLOSE[token.text], False))
-            continue
-        if token.text in _CLOSING:
-            if inside_array_length:
-                ignored.add(index)
-            if delimiter_stack and delimiter_stack[-1][0] == token.text:
-                delimiter_stack.pop()
-            continue
-        if token.text == ";" and delimiter_stack and delimiter_stack[-1][0] == "]":
-            delimiter_stack[-1] = (
-                delimiter_stack[-1][0],
-                True,
-            )
-            continue
-        if inside_array_length:
-            ignored.add(index)
-    return frozenset(ignored)
-
-
-@dataclass(frozen=True)
-class TypeDefinition:
-    key: RetainedOwnerKey
-    unit: RustUnit
-    item: RustItem
-
-
-@dataclass(frozen=True)
-class ModuleImportSurface:
-    path: str
-    declared_type_names: frozenset[str]
-    declared_module_names: frozenset[str]
-    bindings: Mapping[str, tuple[tuple[str, ...], ...]]
-    globs: tuple[tuple[str, ...], ...]
-
-
-@dataclass(frozen=True)
-class DropIndex:
-    exact: frozenset[tuple[str, tuple[str, ...]]]
-    ambiguous_terminals: frozenset[tuple[str, str]]
-
-    def contains(self, key: RetainedOwnerKey) -> bool:
-        crate_root = _crate_source_root(key.path)
-        rust_path = _crate_type_path(key.path, key.item)
-        return (crate_root, rust_path) in self.exact or (
-            crate_root,
-            key.item,
-        ) in self.ambiguous_terminals
-
-
-def _declared_rust_paths(
-    sealed_types: Sequence[SealedType],
-    retained_owners: Sequence[RetainedOwner],
-    generic_element_state_boundaries: Sequence[GenericElementStateBoundary],
-    migrated_element_states: Sequence[MigratedElementState],
-) -> dict[RetainedOwnerKey, set[tuple[str, ...]]]:
-    declared_paths: dict[RetainedOwnerKey, set[tuple[str, ...]]] = {}
-    for entry in sealed_types:
-        declared_paths.setdefault(
-            RetainedOwnerKey(entry.path, entry.item), set()
-        ).update(entry.rust_paths)
-    for owner in retained_owners:
-        declared_paths.setdefault(owner.key, set()).update(owner.rust_paths)
-    for state in migrated_element_states:
-        declared_paths.setdefault(state.key, set()).update(state.rust_paths)
-    for boundary in generic_element_state_boundaries:
-        if boundary.allowed_state_key is not None:
-            declared_paths.setdefault(boundary.allowed_state_key, set()).update(
-                boundary.allowed_state_rust_paths
-            )
-    return declared_paths
-
-
-class TypeGraph:
-    def __init__(
-        self,
-        source_index: ProductionRustIndex[IndexedRustSource],
-        units: Mapping[str, RustUnit],
-        sealed_types: Sequence[SealedType],
-        retained_owners: Sequence[RetainedOwner],
-        generic_element_state_boundaries: Sequence[GenericElementStateBoundary],
-        migrated_element_states: Sequence[MigratedElementState],
-        drop_index: DropIndex,
-    ) -> None:
-        self.root = source_index.root
-        self.source_index = source_index
-        self.units = units
-        self.sealed_keys = frozenset(
-            RetainedOwnerKey(entry.path, entry.item) for entry in sealed_types
-        )
-        self.owner_keys = frozenset(owner.key for owner in retained_owners)
-        self.drop_index = drop_index
-        self._module_surface_cache: dict[
-            tuple[str, tuple[str, ...]], tuple[ModuleImportSurface, ...]
-        ] = {}
-        self._scope_layer_cache: dict[
-            tuple[str, tuple[int, ...]], tuple[LexicalScopeLayer, ...]
-        ] = {}
-        self._manifest_cache: dict[Path, dict[str, object] | None] = {}
-        by_name: dict[str, list[TypeDefinition]] = {}
-        for path, unit in units.items():
-            for name, items in unit.items.items():
-                for item in items:
-                    by_name.setdefault(name, []).append(
-                        TypeDefinition(RetainedOwnerKey(path, name), unit, item)
-                    )
-        self.by_name = {
-            name: tuple(sorted(entries, key=lambda entry: (entry.key.path, entry.item.line)))
-            for name, entries in by_name.items()
-        }
-        self.rust_paths = {}
-        declared_paths = _declared_rust_paths(
-            sealed_types,
-            retained_owners,
-            generic_element_state_boundaries,
-            migrated_element_states,
-        )
-        for definitions in self.by_name.values():
-            for definition in definitions:
-                module_path = _scope_module_path(
-                    definition.unit,
-                    definition.item.scope,
-                )
-                local_path = (
-                    (*module_path, definition.key.item)
-                    if module_path is not None
-                    else _crate_type_path(definition.key.path, definition.key.item)
-                )
-                paths = {local_path}
-                external_root = _external_crate_type_path(
-                    definition.key.path,
-                    "__item__",
-                )
-                if external_root is not None:
-                    paths.add((external_root[0], *local_path[1:]))
-                paths.update(declared_paths.get(definition.key, ()))
-                self.rust_paths[definition.key] = frozenset(paths)
-
-    def _manifest(self, path: Path) -> dict[str, object] | None:
-        cached = self._manifest_cache.get(path)
-        if cached is not None or path in self._manifest_cache:
-            return cached
-        try:
-            with path.open("rb") as handle:
-                parsed = tomllib.load(handle)
-        except (FileNotFoundError, IsADirectoryError, NotADirectoryError):
-            parsed = None
-        self._manifest_cache[path] = parsed
-        return parsed
-
-    @staticmethod
-    def _registry_dependency_matches(
-        dependency: object,
-        *,
-        package: str,
-        versions: frozenset[str],
-    ) -> bool:
-        if isinstance(dependency, str):
-            return dependency in versions
-        if not isinstance(dependency, dict):
-            return False
-        if dependency.get("package", package) != package:
-            return False
-        if any(key in dependency for key in ("git", "path", "registry")):
-            return False
-        return dependency.get("version") in versions
-
-    def is_trusted_external_value_type(
-        self,
-        unit: RustUnit,
-        type_path: tuple[str, ...],
-    ) -> bool:
-        trust = _TRUSTED_EXTERNAL_VALUE_TYPES.get(type_path)
-        if trust is None:
-            return False
-        crate_name, versions = trust
-        source_root = self.root / _crate_source_root(unit.path)
-        manifest = self._manifest(source_root.parent / "Cargo.toml")
-        if manifest is None:
-            return False
-        dependencies = manifest.get("dependencies", {})
-        if not isinstance(dependencies, dict):
-            return False
-        dependency = dependencies.get(crate_name)
-        if isinstance(dependency, dict) and dependency.get("workspace") is True:
-            workspace_manifest = self._manifest(self.root / "Cargo.toml")
-            if workspace_manifest is None:
-                return False
-            workspace = workspace_manifest.get("workspace", {})
-            if not isinstance(workspace, dict):
-                return False
-            workspace_dependencies = workspace.get("dependencies", {})
-            if not isinstance(workspace_dependencies, dict):
-                return False
-            dependency = workspace_dependencies.get(crate_name)
-        return self._registry_dependency_matches(
-            dependency,
-            package=crate_name,
-            versions=versions,
-        )
-
-    def _module_source_paths(
-        self,
-        source_path: str,
-        module_path: tuple[str, ...],
-    ) -> tuple[Path, ...]:
-        if not module_path or module_path[0] != "crate":
-            return ()
-        source_root = self.root / _crate_source_root(source_path)
-        tail = module_path[1:]
-        candidates = (
-            (source_root / "lib.rs", source_root / "main.rs")
-            if not tail
-            else (
-                source_root.joinpath(*tail).with_suffix(".rs"),
-                source_root.joinpath(*tail, "mod.rs"),
-            )
-        )
-        return tuple(
-            candidate
-            for candidate in candidates
-            if self.source_index.contains(candidate.relative_to(self.root).as_posix())
-        )
-
-    def _module_surfaces(
-        self,
-        source_path: str,
-        module_path: tuple[str, ...],
-    ) -> tuple[ModuleImportSurface, ...]:
-        key = (_crate_source_root(source_path), module_path)
-        cached = self._module_surface_cache.get(key)
-        if cached is not None:
-            return cached
-
-        candidates: list[Path] = list(
-            self._module_source_paths(source_path, module_path)
-        )
-        for depth in range(len(module_path) - 1, 0, -1):
-            candidates.extend(
-                self._module_source_paths(source_path, module_path[:depth])
-            )
-
-        surfaces: list[ModuleImportSurface] = []
-        for candidate in dict.fromkeys(candidates):
-            relative = candidate.relative_to(self.root).as_posix()
-            unit = _source_record(self.source_index, relative).unit
-            source_module = _source_module_path(relative)
-            if source_module is None or module_path[: len(source_module)] != source_module:
-                continue
-            relative_module_path = module_path[len(source_module) :]
-            if relative_module_path:
-                scope = unit.inline_module_scopes_by_path.get(relative_module_path)
-                if scope is None:
-                    continue
-            else:
-                scope = ()
-            surfaces.append(
-                ModuleImportSurface(
-                    relative,
-                    unit.declared_type_names_by_scope.get(scope, frozenset()),
-                    unit.declared_module_names_by_scope.get(scope, frozenset()),
-                    unit.use_bindings_by_scope.get(scope, {}),
-                    unit.use_globs_by_scope.get(scope, ()),
-                )
-            )
-        result = tuple(surfaces)
-        self._module_surface_cache[key] = result
-        return result
-
-    def _declared_relative_module_path(
-        self,
-        source_path: str,
-        parent_module: tuple[str, ...],
-        relative_path: tuple[str, ...],
-    ) -> tuple[str, ...] | None:
-        module_path = parent_module
-        for segment in relative_path:
-            surfaces = self._module_surfaces(source_path, module_path)
-            if len(surfaces) != 1 or segment not in surfaces[0].declared_module_names:
-                return None
-            module_path = (*module_path, segment)
-            if len(self._module_surfaces(source_path, module_path)) != 1:
-                return None
-        return module_path
-
-    def _local_module_paths(
-        self,
-        source_path: str,
-        import_path: tuple[str, ...],
-    ) -> tuple[tuple[str, ...], ...]:
-        if not import_path:
-            return ()
-        if _source_module_path(source_path) is None:
-            return ()
-        canonical = _canonical_local_type_path(source_path, import_path)
-        if canonical is not None:
-            return (
-                (canonical,)
-                if len(self._module_surfaces(source_path, canonical)) == 1
-                else ()
-            )
-
-        external_path = _external_crate_type_path(source_path, "__item__")
-        if external_path is not None and import_path[0] == external_path[0]:
-            candidate = self._declared_relative_module_path(
-                source_path,
-                ("crate",),
-                import_path[1:],
-            )
-            return (candidate,) if candidate is not None else ()
-
-        current_module = _crate_type_path(source_path, "__item__")[:-1]
-        candidates = {
-            candidate
-            for parent_module in (current_module, ("crate",))
-            if (
-                candidate := self._declared_relative_module_path(
-                    source_path,
-                    parent_module,
-                    import_path,
-                )
-            )
-            is not None
-        }
-        return tuple(sorted(candidates))
-
-    def _normalize_imported_item_path(
-        self,
-        source_path: str,
-        item_path: tuple[str, ...],
-    ) -> tuple[tuple[str, ...], bool]:
-        if not item_path:
-            return (), True
-        canonical = _canonical_local_type_path(source_path, item_path)
-        if canonical is not None:
-            return canonical, False
-
-        external_path = _external_crate_type_path(source_path, "__item__")
-        if external_path is not None and item_path[0] == external_path[0]:
-            return ("crate", *item_path[1:]), False
-
-        local_modules = self._local_module_paths(source_path, item_path[:-1])
-        if len(local_modules) == 1:
-            return (*local_modules[0], item_path[-1]), False
-        if len(local_modules) > 1:
-            return item_path, True
-        return item_path, False
-
-    def _resolve_module_name(
-        self,
-        source_path: str,
-        module_path: tuple[str, ...],
-        name: str,
-        visiting: frozenset[tuple[str, tuple[str, ...], str]],
-    ) -> tuple[frozenset[tuple[str, ...]], bool]:
-        visit_key = (_crate_source_root(source_path), module_path, name)
-        if visit_key in visiting:
-            return frozenset(), True
-        surfaces = self._module_surfaces(source_path, module_path)
-        if len(surfaces) != 1:
-            return frozenset(), True
-
-        surface = surfaces[0]
-        resolved: set[tuple[str, ...]] = set()
-        unresolved = False
-        if name in surface.declared_type_names:
-            resolved.add((*module_path, name))
-        if name in surface.bindings:
-            imported = _resolve_use_path((name,), surface.bindings)
-            if not imported:
-                unresolved = True
-            for item_path in imported:
-                normalized, ambiguous = self._normalize_imported_item_path(
-                    surface.path,
-                    item_path,
-                )
-                resolved.add(normalized)
-                unresolved |= ambiguous
-        if resolved or unresolved:
-            return frozenset(resolved), unresolved
-
-        next_visiting = visiting | {visit_key}
-        for glob in surface.globs:
-            expanded_globs = _resolve_use_path(glob, surface.bindings)
-            if len(expanded_globs) != 1:
-                unresolved = True
-            for expanded_glob in expanded_globs:
-                nested, nested_unresolved = self._resolve_glob_name(
-                    surface.path,
-                    expanded_glob,
-                    name,
-                    next_visiting,
-                )
-                resolved.update(nested)
-                unresolved |= nested_unresolved
-        return frozenset(resolved), unresolved
-
-    def _resolve_glob_name(
-        self,
-        source_path: str,
-        glob_path: tuple[str, ...],
-        name: str,
-        visiting: frozenset[tuple[str, tuple[str, ...], str]],
-    ) -> tuple[frozenset[tuple[str, ...]], bool]:
-        if glob_path and glob_path[0] in _TRUSTED_TYPE_EXPORT_ROOTS:
-            current_module = _source_module_path(source_path)
-            if current_module is not None:
-                current_surfaces = self._module_surfaces(source_path, current_module)
-                if len(current_surfaces) != 1:
-                    return frozenset(), True
-                if glob_path[0] in current_surfaces[0].declared_type_names:
-                    return frozenset(), True
-
-        local_modules = self._local_module_paths(source_path, glob_path)
-        if len(local_modules) == 1:
-            return self._resolve_module_name(
-                source_path,
-                local_modules[0],
-                name,
-                visiting,
-            )
-        if len(local_modules) > 1:
-            return frozenset(), True
-
-        trusted_exports = _TRUSTED_TYPE_EXPORTS.get(glob_path)
-        if trusted_exports is not None:
-            if name in trusted_exports:
-                return frozenset(((*glob_path, name),)), False
-            return frozenset(), False
-        return frozenset(), True
-
-    def resolve_glob_name(
-        self,
-        unit: RustUnit,
-        name: str,
-        use_bindings: dict[str, tuple[tuple[str, ...], ...]],
-        use_globs: tuple[tuple[str, ...], ...],
-        trusted_root_shadows: frozenset[str] = frozenset(),
-    ) -> tuple[frozenset[tuple[str, ...]], bool]:
-        resolved: set[tuple[str, ...]] = set()
-        unresolved = False
-        for glob in use_globs:
-            if glob and glob[0] in trusted_root_shadows:
-                unresolved = True
-                continue
-            expanded_globs = _resolve_use_path(glob, use_bindings)
-            if len(expanded_globs) != 1:
-                unresolved = True
-            for expanded_glob in expanded_globs:
-                paths, path_unresolved = self._resolve_glob_name(
-                    unit.path,
-                    expanded_glob,
-                    name,
-                    frozenset(),
-                )
-                resolved.update(paths)
-                unresolved |= path_unresolved
-        return frozenset(resolved), unresolved
-
-    def scope_layers(
-        self,
-        unit: RustUnit,
-        scope: tuple[int, ...],
-    ) -> tuple[LexicalScopeLayer, ...]:
-        key = (unit.path, scope)
-        cached = self._scope_layer_cache.get(key)
-        if cached is None:
-            cached = _visible_scope_layers(unit, scope)
-            self._scope_layer_cache[key] = cached
-        return cached
-
-    @staticmethod
-    def _trusted_root_shadows(
-        layers: Sequence[LexicalScopeLayer],
-        layer_index: int,
-    ) -> frozenset[str]:
-        shadows: set[str] = set()
-        for name in _TRUSTED_TYPE_EXPORT_ROOTS:
-            for layer in layers[layer_index:]:
-                if name in layer.bindings:
-                    break
-                if name in layer.declared_type_names:
-                    shadows.add(name)
-                    break
-        return frozenset(shadows)
-
-    def resolve_lexical_paths(
-        self,
-        unit: RustUnit,
-        type_path: tuple[str, ...],
-        scope: tuple[int, ...] = (),
-    ) -> LexicalResolution:
-        if not type_path:
-            return LexicalResolution(frozenset(), True)
-        if type_path[0] in {"crate", "self", "super"}:
-            return LexicalResolution(frozenset((type_path,)), False)
-
-        name = type_path[0]
-        layers = self.scope_layers(unit, scope)
-        for layer_index, layer in enumerate(layers):
-            has_declaration = name in layer.declared_type_names
-            has_binding = name in layer.bindings
-            if has_declaration or has_binding:
-                paths: set[tuple[str, ...]] = set()
-                if has_declaration:
-                    module_path = _scope_module_path(unit, layer.scope)
-                    if module_path is not None:
-                        paths.add((*module_path, *type_path))
-                if has_binding:
-                    paths.update(
-                        _resolve_use_path(
-                            type_path,
-                            _effective_bindings(layers, layer_index),
-                        )
-                    )
-                return LexicalResolution(
-                    frozenset(paths),
-                    has_declaration == has_binding or len(paths) != 1,
-                )
-
-            if not layer.globs:
-                continue
-            effective_bindings = _effective_bindings(layers, layer_index)
-            glob_paths, unresolved = self.resolve_glob_name(
-                unit,
-                name,
-                effective_bindings,
-                layer.globs,
-                self._trusted_root_shadows(layers, layer_index),
-            )
-            resolved = frozenset(
-                (*glob_path, *type_path[1:]) for glob_path in glob_paths
-            )
-            if resolved or unresolved:
-                return LexicalResolution(
-                    resolved,
-                    unresolved or len(resolved) != 1,
-                )
-
-        return LexicalResolution(frozenset((type_path,)), False)
-
-    def local_relative_type_path(
-        self,
-        source_path: str,
-        type_path: tuple[str, ...],
-    ) -> tuple[str, ...] | None:
-        """Resolve a relative ``use child::Type`` path only when it names a local module."""
-
-        if len(type_path) < 2 or type_path[0] in {"crate", "self", "super"}:
-            return None
-        current_module = _crate_type_path(source_path, "__item__")[:-1]
-        candidate_module = self._declared_relative_module_path(
-            source_path,
-            current_module,
-            type_path[:-1],
-        )
-        if candidate_module is None:
-            return None
-        return (*candidate_module, type_path[-1])
-
-    def _expand_local_reexport_path(
-        self,
-        source_path: str,
-        item_path: tuple[str, ...],
-        visiting: frozenset[tuple[str, tuple[str, ...]]],
-    ) -> tuple[frozenset[tuple[str, ...]], bool]:
-        if _source_module_path(source_path) is None:
-            return frozenset((item_path,)), True
-        normalized, unresolved = self._normalize_imported_item_path(
-            source_path,
-            item_path,
-        )
-        paths = {normalized}
-        if len(normalized) < 2 or normalized[0] != "crate":
-            return frozenset(paths), unresolved
-
-        visit_key = (_crate_source_root(source_path), normalized)
-        if visit_key in visiting:
-            return frozenset(paths), True
-        module_path = normalized[:-1]
-        surfaces = self._module_surfaces(source_path, module_path)
-        if len(surfaces) != 1:
-            return frozenset(paths), unresolved
-
-        resolved, nested_unresolved = self._resolve_module_name(
-            source_path,
-            module_path,
-            normalized[-1],
-            frozenset(),
-        )
-        unresolved |= nested_unresolved
-        next_visiting = visiting | {visit_key}
-        for candidate in resolved:
-            if candidate == normalized:
-                continue
-            nested, candidate_unresolved = self._expand_local_reexport_path(
-                source_path,
-                candidate,
-                next_visiting,
-            )
-            paths.update(nested)
-            unresolved |= candidate_unresolved
-        return frozenset(paths), unresolved
-
-    def resolve_reference_paths(
-        self,
-        unit: RustUnit,
-        type_path: tuple[str, ...],
-        scope: tuple[int, ...] = (),
-    ) -> tuple[frozenset[tuple[str, ...]], bool]:
-        """Resolve one source path to canonical identities without terminal-name guessing."""
-
-        resolution = self.resolve_lexical_paths(unit, type_path, scope)
-        resolved_paths = resolution.paths
-        unresolved = resolution.unresolved or not resolved_paths
-        paths: set[tuple[str, ...]] = set()
-
-        for resolved_path in resolved_paths:
-            if len(resolved_path) == 1:
-                source_module = _scope_module_path(unit, scope)
-                if source_module is not None:
-                    paths.add((*source_module, resolved_path[0]))
-                else:
-                    unresolved = True
-                continue
-            expanded, expanded_unresolved = self._expand_local_reexport_path(
-                unit.path,
-                resolved_path,
-                frozenset(),
-            )
-            paths.update(expanded)
-            unresolved |= expanded_unresolved
-        return frozenset(paths), unresolved
-
-    def reference_matches(
-        self,
-        definition: TypeDefinition,
-        unit: RustUnit,
-        type_path: tuple[str, ...],
-        scope: tuple[int, ...] = (),
-    ) -> bool:
-        paths, _ = self.resolve_reference_paths(unit, type_path, scope)
-        return any(
-            self.matches_rust_path(definition, unit.path, path) for path in paths
-        )
-
-    def matches_rust_path(
-        self,
-        definition: TypeDefinition,
-        source_path: str,
-        rust_path: tuple[str, ...],
-    ) -> bool:
-        if (
-            rust_path[0] == "crate"
-            and _crate_source_root(definition.key.path) != _crate_source_root(source_path)
-        ):
-            return False
-        return rust_path in self.rust_paths[definition.key]
-
-    def exact(self, key: RetainedOwnerKey) -> tuple[TypeDefinition, ...]:
-        return tuple(
-            definition
-            for definition in self.by_name.get(key.item, ())
-            if definition.key == key
-        )
-
-    def has_drop(self, definition: TypeDefinition) -> bool:
-        return self.drop_index.contains(definition.key)
-
-
-class TypeAnalyzer:
-    def __init__(self, graph: TypeGraph, unit: RustUnit) -> None:
-        self.graph = graph
-        self.unit = unit
-
-    def analyze(
-        self,
-        tokens: Sequence[Token],
-        owner: RustItem,
-        *,
-        full: bool = True,
-    ) -> tuple[str, ...]:
-        angle_depth = 0
-        for token in tokens:
-            if token.text == "<":
-                angle_depth += 1
-            elif token.text == ">":
-                angle_depth -= 1
-                if angle_depth < 0:
-                    raise RustParseError(
-                        f"{self.unit.path}:{token.line}: unmatched '>' in retained field type"
-                    )
-        if angle_depth:
-            line = tokens[0].line if tokens else owner.line
-            raise RustParseError(
-                f"{self.unit.path}:{line}: unterminated '<' in retained field type"
-            )
-        root_key = RetainedOwnerKey(self.unit.path, owner.name)
-        return tuple(
-            sorted(
-                self._analyze(
-                    tuple(tokens),
-                    self.unit,
-                    owner.scope,
-                    frozenset(owner.generics),
-                    (),
-                    root_key,
-                    full,
-                )
-            )
-        )
-
-    def analyze_item(self, definition: TypeDefinition) -> tuple[str, ...]:
-        item = definition.item
-        hazards: set[str] = set()
-        if item.generics:
-            hazards.add("unsealed-generic")
-        if self.graph.has_drop(definition):
-            hazards.add("drop-glue")
-        stack = (definition.key,)
-        if item.kind == "type":
-            hazards.update(
-                self._analyze(
-                    item.alias_tokens,
-                    definition.unit,
-                    item.scope,
-                    frozenset(item.generics),
-                    stack,
-                    definition.key,
-                    True,
-                )
-            )
-        else:
-            for field in item.fields:
-                hazards.update(
-                    self._analyze(
-                        field.tokens,
-                        definition.unit,
-                        item.scope,
-                        frozenset(item.generics),
-                        stack,
-                        definition.key,
-                        True,
-                    )
-                )
-        return tuple(sorted(hazards))
-
-    def _analyze(
-        self,
-        tokens: tuple[Token, ...],
-        unit: RustUnit,
-        scope: tuple[int, ...],
-        generic_names: frozenset[str],
-        stack: tuple[RetainedOwnerKey, ...],
-        root_key: RetainedOwnerKey,
-        full: bool,
-    ) -> set[str]:
-        hazards: set[str] = set()
-        array_length_tokens = _array_length_token_indexes(tokens)
-        for index, token in enumerate(tokens):
-            if index in array_length_tokens:
-                continue
-            text = token.text.removeprefix("r#")
-            if text == "&":
-                hazards.add("borrowed-reference")
-            if text == "dyn":
-                hazards.add("trait-object")
-            if text in _CALLBACK_TRAITS:
-                hazards.add("callback")
-            if text == "fn":
-                hazards.add("function-pointer")
-            direct = _DIRECT_HAZARDS.get(text)
-            if direct is not None:
-                hazards.add(direct)
-            if (
-                text == "*"
-                and index + 1 < len(tokens)
-                and tokens[index + 1].text in {"const", "mut"}
-            ):
-                hazards.add("raw-pointer")
-
-        unknown_type = False
-        for index, token in enumerate(tokens):
-            if index in array_length_tokens:
-                continue
-            if _IDENTIFIER_RE.fullmatch(token.text) is None:
-                continue
-            source_name = token.text.removeprefix("r#")
-            if index + 1 < len(tokens) and tokens[index + 1].text == "::":
-                continue
-            if source_name in generic_names:
-                hazards.add("unsealed-generic")
-                continue
-            if source_name in _PRIMITIVES:
-                continue
-            if source_name in _TYPE_SYNTAX_WORDS:
-                continue
-
-            source_path = _qualified_type_path(tokens, index)
-            resolution = self.graph.resolve_lexical_paths(unit, source_path, scope)
-            if resolution.unresolved or len(resolution.paths) != 1:
-                hazards.add("ambiguous-import")
-                continue
-            qualified_path = next(iter(resolution.paths))
-            name = qualified_path[-1]
-            if qualified_path in _BORROWING_TYPE_PATHS:
-                hazards.add("borrowed-reference")
-            candidates = self.graph.by_name.get(name, ())
-            sealed_candidates = tuple(
-                definition
-                for definition in candidates
-                if definition.key in self.graph.sealed_keys
-            )
-            if len(qualified_path) > 1:
-                canonical_path = _canonical_local_type_path(unit.path, qualified_path)
-                match_paths = {qualified_path}
-                if canonical_path is not None:
-                    match_paths.add(canonical_path)
-                else:
-                    local_relative_path = self.graph.local_relative_type_path(
-                        unit.path,
-                        qualified_path,
-                    )
-                    if local_relative_path is not None:
-                        match_paths.add(local_relative_path)
-                path_candidates = tuple(
-                    definition
-                    for definition in candidates
-                    if any(
-                        self.graph.matches_rust_path(
-                            definition,
-                            unit.path,
-                            match_path,
-                        )
-                        for match_path in match_paths
-                    )
-                )
-                if sealed_candidates and len(path_candidates) != 1:
-                    hazards.add("unbound-sealed-type")
-                    continue
-                candidates = path_candidates
-            elif sealed_candidates:
-                local_candidates = tuple(
-                    definition
-                    for definition in sealed_candidates
-                    if definition.unit.path == unit.path
-                )
-                if len(local_candidates) != 1:
-                    hazards.add("unbound-sealed-type")
-                    continue
-                candidates = local_candidates
-
-            if _is_trusted_auto_trait(qualified_path) and not candidates:
-                continue
-            if len(candidates) > 1:
-                hazards.add("ambiguous-type")
-                continue
-            if not candidates:
-                if _is_trusted_stable_container(
-                    qualified_path,
-                ) or self.graph.is_trusted_external_value_type(
-                    unit,
-                    qualified_path,
-                ):
-                    continue
-                unknown_type = True
-                continue
-
-            definition = candidates[0]
-            item = definition.item
-            if self.graph.has_drop(definition):
-                hazards.add("drop-glue")
-            if definition.key in stack:
-                continue
-            if definition.key in self.graph.owner_keys and definition.key != root_key:
-                continue
-
-            arguments = _generic_arguments(tokens, index)
-            substitutions = {
-                parameter: arguments[position]
-                for position, parameter in enumerate(item.generics)
-                if position < len(arguments)
-            }
-            missing = set(item.generics).difference(substitutions)
-            if missing:
-                hazards.add("unsealed-generic")
-            next_stack = (*stack, definition.key)
-            nested_full = True if definition.key in self.graph.sealed_keys else full
-            if item.kind == "type":
-                expanded = _substitute(item.alias_tokens, substitutions)
-                hazards.update(
-                    self._analyze(
-                        expanded,
-                        definition.unit,
-                        item.scope,
-                        frozenset(missing),
-                        next_stack,
-                        root_key,
-                        nested_full,
-                    )
-                )
-            else:
-                for field in item.fields:
-                    expanded = _substitute(field.tokens, substitutions)
-                    hazards.update(
-                        self._analyze(
-                            expanded,
-                            definition.unit,
-                            item.scope,
-                            frozenset(missing),
-                            next_stack,
-                            root_key,
-                            nested_full,
-                        )
-                    )
-
-        if full and unknown_type and not hazards:
-            hazards.add("unknown-type")
-        return hazards
 
 
 def _resolve_inside_root(root: Path, relative: str) -> Path:
@@ -2753,6 +659,14 @@ def _policy_unit_paths(policy: Policy) -> set[str]:
         if boundary.allowed_state_key is not None
     )
     paths.update(state.key.path for state in policy.migrated_element_states.states)
+    paths.update(
+        definition.key.path
+        for definition in policy.generic_element_state_access.definitions
+    )
+    paths.update(
+        definition.key.path
+        for definition in policy.universal_element_dispatch_access.definitions
+    )
     return paths
 
 
@@ -2805,7 +719,7 @@ def _production_records(
 
 def _load_drop_index(
     source_index: ProductionRustIndex[IndexedRustSource],
-    graph: TypeGraph,
+    graph: ReferenceResolver,
 ) -> DropIndex:
     crate_roots = sorted({_crate_source_root(path) for path in graph.units})
     exact: set[tuple[str, tuple[str, ...]]] = set()
@@ -2896,464 +810,31 @@ def _removed_symbol_violations(
     return tuple(violations), len(records)
 
 
-def _call_end(
-    tokens: Sequence[Token],
-    callee_index: int,
-    delimiter_pairs: dict[int, int],
-    *,
-    path: str,
-) -> int | None:
-    cursor = callee_index + 1
-    if (
-        cursor + 1 < len(tokens)
-        and tokens[cursor].text == "::"
-        and tokens[cursor + 1].text == "<"
-    ):
-        cursor = _angle_end(tokens, cursor + 1, path=path) + 1
-    if cursor >= len(tokens) or tokens[cursor].text != "(":
-        return None
-    return delimiter_pairs[cursor]
-
-
-def _call_mentions_definition(
-    tokens: Sequence[Token],
-    start: int,
-    end: int,
-    unit: RustUnit,
-    graph: TypeGraph,
-    definition: TypeDefinition,
-    cache: dict[
-        tuple[RetainedOwnerKey, tuple[int, ...], tuple[str, ...]], bool
-    ],
-    scope: tuple[int, ...],
-    token_scopes: Sequence[tuple[int, ...]] | None = None,
-) -> bool:
-    for index in range(start, end):
-        if _IDENTIFIER_RE.fullmatch(tokens[index].text) is None:
-            continue
-        reference_scope = token_scopes[index] if token_scopes is not None else scope
-        type_path = _qualified_type_path(tokens, index)
-        cache_key = (definition.key, reference_scope, type_path)
-        matches = cache.get(cache_key)
-        if matches is None:
-            matches = graph.reference_matches(
-                definition,
-                unit,
-                type_path,
-                reference_scope,
-            )
-            cache[cache_key] = matches
-        if matches:
-            return True
-    return False
-
-
-def _token_mentions_definition(
-    tokens: Sequence[Token],
-    index: int,
-    unit: RustUnit,
-    graph: TypeGraph,
-    definition: TypeDefinition,
-    cache: dict[
-        tuple[RetainedOwnerKey, tuple[int, ...], tuple[str, ...]], bool
-    ],
-    scope: tuple[int, ...],
-) -> bool:
-    token = tokens[index]
-    if _IDENTIFIER_RE.fullmatch(token.text) is None:
-        return False
-    identifier = token.text.removeprefix("r#")
-    # Alias declarations contain the canonical item token and are therefore inventoried at their
-    # introduction point. Legacy calls through an alias remain covered by the call-site resolver.
-    if identifier != definition.key.item:
-        return False
-    return _call_mentions_definition(
-        tokens,
-        index,
-        index + 1,
-        unit,
-        graph,
-        definition,
-        cache,
-        scope,
-    )
-
-
-def _reference_inventory_entry(
-    path: str,
-    tokens: Sequence[Token],
-    index: int,
-) -> str:
-    start = max(0, index - 12)
-    end = min(len(tokens), index + 13)
-    context = " ".join(token.text for token in tokens[start:end])
-    return f"{path}\0{context}"
-
-
-def _reference_inventory_sha256(entries: Sequence[str]) -> str:
-    payload = "\n".join(sorted(entries))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def _resolved_terminal_matches(
-    tokens: Sequence[Token],
-    index: int,
-    unit: RustUnit,
-    graph: TypeGraph,
-    terminals: frozenset[str],
-    scope: tuple[int, ...],
-) -> bool:
-    reference_path = _qualified_type_path(tokens, index)
-    resolved_paths, _ = graph.resolve_reference_paths(unit, reference_path, scope)
-    return any(path and path[-1] in terminals for path in resolved_paths)
-
-
-def _is_type_id_reference(
-    tokens: Sequence[Token],
-    index: int,
-    unit: RustUnit,
-    graph: TypeGraph,
-    scope: tuple[int, ...],
-) -> bool:
-    reference_path = _qualified_type_path(tokens, index)
-    resolved_paths, _ = graph.resolve_reference_paths(unit, reference_path, scope)
-    return bool(
-        resolved_paths
-        & {
-            ("core", "any", "TypeId"),
-            ("std", "any", "TypeId"),
-        }
-    )
-
-
-def _is_type_id_of_callee(
-    tokens: Sequence[Token],
-    index: int,
-    unit: RustUnit,
-    graph: TypeGraph,
-    scope: tuple[int, ...],
-) -> bool:
-    if (
-        tokens[index].text.removeprefix("r#") != "of"
-        or index < 2
-        or tokens[index - 1].text != "::"
-    ):
-        return False
-
-    receiver_index = index - 2
-    if tokens[receiver_index].text == ">":
-        depth = 1
-        cursor = receiver_index - 1
-        while cursor >= 0 and depth:
-            if tokens[cursor].text == ">":
-                depth += 1
-            elif tokens[cursor].text == "<":
-                depth -= 1
-            cursor -= 1
-        if depth or receiver_index == 0:
-            return False
-        receiver_index -= 1
-
-    return (
-        _IDENTIFIER_RE.fullmatch(tokens[receiver_index].text) is not None
-        and _is_type_id_reference(tokens, receiver_index, unit, graph, scope)
-    )
-
-
-def _migrated_element_state_definitions(
-    graph: TypeGraph,
-    policy: MigratedElementStatePolicy,
-) -> tuple[dict[RetainedOwnerKey, TypeDefinition], tuple[Violation, ...]]:
-    definitions: dict[RetainedOwnerKey, TypeDefinition] = {}
-    violations: list[Violation] = []
-    for state in policy.states:
-        exact = graph.exact(state.key)
-        if len(exact) != 1:
-            violations.append(
-                Violation(
-                    "stale-migrated-element-state",
-                    "migrated element state must resolve to exactly one exact item: "
-                    f"{state.label}",
-                    state.key.path,
-                    exact[0].item.line if exact else None,
-                )
-            )
-            continue
-        definitions[state.key] = exact[0]
-    return definitions, tuple(violations)
-
-
-def _migrated_element_state_violations(
-    source_index: ProductionRustIndex[IndexedRustSource],
-    policy: MigratedElementStatePolicy,
-    graph: TypeGraph,
-) -> tuple[tuple[Violation, ...], int, dict[RetainedOwnerKey, str]]:
-    records = _production_records(source_index, policy.production_rust_roots)
-    definitions, definition_violations = _migrated_element_state_definitions(
-        graph,
-        policy,
-    )
-    violations = list(definition_violations)
-    reference_entries: dict[RetainedOwnerKey, list[str]] = {
-        state.key: [] for state in policy.states
-    }
-    for record in records:
-        relative = record.path
-        unit = record.unit
-        tokens = unit.tokens
-        scopes = unit.scopes
-        delimiter_pairs = unit.delimiter_pairs
-        reference_cache: dict[
-            tuple[RetainedOwnerKey, tuple[int, ...], tuple[str, ...]], bool
-        ] = {}
-
-        for state in policy.states:
-            definition = definitions.get(state.key)
-            if definition is None:
-                continue
-            legacy_access_identifiers = frozenset(state.legacy_access_identifiers)
-            for items in unit.items.values():
-                for item in items:
-                    if item.kind != "type" or not _call_mentions_definition(
-                        item.alias_tokens,
-                        0,
-                        len(item.alias_tokens),
-                        unit,
-                        graph,
-                        definition,
-                        reference_cache,
-                        item.scope,
-                    ):
-                        continue
-                    violations.append(
-                        Violation(
-                            "migrated-element-state-type-alias",
-                            f"migrated element state {state.label} must not be hidden "
-                            f"behind type alias {item.name!r}",
-                            relative,
-                            item.line,
-                        )
-                    )
-            for index, token in enumerate(tokens):
-                identifier = token.text.removeprefix("r#")
-                is_identifier = _IDENTIFIER_RE.fullmatch(token.text) is not None
-                if not is_identifier:
-                    continue
-
-                if _token_mentions_definition(
-                    tokens,
-                    index,
-                    unit,
-                    graph,
-                    definition,
-                    reference_cache,
-                    scopes[index],
-                ):
-                    reference_entries[state.key].append(
-                        _reference_inventory_entry(relative, tokens, index)
-                    )
-
-                call_end = _call_end(
-                    tokens,
-                    index,
-                    delimiter_pairs,
-                    path=relative,
-                )
-                if call_end is not None and (
-                    identifier in legacy_access_identifiers
-                    or _resolved_terminal_matches(
-                        tokens,
-                        index,
-                        unit,
-                        graph,
-                        legacy_access_identifiers,
-                        scopes[index],
-                    )
-                ):
-                    if _call_mentions_definition(
-                        tokens,
-                        index + 1,
-                        call_end + 1,
-                        unit,
-                        graph,
-                        definition,
-                        reference_cache,
-                        scopes[index],
-                        scopes,
-                    ):
-                        violations.append(
-                            Violation(
-                                "migrated-element-state-legacy-access",
-                                f"migrated element state {state.label} must not "
-                                f"use legacy generic access {identifier!r}",
-                                relative,
-                                token.line,
-                            )
-                        )
-
-                if _is_type_id_of_callee(
-                    tokens,
-                    index,
-                    unit,
-                    graph,
-                    scopes[index],
-                ):
-                    call_end = _call_end(
-                        tokens,
-                        index,
-                        delimiter_pairs,
-                        path=relative,
-                    )
-                    if call_end is not None and _call_mentions_definition(
-                        tokens,
-                        index + 1,
-                        call_end + 1,
-                        unit,
-                        graph,
-                        definition,
-                        reference_cache,
-                        scopes[index],
-                        scopes,
-                    ):
-                        violations.append(
-                            Violation(
-                                "migrated-element-state-type-id",
-                                f"migrated element state {state.label} must not "
-                                "re-enter TypeId::of dispatch",
-                                relative,
-                                token.line,
-                            )
-                        )
-
-    reference_inventories = {
-        state.key: _reference_inventory_sha256(reference_entries[state.key])
-        for state in policy.states
-    }
-    for state in policy.states:
-        definition = definitions.get(state.key)
-        if definition is None:
-            continue
-        observed = reference_inventories[state.key]
-        if observed == state.reference_inventory_sha256:
-            continue
-        violations.append(
-            Violation(
-                "migrated-element-state-reference-inventory-drift",
-                f"migrated element state {state.label} reference inventory drifted: "
-                f"expected {state.reference_inventory_sha256}, observed {observed}",
-                state.key.path,
-                definition.item.line,
-            )
-        )
-
-    return tuple(violations), len(records), reference_inventories
-
-
-def _generic_element_state_access_identifiers(
-    boundaries: Sequence[GenericElementStateBoundary],
-) -> frozenset[str]:
-    return frozenset(
-        identifier
-        for boundary in boundaries
-        for identifier in boundary.access_identifiers
-    )
-
-
-def _identifier_reference_inventory(
-    source_index: ProductionRustIndex[IndexedRustSource],
-    production_rust_roots: Sequence[str],
-    identifiers: frozenset[str],
-    graph: TypeGraph,
-) -> tuple[str, int]:
-    records = _production_records(source_index, production_rust_roots)
-    reference_entries: list[str] = []
-    candidate_spellings = set(identifiers)
-    inspected_alias_sources: set[str] = set()
-
-    # Follow explicit use/re-export aliases to a fixed point. This keeps the source prefilter cheap
-    # while ensuring a later call through an already accepted alias is still inventoried.
-    while True:
-        alias_sources = tuple(
-            record
-            for record in records
-            if record.path not in inspected_alias_sources
-            and any(spelling in record.source for spelling in candidate_spellings)
-        )
-        if not alias_sources:
-            break
-        inspected_alias_sources.update(record.path for record in alias_sources)
-        discovered_aliases: set[str] = set()
-        for record in alias_sources:
-            unit = record.unit
-            for scope, bindings in unit.use_bindings_by_scope.items():
-                for alias in bindings:
-                    resolved_paths, _ = graph.resolve_reference_paths(
-                        unit,
-                        (alias,),
-                        scope,
-                    )
-                    if any(
-                        resolved_path and resolved_path[-1] in identifiers
-                        for resolved_path in resolved_paths
-                    ):
-                        discovered_aliases.add(alias)
-        candidate_spellings.update(discovered_aliases)
-
-    for record in records:
-        if not any(spelling in record.source for spelling in candidate_spellings):
-            continue
-        relative = record.path
-        unit = record.unit
-        tokens = unit.tokens
-        scopes = unit.scopes
-        for index, token in enumerate(tokens):
-            if _IDENTIFIER_RE.fullmatch(token.text) is None:
-                continue
-            identifier = token.text.removeprefix("r#")
-            is_tracked_reference = identifier in identifiers or (
-                identifier in candidate_spellings
-                and _resolved_terminal_matches(
-                    tokens,
-                    index,
-                    unit,
-                    graph,
-                    identifiers,
-                    scopes[index],
-                )
-            )
-            if is_tracked_reference:
-                reference_entries.append(
-                    _reference_inventory_entry(relative, tokens, index)
-                )
-
-    return _reference_inventory_sha256(reference_entries), len(records)
-
-
 def _generic_element_state_access_reference_inventory(
     source_index: ProductionRustIndex[IndexedRustSource],
     policy: GenericElementStateAccessPolicy,
-    boundaries: Sequence[GenericElementStateBoundary],
-    graph: TypeGraph,
+    graph: ReferenceResolver,
+    definitions: TrackedDefinitionIndex,
 ) -> tuple[str, int]:
-    return _identifier_reference_inventory(
+    return tracked_reference_inventory(
         source_index,
         policy.production_rust_roots,
-        _generic_element_state_access_identifiers(boundaries),
         graph,
+        definitions,
     )
 
 
 def _generic_element_state_access_violations(
     source_index: ProductionRustIndex[IndexedRustSource],
     policy: GenericElementStateAccessPolicy,
-    boundaries: Sequence[GenericElementStateBoundary],
-    graph: TypeGraph,
+    graph: ReferenceResolver,
+    definitions: TrackedDefinitionIndex,
 ) -> tuple[tuple[Violation, ...], int, str]:
     observed, file_count = _generic_element_state_access_reference_inventory(
         source_index,
         policy,
-        boundaries,
         graph,
+        definitions,
     )
     if observed == policy.reference_inventory_sha256:
         return (), file_count, observed
@@ -3372,34 +853,39 @@ def _generic_element_state_access_violations(
 
 def _universal_element_dispatch_access_violations(
     source_index: ProductionRustIndex[IndexedRustSource],
-    policy: IdentifierReferenceInventoryPolicy,
-    graph: TypeGraph,
+    policy: DefinitionReferenceInventoryPolicy,
+    graph: ReferenceResolver,
 ) -> tuple[tuple[Violation, ...], int, str]:
-    observed, file_count = _identifier_reference_inventory(
+    definitions, definition_violations = TrackedDefinitionIndex.build(
+        source_index,
+        policy.definitions,
+        graph,
+        stale_rule="stale-universal-element-dispatch-accessor",
+        subject="universal element-dispatch accessor",
+    )
+    observed, file_count = tracked_reference_inventory(
         source_index,
         policy.production_rust_roots,
-        frozenset(policy.identifiers),
         graph,
+        definitions,
     )
-    if observed == policy.reference_inventory_sha256:
-        return (), file_count, observed
-    return (
-        (
+    violations = list(definition_violations)
+    if observed != policy.reference_inventory_sha256:
+        violations.append(
             Violation(
                 "universal-element-dispatch-access-reference-inventory-drift",
-                "universal element dispatch access reference inventory drifted: "
+                "universal element-dispatch access reference inventory drifted: "
                 f"expected {policy.reference_inventory_sha256}, observed {observed}",
-            ),
-        ),
-        file_count,
-        observed,
-    )
+            )
+        )
+    return tuple(violations), file_count, observed
 
 
 def _generic_element_state_boundary_violations(
     source_index: ProductionRustIndex[IndexedRustSource],
     boundaries: Sequence[GenericElementStateBoundary],
-    graph: TypeGraph,
+    graph: ReferenceResolver,
+    accessors: TrackedDefinitionIndex,
 ) -> tuple[Violation, ...]:
     violations: list[Violation] = []
     for boundary in boundaries:
@@ -3424,7 +910,6 @@ def _generic_element_state_boundary_violations(
         tokens = unit.tokens
         scopes = unit.scopes
         delimiter_pairs = unit.delimiter_pairs
-        access_identifiers = frozenset(boundary.access_identifiers)
         reference_cache: dict[
             tuple[RetainedOwnerKey, tuple[int, ...], tuple[str, ...]], bool
         ] = {}
@@ -3433,17 +918,13 @@ def _generic_element_state_boundary_violations(
             if _IDENTIFIER_RE.fullmatch(token.text) is None:
                 continue
             identifier = token.text.removeprefix("r#")
-            is_generic_access = identifier in access_identifiers or (
-                _resolved_terminal_matches(
-                    tokens,
-                    index,
-                    unit,
-                    graph,
-                    access_identifiers,
-                    scopes[index],
-                )
-            )
-            if not is_generic_access:
+            if not accessors.reference_matches(
+                tokens,
+                index,
+                unit,
+                graph,
+                scopes[index],
+            ):
                 continue
             call_end = _call_end(tokens, index, delimiter_pairs, path=boundary.path)
             if allowed_definition is None:
@@ -3519,19 +1000,48 @@ def _forbidden_token_sequence_violations(
 def _build_type_graph(
     policy: Policy,
     source_index: ProductionRustIndex[IndexedRustSource],
-) -> tuple[dict[str, RustUnit], TypeGraph]:
+) -> tuple[dict[str, RustUnit], ReferenceResolver, RetainedTypeAnalysis]:
     units = _load_units(source_index, policy)
-    graph = TypeGraph(
+    graph = ReferenceResolver(
         source_index,
         units,
+        _declared_rust_paths(
+            policy.sealed_types,
+            policy.retained_owners,
+            policy.generic_element_state_boundaries,
+            policy.migrated_element_states.states,
+        ),
+    )
+    type_analysis = RetainedTypeAnalysis(
+        graph,
         policy.sealed_types,
         policy.retained_owners,
-        policy.generic_element_state_boundaries,
-        policy.migrated_element_states.states,
-        DropIndex(frozenset(), frozenset()),
+        _load_drop_index(source_index, graph),
     )
-    graph.drop_index = _load_drop_index(source_index, graph)
-    return units, graph
+    return units, graph, type_analysis
+
+
+def _generic_accessor_index(
+    source_index: ProductionRustIndex[IndexedRustSource],
+    policy: GenericElementStateAccessPolicy,
+    graph: ReferenceResolver,
+) -> tuple[TrackedDefinitionIndex, tuple[Violation, ...]]:
+    return TrackedDefinitionIndex.build(
+        source_index,
+        policy.definitions,
+        graph,
+        stale_rule="stale-generic-element-state-accessor",
+        subject="generic element-state accessor",
+    )
+
+
+def _require_definition_index(
+    index_and_violations: tuple[TrackedDefinitionIndex, tuple[Violation, ...]],
+) -> TrackedDefinitionIndex:
+    index, violations = index_and_violations
+    if violations:
+        raise PolicyError("; ".join(violation.message for violation in violations))
+    return index
 
 
 def migrated_element_state_reference_inventory_sha256(
@@ -3539,11 +1049,19 @@ def migrated_element_state_reference_inventory_sha256(
     policy: Policy,
 ) -> dict[RetainedOwnerKey, str]:
     source_index = _build_source_index(root, policy)
-    _, graph = _build_type_graph(policy, source_index)
+    _, graph, _ = _build_type_graph(policy, source_index)
+    accessors = _require_definition_index(
+        _generic_accessor_index(
+            source_index,
+            policy.generic_element_state_access,
+            graph,
+        )
+    )
     _, _, inventories = _migrated_element_state_violations(
         source_index,
         policy.migrated_element_states,
         graph,
+        accessors,
     )
     return inventories
 
@@ -3553,12 +1071,19 @@ def generic_element_state_access_reference_inventory_sha256(
     policy: Policy,
 ) -> str:
     source_index = _build_source_index(root, policy)
-    _, graph = _build_type_graph(policy, source_index)
+    _, graph, _ = _build_type_graph(policy, source_index)
+    accessors = _require_definition_index(
+        _generic_accessor_index(
+            source_index,
+            policy.generic_element_state_access,
+            graph,
+        )
+    )
     digest, _ = _generic_element_state_access_reference_inventory(
         source_index,
         policy.generic_element_state_access,
-        policy.generic_element_state_boundaries,
         graph,
+        accessors,
     )
     return digest
 
@@ -3568,12 +1093,21 @@ def universal_element_dispatch_access_reference_inventory_sha256(
     policy: Policy,
 ) -> str:
     source_index = _build_source_index(root, policy)
-    _, graph = _build_type_graph(policy, source_index)
-    digest, _ = _identifier_reference_inventory(
+    _, graph, _ = _build_type_graph(policy, source_index)
+    definitions = _require_definition_index(
+        TrackedDefinitionIndex.build(
+            source_index,
+            policy.universal_element_dispatch_access.definitions,
+            graph,
+            stale_rule="stale-universal-element-dispatch-accessor",
+            subject="universal element-dispatch accessor",
+        )
+    )
+    digest, _ = tracked_reference_inventory(
         source_index,
         policy.universal_element_dispatch_access.production_rust_roots,
-        frozenset(policy.universal_element_dispatch_access.identifiers),
         graph,
+        definitions,
     )
     return digest
 
@@ -3620,7 +1154,10 @@ def _duplicates(values: Iterable[Selector]) -> set[Selector]:
     return {value for value, count in Counter(values).items() if count > 1}
 
 
-def _sealed_type_violations(graph: TypeGraph, policy: Policy) -> list[Violation]:
+def _sealed_type_violations(
+    graph: RetainedTypeAnalysis,
+    policy: Policy,
+) -> list[Violation]:
     violations: list[Violation] = []
     sealed_keys = [RetainedOwnerKey(entry.path, entry.item) for entry in policy.sealed_types]
     for key, count in Counter(sealed_keys).items():
@@ -3687,7 +1224,7 @@ def _owner_fully_analyzed_fields(
 
 
 def _retained_owner_findings(
-    graph: TypeGraph,
+    graph: RetainedTypeAnalysis,
     policy: Policy,
     fully_analyzed_by_owner: dict[RetainedOwnerKey, frozenset[str]],
 ) -> tuple[
@@ -3825,8 +1362,14 @@ def _check_indexed_repository(
     *,
     require_zero_debt: bool = False,
 ) -> CheckResult:
-    units, graph = _build_type_graph(policy, source_index)
+    units, graph, type_analysis = _build_type_graph(policy, source_index)
     violations: list[Violation] = []
+    generic_accessors, generic_accessor_violations = _generic_accessor_index(
+        source_index,
+        policy.generic_element_state_access,
+        graph,
+    )
+    violations.extend(generic_accessor_violations)
     violations.extend(
         _forbidden_token_sequence_violations(
             source_index,
@@ -3843,6 +1386,7 @@ def _check_indexed_repository(
             source_index,
             policy.generic_element_state_boundaries,
             graph,
+            generic_accessors,
         )
     )
     (
@@ -3852,8 +1396,8 @@ def _check_indexed_repository(
     ) = _generic_element_state_access_violations(
         source_index,
         policy.generic_element_state_access,
-        policy.generic_element_state_boundaries,
         graph,
+        generic_accessors,
     )
     violations.extend(generic_access_violations)
     (
@@ -3874,9 +1418,10 @@ def _check_indexed_repository(
         source_index,
         policy.migrated_element_states,
         graph,
+        generic_accessors,
     )
     violations.extend(migrated_element_state_violations)
-    violations.extend(_sealed_type_violations(graph, policy))
+    violations.extend(_sealed_type_violations(type_analysis, policy))
     fully_analyzed_by_owner = _owner_fully_analyzed_fields(policy)
     (
         owner_violations,
@@ -3884,7 +1429,7 @@ def _check_indexed_repository(
         accepted_owner_coverage_debts,
         analyzed_owner_fields,
     ) = _retained_owner_findings(
-        graph,
+        type_analysis,
         policy,
         fully_analyzed_by_owner,
     )
@@ -3939,7 +1484,10 @@ def _check_indexed_repository(
         if selector in analyzed_owner_fields:
             continue
         item, field = resolved
-        hazards = TypeAnalyzer(graph, units[selector.path]).analyze(field.tokens, item)
+        hazards = TypeAnalyzer(type_analysis, units[selector.path]).analyze(
+            field.tokens,
+            item,
+        )
         if hazards:
             findings[selector] = Finding(
                 selector,
@@ -3954,7 +1502,7 @@ def _check_indexed_repository(
             violations.append(resolved)
             continue
         item, field = resolved
-        hazards = TypeAnalyzer(graph, units[allowance.selector.path]).analyze(
+        hazards = TypeAnalyzer(type_analysis, units[allowance.selector.path]).analyze(
             field.tokens,
             item,
         )
@@ -4053,8 +1601,8 @@ def _check_indexed_repository(
         universal_element_dispatch_access_file_count=(
             universal_element_dispatch_access_file_count
         ),
-        universal_element_dispatch_access_identifier_count=len(
-            policy.universal_element_dispatch_access.identifiers
+        universal_element_dispatch_access_definition_count=len(
+            policy.universal_element_dispatch_access.definitions
         ),
         retained_owner_count=len(
             dict.fromkeys(owner.key for owner in policy.retained_owners)
@@ -4213,8 +1761,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{result.generic_element_state_boundary_count} generic element-state boundary(s) with "
         f"an exact access-reference inventory across "
         f"{result.generic_element_state_access_file_count} production Rust file(s); "
-        f"{result.universal_element_dispatch_access_identifier_count} universal element-dispatch "
-        f"access identifier(s) with an exact reference inventory across "
+        f"{result.universal_element_dispatch_access_definition_count} universal element-dispatch "
+        f"definition(s) with an exact reference inventory across "
         f"{result.universal_element_dispatch_access_file_count} production Rust file(s); "
         f"{result.removed_identifier_count} removed identifier(s) absent from "
         f"{result.production_rust_file_count} production Rust file(s)"
@@ -4239,17 +1787,18 @@ if __name__ == "__main__":
 
 __all__ = [
     "CheckResult",
+    "DefinitionReferenceInventoryPolicy",
     "Finding",
     "ForbiddenTokenSequence",
     "GenericElementStateAccessPolicy",
     "GenericElementStateBoundary",
-    "IdentifierReferenceInventoryPolicy",
     "MigratedElementState",
     "MigratedElementStatePolicy",
     "Policy",
     "PolicyError",
     "RustParseError",
     "Selector",
+    "TrackedRustDefinition",
     "Violation",
     "canonical_type_signature",
     "check_repository",

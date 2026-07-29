@@ -2,9 +2,16 @@
 
 from __future__ import annotations
 
+import ast
+import builtins
 import contextlib
 import importlib.util
+import inspect
 import io
+import os
+import re
+import subprocess
+import sys
 import tempfile
 import textwrap
 import unittest
@@ -13,6 +20,7 @@ from types import ModuleType
 from unittest import mock
 
 from vnext_code_retention import source_index as SOURCE_INDEX
+from vnext_code_retention import rust_syntax as RUST_SYNTAX
 
 
 def load_checker() -> ModuleType:
@@ -127,14 +135,13 @@ def forbidden_token_sequence(
 def migrated_element_states(
     roots: tuple[str, ...] = ("src",),
     states: tuple[
-        tuple[str, str, tuple[str, ...], tuple[str, ...]],
+        tuple[str, str, tuple[str, ...]],
         ...,
     ] = (
         (
             "production/src/owner.rs",
             "MigratedFixtureState",
             ("crate::MigratedFixtureState",),
-            ("state_for",),
         ),
     ),
 ) -> str:
@@ -147,12 +154,9 @@ def migrated_element_states(
             item = {item!r}
             rust_paths = [{", ".join(repr(value) for value in rust_paths)}]
             reference_inventory_sha256 = "AUTO"
-            legacy_access_identifiers = [
-                {", ".join(repr(value) for value in access_identifiers)}
-            ]
             """
         )
-        for path, item, rust_paths, access_identifiers in states
+        for path, item, rust_paths in states
     )
     return (
         textwrap.dedent(
@@ -174,20 +178,27 @@ def generic_element_state_boundary(
     ),
     access_identifiers: tuple[str, ...] = (
         "with_element_state",
-        "try_with_element_state",
-        "take_element_state",
     ),
 ) -> str:
     rendered_paths = ", ".join(repr(value) for value in allowed_state_rust_paths)
-    rendered_identifiers = ", ".join(repr(value) for value in access_identifiers)
-    return textwrap.dedent(
+    accessors = "".join(
+        textwrap.dedent(
+            f"""
+            [[generic_element_state_accessor]]
+            path = "src/access.rs"
+            item = {identifier!r}
+            rust_paths = ["crate::access::{identifier}"]
+            """
+        )
+        for identifier in access_identifiers
+    )
+    return accessors + textwrap.dedent(
         f"""
         [[generic_element_state_boundary]]
         path = {path!r}
         allowed_state_path = {allowed_state_path!r}
         allowed_state_item = {allowed_state_item!r}
         allowed_state_rust_paths = [{rendered_paths}]
-        access_identifiers = [{rendered_identifiers}]
         """
     )
 
@@ -196,16 +207,23 @@ def forbidden_generic_element_state_boundary(
     path: str = "src/scroll.rs",
     access_identifiers: tuple[str, ...] = (
         "with_element_state",
-        "try_with_element_state",
-        "take_element_state",
     ),
 ) -> str:
-    rendered_identifiers = ", ".join(repr(value) for value in access_identifiers)
-    return textwrap.dedent(
+    accessors = "".join(
+        textwrap.dedent(
+            f"""
+            [[generic_element_state_accessor]]
+            path = "src/access.rs"
+            item = {identifier!r}
+            rust_paths = ["crate::access::{identifier}"]
+            """
+        )
+        for identifier in access_identifiers
+    )
+    return accessors + textwrap.dedent(
         f"""
         [[generic_element_state_boundary]]
         path = {path!r}
-        access_identifiers = [{rendered_identifiers}]
         """
     )
 
@@ -225,19 +243,47 @@ def generic_element_state_access(
 
 def universal_element_dispatch_access(
     roots: tuple[str, ...] = ("src",),
-    identifiers: tuple[str, ...] = (
-        "universal_element_instance",
-        "frame_element_record_for_node",
-        "with_frame_element_record_for_node",
-    ),
+    definitions: tuple[tuple[str, str, tuple[str, ...]], ...] = (),
+    identifiers: tuple[str, ...] = (),
+    definition_path: str = "src/dispatch.rs",
 ) -> str:
+    if identifiers:
+        path_parts = Path(definition_path).parts
+        try:
+            src_index = path_parts.index("src")
+        except ValueError:
+            src_index = len(path_parts) - 1
+        source_parts = list(path_parts[src_index + 1 :])
+        filename = source_parts.pop()
+        if filename not in {"lib.rs", "main.rs", "mod.rs"}:
+            source_parts.append(Path(filename).stem)
+        definitions = tuple(
+            (
+                definition_path,
+                identifier,
+                (("crate::" + "::".join((*source_parts, identifier))).replace(
+                    "crate::::",
+                    "crate::",
+                ),),
+            )
+            for identifier in identifiers
+        )
     rendered_roots = ", ".join(repr(value) for value in roots)
-    rendered_identifiers = ", ".join(repr(value) for value in identifiers)
-    return textwrap.dedent(
+    rendered_definitions = "".join(
+        textwrap.dedent(
+            f"""
+            [[universal_element_dispatch_accessor]]
+            path = {path!r}
+            item = {item!r}
+            rust_paths = [{", ".join(repr(value) for value in rust_paths)}]
+            """
+        )
+        for path, item, rust_paths in definitions
+    )
+    return rendered_definitions + textwrap.dedent(
         f"""
         [universal_element_dispatch_access]
         production_rust_roots = [{rendered_roots}]
-        identifiers = [{rendered_identifiers}]
         reference_inventory_sha256 = "AUTO"
         """
     )
@@ -293,7 +339,10 @@ class Fixture:
         (root / "production/src").mkdir(parents=True)
         (root / "tools/vnext").mkdir(parents=True)
         (root / "production/src/owner.rs").write_text(
-            "struct FixtureOwner { marker: u64 }\nstruct MigratedFixtureState;\n",
+            "struct FixtureOwner { marker: u64 }\n"
+            "struct MigratedFixtureState;\n"
+            "pub fn fixture_generic_element_state_accessor() {}\n"
+            "pub fn fixture_universal_element_dispatch_accessor() {}\n",
             encoding="utf-8",
         )
 
@@ -314,8 +363,26 @@ class Fixture:
             body += removed_symbols(("production",))
         if "[migrated_element_states]" not in body:
             body += migrated_element_states(("production",))
+        if "[[generic_element_state_accessor]]" not in body:
+            body += textwrap.dedent(
+                """
+                [[generic_element_state_accessor]]
+                path = "production/src/owner.rs"
+                item = "fixture_generic_element_state_accessor"
+                rust_paths = ["crate::owner::fixture_generic_element_state_accessor"]
+                """
+            )
         if "[generic_element_state_access]" not in body:
             body += generic_element_state_access()
+        if "[[universal_element_dispatch_accessor]]" not in body:
+            body += textwrap.dedent(
+                """
+                [[universal_element_dispatch_accessor]]
+                path = "production/src/owner.rs"
+                item = "fixture_universal_element_dispatch_accessor"
+                rust_paths = ["crate::owner::fixture_universal_element_dispatch_accessor"]
+                """
+            )
         if "[universal_element_dispatch_access]" not in body:
             body += universal_element_dispatch_access()
         if "[[retained_owner]]" not in body:
@@ -393,7 +460,143 @@ class Fixture:
         return CHECKER.check_repository(self.root, policy, require_zero_debt=zero)
 
 
+class DeepModuleArchitectureTests(unittest.TestCase):
+    def test_deep_modules_import_in_one_way_order_without_cli_facade(self) -> None:
+        cases = {
+            "vnext_code_retention.rust_syntax": (
+                "vnext_code_retention.reference_resolver",
+                "vnext_code_retention.reference_scan",
+                "vnext_code_retention.migrated_state",
+                "check_code_retention_zones",
+            ),
+            "vnext_code_retention.reference_resolver": (
+                "vnext_code_retention.reference_scan",
+                "vnext_code_retention.migrated_state",
+                "check_code_retention_zones",
+            ),
+            "vnext_code_retention.reference_scan": (
+                "vnext_code_retention.migrated_state",
+                "check_code_retention_zones",
+            ),
+            "vnext_code_retention.retained_type_analysis": (
+                "vnext_code_retention.migrated_state",
+                "check_code_retention_zones",
+            ),
+            "vnext_code_retention.migrated_state": (
+                "check_code_retention_zones",
+            ),
+        }
+        for module, forbidden in cases.items():
+            script = textwrap.dedent(
+                f"""
+                import importlib
+                import sys
+
+                importlib.import_module({module!r})
+                forbidden = {forbidden!r}
+                assert not (set(forbidden) & set(sys.modules))
+                """
+            )
+            completed = subprocess.run(
+                [sys.executable, "-c", script],
+                cwd=Path(__file__).parent,
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            with self.subTest(module=module):
+                self.assertEqual("", completed.stdout)
+                self.assertEqual("", completed.stderr)
+
+    def test_cli_facade_reexports_moved_implementations_by_identity(self) -> None:
+        from vnext_code_retention import contracts
+        from vnext_code_retention import migrated_state
+        from vnext_code_retention import reference_resolver
+        from vnext_code_retention import rust_syntax
+
+        self.assertIs(CHECKER.Policy, contracts.Policy)
+        self.assertIs(CHECKER.parse_rust, rust_syntax.parse_rust)
+        self.assertIs(CHECKER.RustParseError, rust_syntax.RustParseError)
+        self.assertIs(CHECKER.RustUnit, rust_syntax.RustUnit)
+        self.assertIs(CHECKER.IndexedRustSource, rust_syntax.IndexedRustSource)
+        self.assertIs(
+            CHECKER.ReferenceResolver,
+            reference_resolver.ReferenceResolver,
+        )
+        self.assertIs(CHECKER.TypeGraph, reference_resolver.ReferenceResolver)
+        self.assertIs(
+            CHECKER._migrated_element_state_violations,
+            migrated_state.migrated_element_state_violations,
+        )
+
+    def test_resolver_scan_and_migrated_modules_have_no_callback_dependencies(
+        self,
+    ) -> None:
+        package = Path(__file__).parent / "vnext_code_retention"
+        for filename in (
+            "reference_resolver.py",
+            "reference_scan.py",
+            "migrated_state.py",
+        ):
+            tree = ast.parse((package / filename).read_text(encoding="utf-8"))
+            imported_modules: set[str] = set()
+            imported_names: set[str] = set()
+            public_dependency_parameters: set[str] = set()
+            for node in ast.walk(tree):
+                if isinstance(node, ast.Import):
+                    imported_modules.update(alias.name for alias in node.names)
+                elif isinstance(node, ast.ImportFrom):
+                    if node.module is not None:
+                        imported_modules.add(node.module)
+                    imported_names.update(alias.name for alias in node.names)
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    if node.name.startswith("_"):
+                        continue
+                    public_dependency_parameters.update(
+                        argument.arg
+                        for argument in (*node.args.posonlyargs, *node.args.args)
+                        if any(
+                            marker in argument.arg
+                            for marker in (
+                                "callback",
+                                "loader",
+                                "lookup",
+                                "parser",
+                                "provider",
+                                "service",
+                            )
+                        )
+                    )
+            with self.subTest(filename=filename):
+                self.assertNotIn("check_code_retention_zones", imported_modules)
+                self.assertNotIn("Callable", imported_names)
+                self.assertEqual(set(), public_dependency_parameters)
+
+    def test_reference_resolver_has_only_name_resolution_dependencies(self) -> None:
+        from vnext_code_retention import reference_resolver
+
+        self.assertEqual(
+            ("source_index", "units", "declared_rust_paths"),
+            tuple(
+                inspect.signature(
+                    reference_resolver.ReferenceResolver
+                ).parameters
+            ),
+        )
+        for forbidden_member in (
+            "_manifest",
+            "_registry_dependency_matches",
+            "has_drop",
+            "is_trusted_external_value_type",
+        ):
+            with self.subTest(member=forbidden_member):
+                self.assertFalse(
+                    hasattr(reference_resolver.ReferenceResolver, forbidden_member)
+                )
+
+
 class RetentionZoneAnalysisTests(unittest.TestCase):
+
     def test_repository_checks_read_lex_and_parse_each_production_source_once(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             fixture = Fixture(Path(directory))
@@ -402,7 +605,7 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
             production_path = (fixture.root / "production/src/owner.rs").resolve()
             production_source = production_path.read_text(encoding="utf-8")
             original_read_source = SOURCE_INDEX._read_stable_source
-            original_lex_rust = CHECKER.lex_rust
+            original_lex_rust = RUST_SYNTAX.lex_rust
             original_parse_rust = CHECKER.parse_rust
 
             for require_zero_debt in (False, True):
@@ -443,7 +646,11 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
                         "_read_stable_source",
                         new=tracked_read_source,
                     ),
-                    mock.patch.object(CHECKER, "lex_rust", new=tracked_lex_rust),
+                    mock.patch.object(
+                        RUST_SYNTAX,
+                        "lex_rust",
+                        new=tracked_lex_rust,
+                    ),
                     mock.patch.object(CHECKER, "parse_rust", new=tracked_parse_rust),
                 ):
                     result = CHECKER.check_repository(
@@ -467,11 +674,59 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
                 "production/src/owner.rs",
             )
             original_path_open = Path.open
+            original_path_read_text = Path.read_text
+            original_path_stat = Path.stat
+            original_builtin_open = builtins.open
+            original_io_open = io.open
+            original_os_open = os.open
+
+            def is_rust_path(value: object) -> bool:
+                return isinstance(value, (str, os.PathLike)) and Path(value).suffix == ".rs"
 
             def reject_rust_open(path: Path, *args: object, **kwargs: object):
                 if path.suffix == ".rs":
                     raise AssertionError("analysis pass attempted direct Rust source I/O")
                 return original_path_open(path, *args, **kwargs)
+
+            def reject_builtin_rust_open(
+                file: object,
+                *args: object,
+                **kwargs: object,
+            ):
+                if is_rust_path(file):
+                    raise AssertionError("analysis pass attempted built-in Rust source I/O")
+                return original_builtin_open(file, *args, **kwargs)
+
+            def reject_io_rust_open(
+                file: object,
+                *args: object,
+                **kwargs: object,
+            ):
+                if is_rust_path(file):
+                    raise AssertionError("analysis pass attempted io Rust source I/O")
+                return original_io_open(file, *args, **kwargs)
+
+            def reject_os_rust_open(
+                file: object,
+                *args: object,
+                **kwargs: object,
+            ):
+                if is_rust_path(file):
+                    raise AssertionError("analysis pass attempted os Rust source I/O")
+                return original_os_open(file, *args, **kwargs)
+
+            def reject_rust_read_text(path: Path, *args: object, **kwargs: object):
+                if path.suffix == ".rs":
+                    raise AssertionError("analysis pass inspected a Rust source path")
+                return original_path_read_text(path, *args, **kwargs)
+
+            def reject_rust_stat(path: Path, *args: object, **kwargs: object):
+                if path.suffix == ".rs":
+                    raise AssertionError("analysis pass inspected a Rust source path")
+                return original_path_stat(path, *args, **kwargs)
+
+            def reject_directory_scan(*args: object, **kwargs: object):
+                raise AssertionError("analysis pass attempted a post-snapshot directory scan")
 
             with (
                 mock.patch.object(
@@ -480,6 +735,16 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
                     side_effect=AssertionError("analysis pass attempted indexed source I/O"),
                 ),
                 mock.patch.object(Path, "open", new=reject_rust_open),
+                mock.patch.object(Path, "read_text", new=reject_rust_read_text),
+                mock.patch.object(Path, "stat", new=reject_rust_stat),
+                mock.patch.object(Path, "iterdir", new=reject_directory_scan),
+                mock.patch.object(Path, "glob", new=reject_directory_scan),
+                mock.patch.object(Path, "rglob", new=reject_directory_scan),
+                mock.patch.object(builtins, "open", new=reject_builtin_rust_open),
+                mock.patch.object(io, "open", new=reject_io_rust_open),
+                mock.patch.object(os, "open", new=reject_os_rust_open),
+                mock.patch.object(os, "scandir", new=reject_directory_scan),
+                mock.patch.object(os, "walk", new=reject_directory_scan),
             ):
                 result = CHECKER._check_indexed_repository(
                     policy,
@@ -3140,6 +3405,113 @@ class ForbiddenTokenSequenceTests(unittest.TestCase):
 
 
 class UniversalElementDispatchAccessTests(unittest.TestCase):
+    ACCESS_POLICY = universal_element_dispatch_access(
+        definitions=(
+            (
+                "src/dispatch.rs",
+                "universal_element_instance",
+                ("crate::dispatch::universal_element_instance",),
+            ),
+        )
+    )
+
+    def test_inventory_ignores_untracked_same_named_function(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod dispatch; mod helper;")
+            fixture.write_source(
+                "pub fn universal_element_instance() {}",
+                "src/dispatch.rs",
+            )
+            fixture.write_source("pub fn route() {}", "src/helper.rs")
+            fixture.write_policy(self.ACCESS_POLICY)
+
+            fixture.write_source(
+                "pub fn universal_element_instance() {} "
+                "pub fn route() { universal_element_instance(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_inventory_rejects_new_call_through_glob_import(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod dispatch; mod helper;")
+            fixture.write_source(
+                "pub fn universal_element_instance() {}",
+                "src/dispatch.rs",
+            )
+            fixture.write_source(
+                "use crate::dispatch::*; pub fn route() {}",
+                "src/helper.rs",
+            )
+            fixture.write_policy(self.ACCESS_POLICY)
+
+            fixture.write_source(
+                "use crate::dispatch::*; "
+                "pub fn route() { universal_element_instance(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_missing_and_ambiguous_exact_definitions_fail_closed(self) -> None:
+        mutations = (
+            "pub fn replacement() {}",
+            "pub fn universal_element_instance() {} "
+            "pub fn universal_element_instance() {}",
+        )
+        for source in mutations:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source("mod dispatch;")
+                fixture.write_source(
+                    "pub fn universal_element_instance() {}",
+                    "src/dispatch.rs",
+                )
+                fixture.write_policy(self.ACCESS_POLICY)
+
+                fixture.write_source(source, "src/dispatch.rs")
+                result = fixture.check()
+
+                self.assertIn(
+                    "stale-universal-element-dispatch-accessor",
+                    [violation.rule for violation in result.violations],
+                )
+
+    def test_wrong_canonical_definition_path_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod dispatch;")
+            fixture.write_source(
+                "pub fn universal_element_instance() {}",
+                "src/dispatch.rs",
+            )
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    definitions=(
+                        (
+                            "src/dispatch.rs",
+                            "universal_element_instance",
+                            ("crate::wrong::universal_element_instance",),
+                        ),
+                    )
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertIn(
+                "stale-universal-element-dispatch-accessor",
+                [violation.rule for violation in result.violations],
+            )
+
     def test_inventory_rejects_dispatch_moved_into_sibling_helper(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
@@ -3210,6 +3582,7 @@ class UniversalElementDispatchAccessTests(unittest.TestCase):
             fixture.write_policy(
                 universal_element_dispatch_access(
                     identifiers=("universal_element_instance",),
+                    definition_path="src/lib.rs",
                 )
             )
 
@@ -3241,6 +3614,7 @@ class UniversalElementDispatchAccessTests(unittest.TestCase):
             fixture.write_policy(
                 universal_element_dispatch_access(
                     identifiers=("universal_element_instance",),
+                    definition_path="src/lib.rs",
                 )
             )
 
@@ -3274,6 +3648,7 @@ class UniversalElementDispatchAccessTests(unittest.TestCase):
             fixture.write_policy(
                 universal_element_dispatch_access(
                     identifiers=("universal_element_instance",),
+                    definition_path="src/lib.rs",
                 )
             )
 
@@ -3281,6 +3656,253 @@ class UniversalElementDispatchAccessTests(unittest.TestCase):
                 "use crate::dispatch; "
                 "pub fn route() { dispatch::hidden_dispatch(); }",
                 "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_alias_imported_through_glob_reexport(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod helper; mod prelude;")
+            fixture.write_source("pub fn tracked() {}", "src/access.rs")
+            fixture.write_source("pub use crate::access::*;", "src/prelude.rs")
+            fixture.write_source(
+                "use crate::prelude::tracked as hidden; pub fn route() {}",
+                "src/helper.rs",
+            )
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    definitions=(
+                        (
+                            "src/access.rs",
+                            "tracked",
+                            ("crate::access::tracked",),
+                        ),
+                    )
+                )
+            )
+
+            fixture.write_source(
+                "use crate::prelude::tracked as hidden; "
+                "pub fn route() { hidden(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_glob_call_despite_unrelated_same_named_function(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod helper; mod other;")
+            fixture.write_source("pub fn tracked() {}", "src/access.rs")
+            fixture.write_source("pub fn tracked() {}", "src/other.rs")
+            fixture.write_source(
+                "use crate::access::*; pub fn route() {}",
+                "src/helper.rs",
+            )
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    definitions=(
+                        (
+                            "src/access.rs",
+                            "tracked",
+                            ("crate::access::tracked",),
+                        ),
+                    )
+                )
+            )
+
+            fixture.write_source(
+                "use crate::access::*; pub fn route() { tracked(); }",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_new_call_through_existing_function_item_alias(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod helper;")
+            fixture.write_source("pub fn tracked() {}", "src/access.rs")
+            filler = " ".join(f"let value_{index} = {index};" for index in range(20))
+            fixture.write_source(
+                "pub fn route() { "
+                "let hidden = crate::access::tracked; "
+                f"{filler} "
+                "}",
+                "src/helper.rs",
+            )
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    definitions=(
+                        (
+                            "src/access.rs",
+                            "tracked",
+                            ("crate::access::tracked",),
+                        ),
+                    )
+                )
+            )
+
+            fixture.write_source(
+                "pub fn route() { "
+                "let hidden = crate::access::tracked; "
+                f"{filler} "
+                "hidden(); "
+                "}",
+                "src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual(
+                ["universal-element-dispatch-access-reference-inventory-drift"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_inventory_rejects_cast_and_borrowed_function_item_aliases(self) -> None:
+        initializers = (
+            "crate::access::tracked as fn()",
+            "&crate::access::tracked",
+        )
+        for initializer in initializers:
+            with self.subTest(initializer=initializer), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source("mod access; mod helper;")
+                fixture.write_source("pub fn tracked() {}", "src/access.rs")
+                filler = " ".join(
+                    f"let value_{index} = {index};" for index in range(20)
+                )
+                fixture.write_source(
+                    "pub fn route() { "
+                    f"let hidden = {initializer}; "
+                    f"{filler} "
+                    "}",
+                    "src/helper.rs",
+                )
+                fixture.write_policy(
+                    universal_element_dispatch_access(
+                        definitions=(
+                            (
+                                "src/access.rs",
+                                "tracked",
+                                ("crate::access::tracked",),
+                            ),
+                        )
+                    )
+                )
+
+                fixture.write_source(
+                    "pub fn route() { "
+                    f"let hidden = {initializer}; "
+                    f"{filler} "
+                    "hidden(); "
+                    "}",
+                    "src/helper.rs",
+                )
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["universal-element-dispatch-access-reference-inventory-drift"],
+                    [violation.rule for violation in result.violations],
+                )
+
+    def test_inventory_rejects_explicit_ufcs_with_same_named_foreign_method(
+        self,
+    ) -> None:
+        cases = (
+            (
+                "<crate::access::Access>::tracked();",
+                "pub struct Access; impl Access { pub fn tracked() {} }",
+            ),
+            (
+                "<crate::access::Access as crate::access::Route>::tracked();",
+                "pub struct Access; pub trait Route { fn tracked(); } "
+                "impl Route for Access { fn tracked() {} }",
+            ),
+        )
+        for call, access_source in cases:
+            with self.subTest(call=call), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_source("mod access; mod helper; mod other;")
+                fixture.write_source(access_source, "src/access.rs")
+                fixture.write_source(
+                    "pub struct Other; impl Other { pub fn tracked() {} }",
+                    "src/other.rs",
+                )
+                fixture.write_source("pub fn route() {}", "src/helper.rs")
+                fixture.write_policy(
+                    universal_element_dispatch_access(
+                        definitions=(
+                            (
+                                "src/access.rs",
+                                "tracked",
+                                ("crate::access::Access::tracked",),
+                            ),
+                        )
+                    )
+                )
+
+                fixture.write_source(
+                    f"pub fn route() {{ {call} }}",
+                    "src/helper.rs",
+                )
+                result = fixture.check()
+
+                self.assertEqual(
+                    ["universal-element-dispatch-access-reference-inventory-drift"],
+                    [violation.rule for violation in result.violations],
+                )
+
+    def test_same_crate_path_in_another_package_is_not_the_tracked_definition(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access;", "a/src/lib.rs")
+            fixture.write_source("pub fn tracked() {}", "a/src/access.rs")
+            fixture.write_source("mod access; mod helper;", "b/src/lib.rs")
+            fixture.write_source("pub fn tracked() {}", "b/src/access.rs")
+            fixture.write_source("pub fn route() {}", "b/src/helper.rs")
+            fixture.write_policy(
+                universal_element_dispatch_access(
+                    roots=("a", "b"),
+                    definitions=(
+                        (
+                            "a/src/access.rs",
+                            "tracked",
+                            ("crate::access::tracked",),
+                        ),
+                    ),
+                )
+            )
+
+            fixture.write_source(
+                "pub fn route() { crate::access::tracked(); }",
+                "b/src/helper.rs",
+            )
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+            fixture.write_source(
+                "pub fn tracked() {} pub fn route() { tracked(); }",
+                "a/src/access.rs",
             )
             result = fixture.check()
 
@@ -3531,7 +4153,6 @@ class GenericElementStateBoundaryTests(unittest.TestCase):
             "src/scroll.rs",
             None,
             (),
-            ("with_element_state",),
         )
 
         declared_paths = CHECKER._declared_rust_paths((), (), (boundary,), ())
@@ -3542,12 +4163,315 @@ class GenericElementStateBoundaryTests(unittest.TestCase):
     def test_boundary_without_allowed_state_accepts_code_free_dispatch(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
-            fixture.write_source("mod scroll;")
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
             fixture.write_source(
                 "fn handle_scroll() { let _transaction = 1_u64; }",
                 "src/scroll.rs",
             )
             fixture.write_policy(forbidden_generic_element_state_boundary())
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_boundary_ignores_untracked_same_named_local_function(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "fn with_element_state<S>(_: S) {} "
+                "fn handle_scroll() { with_element_state(1_u64); }",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(forbidden_generic_element_state_boundary())
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_boundary_ignores_untracked_same_named_method(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub struct Access; impl Access { pub fn root_state(&self) {} }",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "struct Other; impl Other { fn root_state(&self) {} } "
+                "fn handle_scroll(other: Other) { other.root_state(); }",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(
+                textwrap.dedent(
+                    """
+                    [[generic_element_state_accessor]]
+                    path = "src/access.rs"
+                    item = "root_state"
+                    rust_paths = ["crate::access::Access::root_state"]
+
+                    [[generic_element_state_boundary]]
+                    path = "src/scroll.rs"
+                    """
+                )
+                + generic_element_state_access()
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_function_item_alias_cannot_hide_wrong_allowed_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll; mod state;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "pub struct AllowedState; pub struct BadState;",
+                "src/state.rs",
+            )
+            fixture.write_source(
+                "use crate::state::BadState; "
+                "fn handle_scroll() { "
+                "let hidden = crate::access::with_element_state; "
+                + " ".join(f"let value_{index} = {index};" for index in range(20))
+                + " hidden(BadState); "
+                "}",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(
+                generic_element_state_boundary(
+                    path="src/scroll.rs",
+                    allowed_state_path="src/state.rs",
+                    allowed_state_item="AllowedState",
+                    allowed_state_rust_paths=("crate::state::AllowedState",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_parenthesized_alias_cannot_hide_wrong_allowed_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll; mod state;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "pub struct AllowedState; pub struct BadState;",
+                "src/state.rs",
+            )
+            fixture.write_source(
+                "use crate::access::with_element_state as hidden; "
+                "use crate::state::BadState; "
+                "fn handle_scroll() { (hidden)(BadState); }",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(
+                generic_element_state_boundary(
+                    path="src/scroll.rs",
+                    allowed_state_path="src/state.rs",
+                    allowed_state_item="AllowedState",
+                    allowed_state_rust_paths=("crate::state::AllowedState",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_unrelated_inner_value_binding_shadows_tracked_function_item_alias(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll; mod state;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "pub struct AllowedState; pub struct BadState;",
+                "src/state.rs",
+            )
+            fixture.write_source(
+                "use crate::state::BadState; "
+                "fn other<S>(_: S) {} "
+                "fn handle_scroll() { "
+                "let hidden = crate::access::with_element_state; "
+                "{ let hidden = other; hidden(BadState); } "
+                "}",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(
+                generic_element_state_boundary(
+                    path="src/scroll.rs",
+                    allowed_state_path="src/state.rs",
+                    allowed_state_item="AllowedState",
+                    allowed_state_rust_paths=("crate::state::AllowedState",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_transitive_function_item_alias_cannot_hide_wrong_allowed_state(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll; mod state;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) {}",
+                "src/access.rs",
+            )
+            fixture.write_source(
+                "pub struct AllowedState; pub struct BadState;",
+                "src/state.rs",
+            )
+            fixture.write_source(
+                "use crate::state::BadState; "
+                "fn handle_scroll() { "
+                "let first = crate::access::with_element_state; "
+                "let second = first; "
+                "second(BadState); "
+                "}",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(
+                generic_element_state_boundary(
+                    path="src/scroll.rs",
+                    allowed_state_path="src/state.rs",
+                    allowed_state_item="AllowedState",
+                    allowed_state_rust_paths=("crate::state::AllowedState",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["generic-element-state-boundary"],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_accessor_call_results_and_destructuring_are_not_function_aliases(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll; mod state;")
+            fixture.write_source(
+                "pub fn with_element_state<S>(_: S) -> Option<u64> { None }",
+                "src/access.rs",
+            )
+            fixture.write_source("pub struct AllowedState;", "src/state.rs")
+            fixture.write_source(
+                "use crate::state::AllowedState; "
+                "fn handle_scroll() { "
+                "let hook = crate::access::with_element_state(AllowedState); "
+                "let Some(hook) = hook else { return; }; "
+                "let _value = hook; "
+                "}",
+                "src/scroll.rs",
+            )
+            fixture.write_policy(
+                generic_element_state_boundary(
+                    path="src/scroll.rs",
+                    allowed_state_path="src/state.rs",
+                    allowed_state_item="AllowedState",
+                    allowed_state_rust_paths=("crate::state::AllowedState",),
+                )
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_method_moved_to_another_impl_owner_fails_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("mod access; mod scroll;")
+            fixture.write_source(
+                "pub struct Expected; pub struct Other; "
+                "impl Expected { pub fn root_state(&self) {} }",
+                "src/access.rs",
+            )
+            fixture.write_source("fn handle_scroll() {}", "src/scroll.rs")
+            fixture.write_policy(
+                textwrap.dedent(
+                    """
+                    [[generic_element_state_accessor]]
+                    path = "src/access.rs"
+                    item = "root_state"
+                    rust_paths = ["crate::access::Expected::root_state"]
+
+                    [[generic_element_state_boundary]]
+                    path = "src/scroll.rs"
+                    """
+                )
+                + generic_element_state_access()
+            )
+
+            fixture.write_source(
+                "pub struct Expected; pub struct Other; "
+                "impl Other { pub fn root_state(&self) {} }",
+                "src/access.rs",
+            )
+            result = fixture.check()
+
+            self.assertIn(
+                "stale-generic-element-state-accessor",
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_imported_impl_owner_binds_its_canonical_definition_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                "mod access; mod scroll; mod shell; pub use shell::Access;"
+            )
+            fixture.write_source("pub struct Access;", "src/shell.rs")
+            fixture.write_source(
+                "use super::Access; "
+                "impl Access { pub fn root_state(&self) {} }",
+                "src/access.rs",
+            )
+            fixture.write_source("fn handle_scroll() {}", "src/scroll.rs")
+            fixture.write_policy(
+                textwrap.dedent(
+                    """
+                    [[generic_element_state_accessor]]
+                    path = "src/access.rs"
+                    item = "root_state"
+                    rust_paths = ["crate::shell::Access::root_state"]
+
+                    [[generic_element_state_boundary]]
+                    path = "src/scroll.rs"
+                    """
+                )
+                + generic_element_state_access()
+            )
 
             result = fixture.check()
 
@@ -3564,7 +4488,6 @@ class GenericElementStateBoundaryTests(unittest.TestCase):
                     [[generic_element_state_boundary]]
                     path = "src/scroll.rs"
                     allowed_state_item = "SomeState"
-                    access_identifiers = ["with_element_state"]
                     """
                 )
             )
@@ -3579,30 +4502,65 @@ class GenericElementStateBoundaryTests(unittest.TestCase):
 class MigratedElementStateTests(unittest.TestCase):
     STATE_PATH = "src/state.rs"
     STATE_SOURCE = "pub struct SelectableTextState;"
-    POLICY = migrated_element_states(
-        states=(
-            (
-                STATE_PATH,
-                "SelectableTextState",
-                ("crate::state::SelectableTextState",),
+    ACCESSORS = (
+        ("with_element_state", "crate::access::with_element_state"),
+        ("with_state_mut", "crate::access::Access::with_state_mut"),
+        ("root_state", "crate::access::Access::root_state"),
+        ("slot_state", "crate::access::Access::slot_state"),
+        ("keyed_slot_state", "crate::access::Access::keyed_slot_state"),
+        ("state_for", "crate::access::Access::state_for"),
+        ("has_element_state", "crate::access::has_element_state"),
+        (
+            "legacy_element_state_kind_id",
+            "crate::access::Access::legacy_element_state_kind_id",
+        ),
+        (
+            "legacy_element_state_kind_id_if_registered",
+            "crate::access::Access::legacy_element_state_kind_id_if_registered",
+        ),
+    )
+    POLICY = (
+        migrated_element_states(
+            states=(
                 (
-                    "state_for",
-                    "with_element_state",
-                    "with_state_mut",
-                    "root_state",
-                    "slot_state",
-                    "keyed_slot_state",
-                    "has_element_state",
-                    "legacy_element_state_kind_id",
-                    "legacy_element_state_kind_id_if_registered",
+                    STATE_PATH,
+                    "SelectableTextState",
+                    ("crate::state::SelectableTextState",),
                 ),
-            ),
+            )
         )
+        + "".join(
+            textwrap.dedent(
+                f"""
+                [[generic_element_state_accessor]]
+                path = "src/access.rs"
+                item = {item!r}
+                rust_paths = [{rust_path!r}]
+                """
+            )
+            for item, rust_path in ACCESSORS
+        )
+        + generic_element_state_access()
     )
 
     @classmethod
     def write_state(cls, fixture: Fixture) -> None:
         fixture.write_source(cls.STATE_SOURCE, cls.STATE_PATH)
+        fixture.write_source(
+            "pub fn with_element_state<S>(_: S) {}\n"
+            "pub fn has_element_state<S>(_: S) {}\n"
+            "pub struct Access;\n"
+            "impl Access {\n"
+            "  pub fn with_state_mut<S>(_: S) {}\n"
+            "  pub fn root_state<S>(_: S) {}\n"
+            "  pub fn slot_state<S>(_: S) {}\n"
+            "  pub fn keyed_slot_state<S>(_: S) {}\n"
+            "  pub fn state_for<S>(_: S) {}\n"
+            "  pub fn legacy_element_state_kind_id<S>() {}\n"
+            "  pub fn legacy_element_state_kind_id_if_registered<S>() {}\n"
+            "}\n",
+            "src/access.rs",
+        )
 
     def test_legacy_generic_access_rejects_turbofish_and_initializer_types(self) -> None:
         sources = (
@@ -3666,7 +4624,10 @@ class MigratedElementStateTests(unittest.TestCase):
             result = fixture.check()
 
             self.assertEqual(
-                ["migrated-element-state-reference-inventory-drift"],
+                [
+                    "generic-element-state-access-reference-inventory-drift",
+                    "migrated-element-state-reference-inventory-drift",
+                ],
                 [violation.rule for violation in result.violations],
             )
 
@@ -3695,7 +4656,10 @@ class MigratedElementStateTests(unittest.TestCase):
             result = fixture.check()
 
             self.assertEqual(
-                ["migrated-element-state-reference-inventory-drift"],
+                [
+                    "generic-element-state-access-reference-inventory-drift",
+                    "migrated-element-state-reference-inventory-drift",
+                ],
                 [violation.rule for violation in result.violations],
             )
 
@@ -3766,7 +4730,7 @@ class MigratedElementStateTests(unittest.TestCase):
 
             self.assertEqual((), result.violations)
             self.assertEqual(1, result.migrated_element_state_count)
-            self.assertEqual(2, result.migrated_element_state_file_count)
+            self.assertEqual(3, result.migrated_element_state_file_count)
 
     def test_non_test_cfg_legacy_access_is_still_scanned(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -3928,10 +4892,6 @@ class MigratedElementStateTests(unittest.TestCase):
             fixture = Fixture(Path(tmp))
             self.write_state(fixture)
             fixture.write_source(
-                "pub fn with_element_state<S>(_: S) {}",
-                "src/access.rs",
-            )
-            fixture.write_source(
                 "pub use crate::access::with_element_state as hidden_state_slot;",
                 "src/prelude.rs",
             )
@@ -3991,10 +4951,11 @@ class MigratedElementStateTests(unittest.TestCase):
                     [violation.rule for violation in result.violations],
                 )
 
-    def test_access_identifiers_are_policy_driven(self) -> None:
+    def test_accessor_definitions_are_policy_driven(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
             fixture.write_source("pub struct CustomMigratedState;", "src/custom.rs")
+            fixture.write_source("pub fn legacy_slot<S>(_: S) {}", "src/access.rs")
             fixture.write_source(
                 "mod custom; use crate::custom::CustomMigratedState; "
                 "legacy_slot(id, CustomMigratedState::default, update);"
@@ -4006,10 +4967,18 @@ class MigratedElementStateTests(unittest.TestCase):
                             "src/custom.rs",
                             "CustomMigratedState",
                             ("crate::custom::CustomMigratedState",),
-                            ("legacy_slot",),
                         ),
                     )
                 )
+                + textwrap.dedent(
+                    """
+                    [[generic_element_state_accessor]]
+                    path = "src/access.rs"
+                    item = "legacy_slot"
+                    rust_paths = ["crate::access::legacy_slot"]
+                    """
+                )
+                + generic_element_state_access()
             )
 
             result = fixture.check()
@@ -4021,6 +4990,116 @@ class MigratedElementStateTests(unittest.TestCase):
 
 
 class PolicyAndCliTests(unittest.TestCase):
+    def test_production_policy_has_exactly_two_strict_debt_coordinates(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        policy = CHECKER.load_policy(root / CHECKER.DEFAULT_POLICY)
+
+        self.assertEqual(
+            {
+                (
+                    "crates/fret-ui/src/elements/runtime.rs",
+                    "WindowElementState",
+                    "next_state",
+                ),
+                (
+                    "crates/fret-ui/src/elements/runtime.rs",
+                    "WindowElementState",
+                    "rendered_state",
+                ),
+            },
+            {
+                (
+                    debt.selector.path,
+                    debt.selector.item,
+                    debt.selector.field,
+                )
+                for debt in policy.temporary_debts
+            },
+        )
+
+    def test_exact_accessor_definition_tables_are_nonempty(self) -> None:
+        for table in (
+            "generic_element_state_accessor",
+            "universal_element_dispatch_accessor",
+        ):
+            with self.subTest(table=table), self.assertRaisesRegex(
+                CHECKER.PolicyError,
+                f"{table} must declare at least one exact definition",
+            ):
+                CHECKER._tracked_rust_definitions({table: []}, table)
+
+    def test_exact_accessor_definition_binds_one_canonical_path(self) -> None:
+        base = {
+            "path": "src/access.rs",
+            "item": "tracked",
+        }
+        for rust_paths in ([], ["crate::access::tracked", "crate::other::tracked"]):
+            with self.subTest(rust_paths=rust_paths), self.assertRaisesRegex(
+                CHECKER.PolicyError,
+                "must bind exactly one canonical definition path",
+            ):
+                CHECKER._tracked_rust_definitions(
+                    {
+                        "generic_element_state_accessor": [
+                            {**base, "rust_paths": rust_paths}
+                        ]
+                    },
+                    "generic_element_state_accessor",
+                )
+
+    def test_removed_identifier_based_accessor_fields_are_rejected(self) -> None:
+        mutations = (
+            (
+                "[universal_element_dispatch_access]\n",
+                "[universal_element_dispatch_access]\n"
+                'identifiers = ["fixture_universal_element_dispatch_accessor"]\n',
+                "universal_element_dispatch_access.identifiers",
+            ),
+            (
+                "[[migrated_element_state]]\n",
+                "[[migrated_element_state]]\n"
+                'legacy_access_identifiers = ["fixture_generic_element_state_accessor"]\n',
+                "migrated_element_state[0].legacy_access_identifiers",
+            ),
+            (
+                "[generic_element_state_access]\n",
+                "[generic_element_state_access]\n"
+                'identifiers = ["fixture_generic_element_state_accessor"]\n',
+                "generic_element_state_access.identifiers",
+            ),
+        )
+        for marker, replacement, expected in mutations:
+            with self.subTest(field=expected), tempfile.TemporaryDirectory() as tmp:
+                fixture = Fixture(Path(tmp))
+                fixture.write_policy("")
+                source = fixture.policy_path.read_text(encoding="utf-8")
+                fixture.policy_path.write_text(
+                    source.replace(marker, replacement, 1),
+                    encoding="utf-8",
+                )
+
+                with self.assertRaisesRegex(
+                    CHECKER.PolicyError,
+                    re.escape(expected) + ".*was removed",
+                ):
+                    CHECKER.load_policy(fixture.policy_path)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_policy("")
+            with fixture.policy_path.open("a", encoding="utf-8") as policy:
+                policy.write(
+                    "\n[[generic_element_state_boundary]]\n"
+                    'path = "src/scroll.rs"\n'
+                    'access_identifiers = ["fixture_generic_element_state_accessor"]\n'
+                )
+
+            with self.assertRaisesRegex(
+                CHECKER.PolicyError,
+                r"generic_element_state_boundary\[0\]\.access_identifiers.*was removed",
+            ):
+                CHECKER.load_policy(fixture.policy_path)
+
     def test_cli_prints_exact_owner_inventory_without_loading_policy(self) -> None:
         source = "struct Owner { first: u64, second: Option<bool> }"
         with tempfile.TemporaryDirectory() as tmp:
@@ -4060,7 +5139,6 @@ class PolicyAndCliTests(unittest.TestCase):
                             "src/state.rs",
                             "MigratedState",
                             ("crate::state::MigratedState",),
-                            ("legacy_state",),
                         ),
                     )
                 )
@@ -4096,7 +5174,10 @@ class PolicyAndCliTests(unittest.TestCase):
                 "schema_version = 1\n"
                 + body
                 + removed_symbols(("production",))
-                + universal_element_dispatch_access().replace("AUTO", "0" * 64)
+                + universal_element_dispatch_access(
+                    identifiers=("fixture_universal_element_dispatch_accessor",),
+                    definition_path="production/src/owner.rs",
+                ).replace("AUTO", "0" * 64)
                 + retained_owner(
                     "production/src/owner.rs",
                     "FixtureOwner",
@@ -4154,7 +5235,10 @@ class PolicyAndCliTests(unittest.TestCase):
             fixture.policy_path.write_text(
                 "schema_version = 1\n"
                 + removed_symbols(("production",))
-                + universal_element_dispatch_access().replace("AUTO", "0" * 64)
+                + universal_element_dispatch_access(
+                    identifiers=("fixture_universal_element_dispatch_accessor",),
+                    definition_path="production/src/owner.rs",
+                ).replace("AUTO", "0" * 64)
                 + retained_owner(
                     "production/src/owner.rs",
                     "FixtureOwner",

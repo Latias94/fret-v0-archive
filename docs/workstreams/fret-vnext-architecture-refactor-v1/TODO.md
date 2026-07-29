@@ -312,7 +312,7 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   retained row callback or transactional virtual-list membership work.
 - The exact retention gate now binds eighteen retained owners, analyzes 131 unique exact retained
   fields, reports two exact field debts and zero owner-coverage debts, and prevents resurrection of
-  forty-five removed production identifiers while scanning 6,870 Rust files. It also freezes
+  forty-five removed production identifiers while scanning 6,872 Rust files. It also freezes
   four migrated element-state families against generic access, `TypeId`, and production-reference
   drift, enforces one Pressable file boundary that permits only the action-hook state family, and
   enforces one Scroll file boundary that permits no generic element state;
@@ -402,13 +402,18 @@ Verification Contract gates to have observed results in `EVIDENCE_AND_GATES.md`.
   generic-state, universal-dispatch, boundary, and forbidden-token passes. Normal and strict runs
   read, lex, and parse each selected source exactly once; no pass can fall back to filesystem I/O,
   overlapping roots are deduplicated, configured paths require literal directory-entry spellings,
-  and module lookup uses exact snapshot paths instead of host filesystem case folding. Before U9
-  closes, split the now-stable migrated-state path and re-export
-  resolver out of `tools/check_code_retention_zones.py`; do not trade the current definition-bound
-  alias and UFCS coverage for a literal source prefilter. Promote the global generic-access
-  inventory from direct identifiers and explicit lexical aliases
-  to exact accessor-definition identities before claiming arbitrary renamed re-export/glob
-  coverage. The 6,348-line `elements/runtime.rs` also remains a visible decomposition target: split
+  and module lookup uses exact snapshot paths instead of host filesystem case folding. The stable
+  syntax, reference resolver, shared reference scan, retained-type analysis, and migrated-state
+  passes now live in one-way deep modules that never import the CLI orchestrator. Generic and
+  universal access policies bind exact source/function/package-root/Rust-path definitions instead
+  of terminal identifier lists. Nominal `impl` owners, direct paths, lexical aliases, re-exports,
+  function-namespace globs, explicit UFCS, local function-item bindings, and fully classified
+  method names share one definition index, while unrelated same-named functions and identical
+  `crate::` paths in another package remain outside the contract. Removed identifier-based policy
+  fields fail closed. Before U9 closes, replace the current immutable simple-`let` function-item
+  flow approximation with compiler-level facts or reject destructured, mutable-assignment, and
+  other non-simple function-item escapes explicitly; do not extend the token model piecemeal. The 6,348-line
+  `elements/runtime.rs` also remains a visible decomposition target: split
   stable retained-product, identity-diagnostics, and owner-ledger responsibilities only as the two
   typed-state maps leave, rather than moving those debts behind another module boundary. Cache,
   subtree, remaining membership/index, and complete Window-product zero-scan gates, automatic retry
