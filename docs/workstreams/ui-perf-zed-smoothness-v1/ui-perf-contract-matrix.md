@@ -1,19 +1,17 @@
 # UI Performance Contract Matrix (Zed Smoothness v1)
 
-Status: Draft workstream contract.
+Status: Maintenance oracle.
 
 This matrix is the quick way to compare Fret's editor-grade performance probes with the current checked-in baselines,
 gate commands, recent evidence, and the Zed/GPUI plus egui reference concern each probe is meant to protect.
 
 Related:
 
-- Workstream: `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1.md`
-- TODO tracker: `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-todo.md`
-- Perf log: `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md`
-- GPUI/egui gap map: `docs/workstreams/standalone/ui-perf-gpui-gap-v1.md`
+- Lane state: `docs/workstreams/ui-perf-zed-smoothness-v1/WORKSTREAM.json`
+- Target-machine runbook:
+  `docs/workstreams/ui-perf-zed-smoothness-v1/editor-paint-contract-stabilization-runbook.md`
 - Baselines: `docs/workstreams/perf-baselines/`
 - Baseline maintenance: `docs/workstreams/perf-baselines/README.md`
-- Contract audit: `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-audit.md`
 
 ## Contract Rules
 

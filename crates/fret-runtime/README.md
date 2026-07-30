@@ -17,7 +17,7 @@ The contract surface in this crate must not require Tokio (or any specific execu
 `Application` owns async lifecycle admission and the runtime boundary communicates with executor
 drivers through explicit messages, completions, and effects.
 
-See `docs/workstreams/bottom-up-fearless-refactor-v1/bottom-up-fearless-refactor-v1.md` for the program-level policy.
+See `docs/architecture.md` and ADR 0335 for the current ownership policy.
 
 ## Module ownership map (v1)
 
@@ -27,7 +27,6 @@ See `docs/workstreams/bottom-up-fearless-refactor-v1/bottom-up-fearless-refactor
 - `resource`, `extension` — scoped shared state and transactional global extension points
 - `task`, `subscription`, `task_group` — owner-bound asynchronous lifecycle carriers
 - `execution` — dispatcher/inbox draining traits and types (runner-owned scheduling boundary)
-- `model` — `Model<T>` and model store contracts (app-owned data; UI observes)
 - `command`, `commands` — command IDs, registries, metadata (keymap/menu integration)
 - `keymap`, `when_expr` — keybinding formats and `when` gating expression vocabulary
 - `input` — input dispatch phases/default actions and portable shortcuts vocabulary
@@ -37,6 +36,9 @@ See `docs/workstreams/bottom-up-fearless-refactor-v1/bottom-up-fearless-refactor
 - `platform_*` — portability-facing platform query contracts (completion, text input queries)
 - `font_*`, `text_interaction_settings` — font catalog bootstrap/cache and text interaction defaults
 - `docking_settings`, `drag`, `interaction_diagnostics`, `time` — small supporting modules
+
+The `model` module is frozen 0.1 migration inventory. New state belongs in `Entity<T>` or scoped
+`Resource` ownership; vNext consumer migration deletes the public `Model<T>` doctrine.
 
 If you need to add something new:
 

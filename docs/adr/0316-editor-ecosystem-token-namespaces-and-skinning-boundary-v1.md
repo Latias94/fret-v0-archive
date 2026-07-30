@@ -223,11 +223,7 @@ Rejected:
 
 ## Implementation guidance (non-normative)
 
-Primary workstream:
-
-- `docs/workstreams/editor-ecosystem-fearless-refactor-v1/DESIGN.md`
-- `docs/workstreams/editor-ecosystem-fearless-refactor-v1/TODO.md`
-- `docs/workstreams/editor-ecosystem-fearless-refactor-v1/MILESTONES.md`
+Current replacement execution is owned by U21 of the vNext architecture plan.
 
 Evidence anchors for current crate roles:
 

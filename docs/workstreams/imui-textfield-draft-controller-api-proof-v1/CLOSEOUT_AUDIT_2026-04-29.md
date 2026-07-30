@@ -1,73 +1,56 @@
-# ImUi TextField Draft Controller API Proof v1 - Closeout Audit
+# ImUi TextField Draft Controller API Proof v1 - Closeout Audit - 2026-04-29
 
 Status: closed
-Date: 2026-04-29
+Last updated: 2026-07-30
 
 ## Decision
 
-Close this lane. The admitted v1 surface is the opaque `TextFieldDraftController` operation handle in
-`ecosystem/fret-ui-editor`; it is sufficient for app-authored commit/discard affordances on preserved
-`TextField` drafts.
+The admitted v1 surface is the opaque `TextFieldDraftController` operation handle in
+`fret-ui-editor`. It is sufficient for app-authored commit and discard affordances on a buffered
+`TextField` whose blur policy preserves the draft.
 
-The closeout is intentionally narrow:
+The durable contract is deliberately narrow:
 
-1. `TextFieldDraftController` commits or discards through the same internal buffered TextField
-   session semantics as built-in commit/cancel behavior.
-2. The controller does not expose the internal draft `Model<String>`.
-3. `editor_notes_demo.rs` proves the external operation surface with app-owned `Commit draft` and
-   `Discard draft` buttons.
-4. The launched diagnostics proof clicks those buttons through stable `test_id` selectors and checks
-   committed line count, last action, draft status, and the app-owned status row.
-5. Runtime contracts, generic IMUI helpers, command-bus integration, persistence, dirty-close, and
-   document-state policy remain out of scope.
+- the controller commits or discards through the field's buffered session semantics;
+- it does not expose the internal draft `Model<String>`;
+- unbound operations are no-ops;
+- the editor-notes proof uses app-owned `Commit draft` and `Discard draft` controls;
+- runtime contracts, generic IMUI helpers, persistence, dirty-close, command-bus integration, and
+  generic document state remain outside this API.
 
-## Evidence
+## Durable Evidence
 
-- `ecosystem/fret-ui-editor/src/controls/text_field.rs`
-- `ecosystem/fret-ui-editor/tests/text_field_api_smoke.rs`
-- `apps/fret-examples/src/editor_notes_demo.rs`
-- `apps/fret-examples/tests/editor_notes_editor_rail_surface.rs`
-- `tools/gate_imui_workstream_source.py`
-- `tools/diag-scripts/ui-editor/editor-notes-demo/editor-notes-demo-draft-controller-proof.json`
-- `docs/workstreams/imui-textfield-draft-controller-api-proof-v1/WORKSTREAM.json`
-- `docs/workstreams/imui-textfield-draft-controller-api-proof-v1/EVIDENCE_AND_GATES.md`
+- Public control surface:
+  `ecosystem/fret-ui-editor/src/controls/text_field.rs`.
+- Buffered controller implementation and unit coverage:
+  `ecosystem/fret-ui-editor/src/controls/text_field/buffered/`.
+- Public compile/default coverage:
+  `ecosystem/fret-ui-editor/tests/text_field_api_smoke.rs`.
+- App-authored controls:
+  `apps/fret-examples/src/editor_notes_demo.rs`.
+- Product-surface proof:
+  `apps/fret-examples/tests/editor_notes_editor_rail_surface.rs`.
+- Reproducible diagnostic script:
+  `tools/diag-scripts/ui-editor/editor-notes-demo/editor-notes-demo-draft-controller-proof.json`.
 
-## Diagnostics Proof
+## Recorded Verification
 
-Successful local launched run:
+The 2026-04-28 and 2026-04-29 closeout evidence recorded:
 
-```text
-cargo run -p fretboard-dev -- diag run tools/diag-scripts/ui-editor/editor-notes-demo/editor-notes-demo-draft-controller-proof.json --dir target/fret-diag/editor-notes-draft-controller-proof --session-auto --timeout-ms 600000 --pack --ai-packet --launch -- cargo run -p fret-demo --bin editor_notes_demo
-PASS (run_id=1777427121868)
-```
+- draft-controller and default-option focused tests passing;
+- editor rail and device-shell surface tests passing after a cold-cache timeout was rerun;
+- diagnostic script schema validation passing;
+- a launched `editor_notes_demo` diagnostic run passing with run id `1777427121868`;
+- final bundle metadata containing one window, 36 unique test ids, no duplicate test ids, and 32
+  snapshots;
+- formatting and whitespace checks passing.
 
-Artifacts:
-
-- Pack: `target/fret-diag/editor-notes-draft-controller-proof/sessions/1777426816640-22024/share/1777427121868.zip`
-- AI packet: `target/fret-diag/editor-notes-draft-controller-proof/sessions/1777426816640-22024/1777427121868/ai.packet`
-- Final bundle: `target/fret-diag/editor-notes-draft-controller-proof/sessions/1777426816640-22024/1777427125232-editor-notes-demo-draft-controller-proof/bundle.schema2.json`
-
-Bounded meta check for the final bundle reported one window, `36` unique test ids, `0` duplicate
-test ids, and `32` snapshots.
-
-## Gates
-
-- `cargo run -p fretboard-dev -- diag script validate tools/diag-scripts/ui-editor/editor-notes-demo/editor-notes-demo-draft-controller-proof.json`
-- `cargo run -p fretboard-dev -- diag run tools/diag-scripts/ui-editor/editor-notes-demo/editor-notes-demo-draft-controller-proof.json --dir target/fret-diag/editor-notes-draft-controller-proof --session-auto --timeout-ms 600000 --pack --ai-packet --launch -- cargo run -p fret-demo --bin editor_notes_demo`
-- `cargo nextest run -p fret-ui-editor --test text_field_api_smoke --no-fail-fast`
-- `cargo nextest run -p fret-examples --test editor_notes_editor_rail_surface --test editor_notes_device_shell_surface --no-fail-fast`
-- `python tools/gate_imui_workstream_source.py`
-- `python3 -m json.tool docs/workstreams/imui-textfield-draft-controller-api-proof-v1/WORKSTREAM.json > /dev/null`
-- `python3 tools/check_workstream_catalog.py`
-- `git diff --check`
+The generated diagnostic pack and AI packet were local build artifacts and are not retained as
+repository history. Current regression authority is the code, tests, and diagnostic script above,
+not the removed migration source gate or workstream catalog.
 
 ## Follow-On Rule
 
-Do not reopen this lane for broader editor document behavior. Start a narrower follow-on for any of:
-
-- persistence,
-- workspace dirty-close prompts,
-- command palette/menu/keymap integration,
-- clipboard behavior,
-- generic document state,
-- public `fret-ui`, `fret-ui-kit::imui`, or `fret-imui` helper widening.
+Do not reopen this lane for persistence, workspace dirty-close prompts, command/menu/keymap wiring,
+clipboard behavior, generic document state, or public `fret-ui`, `fret-ui-kit::imui`, or `fret-imui`
+surface growth. Each requires a narrower proof-led follow-on.

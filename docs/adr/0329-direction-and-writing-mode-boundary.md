@@ -65,7 +65,6 @@ make future layout oracles ambiguous.
 - `ecosystem/fret-ui-kit/src/primitives/portal_inherited.rs`
 - `crates/fret-ui/src/overlay_placement/types.rs`
 - `ecosystem/fret-ui-kit/src/ui.rs`
-- `docs/audits/radix-direction.md`
 - `docs/adr/0057-declarative-layout-style-and-flex-semantics.md`
 - `docs/adr/0062-tailwind-layout-primitives-margin-position-grid-aspect-ratio.md`
 - `docs/adr/0067-overlay-policy-architecture-dismissal-focus-portal.md`

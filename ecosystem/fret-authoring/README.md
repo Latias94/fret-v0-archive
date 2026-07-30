@@ -1,22 +1,11 @@
 # `fret-authoring`
 
-Shared authoring contracts for ecosystem-level UI frontends.
+> [!WARNING]
+> Frozen 0.1 compatibility package. It is not a vNext authoring layer.
 
-This crate defines small, policy-light traits that allow ecosystem crates to expose authoring
-helpers without coupling to a specific frontend (e.g. an immediate-mode authoring layer).
+This crate currently contains the old `UiWriter` frontend bridge. U21 must either migrate a
+remaining consumer to the sole `RenderOnce`/`IntoElement` and `Entity<View>` model or delete the
+package. No new public traits, adapters, or examples should be added here.
 
-## Status
-
-Experimental learning project (not production-ready).
-
-## Key types
-
-- `UiWriter`: minimal surface for immediate-style composition that still mounts declarative
-  elements into `UiTree`.
-- `Response`: compact interaction result (hovered/pressed/focused/clicked/changed + optional rect).
-
-## Features
-
-- `query`: optional integration helpers for `fret-query`
-- `selector`: optional integration helpers for `fret-selector`
-
+See [ADR 0334](../../docs/adr/0334-public-authoring-and-element-lowering-v2.md) and the
+[active architecture plan](../../docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md).

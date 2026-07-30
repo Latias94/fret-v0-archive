@@ -143,14 +143,10 @@ If an app needs periodic refresh, it should model it explicitly:
 - on tick, call `QueryClient::refetch(...)` / `invalidate(...)`,
 - keep the behavior visible and debuggable.
 
-## Common integration scenarios (non-normative)
+## Integration status
 
-- **HTTP (desktop):** Tokio + reqwest + `use_query_async` (see `docs/integrating-tokio-and-reqwest.md`).
-- **HTTP (no async runtime):** blocking fetch in a background task via `use_query` + `ureq`.
-- **Database:** `sqlx` queries via `use_query_async` (Tokio) with explicit invalidation after
-  mutations (see `docs/integrating-sqlite-and-sqlx.md`).
-- **Assets/caches:** remote images, syntax bundles, plugin registries: stable keys + long cache time
-  + explicit invalidation when inputs change.
+The 0.1 runtime-specific integration guides were removed with the superseded authoring doctrine.
+ADR 0339 owns vNext Query/Resource integration and lifecycle evidence.
 
 ## Alternatives considered
 

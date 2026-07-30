@@ -1,8 +1,7 @@
-# Setup (Native) — Toolchain, OS deps, and fast builds
+# Setup (Native) - Toolchain, OS dependencies, and repository builds
 
-This page is for **app developers** who want the fastest “edit → run” loop for Fret native demos and templates.
-
-If you want the shortest onboarding path, also read `docs/first-hour.md`.
+This page is for contributors running Fret's native migration and behavior harnesses. It is not a
+public application quick start; no supported copyable app path exists until U22.
 
 Reference (inspiration for structure and topics):
 https://bevy.org/learn/quick-start/getting-started/setup/

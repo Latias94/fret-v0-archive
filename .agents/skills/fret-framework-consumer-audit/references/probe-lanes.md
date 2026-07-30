@@ -2,25 +2,25 @@
 
 Pick one primary lane before doing any audit work.
 
-## 1) Default onboarding lane
+## 1) Pre-release authoring lane
 
 Use when:
 
-- the question is “what does a first-time Fret user experience?”
-- you want to test the public/default authoring story
-- you suspect docs, example taxonomy, or hidden mental-model costs
+- the question is “what does a first-time Fret user experience before U22?”
+- you want to test the accepted facade without inventing a supported app path
+- you suspect release honesty, package boundaries, or hidden mental-model costs
 
 Start from:
 
 - `docs/examples/README.md`
-- `docs/first-hour.md`
-- `docs/examples/todo-app-golden-path.md`
+- `README.md`
+- `tools/fixtures/vnext-facade-authoring/`
 
 Recommended tasks:
 
-- generate `hello` or `simple-todo`
-- change one visible behavior
-- add one small feature without leaving the default ladder
+- run `python3 tools/test_vnext_facade_authoring.py`
+- inspect which host/facade gaps prevent a real generated app
+- verify no current guide promotes the frozen 0.1 surface
 
 Look for:
 
@@ -29,16 +29,16 @@ Look for:
 - example taxonomy confusion
 - public vs maintainer command drift
 
-## 2) Scaffold-to-real-slice lane
+## 2) Scaffold-to-real-slice lane (U22 and later)
 
 Use when:
 
-- the public ladder works, but you want to know where a real app gets awkward
+- a vNext scaffold has landed and you want to know where a real app gets awkward
 - you want to test the public `fret` authoring surface, not internals
 
 Start from:
 
-- generated `simple-todo` or `todo`
+- the compile-checked vNext scaffold selected by U22
 - app recipes under `.agents/skills/fret-app-ui-builder/references/recipes/`
 
 Recommended tasks:
@@ -63,7 +63,8 @@ Use when:
 
 Start from:
 
-- `docs/ui-ergonomics-and-interop.md`
+- `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md`
+- `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
 - a first-party example or a pinned `repo-ref/` source only after the default path is understood
 
 Recommended tasks:
@@ -111,9 +112,8 @@ Use when:
 
 Start from:
 
-- a generated `todo`-level app or a narrow real app surface
-- `docs/examples/todo-app-golden-path.md`
-- `docs/ui-ergonomics-and-interop.md`
+- a supported vNext scaffold after U22, or a clearly labelled internal migration probe before it
+- `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
 - `.agents/skills/fret-app-ui-builder/references/recipes/`
 
 Recommended tasks:

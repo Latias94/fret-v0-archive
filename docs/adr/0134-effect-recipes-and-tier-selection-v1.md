@@ -90,7 +90,7 @@ Recipe requirements:
 The following docs are the user-facing entry points:
 
 - `docs/effects-authoring.md` (EffectLayer semantics + recipe templates + debugging)
-- `docs/renderer-refactor-roadmap.md` (implementation milestones and upgrade path, including DAG-ready notes)
+- `docs/architecture.md` (current renderer ownership and integration boundaries)
 
 ## Consequences
 

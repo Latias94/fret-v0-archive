@@ -18,8 +18,8 @@ Last updated: 2026-07-12
 
 - **Assumption:** this work belongs in a new lane; closed architecture-surface and IMUI fearless
   lanes remain historical evidence and must not be reopened or rewritten.
-- **Evidence:** `docs/workstreams/architecture-surface-fearless-refactor-v1/WORKSTREAM.json`, its
-  `CLOSEOUT_AUDIT_2026-05-17.md`, and
+- **Evidence:**
+  `docs/workstreams/architecture-surface-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-05-17.md` and
   `docs/workstreams/imui-stack-fearless-refactor-v2/CLOSEOUT_AUDIT_2026-03-31.md` all explicitly
   close their scopes.
 - **Confidence:** Confident.

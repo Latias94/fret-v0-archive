@@ -1,6 +1,6 @@
 # Milestones
 
-Status: Active
+Status: Maintenance Oracle
 Last updated: 2026-06-21
 
 ## M0 - Baseline Read

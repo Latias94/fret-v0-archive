@@ -2,9 +2,10 @@
 
 ## Project Context (what Fret is)
 
-Fret is a modular, **GPU-first**, cross-platform Rust UI framework (desktop-first + wasm). It targets
-both general-purpose apps and editor-grade UIs (multi-window/tear-out, docking, multiple viewports,
-layered GPU rendering).
+Fret is an experimental, **GPU-first** Rust UI framework converging first on editor-grade desktop
+workbenches. The current branch is a source-breaking vNext replacement and is not a supported
+application-authoring release. General-purpose UI remains a hypothesis until the editor kernel,
+hosts, release graph, and an independent consumer are proven.
 
 This repo is **docs/ADR-driven**: hard-to-change contracts are written down first to avoid late
 rewrites. When in doubt, prefer contract evidence over local intuition.
@@ -15,41 +16,37 @@ rewrites. When in doubt, prefer contract evidence over local intuition.
 - Canonical docs index: `docs/README.md`
 - Architecture overview: `docs/architecture.md`
 - “Open-this-while-working” index: `docs/golden-architecture.md`
-- UI closure map (contracts → code → tests): `docs/ui-closure-map.md`
-- Runtime contract checklist (fret-ui): `docs/runtime-contract-matrix.md`
-- shadcn parity tracker (declarative-only): `docs/shadcn-declarative-progress.md`
+- UI closure map (contracts -> code -> tests): `docs/ui-closure-map.md`
+- Current contract/code state: `docs/adr/IMPLEMENTATION_ALIGNMENT.md`
+- Active execution: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
+- Deferred shadcn ecosystem status: `docs/shadcn-declarative-progress.md`
 - Diagnostics + scripted repros: `docs/ui-diagnostics-and-scripted-tests.md`
 - `repo-ref/` policy + pinned SHAs: `docs/repo-ref.md`
 
 ## Architecture & Boundaries (non-negotiable)
 
 - `crates/fret-ui` is a **mechanism/contract** layer, not a component policy layer.
-- Interaction policy (dismissal rules, focus trap/restore, hover intent, default sizing/spacing)
-  belongs in `ecosystem/*` (typically `ecosystem/fret-ui-kit` and recipe crates like
-  `ecosystem/fret-ui-shadcn` / `ecosystem/fret-ui-material3`).
+- Interaction state machines belong in `ecosystem/fret-ui-headless`; design-system-neutral
+  composition belongs in `ecosystem/fret-ui-primitives`; visual defaults belong in recipe crates
+  such as `ecosystem/fret-ui-shadcn` and `ecosystem/fret-ui-material3`. `fret-ui-kit` is a frozen
+  migration input, not an owner for new policy.
 - Reference stack (behavior outcomes): APG (keyboard/focus) + Radix (overlay semantics) + Floating UI
   (placement vocabulary) + cmdk (command palette details). See `docs/reference-stack-ui-behavior.md`.
+- The ordinary public control plane is limited to the twelve nouns frozen by ADR 0334:
+  `Entity`, `View`, `ViewCx`, `UpdateCx`, `RenderOnce`, `ComponentCx`, `IntoElement`, `Resource`,
+  `Extension`, `ExtensionPoint`, `Task`, and `Subscription`.
+- Do not add compatibility layers, a second prelude, or new broad ecosystem work while the vNext
+  release gates remain open.
 
 ## Project Structure & Module Organization
 
 - Canonical overview: `docs/README.md` and `docs/repo-structure.md`.
-- `crates/`: Core framework crates (stable boundaries; framework + backends + runner glue).
-  - Contracts / portable core: `crates/fret-core`, `crates/fret-runtime`.
-  - Default integrated runtime: `crates/fret-app` and `crates/fret-ui`; `fret-ui` integrates
-    directly with `fret_runtime::Application`.
-  - Backends: `crates/fret-platform`, `crates/fret-platform-native`, `crates/fret-platform-web`, `crates/fret-runner-winit`, `crates/fret-runner-web`, `crates/fret-render`.
-  - Integration / wiring: `crates/fret-launch`.
-  - Kernel facade: `crates/fret-framework` (published as `fret-framework`).
-  - Other core glue: `crates/fret-a11y-accesskit`, `crates/fret-fonts`, `crates/fret-i18n`.
-- `ecosystem/`: In-tree incubation crates (components, icon sets, app kits; may move out-of-tree later).
-  - Component/policy layers: `ecosystem/fret-ui-kit`, `ecosystem/fret-docking`, `ecosystem/fret-ui-shadcn`.
-  - App kit / defaults: `ecosystem/fret`, `ecosystem/fret-bootstrap`, `ecosystem/fret-ui-assets`.
-  - Icons: `ecosystem/fret-icons`, `ecosystem/fret-icons-lucide`, `ecosystem/fret-icons-radix`.
+- `crates/`: portable values, runtime ownership, UI mechanisms, render contracts and implementations,
+  target hosts, accessibility, fonts, and localization.
+- `ecosystem/`: the `fret` composition root plus headless, primitive, recipe, docking, asset, and icon
+  packages. Many 0.1 aggregate packages remain frozen migration inputs and are not target owners.
 - `apps/`: Runnable apps / end-to-end harness shells (in the workspace, excluded from `default-members`).
-  - Harness code: `apps/fret-examples`.
-  - Native/web shells: `apps/fret-demo`, `apps/fret-demo-web`.
-  - Tooling + diagnostics runner: `apps/fretboard`.
-  - Other apps exist (e.g. UI gallery/editor); treat `apps/` as non-stable surfaces.
+  Treat them as behavior and migration evidence, not public authoring examples.
 - `docs/`: Documentation-driven design; ADRs live in `docs/adr/`.
 - `tools/`: Scripts and maintenance utilities (e.g. layering checks).
 - `repo-ref/`: Pinned upstream references (not required to build; do not treat as dependencies).
@@ -60,9 +57,9 @@ rewrites. When in doubt, prefer contract evidence over local intuition.
 
 - `cargo build`: build the full workspace.
 - `cargo run -p fret-demo --bin todo_demo`: run a specific native demo (writes to `.fret/`).
-- `cargo run -p fretboard -- dev native --bin todo_demo`: preferred demo runner (consistent flags).
-- `cargo run -p fretboard -- dev web --demo ui_gallery`: run the web UI gallery demo.
-- `cargo run -p fretboard -- new todo --name my-todo [--ui-assets]`: generate a starter todo app template.
+- `cargo run -p fretboard-dev -- dev native --bin todo_demo`: internal native demo runner.
+- `cargo run -p fretboard-dev -- dev web --demo ui_gallery`: internal web gallery runner.
+- Do not teach the current scaffold as a supported public path until U22 replaces it atomically.
 - `cargo test --workspace`: run all tests (may be sparse early on).
 - Prefer `cargo nextest run` when available for faster test execution.
 - `cargo fmt`: format code with rustfmt.
@@ -94,9 +91,9 @@ Toolchain is pinned via `rust-toolchain.toml` (Rust 1.92) and the workspace uses
 
 - Treat ADRs as the source of truth for cross-crate contracts.
 - If you change a “hard-to-change” behavior (input, focus, docking, text, rendering boundaries), update or add an ADR in `docs/adr/`.
-- Keep the ADR implementation audit up to date:
+- Keep the compact ADR implementation alignment page up to date:
   - When you implement/refactor behavior covered by an ADR, update the corresponding row in `docs/adr/IMPLEMENTATION_ALIGNMENT.md`.
-  - Mark one of: `Aligned`, `Aligned (with known gaps)`, `Partially aligned`, `Not implemented`, `Not audited`.
+  - Mark one of: `Aligned`, `Aligned (with known gaps)`, `Partially aligned`, `Not implemented`.
   - Add 1–3 evidence anchors (file paths / key functions / tests) or clearly describe the missing pieces.
 
 ## Documentation Language

@@ -20,9 +20,9 @@ This creates a contract gap:
 - but cannot release an active pointer capture when the pointer stream is currently captured,
   causing “stuck drag” behavior until the next pointer-driven cancellation path runs.
 
-This gap is currently observable in the `fret-node` declarative paint-only node graph workstream
-(`docs/workstreams/fret-node-declarative-fearless-refactor-v1/todo.md`), where Escape cancel
-semantics are desired for editor-grade parity.
+This gap is observable in the `fret-node` declarative paint-only node graph implementation at
+`ecosystem/fret-node/src/ui/declarative/paint_only.rs`, where Escape cancel semantics are required
+for editor-grade interaction.
 
 Related contracts and references:
 

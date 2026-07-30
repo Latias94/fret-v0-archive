@@ -6,9 +6,10 @@ closeout records.
 ## First-open order
 
 1. Repo-wide stance
-   - `docs/roadmap.md`
+   - `STRATEGY.md`
+   - `docs/adr/IMPLEMENTATION_ALIGNMENT.md`
+   - current repository-wide plan
    - `docs/workstreams/README.md`
-   - `docs/todo-tracker.md`
 2. Machine-readable lane state
    - `WORKSTREAM.json` when present
 3. Lane positioning
@@ -35,7 +36,8 @@ closeout records.
 - `WORKSTREAM.json` is a machine-readable index, not a second source of truth.
 - If `WORKSTREAM.json` conflicts with a closeout audit or explicit status note, fix the state file.
 - A closeout audit or explicit status note beats an older TODO checklist.
-- The roadmap/workstreams index beats stale wording buried in an old design note.
+- The current plan, manifest, and workstream lifecycle rules beat stale wording buried in an old
+  design note.
 - `EVIDENCE_AND_GATES.md` beats guessed commands from memory.
 - `TARGET_INTERFACE_STATE.md` beats early brainstorming language in `DESIGN.md` when both exist.
 
@@ -60,7 +62,7 @@ This keeps continuation work codebase-first instead of interview-first.
 
 Continue the existing lane when:
 
-- the roadmap still treats it as active or maintenance,
+- a current manifest still treats it as active or maintenance,
 - `TODO.md` / `MILESTONES.md` still define the next slice,
 - and there is no explicit closeout saying broad scope is frozen.
 

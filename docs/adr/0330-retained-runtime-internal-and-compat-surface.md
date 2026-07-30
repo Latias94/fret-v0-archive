@@ -110,8 +110,8 @@ trait as the default component API.
 - `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`
 - `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`
 - `docs/shadcn-declarative-progress.md`
-- `docs/workstreams/retained-bridge-exit-v1/HANDOFF.md`
-- `docs/workstreams/retained-public-surface-exit-v1/DESIGN.md`
+- `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
+- `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 - `crates/fret-ui/src/lib.rs`
 - `ecosystem/fret-node/Cargo.toml`
 - `repo-ref/zed/crates/gpui/src/element.rs`

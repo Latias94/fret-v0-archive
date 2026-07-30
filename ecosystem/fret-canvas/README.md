@@ -81,30 +81,23 @@ If you have multiple retained caches, you can aggregate touch behavior into one 
 
 - `(&mut text_cache, &mut path_cache, &mut svg_cache).touch_hosted_resources_in_scene_ops(&ops)`
 
-## Future: declarative surface
+## vNext status
 
-Fret now provides a declarative canvas element in `crates/fret-ui` (ADR 0141).
-
-- Declarative: use `fret_ui::ElementContext::canvas(...)` + `fret_ui::canvas::CanvasPainter` to
-  emit `SceneOp`s with hosted resources (`TextBlobId`/`PathId`/`SvgId`) and scoped helpers for
-  clip/transform/effect stacks.
-- Retained: keep using `ecosystem/fret-canvas` for retained widgets (node graphs, plots, editors)
-  that own their own interaction policy and internal caches.
-
-This crate intentionally stays focused on reusable retained-canvas helpers that remain useful even
-when the high-level authoring style is declarative.
+The geometry, cache, and resource-liveness helpers above remain useful mechanisms. The current UI
+adapter is a frozen 0.1 integration and must not be taught as vNext authoring. ADR 0342 requires
+canvas callbacks and frame data to become one-shot advanced Elements rather than code retained by
+a Window. U21 owns migrating or deleting each canvas consumer after that contract lands.
 
 ## Optional: UI integration (`fret-canvas/ui`)
 
-For convenience, `fret-canvas` can also provide canvas-specific declarative wiring and recipes
-behind an opt-in feature:
+The frozen 0.1 package can still provide canvas-specific wiring and recipes behind an opt-in
+feature for in-tree migration probes:
 
 - Enable: `fret-canvas/ui`
 - Provides: `fret_canvas::ui::{canvas_surface_panel, pan_zoom_canvas_surface_panel, canvas_tool_router_panel, ...}`
 - Includes a convenience preset: `fret_canvas::ui::editor_pan_zoom_canvas_surface_panel` (wheel pan + Ctrl/Cmd+wheel zoom).
 
-This keeps the default crate portable and lightweight while allowing users to depend on a single
-canvas crate when building editor-grade interactive surfaces.
+Do not use this feature as a new public dependency until its U21 disposition is complete.
 
 ## Optional: rstar backend
 

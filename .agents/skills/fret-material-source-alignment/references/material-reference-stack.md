@@ -107,7 +107,6 @@ Before implementing a Material fix, inspect at least one mature in-tree exemplar
 
 ### Highest-value exemplar for overlay/listbox families
 
-- Audit note: `docs/audits/shadcn-select.md`
 - shadcn recipe: `ecosystem/fret-ui-shadcn/src/select.rs`
 - shared primitive/policy surface: `ecosystem/fret-ui-kit/src/primitives/select.rs`
 

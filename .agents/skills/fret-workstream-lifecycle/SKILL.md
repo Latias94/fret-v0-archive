@@ -34,8 +34,8 @@ Defaults if unclear:
 1. Read `references/workstream-skeleton.md`.
 2. Read `references/workstream-state-resolution.md`.
 3. Read `references/workstream-assumptions-first.md`.
-4. Read `docs/workstreams/standalone/workstream-state-v1.md`.
-5. Open `docs/roadmap.md`, `docs/workstreams/README.md`, and `docs/todo-tracker.md`.
+4. Open `STRATEGY.md`, `docs/adr/IMPLEMENTATION_ALIGNMENT.md`, and `docs/workstreams/README.md`.
+5. Open the current repository-wide plan before treating any lane as active.
 6. If the lane already exists, resolve its current state before editing code.
 
 ## Workflow
@@ -44,7 +44,8 @@ Defaults if unclear:
 
 Use this rule:
 
-- **Continue current lane** when the roadmap/workstream index still treats it as active or maintenance.
+- **Continue current lane** when a current `WORKSTREAM.json` marks it active or maintenance and the
+  repository-wide plan still delegates that scope to it.
 - **Create a new lane** when the scope is new enough that forcing it into an existing folder would blur ownership.
 - **Create a narrow follow-on** when a closed lane has fresh evidence, but the new ask would widen scope if added back to the old folder.
 
@@ -76,7 +77,8 @@ authoritative docs.
 
 Read the lane in this order:
 
-- repo-wide stance: `docs/roadmap.md`, `docs/workstreams/README.md`, `docs/todo-tracker.md`
+- repo-wide stance: `STRATEGY.md`, `docs/adr/IMPLEMENTATION_ALIGNMENT.md`, the active plan, and
+  `docs/workstreams/README.md`
 - machine-readable lane state: `WORKSTREAM.json` when present
 - lane positioning: `README.md` or `<slug>.md`
 - current target surface: `DESIGN.md`, `TARGET_INTERFACE_STATE.md` when present
@@ -142,22 +144,22 @@ When the lane is no longer an active execution surface:
 
 - Minimum deliverables (3-pack): Repro, Gate, Evidence. See `fret-skills-playbook`.
 - Lane state is explicit.
-- `WORKSTREAM.json` reflects the current lane status and first-open doc set when the lane uses a dedicated directory.
+- Active and maintenance lanes have a `WORKSTREAM.json` that reflects current status and first-open
+  documents; closed lanes remove the manifest and retain one self-contained closeout when useful.
 - Existing-lane continuation starts from an assumptions-first evidence pass rather than re-asking settled questions.
 - The next maintainer can tell whether to continue the lane or open a follow-on.
 - A closed lane stays closed unless fresh evidence explicitly justifies a new follow-on.
 
 ## Evidence anchors
 
-- Repo-wide execution stance: `docs/roadmap.md`
+- Product scope and release gates: `STRATEGY.md`
 - Workstream catalog + status-note rules: `docs/workstreams/README.md`
-- Machine-readable lane state contract: `docs/workstreams/standalone/workstream-state-v1.md`
+- Machine-readable lane state validation: `tools/check_workstream_state.py`
 - Assumptions-first resume note: `references/workstream-assumptions-first.md`
-- Review findings / cross-lane backlog: `docs/todo-tracker.md`
-- Foundation-first loop: `docs/foundation-first-workflow.md`
-- Diagnostics platform workstream example: `docs/workstreams/diag-fearless-refactor-v2/README.md`
-- Closeout lane example: `docs/workstreams/action-write-surface-fearless-refactor-v1/CLOSEOUT_AUDIT_2026-03-17.md`
-- Explicit gates example: `docs/workstreams/ui-focus-overlay-fearless-refactor-v1/EVIDENCE_AND_GATES.md`
+- Current contract gaps: `docs/adr/IMPLEMENTATION_ALIGNMENT.md`
+- Fearless-refactor execution loop: `docs/fearless-refactoring.md`
+- Active lane example: `docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`
+- Closeout lane example: `docs/workstreams/fretboard-cli-fearless-refactor-v1/CLOSEOUT.md`
 - ADR alignment matrix: `docs/adr/IMPLEMENTATION_ALIGNMENT.md`
 
 ## Examples
@@ -182,7 +184,7 @@ When the lane is no longer an active execution surface:
 - Symptom: the lane folder has too many notes.
   - Fix: resolve repo stance first, then lane positioning, then execution docs; ignore deep audits until the current state is clear.
 - Symptom: `TODO.md` and a closeout note disagree.
-  - Fix: prefer the latest closeout/status note and the roadmap stance over an older TODO checklist.
+  - Fix: prefer the closeout and current manifest/plan state over an older TODO checklist.
 - Symptom: the agent starts asking broad lane questions before reading enough.
   - Fix: write the assumptions set first; escalate only the `Unclear` items.
 - Symptom: a new request almost fits an old lane.

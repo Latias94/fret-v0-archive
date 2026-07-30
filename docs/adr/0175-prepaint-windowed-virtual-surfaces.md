@@ -224,7 +224,8 @@ Diagnostics requirements (v2):
 
 ## Implementation Notes (v1 Progress)
 
-This ADR defines a contract; the implementation is tracked in `docs/workstreams/gpui-parity-refactor/gpui-parity-refactor-todo.md` (MVP5).
+This ADR defines the historical virtualization contract. Current replacement status is tracked by
+ADRs 0342-0344 and `docs/adr/IMPLEMENTATION_ALIGNMENT.md`.
 
 Early evidence that the runtime is moving toward this model:
 

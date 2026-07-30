@@ -239,8 +239,8 @@ replace it. Reproducible run evidence is recorded in
 
 - `fret-bootstrap::UiAppDriver` implements the golden path as a wrapper over
   `fret-launch::FnDriver`.
-- The `Todo`-class user-facing reference is documented in
-  `docs/examples/todo-app-golden-path.md`.
+- The former `Todo` reference taught the superseded driver and was removed. A public walkthrough
+  must be rebuilt from the compile-checked vNext facade after the replacement host path exists.
 - Subsecond integration remains feature-gated and dev-focused (ADR 0105).
 - Ecosystem integration guidance is recorded in ADR 0111.
 

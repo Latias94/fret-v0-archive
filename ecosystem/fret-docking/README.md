@@ -12,9 +12,9 @@ Key docs:
 
 - Dock ops + persistence: [`docs/adr/0013-docking-ops-and-persistence.md`](../../docs/adr/0013-docking-ops-and-persistence.md)
 - Docking layering: [`docs/adr/0075-docking-layering-b-route-and-retained-bridge.md`](../../docs/adr/0075-docking-layering-b-route-and-retained-bridge.md)
-- Arbitration checklist: [`docs/docking-arbitration-checklist.md`](../../docs/docking-arbitration-checklist.md)
-- ImGui parity matrix: [`docs/docking-imgui-parity-matrix.md`](../../docs/docking-imgui-parity-matrix.md)
-- N-ary split graph plan: [`docs/workstreams/docking-nary-split-graph-v1/docking-nary-split-graph-v1.md`](../../docs/workstreams/docking-nary-split-graph-v1/docking-nary-split-graph-v1.md)
+- Interaction arbitration: [`docs/adr/0072-docking-interaction-arbitration-matrix.md`](../../docs/adr/0072-docking-interaction-arbitration-matrix.md)
+- Multi-window degradation: [`docs/adr/0083-multi-window-degradation-policy.md`](../../docs/adr/0083-multi-window-degradation-policy.md)
+- Behavior evidence: [`ecosystem/fret-docking/src/dock/tests/`](src/dock/tests/)
 
 ## Reference repos (non-normative)
 

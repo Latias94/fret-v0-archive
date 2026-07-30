@@ -1,414 +1,59 @@
-# Fret Golden Architecture (Module Closure Index)
+# Fret Golden Architecture
 
-This document is the **navigation layer** for the repository:
+This is the repository navigation layer. It maps each architectural owner or stable mechanism to
+its contract, code entry point, and strongest focused gate. It does not describe implementation
+progress. Read [implementation alignment](./adr/IMPLEMENTATION_ALIGNMENT.md) for status and the
+active workstream for execution evidence.
 
-- ADRs (`docs/adr/`) remain the **source of truth** for contracts.
-- This file makes the architecture **actionable** by mapping each module to:
-  - the authoritative docs/ADRs to read,
-  - the code entry points,
-  - the validation anchors (tests / demos),
-  - and the “closure checklist” to prevent late rewrites.
+Use the narrowest row that owns your change. An architectural slice is closed only when its ADR,
+implementation, behavior evidence, observability, and dependency boundary agree.
 
-If you are new, read `docs/README.md` first, then use this file as your always-open index.
-For current cross-cutting execution state, open
-`docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json` and
-`docs/workstreams/fret-vnext-architecture-refactor-v1/TODO.md` first.
+## vNext Contract Owners
 
----
+| Area | Semantic owner | ADR | Code entry | Focused gate or evidence |
+| --- | --- | --- | --- | --- |
+| Public authoring and lowering | `fret-runtime`, `fret-ui`, `fret` | [0334](./adr/0334-public-authoring-and-element-lowering-v2.md) | `crates/fret-runtime/src/entity.rs`, `crates/fret-ui/src/view.rs`, `ecosystem/fret/src/lib.rs` | `tools/test_vnext_authoring.py`, `tools/test_vnext_facade_authoring.py` |
+| Resources and Extensions | `fret-runtime` | [0335](./adr/0335-scoped-resources-and-transactional-extensions.md) | `crates/fret-runtime/src/resource/`, `crates/fret-runtime/src/extension/` | `crates/fret-runtime/tests/resource_scopes.rs`, `crates/fret-runtime/tests/extension_transactions.rs` |
+| Owner/epoch lifecycle and retention | `fret-runtime`, `fret-ui` | [0336](./adr/0336-owned-runtime-code-and-code-free-retention.md) | `crates/fret-runtime/src/owner.rs`, `crates/fret-runtime/src/code_epoch.rs`, `crates/fret-ui/src/elements/runtime/kernel_state.rs` | `crates/fret-runtime/tests/code_epoch_ownership.rs`, `tools/check_code_retention_zones.py` |
+| Native live-code transaction | `fret-runtime`, `fretboard`, injected adapter | [0337](./adr/0337-transactional-live-code-patching.md) | `crates/fret-runtime/src/code_epoch.rs`, `tools/vnext_live_code_latency/` | `tools/test_vnext_live_code_protocol.py`, `tools/test_vnext_live_code_runner.py` |
+| Package, renderer, host, and facade topology | owning crates selected by `fret` | [0338](./adr/0338-vnext-crate-topology-and-host-boundaries.md) | `crates/fret-render/src/lib.rs`, `crates/fret-render-wgpu/src/lib.rs`, `crates/fret-host-winit/src/lib.rs`, `crates/fret-host-web/src/lib.rs` | `tools/check_vnext_topology.py`, `tools/check_layering.py` |
+| Query ownership and cache lifecycle | Resource-scoped Query service plus Entity entries | [0339](./adr/0339-query-resource-ownership-and-cache-lifecycles.md) | `ecosystem/fret-query/src/lib.rs` | `cargo nextest run -p fret-query` |
+| Accessibility action ingress | `fret-core`, `fret-ui`, host adapters | [0340](./adr/0340-host-neutral-accessibility-action-ingress.md) | `crates/fret-core/src/semantics/action_ingress.rs`, `crates/fret-ui/src/tree/ui_tree_accessibility.rs` | `crates/fret-ui/tests/accessibility_action_convergence.rs` |
+| Capability-scoped UI handlers | `fret-runtime` registry plus `fret-ui` contexts | [0341](./adr/0341-capability-scoped-ui-handler-contexts.md) | `crates/fret-runtime/src/handler.rs`, `crates/fret-ui/src/action.rs` | `crates/fret-ui/tests/view_listener_publication.rs`, `crates/fret-runtime/tests/window_handler_publication.rs` |
+| Frame-local advanced Elements | `fret-ui` frame and sealed kernel state | [0342](./adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md) | `crates/fret-ui/src/elements/runtime.rs`, `crates/fret-ui/src/tree/view_boundary.rs` | `crates/fret-ui/src/tree/tests/view_cache.rs`, `tools/test_check_code_retention_zones.py` |
+| Virtual-list windowing | View placement plus code-free virtualizer state | [0343](./adr/0343-placement-owned-virtual-list-windowing.md) | `crates/fret-ui/src/virtual_list/`, `crates/fret-ui/src/tree/prepaint/virtual_list.rs` | `crates/fret-ui/src/declarative/tests/virtual_list/` |
+| Atomic Window publication | `fret-runtime` head plus `fret-ui` products | [0344](./adr/0344-view-placements-and-atomic-window-publication.md) | `crates/fret-runtime/src/window_publication/`, `crates/fret-ui/src/publication.rs` | `crates/fret-runtime/tests/view_publication.rs`, `crates/fret-ui/tests/window_ui_publication.rs` |
 
-## How We “Close” A Module (Bottom-Up Loop)
+## Stable Mechanism Map
 
-For each module, we consider it “closed enough to scale” when:
+These mechanisms remain constraints unless an active ADR explicitly changes their observable
+behavior. Package movement does not authorize behavior drift.
 
-1. **Contract is explicit**: ADR(s) are `Accepted` (or an explicit decision gate exists).
-2. **Implementation matches contract**: code follows layering rules and determinism invariants.
-3. **Validation exists**: at least one unit/integration test (or a stable demo harness when UI behavior is hard to test).
-4. **Observability exists**: logs/debug hooks exist to diagnose drift.
-5. **No backdoor dependencies**: no accidental `winit`/`wgpu` bleed into contract crates.
+| Mechanism | Contract | Primary code | Behavior evidence |
+| --- | --- | --- | --- |
+| Portable identities, geometry, input, scene, and semantics | [0002](./adr/0002-display-list.md), [0004](./adr/0004-resource-handles.md), [0017](./adr/0017-multi-window-display-and-dpi.md) | `crates/fret-core/src/ids.rs`, `crates/fret-core/src/geometry.rs`, `crates/fret-core/src/input/`, `crates/fret-core/src/scene/`, `crates/fret-core/src/semantics.rs` | `crates/fret-core/tests/scene_state_stack_conformance.rs`, `crates/fret-core/tests/semantics_action_values.rs` |
+| Effects, scheduling, commands, and key context | [0001](./adr/0001-app-effects.md), [0020](./adr/0020-focus-and-command-routing.md), [0034](./adr/0034-timers-animation-and-redraw-scheduling.md) | `crates/fret-runtime/src/effect.rs`, `crates/fret-ui/src/tree/commands.rs`, `crates/fret-ui/src/tree/shortcuts.rs` | `crates/fret-runtime/tests/task_lifecycle.rs`, `crates/fret-ui/src/tree/tests/window_command_action_availability_snapshot.rs` |
+| Input routing, capture, focus, and barriers | [0005](./adr/0005-retained-ui-tree.md), [0068](./adr/0068-focus-traversal-and-focus-scopes.md), [0218](./adr/0218-input-dispatch-phases-prevent-default-and-action-availability-v2.md) | `crates/fret-ui/src/tree/dispatch/`, `crates/fret-ui/src/tree/ui_tree_focus.rs`, `crates/fret-ui/src/tree/layers/` | `crates/fret-ui/src/tree/tests/pointer_move_layers.rs`, `crates/fret-ui/src/tree/tests/focus_scope.rs` |
+| Multi-root overlays and outside press | [0011](./adr/0011-overlays-and-multi-root.md), [0067](./adr/0067-overlay-policy-architecture-dismissal-focus-portal.md), [0069](./adr/0069-outside-press-and-dismissable-non-modal-overlays.md) | `crates/fret-ui/src/tree/layers/`, `crates/fret-ui/src/tree/ui_tree_outside_press.rs` | `crates/fret-ui/src/tree/tests/outside_press.rs`, `crates/fret-ui/src/tree/tests/pointer_occlusion.rs` |
+| Layout and transform-aware geometry | [0035](./adr/0035-layout-constraints-and-optional-taffy-integration.md), [0057](./adr/0057-declarative-layout-style-and-flex-semantics.md), [0082](./adr/0082-render-transform-hit-testing.md) | `crates/fret-ui/src/declarative.rs`, `crates/fret-ui/src/tree/layout/`, `crates/fret-ui/src/tree/hit_test.rs` | `crates/fret-ui/src/tree/tests/transforms.rs`, `crates/fret-ui/src/tree/tests/bounds_tree.rs` |
+| Anchored placement | [0064](./adr/0064-overlay-placement-contract.md) | `crates/fret-ui/src/overlay_placement/` | `crates/fret-ui/src/overlay_placement/tests.rs` |
+| Scrolling and virtualization | [0042](./adr/0042-virtualization-and-large-lists.md), [0047](./adr/0047-virtual-list-data-source-and-stable-item-keys.md), [0070](./adr/0070-virtualization-contract.md) | `crates/fret-ui/src/scroll/`, `crates/fret-ui/src/virtual_list/` | `crates/fret-ui/src/declarative/tests/virtual_list/`, `crates/fret-ui/src/tree/tests/scroll_into_view.rs` |
+| Text editing, IME, selection, and geometry | [0012](./adr/0012-keyboard-ime-and-text-input.md), [0044](./adr/0044-text-editing-state-and-commands.md), [0045](./adr/0045-text-geometry-queries-hit-testing-and-caret-metrics.md), [0071](./adr/0071-text-input-multiline-composition-contract.md) | `crates/fret-ui/src/text/input/`, `crates/fret-ui/src/text/area/` | `crates/fret-ui/src/text/input/tests.rs`, `crates/fret-ui/src/text/area/tests.rs` |
+| Semantics production and accessibility bridge | [0033](./adr/0033-semantics-tree-and-accessibility-bridge.md), [0073](./adr/0073-active-descendant-and-composite-widget-semantics.md), [0340](./adr/0340-host-neutral-accessibility-action-ingress.md) | `crates/fret-ui/src/tree/ui_tree_semantics.rs`, `crates/fret-a11y-accesskit/src/` | `crates/fret-ui/tests/accessibility_action_convergence.rs`, `crates/fret-a11y-accesskit/src/tests.rs` |
+| Paint, clips, transforms, and replay caching | [0019](./adr/0019-scene-state-stack-and-layers.md), [0055](./adr/0055-frame-recording-and-subtree-replay-caching.md), [0078](./adr/0078-scene-transform-and-clip-composition.md) | `crates/fret-ui/src/paint.rs`, `crates/fret-ui/src/tree/paint/`, `crates/fret-ui/src/tree/paint_cache.rs` | `crates/fret-ui/src/tree/tests/paint_cache.rs`, `crates/fret-render-wgpu/tests/affine_clip_conformance.rs` |
+| Renderer ordering, resource closure, and presentation | [0009](./adr/0009-renderer-ordering-and-batching.md), [0010](./adr/0010-wgpu-context-ownership.md), [0015](./adr/0015-frame-lifecycle-and-submission-order.md) | `crates/fret-render/src/`, `crates/fret-render-wgpu/src/renderer/` | `crates/fret-render-wgpu/tests/`, `crates/fret-render-wgpu/src/renderer/tests.rs` |
+| Dock graph, tear-out, and viewport arbitration | [0013](./adr/0013-docking-ops-and-persistence.md), [0025](./adr/0025-viewport-input-forwarding.md), [0072](./adr/0072-docking-interaction-arbitration-matrix.md) | `crates/fret-core/src/dock/`, `ecosystem/fret-docking/src/dock/`, `ecosystem/fret-docking/src/runtime/` | `ecosystem/fret-docking/src/dock/tests/`, `apps/fret-examples/src/docking_arbitration_demo.rs` |
+| Diagnostics and scripted interaction evidence | [0036](./adr/0036-observability-tracing-and-ui-inspector-hooks.md), [0159](./adr/0159-ui-diagnostics-snapshot-and-scripted-interaction-tests.md) | `crates/fret-ui/src/tree/debug/`, `crates/fret-render-wgpu/src/renderer/diagnostics.rs` | `tools/diag_gate_interaction_kernel_v1.py`, `tools/diag-scripts/` |
 
----
+## Boundary Checks
 
-## vNext System Layering (Accepted Target, Alignment Tracked Per ADR)
+Run focused tests for the row you changed, then enforce cross-crate ownership with:
 
-**Contracts (portable):**
-
-- `crates/fret-core` - stable code-free IDs, geometry, input, window, scene, docking, and semantics
-  values.
-- `crates/fret-platform` - portable target and OS-service ports.
-- `crates/fret-render` - backend-neutral frame, resource, target-lease, capability, result, and
-  render-driver contracts.
-
-**Concrete runtime and UI (portable):**
-
-- `crates/fret-runtime` - application lifecycle, Entity storage, scopes, Resources, Extensions,
-  owner/epoch registries, Tasks, Subscriptions, commands, and live-code coordination.
-- `crates/fret-ui` - View/RenderOnce lowering plus retained layout, input, focus, text, semantics,
-  paint, and cache mechanisms, integrated directly with `fret_runtime::Application`.
-
-**Concrete renderer and target hosts:**
-
-- `crates/fret-render-wgpu` - wgpu devices, surfaces, resources, submission, and presentation.
-- `crates/fret-host-winit` - native Window/event loop/services/AccessKit target host.
-- `crates/fret-host-web` - Canvas/DOM/RAF/IME/DOM-ARIA target host and deterministic reload.
-- `crates/fret-live-subsecond` - optional injected native patch-engine adapter.
-
-**Policy and composition:**
-
-- `ecosystem/fret-ui-headless` - pure interaction state machines.
-- `ecosystem/fret-ui-primitives` - design-system-neutral interaction and composition policy.
-- recipe/domain crates - design-system and domain policy.
-- `ecosystem/fret` (published as `fret`) - sole taught composition root.
-- `crates/fretboard` - public scaffolding, diagnostics tooling, authoritative patch-manifest
-  production, and restart supervision.
-
-ADRs 0334-0344 own this target. Their implementation alignment is tracked independently; partial
-runtime/UI convergence does not imply that handler retention, rendering, or target hosts are closed.
-
-## Current 0.1 Physical Layering (Migration Evidence)
-
-The former integrated UI bridge package has been deleted, and `fret-ui` now consumes
-`fret_runtime::Application` directly. The current checkout still contains the legacy application
-container, platform adapters, native/web runner bridges, launch glue, renderer glue, framework
-facade, bootstrap layer, and component policy kit. Existing module sections below describe those
-paths as runnable evidence and migration inputs only; they are not target owners.
-
-The retained algorithms, behavior suites, diagnostics, and performance evidence behind those paths
-remain valid unless a named vNext ADR changes the behavior. Hard dependency rules live in
-`docs/dependency-policy.md`; ADR 0037 is historical and ADR 0338 owns the target topology.
-
----
-
-## 2026 vNext Architecture Convergence Contract
-
-The active fearless-refactor target is
-`docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`.
-Use that plan as the implementation contract for convergence work, while ADRs remain the authority
-for hard-to-change behavior.
-
-Target vocabulary:
-
-```text
-App authors:
-  Entity<V: View> + RenderOnce -> ViewCx/ComponentCx -> IntoElement
-  UpdateCx -> Resource -> Extension/ExtensionPoint -> Task/Subscription
-
-Runtime maintainers:
-  OwnerId + CodeEpoch -> code registries/frame leases -> code-free retained products
-  -> safe point/census -> backend-neutral frame -> injected render driver/target host
+```bash
+python3 tools/check_layering.py
+python3 tools/check_vnext_topology.py
+python3 tools/check_vnext_ui_boundary.py
 ```
 
-Owner map for active convergence work:
-
-| Area | Owner layer | Contract anchor |
-| --- | --- | --- |
-| Public authoring and Entity/View identity | `fret-runtime`, `fret-ui`, taught `fret` facade | ADR 0334 |
-| Scoped state and global extension | `fret-runtime` | ADR 0335 |
-| Code ownership, work, safe points, retained data | `fret-runtime`, `fret-ui` | ADR 0336 |
-| Patch candidate and live-code transaction policy | public `fretboard`, `fret-runtime`, optional `fret-live-subsecond` | ADR 0337 |
-| Crate topology, render contract, target hosts | owning crates selected by `fret` composition | ADR 0338 |
-| Frame phases / boundary ownership | `crates/fret-ui` internals | `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md` |
-| Interaction policy | `fret-ui-headless`, target `fret-ui-primitives`, recipe crates | amended ADR 0066 and ADR 0338 |
-| Scene chunks / renderer plan reuse | `fret-core`, target neutral `fret-render`, `fret-render-wgpu` | amended ADR 0327 plus renderer ADRs |
-| Text/glyph/cache budgets | `crates/fret-render-text`, `crates/fret-render-wgpu` | `docs/adr/0143-text-layout-cache-boundary-and-glyph-residency.md`, `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md` |
-| Consumption profiles | taught `fret`, direct advanced owner crates, public `fretboard` | ADR 0338, `docs/crate-usage-guide.md`, `docs/repo-structure.md` |
-
-Breakage policy:
-
-- Source compatibility with the old authoring/crate generation is not a goal; temporary independent
-  implementations exist only on the unpublished migration branch.
-- `crates/fret-ui` portability, backend independence, and mechanism-vs-policy ownership are not
-  breakable without ADR updates.
-- Old retained, hash-keyed, flat-scene, or node-level compatibility paths need an explicit
-  retention reason and a gate; otherwise the convergence work should delete them after replacement
-  evidence exists.
-
----
-
-## Current 0.1 Module Index and Preserved Evidence
-
-Each section below answers:
-
-- What is the module responsible for?
-- Which ADRs define the “hard-to-change” contracts?
-- Where to start reading code?
-- What must be validated before scaling?
-
-Unless a section explicitly says `vNext target`, its crate path and public type names describe the
-current 0.1 implementation. Read its tests and mechanism invariants as migration evidence, but use
-the vNext owner map above for new architecture decisions.
-
-### `fret-core` (Portable Contracts)
-
-**Read first**
-
-- `docs/dependency-policy.md`
-- ADR 0002 (`display list / scene ops`): `docs/adr/0002-display-list.md`
-- ADR 0004 (`resource handles`): `docs/adr/0004-resource-handles.md`
-- ADR 0013 (`docking ops/persistence`): `docs/adr/0013-docking-ops-and-persistence.md`
-- ADR 0019 (`scene state stack/layers`): `docs/adr/0019-scene-state-stack-and-layers.md`
-- ADR 0078/0079 (`scene transform/clip + layer markers`): `docs/adr/0078-scene-transform-and-clip-composition.md`, `docs/adr/0079-scene-layers-marker-only-v1.md`
-- ADR 0080 (`vector path contract`): `docs/adr/0080-vector-path-contract.md`
-
-**Code entry points**
-
-- `crates/fret-core/src/lib.rs`
-- `crates/fret-core/src/scene.rs`
-- `crates/fret-core/src/dock.rs`, `crates/fret-core/src/dock_op.rs`, `crates/fret-core/src/dock_layout.rs`
-- `crates/fret-core/src/semantics.rs`
-- `crates/fret-core/src/input.rs`
-
-**Closure checklist (P0)**
-
-- Scene ordering invariants are testable (renderer conformance + UI-level invariants).
-- Docking model + ops are stable and serializable (layout versioning stays explicit).
-- Event payloads remain portable (no `PathBuf` / no backend types).
-
-### `fret-runtime` (Concrete Portable Runtime Owner)
-
-**Read first**
-
-- ADR 0335: `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
-- ADR 0336: `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
-- ADR 0341: `docs/adr/0341-capability-scoped-ui-handler-contexts.md`
-- ADR 0344: `docs/adr/0344-view-placements-and-atomic-window-publication.md`
-- ADR 0001 (effects): `docs/adr/0001-app-effects.md`
-- ADR 0022 (when expressions): `docs/adr/0022-when-expressions.md`
-- ADR 0054 (capabilities): `docs/adr/0054-platform-capabilities-and-portability-matrix.md`
-
-**Code entry points**
-
-- `crates/fret-runtime/src/application.rs`
-- `crates/fret-runtime/src/handler.rs`
-- `crates/fret-runtime/src/resource/`
-- `crates/fret-runtime/src/effect.rs`
-- `crates/fret-runtime/src/window_input_context.rs`
-
-**Closure checklist (P0)**
-
-- `Application` remains concrete and portable; UI types do not multiply over a host generic.
-- ADR 0344 requires one atomic Window publication head plus explicit deferred retirement and close;
-  U8 implements the minimal runtime head, detached candidate, dependency, retirement, and close
-  spine.
-- Handler, semantics, accessibility, focus, dispatch, cache, virtual-list, Query-observer, and
-  interaction-state products plus target-host wiring must join that head before ADR 0344 can become
-  fully aligned.
-
-### Legacy Application Container Inventory
-
-**Read first**
-
-- ADR 0031 (models + leasing): `docs/adr/0031-app-owned-models-and-leasing-updates.md`
-- ADR 0034 (timers/scheduling): `docs/adr/0034-timers-animation-and-redraw-scheduling.md`
-- ADR 0023 (command metadata): `docs/adr/0023-command-metadata-menus-and-palette.md`
-- ADR 0014 (settings files): `docs/adr/0014-settings-and-configuration-files.md`
-
-**Code entry points**
-
-- `crates/fret-app/src/app.rs`
-- `crates/fret-app/src/settings.rs`
-
-**Closure checklist (P0)**
-
-- Effects draining is deterministic and bounded.
-- Settings schema versioning is explicit and migrations are planned.
-
-### `fret-ui` (Mechanism-Only Runtime Substrate)
-
-**Read first**
-
-- Contract surface lock: ADR 0066 `docs/adr/0066-fret-ui-runtime-contract-surface.md`
-- Declarative model: ADR 0028 `docs/adr/0028-declarative-elements-and-element-state.md`
-- Authoring ergonomics: ADR 0039 `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`
-- Action hooks: ADR 0074 `docs/adr/0074-component-owned-interaction-policy-and-runtime-action-hooks.md` + `docs/action-hooks.md`
-- Concrete handler contexts: ADR 0341 `docs/adr/0341-capability-scoped-ui-handler-contexts.md`
-- Atomic Window publication: ADR 0344 `docs/adr/0344-view-placements-and-atomic-window-publication.md`
-- Layout contract: ADR 0035 / 0057 / 0062 / 0076 (constraints, Tailwind semantics, perf hardening)
-- Overlays: ADR 0011 / 0067 / 0069 (`multi-root`, `policy architecture`, `outside press`)
-- Placement: ADR 0064 `docs/adr/0064-overlay-placement-contract.md`
-- RenderTransform (paint + hit-test + overlay anchors): ADR 0082 `docs/adr/0082-render-transform-hit-testing.md`
-- Frame recording + replay caching: ADR 0055 `docs/adr/0055-frame-recording-and-subtree-replay-caching.md`
-- Virtualization: ADR 0070 + 0047
-- Text input: ADR 0044/0045/0046/0071 + ADR 0012/0043 for IME arbitration
-- Semantics / A11y boundary: ADR 0033 / 0073 + `docs/a11y-acceptance-checklist.md`
-- Virtualized collection accessibility: ADR 0084
-- UI closure map (this subsystem): `docs/ui-closure-map.md`
-
-**Code entry points**
-
-- `crates/fret-ui/src/tree/mod.rs` (routing + focus/capture + layers + paint cache)
-- `crates/fret-ui/src/tree/commands.rs` (`UiTree::publish_window_runtime_snapshots`, the current
-  local runtime-service snapshot boundary)
-- `crates/fret-ui/src/elements/mod.rs`, `crates/fret-ui/src/declarative.rs`
-- `crates/fret-ui/src/action.rs` (concrete capability contexts and action hook substrate)
-- `crates/fret-ui/src/overlay_placement/mod.rs`
-- `crates/fret-ui/src/scroll.rs`, `crates/fret-ui/src/virtual_list.rs`
-- `crates/fret-ui/src/text_input/mod.rs`, `crates/fret-ui/src/text_area/mod.rs`
-
-**Validation anchors**
-
-- Runtime conformance suite: `cargo nextest run -p fret-ui` (most tests live in `crates/fret-ui/src/tree/tests/`)
-- RenderTransform closure (hit testing + event coordinates + visual bounds):
-  - `crates/fret-ui/src/tree/tests/` (`render_transform_affects_hit_testing_and_pointer_event_coordinates`)
-  - `crates/fret-ui/src/tree/tests/` (`nested_render_transforms_compose_for_pointer_event_coordinates`)
-  - `crates/fret-ui/src/tree/tests/` (`hit_test_respects_rounded_overflow_clip_under_render_transform`)
-  - `crates/fret-ui/src/tree/tests/` (`overlay_render_transform_affects_hit_testing_and_event_coordinates`)
-  - `crates/fret-ui/src/tree/tests/` (`visual_bounds_for_element_includes_ancestor_render_transform`)
-  - `crates/fret-ui/src/tree/tests/` (`non_invertible_render_transform_is_ignored_for_paint_and_visual_bounds`)
-- Anchored placement solver invariants:
-  - `crates/fret-ui/src/overlay_placement/tests.rs` (`keeps_bottom_when_it_fits`)
-  - `crates/fret-ui/src/overlay_placement/tests.rs` (`flips_from_bottom_to_top_when_bottom_overflows`)
-  - `crates/fret-ui/src/overlay_placement/tests.rs` (`sized_variant_prefers_side_with_less_main_axis_overflow`)
-
-**Subsystem index (UI — find things fast)**
-
-```mermaid
-flowchart LR
-  Host[Target host / runner] --> App[Application]
-  App --> UiTree[UiTree (layers + routing + layout + paint)]
-  UiTree --> RuntimeSnapshots[Window runtime service snapshots]
-  UiTree --> Scene[Scene ops (paint stream)]
-  UiTree --> Semantics[SemanticsSnapshot (a11y stream)]
-  UiTree --> Effects[Effects (IME / commands / requests)]
-  Scene --> Render[fret-render (wgpu)]
-  Semantics --> PlatformA11y[fret-runner-winit (AccessKit bridge)]
-```
-
-- **Event routing + capture + focus**: ADR 0005 / 0020 / 0068; code: `crates/fret-ui/src/tree/mod.rs`
-- **Overlays + barriers + outside press**: ADR 0011 / 0067 / 0069; code: `crates/fret-ui/src/tree/mod.rs`; policy: `ecosystem/fret-ui-kit/src/window_overlays/*`
-- **Anchored overlays (placement)**: ADR 0064; code: `crates/fret-ui/src/overlay_placement/mod.rs`; reference: `repo-ref/floating-ui`
-- **RenderTransform + anchor geometry**: ADR 0082; code: `crates/fret-ui/src/tree/mod.rs` (hit-test mapping + `visual_bounds_for_element` recording) + `crates/fret-ui/src/elements/mod.rs` (cross-frame geometry queries)
-- **Layout**: ADR 0035 / 0057 / 0062 / 0076; code: `crates/fret-ui/src/declarative.rs`, `crates/fret-ui/src/element.rs`
-- **Painting + clip/transform semantics**: ADR 0002 / 0019 / 0063 / 0078 / 0081; code: `crates/fret-ui/src/paint.rs` + declarative paint emission
-- **Performance primitives**: ADR 0051 / 0055 / 0034; code: `crates/fret-ui/src/tree/mod.rs`, `crates/fret-ui/src/elements/mod.rs`
-- **Scrolling + virtualization**: ADR 0042 / 0047 / 0070; code: `crates/fret-ui/src/scroll.rs`, `crates/fret-ui/src/virtual_list.rs`
-- **Text input + IME**: ADR 0012 / 0043 / 0044 / 0045 / 0046 / 0071; code: `crates/fret-ui/src/text_input/mod.rs`, `crates/fret-ui/src/text_area/mod.rs`
-- **A11y / AT surface (semantics)**: ADR 0033 / 0073; code: `crates/fret-ui/src/tree/mod.rs` (snapshot) + `crates/fret-a11y-accesskit/src/lib.rs` (AccessKit mapping) + `crates/fret-runner-winit/src/accessibility.rs` (adapter glue)
-
-**Closure checklist (P0)**
-
-- No policy leaks: shadcn/Radix/APG “outcomes” are implemented in components via hooks.
-- Determinism: hit testing + paint + semantics snapshots remain consistent across overlay roots.
-- Performance: layout/paint invalidation is explicit and test-covered for key edge cases.
-
-### `fret-ui-kit` (Headless Policies + Composition Helpers)
-
-**Read first**
-
-- `docs/foundation-first-workflow.md`
-- `docs/action-hooks.md`
-- ADR 0074 (policy migration) and ADR 0066 (runtime stays small)
-
-**Code entry points**
-
-- `ecosystem/fret-ui-kit/src/declarative/action_hooks.rs`
-- `ecosystem/fret-ui-kit/src/window_overlays/*`
-
-**Closure checklist (P0)**
-
-- Policy is testable without a runner (unit/integration tests).
-- Overlay dismissal/focus-restore rules are centralized here (not in runtime).
-
-### `fret-ui-shadcn` (shadcn/ui v4 Surface)
-
-**Read first**
-
-- `docs/shadcn-declarative-progress.md`
-- Upstream reference: `repo-ref/ui` (registry + recipes) and Radix UI Primitives (upstream: <https://github.com/radix-ui/primitives>; pinned locally, see `docs/repo-ref.md`)
-
-**Closure checklist (P0)**
-
-- Components validate runtime mechanisms (popover/menu/cmdk are “acceptance tests” for focus, overlays, semantics).
-
-### `fret-docking` (Docking UI + Policy)
-
-**Read first**
-
-- ADR 0075 (B-route): `docs/adr/0075-docking-layering-b-route-and-retained-bridge.md`
-- Docking contracts: ADR 0013 / 0017 / 0015 / 0072
-- Single-window platforms (degradation policy): ADR 0083 `docs/adr/0083-multi-window-degradation-policy.md`
-- Viewport tools boundary: ADR 0049 + ADR 0025
-
-**Code entry points**
-
-- `ecosystem/fret-docking/src/facade.rs` + `src/facade/{types,query,viewport,host,driver}.rs` (DockSurface app-facing facade, DTO/query helpers, typed viewport lifecycle, ordinary host callbacks, driver-tier callbacks)
-- `ecosystem/fret-docking/src/dock/declarative.rs` (declarative docking host)
-- `ecosystem/fret-docking/src/dock/drop_resolve/{target,intent,transaction,diagnostics}.rs` (drop target resolution, release transaction validation, diagnostics)
-- `ecosystem/fret-docking/src/runtime/{tear_off,before_close,window_created,layout_invalidation}.rs` (docking-owned OS-window lifecycle, explicit close targets, transient-state cleanup, and imported-window invalidation)
-- `ecosystem/fret-docking/src/dock/manager.rs` (DockManager + ops integration)
-- `ecosystem/fret-docking/src/dock/viewport.rs` (viewport hit mapping → `ViewportInputEvent`)
-- `ecosystem/fret-docking/src/dock/mod.rs` (`DockViewportOverlayHooks`)
-
-**Closure checklist (P0)**
-
-- Cross-window drag + overlays + viewport capture arbitration is locked (ADR 0072).
-- Keep-alive / early submission / programmatic close have tests or stable demo harness coverage.
-
-### `fret-render` (wgpu Renderer)
-
-**Read first**
-
-- ADR 0009 (ordering/batching): `docs/adr/0009-renderer-ordering-and-batching.md`
-- ADR 0030 (shape semantics over SDF): `docs/adr/0030-shape-rendering-and-sdf-semantics.md`
-- ADR 0029 (text pipeline): `docs/adr/0029-text-pipeline-and-atlas-strategy.md`
-- Renderer contract surface summary: `docs/renderer-contracts.md`
-- Scene transform/clip: ADR 0078/0079
-
-**Code entry points**
-
-- `crates/fret-render-wgpu/src/renderer/mod.rs`
-- `crates/fret-render-wgpu/src/text/mod.rs`
-
-**Closure checklist (P0)**
-
-- Scene validation + renderer conformance tests cover transforms/clips/layers.
-- Text caching keys include all configuration that affects glyph output (font stack, locale, etc.).
-
-### `fret-platform` + `fret-launch` (Desktop Backend)
-
-**Read first**
-
-- ADR 0003 (platform boundary): `docs/adr/0003-platform-boundary.md`
-- ADR 0054 (capabilities): `docs/adr/0054-platform-capabilities-and-portability-matrix.md`
-- ADR 0041/0053 (DnD + payload portability)
-
-**Code entry points**
-
-- Runner: `crates/fret-launch/src/runner/mod.rs`
-- Accessibility bridge: `crates/fret-runner-winit/src/accessibility.rs` (winit glue) + `crates/fret-a11y-accesskit/src/lib.rs` (AccessKit mapping)
-
-**Closure checklist (P0)**
-
-- Single authority for window registry and event translation (avoid duplicated registries).
-- Effect execution is centralized and deterministic.
-
-### `fret-demo` (Stable Harnesses)
-
-**Code entry points**
-
-- Components gallery: `apps/fret-examples/src/components_gallery.rs`
-- Docking demo: `apps/fret-examples/src/docking_demo.rs`
-- Docking arbitration harness (docking + viewport + overlays): `apps/fret-examples/src/docking_arbitration_demo.rs` (validates ADR 0072; see `docs/docking-arbitration-checklist.md`)
-
-**Closure checklist**
-
-- Each “hard-to-test” behavior has a stable demo surface (and a short manual checklist if needed).
-
----
-
-## Reference Sources (repo-ref)
-
-Pinned references are documented in `docs/repo-ref.md`. The typical mapping is:
-
-- GPUI/Zed substrate patterns: `repo-ref/zed`, `repo-ref/gpui-component`
-- shadcn/Radix outcomes: `repo-ref/ui`, Radix UI Primitives (upstream: <https://github.com/radix-ui/primitives>; pinned locally, see `docs/repo-ref.md`)
-- placement vocabulary: `repo-ref/floating-ui`
-- virtualization vocabulary: `repo-ref/virtualizer` (Rust engine; primary); see `docs/repo-ref.md`
-- docking UX vocabulary: `repo-ref/imgui`, `repo-ref/dear-imgui-rs`
-
----
-
-## Quick Drift Checks (Useful Commands)
-
-- Find stale docking entry points in docs: `rg -n "fret-ui/src/dock\\.rs" docs -S`
-- Validate workspace health: `cargo nextest run --workspace`
-- Validate layering: `rg -n "use winit|use wgpu" crates/fret-core crates/fret-ui crates/fret-runtime -S`
+Use [the UI closure map](./ui-closure-map.md) when a change crosses multiple UI mechanisms. Use
+[the ADR index](./adr/README.md) to amend a hard contract rather than adding a second owner.

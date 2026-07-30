@@ -267,9 +267,9 @@ Prefer bounded, fast gates that catch regressions without compiling the entire w
 
 ## Evidence anchors
 
-- Layering and contracts: `docs/architecture.md`, `docs/runtime-contract-matrix.md`
+- Layering and contracts: `docs/architecture.md`, `docs/ui-closure-map.md`
 - Goal-backward verification note: `.agents/skills/fret-skills-playbook/references/goal-backward-verification.md`
-- Material workstream context: `docs/workstreams/material3/material3-refactor-plan.md`, `docs/workstreams/material3/material3-todo.md`
+- Material mechanism/foundation contract: `docs/adr/0226-material3-state-layer-and-ripple-primitives.md`
 - Material mechanism/foundation ADR: `docs/adr/0226-material3-state-layer-and-ripple-primitives.md`
 - Reference notes:
   - `.agents/skills/fret-material-source-alignment/references/material-reference-stack.md`
@@ -290,7 +290,6 @@ Prefer bounded, fast gates that catch regressions without compiling the entire w
   - `ecosystem/fret-ui-material3/src/navigation_rail.rs`
   - `ecosystem/fret-ui-material3/src/navigation_drawer.rs`
 - Mature Fret-side parity exemplar:
-  - `docs/audits/shadcn-select.md`
   - `ecosystem/fret-ui-shadcn/src/select.rs`
   - `ecosystem/fret-ui-kit/src/primitives/select.rs`
 - Diagnostics + scripts: `tools/diag-scripts/ui-gallery/material3/`, `docs/ui-diagnostics-and-scripted-tests.md`

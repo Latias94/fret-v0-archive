@@ -179,8 +179,7 @@ Tracking and adoption work is captured in:
   adapters (tokio + wasm), while preserving the driver-boundary apply contract?
   - Status: Implemented (async query variants + `FutureSpawnerHandle`).
   - Evidence: `ecosystem/fret-executor/src/lib.rs`
-  - Evidence: `docs/integrating-tokio-and-reqwest.md`
-  - Evidence: `docs/integrating-sqlite-and-sqlx.md`
+  - vNext replacement: `docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md`
 - **Instrumentation:** a minimal tracing vocabulary for query lifecycle (start/finish/cancel, cache
   hits, stale decisions) and a path to “devtools-like” introspection in `fretboard-dev diag`.
 

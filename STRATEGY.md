@@ -1,6 +1,6 @@
 ---
 name: Fret
-last_updated: 2026-07-12
+last_updated: 2026-07-30
 ---
 
 # Fret Strategy
@@ -54,7 +54,7 @@ vNext V1 exists.
 ### Contract and ownership convergence
 
 Freeze Entity/View/RenderOnce/IntoElement, scoped Resources, transactional Extensions, code
-ownership, live-code transactions, and target-host/render boundaries in ADRs 0334-0338. Keep target
+ownership, live-code transactions, and target-host/render boundaries in ADRs 0334-0344. Keep target
 contracts explicit about `Not implemented` state until code evidence exists.
 
 _Why it serves the approach:_ External evidence against an interface already selected for deletion
@@ -99,13 +99,32 @@ maintenance costs that in-repo harnesses cannot prove.
 
 ## Milestones
 
-- **Contract freeze** - ADRs 0334-0338, coherence proof, supersession graph, behavior baselines, and
+- **Contract freeze** - ADRs 0334-0344, coherence proof, supersession graph, behavior baselines, and
   package disposition agree before runtime mutation.
 - **Coherent vNext V1** - The old generation is deleted, all verification gates pass, and one exact
   release wave is consumed independently from crates.io.
 - **External V1-to-V2 decision** - The external workbench determines whether the editor-grade claim
   is supportable; a separate orthogonal consumer is still required before promoting the broader
   general-purpose claim beyond experimental.
+
+## Release gates
+
+The first vNext release requires:
+
+- exactly one public Entity/View/Element authoring model;
+- no Window-retained arbitrary typed state or user callbacks outside owned registries;
+- complete atomic Window products with deterministic replacement and shutdown;
+- supervised restart, with Subsecond enabled only after the stronger transaction contract is proven;
+- real native and web hosts over backend-neutral render ownership;
+- no taught or published legacy facade, bootstrap, launch, framework, app, or UI-kit aggregate;
+- compile-checked public documentation and generated scaffolds;
+- an independent consumer covering stateful children, async work, overlay/dialog, large data,
+  docking, IME, and third-party Extension ownership;
+- worst-frame and incremental-upload evidence for the editor-grade path.
+
+Until these gates close, do not expand Plot/chart, Material, AI, node-editor, component-family, or
+other application-layer breadth except where compilation or behavior-preserving migration requires
+it. Existing mechanisms and tests remain evidence; they are not permission to reopen old roadmaps.
 
 ## Not working on
 

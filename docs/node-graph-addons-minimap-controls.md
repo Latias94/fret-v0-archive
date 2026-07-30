@@ -67,8 +67,8 @@ Sizing and placement are driven by `NodeGraphStyle`:
 - Controls: `controls_button_size`, `controls_gap`, `controls_margin`, `controls_padding`,
   `controls_text_style`, `controls_text`, `controls_hover_background`, `controls_active_background`
 
-For the stable theme/token plumbing contract (`Theme` → `NodeGraphStyle` / background overrides),
-see `docs/node-graph-addons-theming.md`.
+The current `NodeGraphStyle` plumbing is a frozen 0.1 implementation detail. U21 must move any
+surviving theme inputs to scoped Resources before publishing node-graph authoring guidance.
 
 ## Accessibility baseline
 

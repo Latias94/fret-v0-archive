@@ -1,137 +1,68 @@
-# Known Issues / Diagnostics / Platform Limitations
+# Known Issues and Release Blockers
 
-This document collects **current known limitations** and **common diagnostics** so they don’t get lost inside
-ADRs or the main docs entrypoints.
+Fret's current branch is a source-breaking vNext replacement, not a supported application release.
+Use [implementation alignment](./adr/IMPLEMENTATION_ALIGNMENT.md) for contract/code status and the
+[active plan](./plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md) for closure order.
 
-If you are new to the project, still start from `docs/README.md`.
+## Framework Blockers
 
-## UI Kit Notes
+### No supported application-authoring path
 
-- `docs/archive/backlog/ui-kit-gap.md`
-- Review-driven TODOs (not necessarily user-facing limitations yet): `docs/todo-tracker.md`
+The twelve-noun facade is only partially implemented. The checked-in 0.1 demos, compatibility
+packages, and scaffold remain migration and behavior evidence; they are not onboarding material.
+U22 must replace the facade, host composition, scaffold, public examples, and independent consumer
+atomically before the branch can be presented as an application framework.
 
-### Container-query-driven responsive variants
+### Native and web hosts are incomplete
 
-Current behavior:
+Host packages do not yet prove full startup, event-loop ownership, target replacement, shutdown,
+or release behavior through an independent application. Internal demo runners cannot substitute
+for that proof.
 
-- The initial set of shadcn-aligned "responsive" variants that are container-query-driven upstream
-  now use Fret's **container query** mechanism (ADR 0231).
-- Remaining viewport-width breakpoints in recipe code should be treated as **device-level**
-  behavior (e.g. "mobile vs desktop"), not as a substitute for container queries.
+### Missing required Resources do not yet recover automatically
 
-Impact:
+A failed render attempt records no successful Resource observation. Installing the missing Resource
+therefore does not yet schedule the intended placement retry. The target contract is a
+placement-owned, deduplicated missing-interest record that retries only the still-current
+placement and never replaces the current window head on failure.
 
-- In docking/panel-heavy layouts, responsive behavior can drift because panel width is not the same
-  as window width.
+### Live-code patching is not a supported capability
 
-Plan:
+The safe baseline is a supervised restart. Native in-process patching remains conditional on the
+owner/epoch quiescence protocol, code-free retained state, atomic window publication, and measured
+latency gates. It must remain disabled when those preconditions are not proven.
 
-- Keep new responsive additions on the container/environment query path defined in ADR 0231 /
-  ADR 0232:
-  - ADR: `docs/adr/0231-container-queries-and-frame-lagged-layout-queries-v1.md`
-  - ADR: `docs/adr/0232-environment-queries-and-viewport-snapshots-v1.md`
-  - Mechanism baseline: `docs/workstreams/container-queries-v1/container-queries-v1.md`
-  - Mechanism baseline: `docs/workstreams/environment-queries-v1/environment-queries-v1.md`
-  - Shipped cross-lane authoring/proof closure:
-    `docs/workstreams/adaptive-layout-contract-closure-v1/TARGET_INTERFACE_STATE.md`
-  - Shipped gate/evidence set:
-    `docs/workstreams/adaptive-layout-contract-closure-v1/EVIDENCE_AND_GATES.md`
-  - Closeout verdict:
-    `docs/workstreams/adaptive-layout-contract-closure-v1/CLOSEOUT_AUDIT_2026-04-10.md`
+### Rendering is not yet proven chunk-native end to end
 
-## Common Diagnostics
+Existing renderer tests preserve important pixel and ordering behavior, but ordinary UI still has
+fallback paths. The vNext claim requires complete window products, per-resource fallback closure,
+and worst-frame plus local-edit upload evidence.
 
-### `WARN fret_ui::elements: unkeyed element list order changed`
-
-Meaning:
-
-- A dynamic list/tree was rendered **without explicit keys**, and the child order changed between frames.
-- Element-local state (caret/selection/scroll/etc.) may “stick to positions” rather than to logical items.
-
-What to do:
-
-- Treat this as a correctness warning for anything dynamic:
-  - **Any list/tree/table whose order can change must be keyed.**
-  - Use `ElementContext::keyed(...)` / `ElementContext::for_each_keyed(...)` for dynamic collections.
-  - For virtualized lists, prefer `ElementContext::virtual_list_keyed(...)` so each visible row is
-    automatically scoped under a stable key.
-  - Avoid `ElementContext::for_each_unkeyed(...)` unless the collection is static and never reorders.
-
-Practical key sources (pick a stable one per domain):
-
-- Engine/editor entities: stable `EntityId`/`Guid`.
-- Assets: stable GUID (ADR 0026) or a stable asset handle (not a path).
-- UI models: stable model IDs / node IDs (not indices).
-- Files: path is acceptable only if you don’t need stable identity across renames/moves.
-
-Reference:
-
-- `docs/adr/0028-declarative-elements-and-element-state.md`
+## Platform Diagnostics
 
 ### Windows: `thread 'main' has overflowed its stack` when launching demos
 
-Meaning:
-
-- Windows executables may default to a small **main-thread stack reserve** (commonly 1 MiB).
-- Deep recursive layout/hit-testing paths (e.g. taffy traversal, large trees) can overflow that stack.
-
-What to do:
-
-- Ensure demo executables are rebuilt after pulling:
-  - We bump the Windows stack reserve for native `apps/` binaries via per-crate `build.rs`.
-- Optional runtime fallback (desktop-only):
-  - Set `FRET_STACKSAFE=1` to configure `stacksafe` early in `fret-launch` (defaults: `min=2MiB`, `alloc=8MiB`).
-
-Related env vars:
-
-- `FRET_WINDOWS_STACK_RESERVE_BYTES`: override the linker stack reserve for `apps/` binaries.
-- `FRET_STACKSAFE_MIN_BYTES` / `FRET_STACKSAFE_ALLOC_BYTES`: tune `stacksafe` sizes.
+This usually indicates a regression in deep-tree traversal or intrinsic layout re-entry. Capture a
+backtrace, identify the repeating frame, and run the narrow layout or traversal test before raising
+the process stack. A larger stack can aid diagnosis but is not an architectural fix.
 
 ### Windows: `cargo build -p fret-demo --bins` fails with OOM / invalid metadata
 
-Meaning:
+Building every internal demo binary at once can exceed memory or file-mapping limits. Build the
+specific binary under investigation and reuse the workspace target directory. This is an internal
+repository workflow limitation, not evidence that a public application package is usable.
 
-- Building many statically-linked wgpu demo binaries in parallel can exhaust virtual memory on Windows.
-- Symptoms include `LNK1102: out of memory` and Rustc metadata mmap failures (`os error 1455`).
+## Rendering Artifacts
 
-What to do:
+- Pixelate backdrop clear-colored holes: [diagnostic note](./known-issues/effects_pixelate_holes.md).
 
-- Use fewer build jobs:
-  - `python3 tools/windows/build-fret-demo-bins.py` (recommended).
-- If needed, override via `CARGO_BUILD_JOBS` or increase the system page file.
+Artifact notes describe observed renderer behavior. They do not define public API.
 
-## Rendering Artifacts (Notes)
+## Platform Limitations
 
-- Pixelate backdrop clear-colored holes: [`docs/known-issues/effects_pixelate_holes.md`](known-issues/effects_pixelate_holes.md)
+### External OS file drag and drop on macOS (winit)
 
-## Platform Limitations (Current)
-
-### External OS file drag & drop on macOS (winit)
-
-Current behavior:
-
-- With winit today, macOS file DnD often provides only “enter” and “drop” style events and lacks a continuous
-  drag-over callback with cursor position.
-- That makes “per-widget drop target hover” inherently best-effort on macOS in the current backend.
-
-Impact:
-
-- You may see the app log enter/drop events, but UI hit-testing for “drag hover” targets won’t behave like
-  Unity/ImGui on macOS until the backend improves.
-
-Plan:
-
-- Treat “native external DnD backend (macOS/Windows) with DragOver position” as a future platform task once
-  core editor workflows (docking, viewports, text) are solid.
-- In the meantime, treat external file drops as a **window-level drop** (best-effort hit-test on drop only),
-  and keep “rich hover previews / accept/reject feedback” as an internal drag-session feature (ADR 0041).
-
-Reference:
-
-- `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md`
-
-Related capability:
-
-- `PlatformCapabilities.dnd.external_position == "best_effort"` indicates hover cursor positions are not
-  reliable for external OS drags; components should avoid committing to rich “drag hover” UX and instead
-  treat drop targeting as best-effort (e.g. resolve target on drop only).
+Current native ingress cannot guarantee continuous external-file hover updates while the pointer is
+over the window. Drop and leave events remain useful, but hover-driven affordances must degrade
+without assuming a full move stream. Keep framework drag-session semantics distinct from raw host
+event availability.

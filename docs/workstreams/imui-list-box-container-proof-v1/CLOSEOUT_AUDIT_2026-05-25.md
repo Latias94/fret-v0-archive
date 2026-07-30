@@ -1,32 +1,39 @@
-# IMUI List Box Container Proof v1 - Closeout Audit - 2026-05-25
+# IMUI List Box Container Proof v1 - Closeout Audit
 
 Status: closed
-Last updated: 2026-05-25
+Closed: 2026-05-25
+Last updated: 2026-07-30
 
-## Objective
+## Final Outcome
 
-Close the narrow Dear ImGui `BeginListBox`-style container proof after shipping a semantic,
-scrollable row host without generic collection helper growth.
+This lane shipped a narrow Dear ImGui `BeginListBox`-style container. `ListBoxOptions` owns only
+container concerns: layout, scrolling, diagnostics identity, and multiselectable semantics. The
+renderer stamps ListBox semantics and provides a scrollable vertical child host for existing
+`selectable` and `multi_selectable` rows.
 
-## Completion Checklist
+The container intentionally does not know item count, item keys, selected values, filtering,
+typeahead, active-descendant policy, commands, virtualization, or overlay policy. It is a semantic
+and scrolling host, not a generic collection abstraction.
 
-| Requirement | Evidence |
-| --- | --- |
-| `ListBoxOptions` exposes only container/layout/test-id knobs | `ecosystem/fret-ui-kit/src/imui/options/containers.rs` |
-| ListBox control stamps ListBox semantics and hosts children | `ecosystem/fret-ui-kit/src/imui/list_box_controls.rs` |
-| Thin facade/writer path exists | `ecosystem/fret-ui-kit/src/imui/facade_writer.rs` |
-| `fret-imui` focused proof passes | `ecosystem/fret-imui/src/tests/composition/layout_collections.rs` |
-| Source gate prevents collection-helper widening | `tools/gate_imui_workstream_source.py` |
-| Fresh gates recorded | `docs/workstreams/imui-list-box-container-proof-v1/EVIDENCE_AND_GATES.md` |
+## Durable Evidence
 
-## Residual Boundaries
+- Options contract: `ecosystem/fret-ui-kit/src/imui/options/containers.rs`
+- Rendering and semantic host: `ecosystem/fret-ui-kit/src/imui/list_box_controls.rs`
+- Thin writer facade: `ecosystem/fret-ui-kit/src/imui/facade_writer.rs`
+- Composition proof:
+  `ecosystem/fret-imui/src/tests/composition/layout_collections/region_containers/list_box.rs`
 
-- No selection model, filtering/typeahead, active-descendant policy, command package,
-  virtualization, or overlay recipe policy shipped in this lane.
-- Collection-helper widening remains closed by
-  `docs/workstreams/imui-collection-helper-readiness-v1/CLOSEOUT_AUDIT_2026-04-24.md`.
+## Historical Verification
 
-## Outcome
+The closeout slice passed on 2026-05-25:
 
-The ListBox container proof is closed. Any future collection helper work needs a new proof-led
-follow-on naming the exact shared helper shape.
+```text
+cargo fmt --check -p fret-ui-kit -p fret-imui
+cargo check -p fret-ui-kit --features imui
+cargo nextest run -p fret-imui list_box_container_stamps_semantics_scroll_and_hosts_selectables --no-fail-fast
+# 1 passed, 179 skipped
+git diff --check
+```
+
+Future selection or collection behavior must start from a new proof-led follow-on and must not be
+inferred from this container contract.

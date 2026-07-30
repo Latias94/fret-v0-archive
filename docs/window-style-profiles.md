@@ -1,5 +1,8 @@
 # Window Style Profiles (Ecosystem Recipes)
 
+Status: internal migration reference. The profile crate is not part of the vNext public facade and
+must be revalidated through the target hosts before it is documented for application authors.
+
 Window styles in Fret are intentionally split into:
 
 - **Mechanism/contract facets** (`WindowStyleRequest`): orthogonal, capability-gated, diagnosable.
@@ -47,14 +50,9 @@ Each profile returns a `CompiledWindowStyleProfileV1`:
 - `expectations`: best-effort expected *effective* facets after clamping (for diagnostics/scripts),
   including `hit_test_regions_fingerprint64` when regions are effective.
 
-## `fret-bootstrap` re-export
-
-For app “golden path” code that already depends on `fret-bootstrap`, the crate re-exports the
-profiles under:
-
-- `fret_bootstrap::window_style_profiles::*`
-
-Feature gate: enable the `fret-bootstrap/window-style-profiles` Cargo feature.
+The frozen bootstrap re-export is a migration surface and must not be used as the vNext ownership
+boundary. Target hosts should consume the portable request and report effective, capability-clamped
+facets through the host diagnostics contract.
 
 ## Diagnostics gating (script-friendly)
 

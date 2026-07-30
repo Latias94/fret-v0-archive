@@ -10,11 +10,15 @@ This crate is intentionally **policy-heavy** compared to `crates/fret-ui`:
 
 ## Dependency boundaries
 
-Allowed (expected):
+Target dependencies:
 
 - `crates/fret-ui`
-- `ecosystem/fret-ui-kit`
+- `ecosystem/fret-ui-headless`, `ecosystem/fret-ui-primitives`, and focused recipe crates
 - Optional: `ecosystem/fret-selector`, `ecosystem/fret-query`, `ecosystem/fret-undo` (feature-gated)
+
+The current `fret-ui-kit` dependency is frozen migration inventory. Do not add new uses through
+that aggregate; migrate each existing policy to its headless, primitive, or recipe owner before
+the aggregate is deleted by the vNext plan.
 
 Forbidden (by design intent):
 
@@ -30,9 +34,8 @@ Forbidden (by design intent):
 - `state`: umbrella for the above
 - `imui`: optional immediate-mode authoring facade (thin adapters only)
 
-## v1 workstream
+## Architecture status
 
-See:
-
-- `docs/workstreams/ui-editor-v1.md`
-- `docs/workstreams/ui-editor-v1-todo.md`
+This crate remains an incubating, deferred policy layer. Its public surface must follow the vNext
+authoring model and the crate boundaries documented in the repository architecture. Historical
+editor execution notes are available from Git history and do not define current ownership.

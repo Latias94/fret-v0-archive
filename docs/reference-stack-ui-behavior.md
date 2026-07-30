@@ -4,13 +4,12 @@ title: UI Behavior Reference Stack (APG + Radix + Floating UI + cmdk)
 
 # UI Behavior Reference Stack (APG + Radix + Floating UI + cmdk)
 
-Fret aims to be a **general-purpose, desktop-grade** UI framework with a shadcn-like component
-ecosystem. We can reuse the *vocabulary* and *recipes* of Tailwind/shadcn, but we are **not a DOM/CSS
-runtime**. That means we should not “port React code”; instead we should port **behavior contracts**
-and **composition outcomes**.
+Fret currently targets **editor-grade workbenches first**. Its focused recipe crates can reuse the
+*vocabulary* and *recipes* of Tailwind/shadcn, but Fret is **not a DOM/CSS runtime**. We do not port
+React code; we evaluate behavior and composition outcomes against Fret's own contracts.
 
-This document defines which upstream sources we treat as authoritative, and how they map to Fret’s
-crate boundaries.
+This document records non-normative upstream research inputs and how adopted outcomes map to Fret's
+crate boundaries. Accepted Fret ADRs and tests remain the only contract authority.
 
 ## Principles
 
@@ -21,8 +20,8 @@ crate boundaries.
 - **Prefer headless + explicit semantics.**
   - “Headless” here means the core behavior can be tested without a renderer.
 - **Lock contracts with tests.**
-  - Each adopted contract must have unit tests in `fret-components-*`, and at least one dogfooding
-    surface in `fret-demo`.
+  - Each adopted contract must have tests beside its actual headless, primitive, or recipe owner
+    and at least one maintained dogfooding surface.
 
 ## Reference sources (priority order)
 
@@ -113,13 +112,14 @@ Note:
   runtime substrate primitives (`HoverRegion`, cross-frame geometry queries, and the placement
   solver). `crates/fret-ui` does not ship a `HoverCard` runtime element.
 
-### `ecosystem/fret-ui-kit` (infrastructure)
+### Headless and primitive owners
 
-Owns reusable typed authoring ergonomics:
+- `ecosystem/fret-ui-headless` owns reusable interaction state machines.
+- `ecosystem/fret-ui-primitives` owns design-system-neutral composition policy.
+- Recipe crates own visual defaults and source-aligned taxonomy.
 
-- `StyleRefinement` / `StyledExt`,
-- token mapping helpers (Tailwind-like `Space/Radius`),
-- behavior helpers that are still framework-agnostic (small headless state machines).
+`ecosystem/fret-ui-kit` is frozen 0.1 migration input. Do not add consumers, helpers, or policy to
+it; U14/U16 split useful contracts into the owners above and delete the aggregate.
 
 ### `ecosystem/fret-ui-shadcn` (taxonomy + recipes)
 

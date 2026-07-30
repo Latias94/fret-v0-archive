@@ -27,30 +27,28 @@ Last amended: 2026-07-18
 Decision owner: semantics snapshot coordinates, backend-neutral accessibility requests,
 capability validation, target-only dispatch, rejection outcomes, and action-handler ownership.
 
+Implementation status and known gaps are maintained only in
+[`IMPLEMENTATION_ALIGNMENT.md`](IMPLEMENTATION_ALIGNMENT.md). Execution state belongs to the
+[active plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md) and
+[workstream](../workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json).
+
 ## Context
 
-The pre-vNext accessibility path decodes AccessKit requests into separate runner hooks, forwards
-them through the app driver, and finally simulates focus, keyboard, command, or text input in
-`fret-ui-app`. That path proved the required action vocabulary, but it has four correctness and
-ownership defects:
+The old accessibility path routed separate host hooks and simulated focus, keyboard, command, or
+text input. Most actions carried only `NodeId`, so they could not prove which Window, tree, or
+semantics snapshot advertised the operation. Stale requests could mutate unrelated current state,
+role policy leaked into integration code, and `()` results hid whether an action was handled or
+rejected.
 
-- most actions carry only a `NodeId`, so a request cannot prove which window, tree instance, or
-  semantics snapshot advertised the action;
-- a stale target can replace the current focus and then fall through normal root routing, changing
-  unrelated state instead of failing closed;
-- role-to-key and slider key-sequence policy is mixed into the UI integration bridge;
-- ten free functions returning `()` prevent hosts from distinguishing handled, stale,
-  unsupported, blocked, and invalid requests.
-
-Moving those functions unchanged into `fret-ui` would move the file without fixing the contract.
-vNext instead needs one portable ingress whose rejected paths are observable and have zero side
-effects.
+Moving those functions into `fret-ui` would not fix ownership or correctness. vNext needs one
+portable request, complete validation before mutation, exact target dispatch, and observable
+fail-closed outcomes.
 
 ## Decision
 
-### 1. Use one backend-neutral request
+### One portable request
 
-`fret-core` owns code-free request values equivalent to:
+`fret-core` owns a code-free request equivalent to:
 
 ```rust,ignore
 pub struct SemanticsActionRequest {
@@ -62,19 +60,18 @@ pub struct SemanticsActionRequest {
 }
 ```
 
-`SemanticsAction` has typed variants for focus, invoke, text and numeric value replacement,
-increment, decrement, scroll delta, text selection, and selected-text replacement. Payloads are
-owned, finite where numeric, and platform-neutral. AccessKit and future DOM/ARIA adapters translate
-their native requests into this value; native action types never enter `fret-ui`.
+`SemanticsAction` has typed platform-neutral variants for focus, invoke, text/numeric value
+replacement, increment/decrement, scrolling, text selection, and selected-text replacement.
+Payloads are owned and numeric values are finite.
 
-Each `UiTree` instance receives a non-reused `SemanticsTreeId`. Every published semantics snapshot
-advances a `SemanticsRevision`. A host must retain these coordinates with the published snapshot
-and echo them in later requests. `NodeId` alone is never sufficient because rebuilding a tree can
-otherwise create an ABA match.
+Each `UiTree` instance has a non-reused `SemanticsTreeId`; every published snapshot advances a
+`SemanticsRevision`. Hosts retain and echo those coordinates. `NodeId` alone is insufficient because
+tree rebuild can otherwise create an ABA match. AccessKit and DOM/ARIA adapters translate native
+requests into the portable value; native action types never enter `fret-ui`.
 
-### 2. Expose one UI-owned dispatch entry point
+### One UI-owned dispatch boundary
 
-The public mechanism surface is one method:
+The mechanism exposes one operation in substance:
 
 ```rust,ignore
 UiTree::dispatch_accessibility_action(
@@ -84,166 +81,129 @@ UiTree::dispatch_accessibility_action(
 ) -> SemanticsActionOutcome
 ```
 
-The implementation may be split under a private `accessibility` module. It does not expose an
-`actions` module, per-action free functions, `dyn UiServices`, a replaceable application-container
-trait, AccessKit values, or a diagnostics bypass accepting a preferred role.
+Private modules may split the implementation, but there are no public per-action free functions,
+replaceable services/application traits, AccessKit-valued ingress, or diagnostics bypass.
 
-### 3. Validate completely before mutation
+### Validate completely before mutation
 
-Dispatch validates, in order:
+Dispatch validates in order:
 
-1. window, tree ID, and semantics revision match the currently published snapshot;
-2. the target is a live member of that snapshot and remains attached to the current tree;
-3. the target is reachable under the current focus/input barrier;
-4. the exact action is advertised by the target's semantics capability;
-5. disabled, read-only, composition, and payload constraints permit the action;
-6. the retained action binding still resolves to the same owner and code epoch.
+1. Window, tree, and revision identify the currently admissible snapshot;
+2. target is live, attached, and a member of that snapshot;
+3. target is reachable under the current focus/input barrier;
+4. the exact action is advertised by the target;
+5. disabled, read-only, composition, and payload constraints allow it;
+6. the retained binding resolves to the current owner, epoch, handler signature, and publication.
 
-Any failure returns `Rejected(reason)` without changing focus, selection, text, model/entity or
-Resource state, scroll position, command/effect queues, redraw state, or semantics revision.
-There is no default-root, active-selection, ancestor-search, role-guessing, or text fallback after
-validation fails.
+Any failure returns a typed `Rejected(reason)` and changes no focus, text, selection, Entity,
+Resource, scroll, command/effect queue, redraw state, or semantics revision. Dispatch never falls
+back to a root, active selection, ancestor, guessed role, synthesized key, or another target.
 
-A host may drain more than one request captured from the same publication during one runtime tick.
-The first handled request makes semantics dirty, but later requests with the same tick, tree ID, and
-revision remain admissible without an intermediate publication. Every request still repeats target,
-barrier, capability, payload, and binding validation against live state. This narrow admission is
-cleared by any non-action semantics dirtying, a tick change, publication replacement or removal, a
-tree/revision change, or teardown. It therefore distinguishes a runner batch from a retry against a
-genuinely stale snapshot.
+A host may drain several requests captured from the same publication in one runtime tick. After the
+first handled request dirties semantics, later requests from that exact tick/tree/revision remain
+admissible only if target, barrier, capability, payload, binding, and current publication validation
+still pass. Any unrelated semantics dirtying, tick change, publication change, teardown, or
+tree/revision change ends this narrow batch admission.
 
-Rejection reasons distinguish at least wrong window, stale tree, stale snapshot, stale target,
-barrier rejection, unsupported action, disabled, read-only, active composition, invalid payload,
-and stale handler. Hosts may log or report the result but cannot retry it against another target.
+Rejections distinguish at least wrong Window, stale tree/snapshot/target, barrier rejection,
+unsupported action, disabled, read-only, active composition, invalid payload, and stale handler.
+Hosts report the outcome but do not retry against another target.
 
-### 4. Route directly to the advertised target binding
+### Dispatch the advertised target operation
 
-Semantics action capability and dispatch binding share one source of truth. A node cannot advertise
-an action merely because its role usually supports one. Normal retained products store only a
-stable built-in operation or generational `HandlerId`; closures, trait objects, and app payloads
-remain in the runtime's owner/epoch registries under ADR 0336.
+Capability and binding share one source of truth. Roles and metadata do not manufacture actions.
+Retained products store a sealed built-in operation or generational `HandlerId`, never closures,
+trait objects, or app payloads.
 
-Focus is the only action that changes focus by definition. Invoke does not implicitly focus and
-does not synthesize Enter or Space. Text actions address the requested text control directly.
-Numeric set/increment/decrement address the component's numeric operation directly and produce one
-logical commit. Scroll addresses the requested scroll target directly.
+- Focus alone changes focus by definition.
+- Invoke does not implicitly focus or synthesize Enter/Space.
+- Text and selection actions address the requested text control directly.
+- Numeric set/increment/decrement produce one logical operation on the requested component.
+- Scroll addresses the requested scroll target directly.
 
-Component policy owns clamping, step selection, multi-thumb selection, and value formatting.
-`fret-ui` owns validation, target routing, focus/barrier enforcement, snapshot synchronization, and
-fail-closed outcomes.
+Component policy owns clamping, steps, thumb selection, and formatting. UI mechanism owns validation,
+barriers, exact routing, publication synchronization, and outcomes.
 
-### 5. Advertise exact capabilities
+### Advertise exact capabilities
 
-`SemanticsActions` represents distinct operations. In particular, replacing the complete value,
-setting text selection, and replacing selected text are separate capabilities. Adapters cannot
-infer `ReplaceSelectedText` from `set_value`, a `TextField` role, or the presence of value text.
+Complete-value replacement, text selection, and selected-text replacement are distinct. Numeric
+metadata describes state but does not advertise mutability. Non-finite numeric input and incomplete
+bindings are rejected rather than reinterpreted.
 
-Numeric metadata describes state; it does not by itself advertise mutability. Non-finite payloads
-and incomplete numeric bindings are rejected and never reinterpreted as text.
+Capability discovery is read-only. Bound controls synchronize state while producing semantics,
+before discovery; discovery itself cannot mutate widget, Entity, Resource, or runtime state.
 
-This corrects the earlier oracle that advertised set/increment/decrement actions from numeric
-metadata alone. The replacement tests require a direct numeric binding and preserve metadata as
-read-only state otherwise. The reviewed mechanism baseline transition is
-`8cf8835ffea3a4e5d457c36949945779504cefd63b460426655b0ba7e33a331a` ->
-`ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f`. ADR 0338 separately
-records the concrete-`Application` source-oracle churn included in that digest; this ADR authorizes
-only the accessibility capability and same-tick batch-admission behavior described here.
+### Keep platform policy at the adapter
 
-Capability discovery is a pure widget query. `Widget::accessibility_action_capabilities` receives
-`&self`; its opaque context is a runtime-owned lease with no public mutation surface. Bound text
-controls synchronize during semantics production, before capability discovery, rather than
-mutating widget or model state while the publication is being bound.
+Adapters may normalize native finite scroll units according to documented target policy. They may
+not focus, synthesize input, inspect application state, or invoke component callbacks. Hosts queue
+portable requests and publish outcomes; `fret-ui` is the sole coordinator.
 
-### 6. Keep platform policy at the adapter boundary
-
-Platform adapters may translate native scroll units into a portable finite delta using documented
-adapter policy. They may not focus a target, synthesize input, inspect application state, or invoke
-component callbacks. Hosts queue requests and publish outcomes; `fret-ui` remains the sole focus
-and action coordinator.
-
-## Implementation Alignment
-
-The portable ingress and its UI-owned dispatch contract are implemented:
-
-- `fret-core` owns tree/revision coordinates, typed requests, typed payloads, outcomes, and reject
-  reasons;
-- `fret-ui::UiTree` publishes one coordinated snapshot and binding table, then validates the full
-  request before focus, widget, model, Resource, scroll, invalidation, or redraw mutation;
-- publication intersects explicit semantics declarations with pure, target-local Widget
-  capabilities; roles and numeric metadata do not manufacture operations;
-- built-in focus, direct text editing, direct scrolling, declarative activation, selectable-text
-  selection, and typed declarative numeric hooks converge without keyboard simulation;
-- mismatched binding ownership returns `StaleHandler`, while a `SetValue` payload whose text versus
-  numeric kind disagrees with the current binding returns `InvalidPayload`.
-- same-tick requests decoded from one publication can all converge after an earlier request dirties
-  semantics; external dirtying immediately ends that admission, while stale coordinates and stale
-  target/binding checks remain fail-closed.
-
-Three known gaps remain:
-
-- declarative component callbacks are still retained as `Arc` hooks in the current
-  `ElementRuntime` state and bindings are fenced by `StableNodeHandle` generation. They have not
-  yet been migrated to ADR 0336's generational `HandlerId` registry and therefore do not carry a
-  complete owner/code-epoch proof. U9 must replace that retention path;
-- stock AccessKit does not carry publication provenance on an action callback. In the versions
-  pinned by this repository, `accesskit_windows` 0.32.x reads and resolves a complex action against
-  its consumer tree, releases that tree read guard, and only then calls the action handler, while
-  `accesskit` 0.24.x `ActionRequest` carries action/tree/node/data but no publication revision.
-  Fret therefore cannot prove which native tree read caused a callback. The host bridge binds the
-  callback to the current `PublishedSemanticsSnapshot` at decode time, and the UI ingress then
-  revalidates the complete current window/tree/revision/target/capability contract before mutation.
-  This prevents stale or no-longer-authorized execution, but it is current-state validation rather
-  than causal OS-read provenance. U9 handler ownership cannot close this upstream limitation;
-  closure requires a native callback token/revision or a Fret-owned adapter seam.
-- the current semantics snapshot and accessibility binding table are still published by the
-  mutable `UiTree` path. U8 introduces ADR 0344's runtime-owned `WindowPublicationId` head and a
-  minimal `WindowUiRuntime` product arena, but semantics and accessibility bindings are not sealed
-  members of that publication. Until U9 and the target-host units bind semantics, handlers, and
-  tree products to one reachable head, the accessibility tests prove exact local tree/revision
-  validity rather than end-to-end runtime-publication reachability.
-
-All gaps must close before this ADR can be marked fully aligned.
+```mermaid
+sequenceDiagram
+    participant H as Host adapter
+    participant U as UI ingress
+    participant B as Published binding
+    H->>U: Portable request + snapshot coordinates
+    U->>U: Validate Window/tree/revision/target/barrier/capability
+    U->>B: Validate owner/epoch/signature/publication
+    alt valid
+        B-->>U: Execute exact target operation
+        U-->>H: Handled outcome
+    else invalid
+        U-->>H: Typed rejection, zero mutation
+    end
+```
 
 ## Consequences
 
 ### Positive
 
-- stale and cross-window actions fail closed without disturbing live focus or state;
-- AccessKit and DOM/ARIA ingress converge on one testable portable contract;
-- action capability, handler availability, and owner/epoch lifetime cannot drift independently;
-- UI mechanism no longer embeds keyboard or slider recipe policy;
-- diagnostics can report a precise outcome instead of inferring success from later snapshots.
+- Stale and cross-Window actions cannot disturb current focus or state.
+- AccessKit and DOM/ARIA use one portable contract.
+- Capability, handler availability, and owner/epoch lifetime share one validation path.
+- UI mechanism no longer embeds keyboard or slider recipe policy.
+- Hosts receive precise outcomes.
 
 ### Costs
 
-- semantics publication gains tree and revision coordinates;
-- components must bind direct operations instead of relying on synthetic keyboard events;
-- current runner and bootstrap hook fan-out must be replaced during migration;
-- tests must cover zero-side-effect rejection, not only successful convergence.
+- Semantics publication carries tree/revision coordinates and exact bindings.
+- Components bind direct operations instead of relying on key simulation.
+- Host fan-out paths require replacement.
+- Tests must prove zero-side-effect rejection.
 
 ## Rejected Alternatives
 
-- **Move the existing free functions into `fret-ui`:** preserves stale mutation, role heuristics,
-  key simulation, and an unreportable `()` result.
-- **Keep nine host driver hooks:** duplicates validation and makes every host an action-policy
-  owner.
-- **Use `NodeId` as the only coordinate:** cannot reject old-window, old-tree, or old-snapshot ABA.
+- **Move old free functions into `fret-ui`:** preserves stale mutation, role heuristics, simulation,
+  and opaque outcomes.
+- **Keep per-action host hooks:** duplicates validation and makes hosts policy owners.
+- **Use only `NodeId`:** cannot reject old-Window, old-tree, or old-snapshot ABA.
 - **Fallback to root or active text selection:** can mutate an unrelated live control.
-- **Store retained closures beside semantics nodes:** violates owner/epoch teardown and U9's
-  code-free retention contract.
-- **Infer capability from role or metadata:** advertises actions whose exact target operation may
-  not exist.
+- **Retain closures beside semantics nodes:** violates owner/epoch teardown and code-free retention.
+- **Infer capability from role or metadata:** may advertise an operation with no valid binding.
 
-## Required Evidence and Gates
+## Risks and Mitigations
 
-- focused tests for every accepted action and every rejection reason;
-- removed-after-publish, other-window, old-tree, old-revision, and same-`NodeId` ABA cases;
-- assertions that rejected requests preserve focus, entity/Resource state, text/selection,
-  scroll, command/effect count, redraw state, and semantics revision;
-- AccessKit decode tests proving native requests carry the published portable coordinates;
-- host bridge tests proving callbacks bind the current publication at decode time, together with
-  an explicit provenance limitation until native callbacks carry a publication token/revision;
-- same-tick multi-action drain tests plus an external-dirty interruption test;
-- source gates rejecting public per-action free functions, `UiServices` ingress, keyboard
-  simulation, and role-based dispatch in `fret-ui` accessibility code;
-- ADR 0338 portability and U9 code-free-retention gates.
+| Risk | Mitigation |
+| --- | --- |
+| A stale native callback is rebound to current state. | Carry all available coordinates and revalidate the complete current snapshot before mutation. |
+| Same-tick batching admits a genuinely stale retry. | Restrict admission to one tick/publication and clear it on any unrelated semantics dirtying or lifecycle change. |
+| Capability and implementation drift. | Generate both advertisement and binding from one source and require an exact operation. |
+| Recipe policy leaks into UI mechanism. | Keep clamping, step, formatting, and role adaptation in components/platform adapters. |
+
+## Required Evidence
+
+Alignment requires reproducible evidence that:
+
+1. Every action and rejection reason has focused tests, including wrong Window, old tree/revision,
+   removed target, and same-`NodeId` ABA.
+2. Every rejected request preserves all observable focus, text, selection, Entity/Resource, scroll,
+   queue, redraw, and semantics state.
+3. Same-tick batches converge only under the narrow admission rule, and unrelated dirtying ends it.
+4. Native and web adapters attach the strongest available publication coordinates and expose any
+   upstream causal-provenance limitation explicitly.
+5. Capability publication requires exact direct bindings; roles and numeric metadata alone cannot
+   advertise operations.
+6. Source policy rejects public per-action ingress, keyboard simulation, role-based routing, and
+   retained callback code in accessibility products.
+7. Handler reachability and semantics products converge on ADR 0344's current Window publication.

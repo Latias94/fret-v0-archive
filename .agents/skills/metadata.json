@@ -107,7 +107,7 @@
       "fret-ui-shadcn",
       "fret-ui-kit",
       "fretboard",
-      "ElementContext"
+      "ComponentCx"
     ],
     "design_system": [
       "ThemeConfig",

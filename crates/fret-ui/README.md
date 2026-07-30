@@ -1,44 +1,37 @@
 # `fret-ui`
 
-`fret-ui` is the UI runtime contract layer for the Fret workspace.
+`fret-ui` owns Fret's backend-neutral UI mechanisms and the vNext element-authoring contracts.
 
-It provides the mechanisms that higher layers build on:
+## vNext surface
 
-- Declarative element authoring + reconciliation (GPUI-style direction),
-- Layout + hit testing + paint orchestration (runner/host driven),
-- Cross-frame state storage and stable identity,
-- Focus/input routing surfaces and debug snapshots.
+The intended ordinary surface is deliberately small:
 
-This crate is **not** intended to be a policy-heavy component library. Radix/shadcn-style interaction
-policies (dismiss, focus trap/restore, hover intent, default sizing/padding conventions, etc.)
-belong in the ecosystem layer (`fret-ui-kit`, `fret-ui-shadcn`) rather than here.
+- `RenderOnce`, `ComponentCx`, and `IntoElement` for stateless composition;
+- `View` and `ViewCx` for Entity-owned stateful rendering;
+- publication products consumed by Window-scoped layout, input, semantics, and paint stages.
 
-## Module ownership map
+`ComponentCx` is capability-limited. Persistent application state belongs to an `Entity<View>`;
+scoped shared state belongs to `Resource`; callbacks lower to owner-bound handler identities.
 
-The crate is large; treat it as a set of subsystems:
+## Boundary
 
-- `src/declarative/`: frame-to-frame element tree building and reconciliation.
-- `src/tree/`: runtime tree representation, layout/paint passes, hit testing, and debug stats.
-- `src/elements/`: builder helpers and element runtime utilities.
-- `src/element.rs`: element property types (including layout/text/scroll props) and runtime-facing
-  contracts.
-- `src/layout/`: layout engine glue (`constraints`, `pass`, `engine`).
-- `src/text/`: text input/editing surfaces (IME integration lives here, policy lives above).
-- `src/scroll/` + `src/virtual_list/`: imperative scroll handles and the virtual list virtualizer.
-- `src/theme/`: token/config/theme snapshot plumbing (policy lives above).
-- `src/overlay_placement/`: placement helpers for overlay/popup positioning (arbitration policy is
-  tracked separately in workstreams).
-- Crate-root modules: thin glue/utility pieces that have not yet been regrouped.
+This crate owns layout, hit testing, focus/input routing, text/IME mechanisms, semantics, element
+lowering, and publication integration. It does not own component interaction policy or visual
+recipes. Dismissal policy, focus traps, hover intent, and design-system defaults belong in
+ecosystem policy and recipe crates.
 
-## Public surface
+The source tree still contains the frozen 0.1 retained tree, broad element context, and generic
+cross-frame state machinery while vNext migration is active. Those modules are implementation
+inputs, not supported authoring APIs. Do not widen or document them as a second public model.
 
-Prefer importing from `fret_ui`'s re-exports in `src/lib.rs` (for example `UiTree`,
-`ElementContext<'_>`, `ScrollHandle`, and `TextInputStyle`). `fret-ui` integrates with the concrete,
-portable `fret_runtime::Application`; embedders vary platform and renderer ports rather than
-replacing the application container. Internal modules are being regrouped as part of the bottom-up
-fearless refactor, so relying on deep paths makes churn more likely.
+## Evidence
 
-## Local refactor gates
+```bash
+cargo nextest run -p fret-ui
+cargo clippy -p fret-ui --lib --features diagnostics -- -D warnings
+python3 tools/check_vnext_ui_boundary.py
+```
 
-- Fastest loop: `cargo nextest run -p fret-ui`
-- Formatting: `cargo fmt`
+The normative contracts are [ADR 0334](../../docs/adr/0334-public-authoring-and-element-lowering-v2.md),
+[ADR 0341](../../docs/adr/0341-capability-scoped-ui-handler-contexts.md), and
+[ADR 0342](../../docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md).

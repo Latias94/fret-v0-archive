@@ -1,79 +1,58 @@
-# Fret Node Event Runtime Adapter v1 Closeout Audit - 2026-05-25
+# Fret Node Event Runtime Adapter v1 - Closeout Audit
 
-Status: Closed
+Date: 2026-05-25
+Status: Historical (closed and superseded)
 
 ## Verdict
 
-This lane is closed.
+This lane isolated retained event-route preparation behind a named adapter without widening into
+pointer, keyboard, command, layout, semantics, or paint policy. It closed successfully on
+2026-05-25. The retained implementation was intentionally deleted three days later when
+`compat-retained-canvas` was removed; it is not a current authoring or runtime entrypoint.
 
-It replaced the retained node graph event runtime entrypoint with a named retained-agnostic adapter
-seam and proved that event route preparation can stay out of retained widget lifecycle code. The
-lane intentionally stops at the runtime entrypoint boundary. Pointer, keyboard, menu, command, and
-paint/prepaint policy work need separate lanes.
+## Shipped Contract
 
-## What Shipped
+- `CanvasEventRuntimeCx` and `dispatch_canvas_event` owned runtime-theme sync, view-state sync,
+  last-bounds update, and dispatch into the existing event router.
+- The retained `EventCx` binding forwarded through that contract instead of owning route
+  preparation directly.
+- Source-policy coverage kept the adapter and top-level router free of retained `EventCx`,
+  `CommandCx`, `LayoutCx`, `PaintCx`, `PrepaintCx`, bridge, and compatibility-facade terms.
+- The final retained-edge audit found no additional event-runtime edge that could be removed
+  without crossing into a different behavior family. Remaining retained `EventCx` impls were
+  policy bindings, not route-preparation owners.
 
-### 1) Event runtime adapter seam
+The durable architectural conclusion is that lifecycle bindings may adapt into a narrow route
+contract, but must not become the owner of route preparation or unrelated interaction policy.
 
-`event_runtime_adapter.rs` defines `CanvasEventRuntimeCx` and `dispatch_canvas_event`. The adapter
-owns:
+## Historical Evidence
 
-- runtime theme sync,
-- view state sync,
-- last bounds update,
-- route dispatch into the existing event router.
+The implementation is recoverable from Git:
 
-### 2) Retained event binding isolation
+- `d9176aeb54` - introduced the adapter seam.
+- `ad099786e5` - recorded the retained-edge audit.
+- `d6c932a59f` - closed the lane.
+- Historical code paths:
+  - `ecosystem/fret-node/src/ui/canvas/widget/event_runtime_adapter.rs`
+  - `ecosystem/fret-node/src/ui/canvas/widget/retained_widget_runtime_event.rs`
+  - `ecosystem/fret-node/src/ui/canvas/widget/event_router.rs`
+  - `ecosystem/fret-node/src/ui/canvas/widget/event_router_cx.rs`
 
-`retained_widget_runtime_event.rs` now binds retained `EventCx` to `CanvasEventRuntimeCx` and
-forwards to `dispatch_canvas_event`. It no longer directly owns route preparation or direct event
-router dispatch.
+Recorded closeout validation:
 
-### 3) Source-policy lock
+- `cargo fmt --check --package fret-node` passed.
+- `cargo test -p fret-node --features compat-retained-canvas event_runtime_adapter` passed.
+- Default and `compat-retained-canvas` `cargo check -p fret-node` passed.
+- `python3 tools/check_layering.py` and `git diff --check` passed.
 
-`ecosystem/fret-node/src/lib.rs` locks the event runtime adapter and top-level event router away
-from retained `EventCx`, `CommandCx`, `LayoutCx`, `PaintCx`, `PrepaintCx`, retained bridge, and
-compat facade terms.
+These results describe the historical retained implementation; the named test and feature were
+removed with that implementation.
 
-### 4) Retained edge audit
+## Supersession And Scope
 
-`NEA-030` found no additional old retained event runtime edge worth deleting inside this lane. The
-remaining retained `EventCx` impl files are policy-specific bindings for existing route traits, not
-owners of runtime event preparation.
+Commit `575c57921d` removed the retained canvas compatibility island. The supported codebase must
+not recreate this adapter merely to preserve the old shape. See the canonical successor closeout:
+`docs/workstreams/fret-node-retained-exit-and-parity-seams-v1/CLOSEOUT_AUDIT_2026-05-28.md`.
 
-## Evidence
-
-- `ecosystem/fret-node/src/ui/canvas/widget/event_runtime_adapter.rs`
-- `ecosystem/fret-node/src/ui/canvas/widget/retained_widget_runtime_event.rs`
-- `ecosystem/fret-node/src/ui/canvas/widget/event_router.rs`
-- `ecosystem/fret-node/src/ui/canvas/widget/event_router_cx.rs`
-- `ecosystem/fret-node/src/lib.rs`
-- `docs/workstreams/fret-node-event-runtime-adapter-v1/EVIDENCE_AND_GATES.md`
-
-## Gates
-
-- `cargo fmt --check --package fret-node`
-- `cargo test -p fret-node --features compat-retained-canvas event_runtime_adapter`
-- `cargo check -p fret-node`
-- `cargo check -p fret-node --features compat-retained-canvas`
-- `python3 -m json.tool docs/workstreams/fret-node-event-runtime-adapter-v1/WORKSTREAM.json`
-- `python3 tools/check_layering.py`
-- `python3 tools/check_workstream_catalog.py`
-- `git diff --check`
-
-## Follow-On Policy
-
-Do not reopen this lane for:
-
-- command dispatch,
-- paint/prepaint scene emission,
-- broad pointer or keyboard route-policy rewrites,
-- layout or semantics retained runtime work,
-- public node graph authoring API changes.
-
-Use follow-on lanes instead:
-
-- `docs/workstreams/fret-node-paint-prepaint-adapter-v1/` for retained paint/prepaint runtime
-  preparation and scene emission.
-- A future narrow route-policy audit lane if pointer, keyboard, or context-menu route trait binding
-  cleanup remains valuable after the runtime entrypoint work.
+Any future route-policy redesign, command dispatch, paint/prepaint, layout, or semantics work needs
+a new narrowly owned lane.

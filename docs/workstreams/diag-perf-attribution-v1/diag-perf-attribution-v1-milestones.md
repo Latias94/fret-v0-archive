@@ -1,5 +1,7 @@
 # Diag perf attribution v1 (milestones)
 
+Status: Maintenance Oracle
+
 ## M0: layout observation visibility
 
 Deliverables:

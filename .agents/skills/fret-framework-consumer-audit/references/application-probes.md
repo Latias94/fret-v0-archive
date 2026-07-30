@@ -161,7 +161,7 @@ Good capability coverage:
 Repo anchors:
 
 - `apps/fret-examples/src/node_graph_demo.rs`
-- `docs/node-graph-roadmap.md`
+- `docs/node-graph-how-to-build-like-xyflow.md`
 - `docs/adr/0126-node-graph-editor-and-typed-connections.md`
 
 ## Selection guidance

@@ -1,32 +1,37 @@
-# IMUI Plot Adapter Proof v1 - Closeout Audit - 2026-05-25
+# IMUI Plot Adapter Proof v1 - Closeout Audit
 
 Status: closed
-Last updated: 2026-05-25
+Closed: 2026-05-25
+Last updated: 2026-07-30
 
-## Objective
+## Final Outcome
 
-Close the optional plot adapter proof after adding `fret-plot/imui` as a declarative `UiWriter`
-adapter without restoring retained plot code or adding plot dependencies to `fret-imui` /
-`fret-ui-kit::imui`.
+This lane shipped `fret-plot/imui` as an opt-in `UiWriter` adapter over the existing declarative
+plot panels. The adapter delegates to `fret_plot::declarative`; it does not restore the deleted
+retained plot bridge or create a second plot implementation.
 
-## Completion Checklist
+Plot ownership remains in `fret-plot`. Neither `fret-imui` nor `fret-ui-kit::imui` should acquire a
+dependency on `fret-plot`, and root-facade plot sugar remains unjustified without repeated product
+pressure.
 
-| Requirement | Evidence |
-| --- | --- |
-| Optional `imui` feature exists in `fret-plot` | `ecosystem/fret-plot/Cargo.toml` |
-| Adapter delegates to declarative plot panels | `ecosystem/fret-plot/src/imui.rs`, `ecosystem/fret-plot/src/lib.rs` |
-| Default feature set still compiles | `docs/workstreams/imui-plot-adapter-proof-v1/EVIDENCE_AND_GATES.md` |
-| `imui` feature compiles | `docs/workstreams/imui-plot-adapter-proof-v1/EVIDENCE_AND_GATES.md` |
-| Source-policy test proves opt-in/declarative boundary | `ecosystem/fret-plot/src/lib.rs`, `tools/gate_imui_workstream_source.py` |
+## Durable Evidence
 
-## Residual Boundaries
+- Optional feature and dependency declaration: `ecosystem/fret-plot/Cargo.toml`
+- Feature-gated module and boundary test: `ecosystem/fret-plot/src/lib.rs`
+- Declarative-only adapter: `ecosystem/fret-plot/src/imui.rs`
 
-- Cookbook or canonical-workbench adoption remains deferred until product routes show repeated plot
-  authoring friction.
-- Root `fret::imui` plot sugar remains deferred until at least two product surfaces prove the same
-  shorthand is needed.
-- `fret-imui` and `fret-ui-kit::imui` must stay free of `fret-plot` dependencies.
+## Historical Verification
 
-## Outcome
+The closeout slice passed on 2026-05-25:
 
-The optional adapter proof is closed. Future plot authoring sugar belongs in a new proof-led lane.
+```text
+cargo fmt --check -p fret-plot
+cargo check -p fret-plot
+cargo check -p fret-plot --features imui
+cargo nextest run -p fret-plot imui_adapter_stays_opt_in_and_declarative_only --no-fail-fast
+# 1 focused test passed
+git diff --check
+```
+
+Cookbook or workbench adoption was deliberately deferred. The vNext strategy also defers broader
+plot work; any renewed authoring sugar requires a fresh proof-led lane.

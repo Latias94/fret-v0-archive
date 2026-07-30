@@ -47,10 +47,9 @@ References:
 - Performance hardening for persistent Taffy trees: `docs/adr/0076-declarative-layout-performance-hardening.md`
 - Trigger composition without Slot/`asChild`: `docs/adr/0115-trigger-composition-and-no-slot-aschild.md`
 - Tailwind semantics mapping: `docs/tailwind-semantics-alignment.md`
-- Regression tracker for the observed stack overflow: `docs/todo-tracker.md` (P0 shadcn Components / Layout Correctness)
+- Regression evidence belongs beside the layout implementation and its focused tests, not in a
+  repository-wide TODO document.
 - GPUI Taffy engine reference: `repo-ref/zed/crates/gpui/src/taffy.rs`
-- Refactor roadmap (living doc): `docs/layout-engine-refactor-roadmap.md`
-- Migration inventory (living checklist): `docs/layout-engine-v2-migration-inventory.md`
 
 ## Goals
 

@@ -9,8 +9,8 @@ execution: code
 deepened: 2026-07-12
 artifact_role: active-follow-on
 partially_superseded_by: docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md
-activation_prerequisite: "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#U17"
-baseline_source: "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#U17"
+activation_prerequisite: "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#u17-vnext-v1-handoff"
+baseline_source: "docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md#u17-vnext-v1-handoff"
 superseded_contracts: "R14,R15,R16,KTD4,KTD5"
 ---
 
@@ -23,7 +23,7 @@ superseded_contracts: "R14,R15,R16,KTD4,KTD5"
 | Field | Value |
 | --- | --- |
 | Objective | Starting from the coherent registry-only vNext V1 handed off by U17, prove or falsify that Fret supports an independently versioned realistic native/web workbench, a real V1-to-V2 upgrade, and its claimed platform/performance envelope. |
-| Authority | User direction; `STRATEGY.md`; repository `AGENTS.md`; ADRs 0334-0338; the vNext plan's U17 immutable V1 handoff; current release and diagnostics contracts. |
+| Authority | User direction; `STRATEGY.md`; repository `AGENTS.md`; ADRs 0334-0344; the vNext plan's U17 immutable V1 handoff; current release and diagnostics contracts. |
 | Execution profile | Deep, release-first, evidence-gated refactor with horizontal capability expansion frozen. Delete obsolete public aliases and shallow facades when replacement evidence exists; preserve advanced seams when they remain explicit and tested. |
 | Stop conditions | Do not activate formal V1 evidence before U17 provides one coherent exact-version vNext release wave. Stop before weakening registry-only independence, changing accepted vNext hard contracts without their owning ADR, or changing public positioning before the final decision gate. |
 | Tail ownership | After U17, this plan owns the independent consumer, real V1-to-V2 upgrade, consumer-driven corrections, governance, full platform/performance evidence, and final positioning decision. vNext architecture implementation remains owned by the replacement plan. |
@@ -57,7 +57,7 @@ independent repository against that immutable registry V1 and owns:
 - evaluator independence and the final positioning decision.
 
 Any reference below to 0.1 authoring, old aggregate crates, or publishing the initial validation V1
-is historical input superseded by ADRs 0334-0338 and vNext U17.
+is historical input superseded by ADRs 0334-0344 and vNext U17.
 
 ### Problem Frame
 
@@ -116,8 +116,10 @@ fails rather than normalizing any inherited closure defect.
   `IntoUiElement`, host generics, or another parallel teaching path.
 - R15. Consumer friction is fixed through the owning vNext boundary: authoring in ADR 0334,
   Resource/Extension lifecycle in ADR 0335, code lifetime in ADRs 0336-0337, and package/host
-  ownership in ADR 0338. A correction that changes one of those contracts requires its ADR and a
-  versioned V2 migration, not a consumer-local compatibility facade.
+  ownership in ADR 0338, with specialized query, accessibility, handler, advanced-element,
+  virtualization, and publication contracts in ADRs 0339-0344. A correction that changes one of
+  those contracts requires its ADR and a versioned V2 migration, not a consumer-local compatibility
+  facade.
 - R16. The U17 package disposition and exact-version V1 graph are the baseline. This follow-on may
   recommend a V2 merge/split only from external evidence and must preserve target isolation and one
   owner per hard contract; it cannot republish a deleted 0.1 crate as a wrapper.
@@ -238,11 +240,13 @@ cold-upgrade, and governance gate is green.
   ADR 0334's control plane. A bounded comparison measures unexplained ceremony against pinned GPUI,
   but cannot reintroduce the superseded 0.1 language or add a second conversion contract.
 - KTD5. Consumer evidence may refine but not bypass contract ownership - fixes land in the owner
-  named by ADRs 0334-0338, with a V2 migration when a hard contract changes. Workbench-local shims,
+  named by ADRs 0334-0344, with a V2 migration when a hard contract changes. Workbench-local shims,
   hidden raw-context escape, and broad root forwarding are evidence of failure, not acceptable
   convergence.
 - KTD6. Owner crates publish before root proxies expand - the consumer depends directly on required workspace, mutation, and editor owners; a new `fret` root feature requires a stable teaching story, while every new release node first passes keep/merge/delete review.
-- KTD7. ADR files remain canonical - the active registry is generated or checked from ADR lifecycle metadata and alignment evidence, not maintained as a competing manual truth.
+- KTD7. ADR files remain canonical - `docs/adr/README.md` names active owners, structured
+  supersession metadata records replacement edges, and `IMPLEMENTATION_ALIGNMENT.md` records the
+  compact implementation view. No generated or manual all-ADR registry becomes a competing truth.
 - KTD8. Two releases and a clean-room upgrade prove maintenance - a fresh build proves installation, while A4's registry-to-registry upgrade tests whether public contracts and migration guidance work without maintainer foreknowledge.
 - KTD9. The final state machine is fixed - Pass continues the general-purpose hypothesis, Conditional Extension adds at most 30 days for exactly one unavailable external/platform result, and Narrow Positioning changes only claims falsified by the Decision Mapping; every narrowing remains a transactional contract migration that does not finish until its ADR, public docs, scaffolds, crate docs, release whitelist, and alignment evidence agree.
 - KTD10. Performance comparisons are environment-local and paired - V1 freezes the comparable script, data, seed policy, environment fingerprint, and raw measurements plus a preregistered holdout with different data scale, interaction order, and seeds; V2 compares raw values on the same environment and must also pass the holdout outer limits, never threshold headroom or unrelated cross-platform numbers.
@@ -324,10 +328,19 @@ stateDiagram-v2
 - **Goal:** Make horizontal freeze exceptions and the 2026-07-12 release/docs/consumer baseline machine-reviewable.
 - **Requirements:** R1, R4, R13, R17, R21.
 - **Dependencies:** None.
-- **Files:** `STRATEGY.md`; `docs/roadmap.md`; `docs/README.md`; `docs/adr/ACTIVE_DECISIONS.md`; current ADR lifecycle metadata; `docs/validation/external-workbench/BASELINE.md`; `tools/strategic_freeze_baseline.json`; `tools/check_strategic_freeze.py`; `tools/test_check_strategic_freeze.py`; `tools/check_adr_lifecycle.py`; `tools/test_check_adr_lifecycle.py`; `.github/workflows/release-guards.yml`.
-- **Approach:** Snapshot crate manifests, public feature names, numbered ADRs, taught entry crates, and a minimal current ADR registry, then require each addition exception to cite its blocked R/AE ID, insufficiency proof, smallest change, owner, and close/remove condition while allowing deletion and internal refactoring.
-- **Execution note:** Start with failing fixtures for an unexplained new crate, public feature, and ADR; keep historical files outside the live scan.
-- **Patterns to follow:** `tools/release_closure_check.py`; `tools/check_surface_policy.py`; baseline-plus-exception policy in existing source gates.
+- **Files:** `STRATEGY.md`; `docs/README.md`; `docs/adr/README.md`;
+  `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; current ADR metadata;
+  `docs/validation/external-workbench/BASELINE.md`; `tools/vnext/package_disposition.toml`;
+  `tools/check_vnext_topology.py`; `tools/test_check_vnext_topology.py`;
+  `tools/check_adr_supersession.py`; `tools/test_check_adr_supersession.py`;
+  `.github/workflows/release-guards.yml`.
+- **Approach:** Verify the exact vNext wave, package-role ledger, taught entry crates, ADR owner
+  graph, and current public-doc owners handed off by vNext U17. New surface must cite its blocked
+  R/AE ID, insufficiency proof, smallest change, owner, and close/remove condition; deletion and
+  internal refactoring do not require a frozen inventory exception.
+- **Execution note:** Start with failing fixtures for an unexplained new crate, public feature, and ADR; keep Git/wiki history outside the live scan.
+- **Patterns to follow:** `tools/release_closure_check.py`; `tools/check_vnext_topology.py`;
+  `tools/check_adr_supersession.py`; focused source gates owned by the public surface they inspect.
 - **Test scenarios:**
   - An unchanged inventory passes and reports the baseline counts without modifying the baseline.
   - A new crate, public feature, component family registration, or numbered ADR without an allowed reason fails.
@@ -422,7 +435,7 @@ stateDiagram-v2
 - **Goal:** Prove every public starter outside the monorepo after V1 exists in the registry.
 - **Requirements:** R5-R6, R8.
 - **Dependencies:** vNext plan U17 and successful intake audit.
-- **Files:** `crates/fretboard/src/scaffold/mod.rs`; `crates/fretboard/src/scaffold/templates.rs`; scaffold tests in those modules and `crates/fretboard/tests/`; `tools/check_registry_scaffolds.py`; `tools/test_check_registry_scaffolds.py`; `.github/workflows/registry-consumer.yml`; `docs/first-hour.md`; `docs/crate-usage-guide.md`; `docs/examples/todo-app-golden-path.md`; `README.md`.
+- **Files:** `crates/fretboard/src/scaffold/mod.rs`; `crates/fretboard/src/scaffold/templates.rs`; scaffold tests in those modules and `crates/fretboard/tests/`; `tools/check_registry_scaffolds.py`; `tools/test_check_registry_scaffolds.py`; `.github/workflows/registry-consumer.yml`; `README.md`; `docs/README.md`; `docs/crate-usage-guide.md`; `docs/examples/README.md`; generated scaffold README files.
 - **Approach:** Keep repo mode for contributor speed, add a post-publish public-mode compile matrix that installs V1 `fretboard`, generates into a system temporary directory, rejects source overrides, and resolves the exact released version from crates.io.
 - **Execution note:** Local-registry or package-archive tests remain preflight; this unit runs only after U3 registry visibility succeeds.
 - **Patterns to follow:** `NewMode::Public`; public template version injection; `default_onboarding_templates_generate_projects_that_compile`; public project-facing `fretboard dev native/web` contracts.
@@ -484,21 +497,25 @@ stateDiagram-v2
 - **Goal:** Extend the U1 current-decision baseline into reliable supersession and evidence governance before U6 changes authoring ADRs.
 - **Requirements:** R1, R4, R17.
 - **Dependencies:** vNext U17 intake and U5.
-- **Files:** `docs/adr/README.md`; ADR 0334-0338 lifecycle metadata;
+- **Files:** `docs/adr/README.md`; ADR 0334-0344 lifecycle metadata;
   `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; `tools/check_adr_supersession.py`; follow-on lifecycle and
   evidence checkers; `.github/workflows/release-guards.yml`.
 - **Approach:** Preserve the vNext structured lifecycle graph, validate current evidence anchors,
   and govern any V2 amendment/supersession explicitly without building a natural-language overlap
   detector or reviving superseded 0.1 decisions.
 - **Execution note:** Start with the known conflicting decision pairs and current Accepted/Proposed surface; do not mechanically modernize historical prose.
-- **Patterns to follow:** Stable ADR numbers; `IMPLEMENTATION_ALIGNMENT.md`; current-doc-only obsolete-name policy; generated indexes backed by canonical files.
+- **Patterns to follow:** Stable ADR numbers; `docs/adr/README.md` owner table;
+  `IMPLEMENTATION_ALIGNMENT.md`; current-doc-only obsolete-name policy.
 - **Test scenarios:**
-  - A current Accepted decision appears once in the active registry with owner area and alignment evidence.
+  - A current Accepted decision has one owner entry, reciprocal metadata edges where superseded,
+    and one compact alignment row.
   - A one-way or cyclic supersession link fails with every involved ADR named.
   - Each known conflicting decision pair is resolved through explicit lifecycle metadata or documented as the single current contract; no similarity heuristic becomes a gate.
   - A broken current evidence anchor fails; a historical/archive anchor remains reportable but does not block unrelated work.
   - A new micro-ADR without a hard-contract freeze exception fails the strategic gate.
-- **Verification:** Registry generation/checking is deterministic, known lifecycle conflicts are resolved or explicitly current, and docs entry points link the active registry instead of relying on the full numeric index alone.
+- **Verification:** Owner and supersession checks are deterministic, known lifecycle conflicts are
+  resolved or explicitly current, and docs entry points link `docs/adr/README.md` rather than a
+  generated all-ADR registry.
 
 ### U6. Converge Authoring And Capability Boundaries From Consumer Evidence
 
@@ -507,9 +524,9 @@ stateDiagram-v2
 - **Dependencies:** U5, U7.
 - **Files:** vNext `ecosystem/fret/src/` facade and composition modules; facade/source-policy tests;
   `crates/fret-ui/src/` lowering/context owners; `tools/check_surface_policy.py`;
-  `tools/gate_examples_source_tree_policy.py`; current authoring docs; ADRs 0334-0338;
+  `tools/gate_examples_source_tree_policy.py`; current authoring docs; ADRs 0334-0344;
   `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; `docs/validation/external-workbench/CRATE_DECISIONS.md`.
-- **Approach:** Fix reproduced friction in the owner named by ADRs 0334-0338 while preserving one
+- **Approach:** Fix reproduced friction in the owner named by ADRs 0334-0344 while preserving one
   Entity/View, RenderOnce, and IntoElement teaching path. Time-box a no-new-API fixture that compares
   the canonical V1 call sites with pinned GPUI and records capability leakage, test complexity, and
   migration cost. A V2 contract change amends the owning ADR and migration; it cannot add a parallel
@@ -554,7 +571,11 @@ stateDiagram-v2
 - **Goal:** End the validation lane with a defensible Pass, one bounded extension, or narrowed public positioning.
 - **Requirements:** R21 and all success criteria.
 - **Dependencies:** Start immediately on terminal Pass-blocking evidence; otherwise require terminal U8 and U10 results.
-- **Files:** `docs/validation/external-workbench/DECISION.md`; `STRATEGY.md`; `CONTEXT.md`; `README.md`; `docs/README.md`; `docs/roadmap.md`; `docs/first-hour.md`; crate/scaffold docs; `docs/adr/0328-product-language-and-ecosystem-positioning.md`; `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; release teaching-surface docs/config if positioning narrows.
+- **Files:** `docs/validation/external-workbench/DECISION.md`; `STRATEGY.md`; `CONTEXT.md`;
+  `README.md`; `docs/README.md`; `docs/architecture.md`; `docs/crate-usage-guide.md`;
+  crate/scaffold docs; `docs/adr/0328-product-language-and-ecosystem-positioning.md`;
+  `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; release teaching-surface docs/config if positioning
+  narrows.
 - **Approach:** Audit every fixed threshold and publish the evidence table; Pass continues the general-purpose hypothesis without claiming market adoption, Conditional Extension names exactly one unavailable external/platform result and a deadline no later than 2026-11-09, and Narrow Positioning applies the Decision Mapping so only falsified claims change while proven internals remain. Before a consumer failure forces internal-platform positioning, satisfy KTD11's public minimal-reproduction and independent root-cause review.
 - **Execution note:** The decision document is outcome-first and links immutable registry releases, consumer tags, CI runs, and diagnostics bundles; no new capability work can be opened to avoid a failed gate.
 - **Patterns to follow:** ADR supersession/alignment workflow; closeout evidence tables; explicit known-gap language.
@@ -564,7 +585,7 @@ stateDiagram-v2
   - Covers AE6. A release, consumer, ordinary-surface, cold-upgrade, governance, or completed runtime/performance failure selects the evidence-specific Narrow Positioning row; an unavailable result is not mislabeled as a failure.
   - A consumer integration mistake cannot force internal-platform positioning without the KTD11 causal reproduction and independent review.
   - The decision cannot count in-repo apps, path-mode scaffolds, package dry runs, or compile-only platform jobs as substitutes for required external/runtime evidence.
-  - Public README, strategy, roadmap, ADR positioning, and release teaching surface agree with the selected state.
+  - Public README, strategy, docs index, crate guide, ADR positioning, and release teaching surface agree with the selected state.
 - **Verification:** The decision is mechanically traceable to all success criteria, public docs contain no contradictory positioning, and temporary overrides, shims, aliases, or experimental implementations introduced or made obsolete by this plan are absent from both repositories.
 
 ---
@@ -575,10 +596,10 @@ stateDiagram-v2
 
 ```bash
 cargo fmt --all -- --check
-python3 tools/check_strategic_freeze.py
 python3 tools/release_closure_check.py --config release-plz.toml
-python3 tools/check_adr_lifecycle.py
-python3 -m unittest tools.test_check_strategic_freeze tools.test_check_registry_scaffolds tools.test_check_adr_lifecycle
+python3 tools/check_vnext_topology.py
+python3 tools/check_adr_supersession.py
+python3 -m unittest tools.test_check_vnext_topology tools.test_check_registry_scaffolds tools.test_check_adr_supersession
 python3 tools/check_layering.py
 python3 tools/check_consumption_profiles.py
 python3 tools/check_surface_policy.py
@@ -650,8 +671,11 @@ Every run records repository tag, Cargo.lock hash, Fret version, OS/windowing/ba
 ## Sources And Research
 
 - `STRATEGY.md` defines the product problem, guiding approach, metrics, tracks, and 2026-10-10 milestone.
-- `docs/plans/2026-06-30-001-refactor-ui-framework-architecture-plan.md` requires second-hour app slices before more component breadth.
-- `docs/plans/2026-07-09-002-refactor-gpui-ergonomics-boundary-plan.md` and `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md` prove the in-repo app-facing boundary and name its limits.
+- `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md` R29 and U22/U24 own the
+  first-contact, second-hour, Workspace, DataTable, editor-binding, and cold-author proof handed to
+  this plan as V1.
+- `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md` preserves the in-repo authoring-friction
+  evidence without retaining its superseded execution plan.
 - `tools/release_closure_check.py` recorded the historical pre-vNext 54-crate, seven-error baseline;
   U1/U2 intake instead requires U17's zero-defect vNext handoff.
 - `crates/fretboard/src/scaffold/mod.rs` proves repo/path scaffold compilation; `crates/fretboard/src/scaffold/templates.rs` proves only the current versioned manifest shape.
@@ -670,7 +694,7 @@ Every run records repository tag, Cargo.lock hash, Fret version, OS/windowing/ba
 
 - Every reachable implementation unit has a terminal verification result; a failed or unreachable unit carries immutable evidence and is never rewritten as passed.
 - U9 publishes exactly one decision by 2026-10-10, or records the one qualifying unavailable result and publishes the terminal Pass/Narrow decision no later than 2026-11-09.
-- The active ADR registry, lifecycle checks, alignment evidence, strategy, roadmap, release docs, and public positioning agree with that decision.
+- The ADR owner/supersession graph, alignment evidence, strategy, docs index, release docs, and public positioning agree with that decision.
 - Temporary source overrides, consumer-only framework shims, obsolete aliases, dead ends, and experiments introduced or made obsolete by this plan or an accepted friction disposition are removed from both repositories.
 
 **Pass**

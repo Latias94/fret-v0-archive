@@ -245,12 +245,8 @@ become a public authoring concept or a user-visible escape hatch.
 
 ## Migration posture
 
-This ADR is executed through:
-
-- `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/DESIGN.md`
-- `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/TODO.md`
-- `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/MILESTONES.md`
-- `docs/workstreams/public-authoring-state-lanes-and-identity-fearless-refactor-v1/MIGRATION_MATRIX.md`
+The historical migration lane is closed. ADRs 0334-0336 replace this doctrine, and the active vNext
+plan owns deletion of its remaining implementation.
 
 Every user-facing surface must end in one of these states:
 

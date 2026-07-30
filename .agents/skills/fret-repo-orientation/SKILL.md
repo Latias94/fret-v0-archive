@@ -43,7 +43,7 @@ Defaults if unclear:
    - `README.md`
    - `docs/README.md`
    - `docs/architecture.md`
-   - `docs/runtime-contract-matrix.md`
+   - `docs/ui-closure-map.md`
 2. Decide the public authoring surface first:
    - app-facing guidance ⇒ `docs/crate-usage-guide.md`
    - shadcn direct-crate guidance ⇒ `docs/shadcn-declarative-progress.md`
@@ -79,10 +79,11 @@ In the mono-repo:
 
 - App-facing usage map: `docs/crate-usage-guide.md`
 - Shadcn authoring golden path: `docs/shadcn-declarative-progress.md`
-- First-party exemplars: `apps/fret-ui-gallery/src/ui/snippets/`
+- Frozen behavior exemplars: `apps/fret-ui-gallery/src/ui/snippets/`
 - UI Gallery source-policy gates: `apps/fret-ui-gallery/src/lib.rs`
 - UI Gallery geometry/test-id helpers: `apps/fret-ui-gallery/src/driver/render_flow.rs`
-- UI authoring substrate: `crates/fret-ui/src/elements/cx.rs` (`ElementContext`)
+- vNext authoring contracts: `crates/fret-ui/src/{view.rs,render_once.rs,into_element.rs}`
+- frozen 0.1 lowering substrate: `crates/fret-ui/src/elements/cx.rs`
 - shadcn recipes: `ecosystem/fret-ui-shadcn/src/`
 - kit primitives: `ecosystem/fret-ui-kit/src/primitives/`
 - fretboard root/help surface: `apps/fretboard/src/main.rs`, `apps/fretboard/src/cli/help.rs`, `apps/fretboard/src/diag.rs`
@@ -91,8 +92,8 @@ In the mono-repo:
 Quick search patterns:
 
 ```bash
-rg -n "facade as shadcn|shadcn::raw|use fret::" docs apps/fret-ui-gallery/src
-rg -n "ElementContext" crates ecosystem
+rg -n "RenderOnce|IntoElement|ViewCx|ComponentCx" crates ecosystem
+rg -n "facade as shadcn|shadcn::raw" apps/fret-ui-gallery/src ecosystem/fret-ui-shadcn
 rg -n "OverlayController|OverlayRequest" crates ecosystem
 rg -n "test_id\\(" ecosystem/fret-ui-shadcn
 ```
@@ -139,7 +140,7 @@ If you are changing a public authoring surface:
 - Repo positioning: `README.md`
 - Docs index: `docs/README.md`
 - Architecture layering: `docs/architecture.md`
-- Runtime contract surface: `docs/runtime-contract-matrix.md`
+- UI mechanism closure: `docs/ui-closure-map.md`
 - Repo structure: `docs/repo-structure.md`
 - Crate/layer usage map: `docs/crate-usage-guide.md`
 - Shadcn authoring golden path: `docs/shadcn-declarative-progress.md`

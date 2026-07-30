@@ -278,8 +278,6 @@ python -m json.tool docs/workstreams/ui-perf-zed-smoothness-v1/WORKSTREAM.json
 Then update:
 
 - `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md`
-- `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-audit.md`
-- `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-todo.md`
-- `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md`
+- the affected baseline provenance and review evidence.
 
-P1.5 is not closed until those docs point at target-machine artifacts, not local macOS evidence.
+P1.5 is not closed until the matrix points at target-machine artifacts, not local macOS evidence.

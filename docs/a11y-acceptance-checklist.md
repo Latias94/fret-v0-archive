@@ -17,9 +17,8 @@ The goal is to validate that:
 > [!NOTE]
 > Maintainer/labs document.
 >
-> This checklist uses the `apps/fret-demo` harness (component gallery) and is not part of the
-> first-hour onboarding path. For onboarding, start with
-> [docs/first-hour.md](./first-hour.md) and [docs/examples/README.md](./examples/README.md).
+> This checklist uses the legacy `apps/fret-demo` harness for behavior evidence. It is not public
+> onboarding; see [example status](./examples/README.md) for the current migration boundary.
 
 ## Quick start (run the harness)
 

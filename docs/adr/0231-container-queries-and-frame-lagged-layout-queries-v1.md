@@ -1,5 +1,18 @@
 # ADR 0231: Container Queries and Frame-Lagged Layout Queries (v1)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-30): ADR 0338 preserves this ADR's behavior contract but replaces
+`fret-ui-kit` package ownership with focused headless, primitive, or recipe owners. Existing paths
+remain migration evidence, not target ownership.
+
 Status: Accepted
 
 ## Context
@@ -134,4 +147,3 @@ One plausible shape (details intentionally left open):
 - Tailwind layout primitives: ADR 0062 (`docs/adr/0062-tailwind-layout-primitives-margin-position-grid-aspect-ratio.md`)
 - Non-reentrant measurement: ADR 0113 (`docs/adr/0113-available-space-and-non-reentrant-measurement.md`)
 - Docking and editor-grade panels: ADR 0013 / ADR 0011 (`docs/adr/0013-docking-ops-and-persistence.md`, `docs/adr/0011-overlays-and-multi-root.md`)
-

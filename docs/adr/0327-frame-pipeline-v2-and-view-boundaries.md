@@ -55,15 +55,13 @@ is tracked in `docs/adr/IMPLEMENTATION_ALIGNMENT.md` and
 closeout is recorded in
 `docs/workstreams/ui-frame-pipeline-v2-fearless-refactor-v1/FINAL_CLOSEOUT_AUDIT_2026-05-14.md`.
 
-Convergence note (2026-06-30): new runtime work should not reopen the closed broad Frame Pipeline
-v2 lane. The active convergence plan
-`docs/plans/2026-06-30-001-refactor-ui-framework-architecture-plan.md` uses this ADR as the
-contract anchor for narrower follow-ons: ViewId-first dirty ownership, boundary-owned frame
-products, retained scene chunks, renderer dirty uploads, and text/glyph budget gates.
-
-Phase 2 convergence note (2026-07-02): the active deletion-biased follow-on is
-`docs/plans/2026-07-02-001-refactor-ui-framework-phase2-plan.md`. It preserves this ADR as the
-frame-pipeline contract while freezing stricter migration rules:
+Convergence note (2026-07-30): new runtime work must not reopen the closed broad Frame Pipeline v2
+lane. ADRs 0334-0344 own the stricter vNext authoring, retention, frame-carrier, placement, and
+Window-publication constraints. Execution belongs to
+`docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`; the current mechanism-to-code
+closure map is `docs/ui-closure-map.md`. The deleted 2026-06-30 and 2026-07-02 plans remain
+available through Git history only. The vNext convergence preserves this ADR as the frame-pipeline
+contract while applying these stricter rules:
 
 - `ViewId` and `BoundaryId` are independent window-scoped/runtime identities, not durable aliases
   for retained `NodeId` placement. The old `ViewId(pub NodeId)` and `BoundaryId(NodeId)` wrappers
@@ -420,7 +418,7 @@ The first code-editor slice should gate at minimum:
 - `docs/adr/0178-ephemeral-prepaint-items-v1.md`
 - `docs/adr/0213-cache-roots-and-cached-subtree-semantics-v1.md`
 - `docs/adr/0308-view-authoring-runtime-and-hooks-v1.md`
-- `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md`
+- `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md`
 - `repo-ref/zed/crates/gpui/src/view.rs`
 - `repo-ref/zed/crates/gpui/src/window.rs`
 - `repo-ref/zed/crates/gpui/src/taffy.rs`

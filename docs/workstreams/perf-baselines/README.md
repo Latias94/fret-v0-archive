@@ -1,6 +1,6 @@
 # Perf Baseline Maintenance
 
-Status: Draft workstream contract.
+Status: Maintenance contract.
 
 This directory stores checked-in `diag perf` baselines and seed-policy presets for Fret's editor-grade performance
 contracts.
@@ -8,8 +8,7 @@ contracts.
 Related:
 
 - Contract matrix: `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md`
-- Active perf workstream: `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1.md`
-- Perf log: `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md`
+- Lane state: `docs/workstreams/ui-perf-zed-smoothness-v1/WORKSTREAM.json`
 - Seed policy template: `docs/workstreams/perf-baselines/seed-policy-template.md`
 
 ## Baseline Contract
@@ -157,9 +156,10 @@ Before committing a new or replaced baseline:
   use `renderer` or `all` only when those micro timings are the contract. Use `ui-renderer-payload` when the suite
   should gate CPU/UI time plus renderer payload size/counts without gating noisy renderer micro-timings.
 - Confirm validation passes with `failures=[]`.
-- Confirm a replacement baseline does not loosen existing hard thresholds unless the perf log explains why
+- Confirm a replacement baseline does not loosen existing hard thresholds unless the review explains why
   `--allow-threshold-loosening` was intentionally used.
-- Record the exact commands, selected candidate, validation result, and worst bundles in the perf log.
+- Record the exact commands, selected candidate, validation result, and worst bundles in the baseline provenance and
+  review description.
 - Update `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md` if the suite, baseline path, or gate
   command changes.
 - Run `python tools/perf/audit_perf_baselines.py --matrix docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md --strict`

@@ -45,9 +45,7 @@ Related contracts:
 - Color management/compositing baseline: `docs/adr/0040-color-management-and-compositing-contracts.md`
 - Current renderer v2 "scene compiler" architecture: `docs/adr/0088-renderer-architecture-v2-scene-compiler.md`
 
-Roadmap:
-
-- Rendering refactor roadmap: `docs/renderer-refactor-roadmap.md`
+- Current implementation state: `docs/adr/IMPLEMENTATION_ALIGNMENT.md`
 
 ## Decision
 
@@ -232,4 +230,4 @@ Implementation is considered conformant when:
 - Bevy render graph + view target ping-pong (conceptual reference): `repo-ref/bevy`
 - Zed/GPUI renderer and shader patterns (conceptual reference): `repo-ref/zed/crates/gpui`
 - Current Fret renderer v2 scene compiler ADR: `docs/adr/0088-renderer-architecture-v2-scene-compiler.md`
-- Rendering refactor roadmap: `docs/renderer-refactor-roadmap.md`
+- Current implementation state: `docs/adr/IMPLEMENTATION_ALIGNMENT.md`

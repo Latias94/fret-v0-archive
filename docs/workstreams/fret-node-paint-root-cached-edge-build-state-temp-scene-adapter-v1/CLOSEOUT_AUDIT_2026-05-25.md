@@ -1,65 +1,47 @@
 # Fret Node Paint Root Cached Edge Build State Temp Scene Adapter v1 - Closeout Audit
 
 Date: 2026-05-25
-Status: Closed
+Status: Historical (closed and superseded)
 
-## Closeout Claim
+## Verdict
 
-Cached edge and edge-label build-state route helpers no longer construct cache-local temporary
-scenes directly. Temporary scene construction is owned by build-state stepping behind a named helper.
+This lane moved cache-local temporary-scene creation out of cached edge and edge-label route
+helpers and into build-state stepping. Clip-op merge policy remained a separate slice. The retained
+implementation was later deleted with the retained canvas compatibility island.
 
-## Shipped State
+## Shipped Contract
 
-- `cached_edges/build_state/temp_scene.rs` defines
-  `paint_root_cached_edge_build_state_temp_scene()` and owns fresh `fret_core::Scene`
-  construction.
-- `cached_edges/build_state/step.rs` creates temporary scenes internally for edge and edge-label
-  budgeted build-state steps, then keeps the existing `finish_build_state_step` merge path.
-- `cached_edges/edges/single.rs` no longer allocates or passes a local `tmp` scene.
-- `cached_edges/edges/tiled.rs` no longer allocates or passes a local `tmp` scene.
-- `cached_edges/labels/single.rs` no longer allocates or passes a local `tmp` scene.
-- `cached_edges/labels/tiled.rs` no longer allocates or passes a local `tmp` scene.
-- `ecosystem/fret-node/src/lib.rs` has focused source-policy coverage proving route helpers stay off
-  direct temporary scene construction.
+- `paint_root_cached_edge_build_state_temp_scene` owned fresh `fret_core::Scene` construction.
+- Edge and edge-label step helpers created one fresh temporary scene per budgeted step and reused
+  the existing finish/merge path.
+- Single-rect and tiled edge and label route helpers stopped allocating or passing a local `tmp`
+  scene.
+- Source-policy coverage kept route helpers away from direct temporary-scene construction.
 
-## Scope Held
+The durable conclusion is that scratch allocation shape belongs to the operation that consumes it,
+not to each routing caller. The fresh-per-step invariant should remain explicit at that owner.
 
-The following operation families remain intentionally outside this lane:
+## Historical Evidence
 
-- cache-local clip-op construction and merge policy,
-- replay scene sinks,
-- cache key semantics,
-- route-input host/services/scale adapters,
-- overlay routing.
-
-## Follow-On Recommendation
-
-Start a separate lane for cache-local clip-op construction and merge cleanup. That lane should focus
-on `build_state/ops.rs` and avoid mixing in replay or route-input adapter changes.
-
-## Evidence Anchors
+Commit `dc5b07dc6d` contains the implementation and closeout state. Historical anchors were:
 
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/build_state/temp_scene.rs`
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/build_state/step.rs`
-- `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/edges/single.rs`
-- `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/edges/tiled.rs`
-- `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/labels/single.rs`
-- `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/labels/tiled.rs`
-- `ecosystem/fret-node/src/lib.rs`
-- `docs/workstreams/fret-node-paint-root-cached-edge-build-state-temp-scene-adapter-v1/EVIDENCE_AND_GATES.md`
+- the four `cached_edges/{edges,labels}/{single,tiled}.rs` route helpers
+- the focused source-policy test in `ecosystem/fret-node/src/lib.rs`
 
-## Gates
+Recorded closeout validation:
 
-- `cargo fmt --package fret-node` - passed.
-- `cargo test -p fret-node --features compat-retained-canvas paint_root_cached_edge_build_state_temp_scene_adapter` -
+- `cargo test -p fret-node --features compat-retained-canvas paint_root_cached_edge_build_state_temp_scene_adapter`
   passed.
-- `cargo check -p fret-node` - passed.
-- `cargo check -p fret-node --features compat-retained-canvas` - passed.
-- `python3 tools/check_workstream_catalog.py` - passed.
-- `python3 tools/check_layering.py` - passed.
-- `git diff --check` - passed.
+- `cargo fmt --package fret-node` passed.
+- Default and `compat-retained-canvas` `cargo check -p fret-node` passed.
+- `python3 tools/check_layering.py` and `git diff --check` passed.
 
-## Residual Risk
+These gates describe historical retained code and are not current commands for that surface.
 
-`build_state/ops.rs` still owns cache-local clip stack construction and merge policy. That is
-intentional for this lane and should be handled as a separate operation-family follow-on.
+## Supersession And Scope
+
+Clip ops, replay, cache keys, route-input adapters, and overlays were excluded. Commit `575c57921d`
+removed the retained canvas sources. The canonical successor is
+`docs/workstreams/fret-node-retained-exit-and-parity-seams-v1/CLOSEOUT_AUDIT_2026-05-28.md`.

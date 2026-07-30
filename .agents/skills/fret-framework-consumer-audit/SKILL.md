@@ -162,16 +162,16 @@ If the task is still basically “todo but with one more button”, the probe is
 
 ### 3) Run the journey using public/product surfaces first
 
-Execute the task as if you were the consumer:
+Execute only the user path the repository actually claims to support. Before U22, that means:
 
-- follow `docs/first-hour.md`, `docs/examples/README.md`, and public `fretboard` commands first,
-- prefer generated templates, cookbook examples, and app-facing `fret` surfaces before raw crate internals,
-- treat every jump to maintainer-only commands, deep internals, or undocumented concepts as friction evidence.
+- verify that the README and example status do not present the frozen 0.1 generation as onboarding;
+- exercise the compile-checked vNext facade fixture before inspecting internal examples;
+- treat legacy templates, cookbook examples, and app modules as migration evidence, not public API;
+- record any maintainer-only command, deep internal dependency, or undocumented concept required by
+  the fixture as friction evidence.
 
-Recommended pattern:
-
-- use `hello` / `simple-todo` only to establish the baseline mental model,
-- then move quickly to one real application probe that reflects the product claim under evaluation.
+After U22 introduces a supported scaffold, start with that generated application and then move to a
+real probe. Do not silently substitute a legacy `hello` or todo example for the missing product path.
 
 Record each time the task requires:
 
@@ -262,9 +262,9 @@ Good audit outputs:
 ## Evidence anchors
 
 - Default example taxonomy: `docs/examples/README.md`
-- First-hour onboarding: `docs/first-hour.md`
-- Todo golden path: `docs/examples/todo-app-golden-path.md`
-- Ergonomics/comparison note: `docs/ui-ergonomics-and-interop.md`
+- Release and onboarding status: `README.md`
+- vNext facade compile fixture: `tools/test_vnext_facade_authoring.py`
+- Ergonomics comparison: `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md`
 - Crate/layer usage map: `docs/crate-usage-guide.md`
 - External consumer repo workflow: `.agents/skills/fret-external-app-mode/SKILL.md`
 - UI building golden path: `.agents/skills/fret-app-ui-builder/SKILL.md`
@@ -276,10 +276,11 @@ Good audit outputs:
 
 ## Examples
 
-- Example: audit the first-hour experience
-  - User says: “From a new Fret user’s perspective, where would they get stuck in the default path?”
-  - Actions: follow `docs/first-hour.md`, generate `simple-todo`, note every unexpected concept jump, and route each issue to docs/template/API/tooling.
-  - Result: a prioritized onboarding-friction register with at least one proof artifact.
+- Example: audit the pre-U22 user experience
+  - User says: “From a new Fret user’s perspective, where would they get stuck?”
+  - Actions: verify release honesty, compile the vNext facade fixture, and record what still prevents
+    a supported generated application without presenting a legacy scaffold as the answer.
+  - Result: a prioritized release-blocker register with at least one compile or diagnostics artifact.
 
 - Example: use a real feature slice to expose API friction
   - User says: “Build a small settings surface and tell me where the framework feels heavier than it should.”

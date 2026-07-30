@@ -1,215 +1,78 @@
-# How to build a node editor like XyFlow (with `fret-node`)
+# Node Graph Subsystem Status
 
-This guide is an **API-level map** for building an “editor-grade” node graph UI with `fret-node`,
-following the same mental model many teams have from XyFlow / React Flow.
+`fret-node` contains valuable editor-grade graph mechanisms, but its checked-in application
+integration belongs to the frozen 0.1 generation. There is no supported vNext node-editor
+authoring path yet. This page records the subsystem boundary and migration target; it deliberately
+contains no copyable application example.
 
-For the parity matrix and milestones, see:
+## Durable Model
 
-- `docs/node-graph-xyflow-parity.md`
-- `docs/workstreams/standalone/fret-node-xyflow-parity.md`
+The subsystem separates three concerns:
 
-## Mental model: three layers
+1. a serializable graph document and deterministic transactions;
+2. headless editor state, geometry, indexes, routing, history, and change application;
+3. UI projection, interaction, overlays, and domain-specific render policy.
 
-`fret-node` deliberately separates:
+That separation is worth preserving. The existing binding, controller, projection-model, and
+declarative-surface APIs are migration inputs, not a second public Fret programming model.
 
-1) **Headless document + ops** (`core` / `ops`): serializable graph + deterministic transactions.
-2) **Headless runtime ergonomics** (`runtime`): store, lookups, XyFlow-style apply/change helpers.
-3) **UI integration** (`ui`): `NodeGraphSurfaceBinding`, `node_graph_surface(...)`,
-   `NodeGraphController`, overlays, panels, presenters, and portal renderers.
+## vNext Ownership Target
 
-The node editor UI is intended to be “editor-grade” (multi-window, docking, overlays), so UI add-ons
-are hosted in **window space** (outside the pan/zoom render transform).
+- The authoritative graph document and independently mutable view state use `Entity` identity.
+- A stateful editor surface is an `Entity<V: View>`; stateless graph chrome uses `RenderOnce` and
+  lowers through `IntoElement`.
+- Shared routing, persistence, collaboration, or indexing services are scoped `Resource` values.
+- Feature-owned node types, edge types, commands, and panels are contributed by transactional
+  `Extension` installs with stable IDs.
+- Event products retain handler IDs and sealed metadata. Invocation validates owner, code epoch,
+  current window publication, placement membership, and handler kind before constructing a narrow
+  capability context.
+- Docking tear-out preserves Entity identity while creating a new placement and resolving
+  window-scoped Resources in the destination window.
 
-## Recommended (binding-first) integration
+The graph document remains authoritative. Paint projections, spatial indexes, route caches, and
+visible-item sets are derived products, not competing stores.
 
-This is the closest match to “useReactFlow + built-ins”:
+## Mechanism and Policy
 
-- Authoritative state lives in `runtime::store::NodeGraphStore`.
-- App code usually starts with `NodeGraphSurfaceBinding::new(...)`, which creates the graph,
-  view-state, editor-config, one authoritative store, and store-derived projection models as one
-  app-facing bundle.
-- The declarative surface renders through `node_graph_surface(cx, surface.surface_props())`.
-- App actions should prefer the binding helpers (`dispatch_transaction*`, `set_viewport*`,
-  `fit_view_nodes_in_bounds*`, `update_node*`, `update_edge*`, `undo*`, `redo*`) before dropping to
-  an explicit controller.
-- Tool-mode or shortcut interception belongs on `NodeGraphDeclarativeInteractionHook` through
-  `NodeGraphSurfaceProps::interaction_hook`; hooks receive store snapshots and binding/controller
-  commit helpers, not mutable graph ownership.
-- Empty-drop reconnect picker policy can also stay in that hook via
-  `NodeGraphDeclarativeInsertNodePickerRequest`; the default surface emits the request after the
-  opt-in picker outcome and still leaves graph insertion uncommitted until app policy chooses a
-  candidate. Use `NodeGraphDeclarativeInsertNodePickerState` with a
-  `NodeGraphDeclarativeInsertNodePickerCandidateProvider` when you want a reusable candidate list,
-  cancel, and explicit selection-to-transaction flow. Mount the default visual list with
-  `NodeGraphDeclarativeInsertNodePickerOverlayBinding` and
-  `node_graph_surface_with_insert_node_picker(...)` when you want the surface to render a
-  focusable picker that handles Escape cancel and Enter/row activation through that same explicit
-  transaction path.
-- When lower-level imperative ownership is useful, derive it explicitly with
-  `NodeGraphController::new(surface.store_model())`.
+The reusable mechanism layer may own:
 
-Minimal composition pattern:
+- pan and zoom transforms;
+- stable node, port, and edge identity;
+- geometry queries and spatial indexing;
+- connection, selection, resize, and reconnect state machines;
+- deterministic graph transactions and undo grouping;
+- culling and cache inputs expressed as code-free values.
 
-```rust
-use fret_node::io::{NodeGraphEditorConfig, NodeGraphViewState};
-use fret::app::prelude::*;
-use fret_node::ui::{NodeGraphSurfaceBinding, node_graph_surface_in};
-use fret_node::Graph;
-use fret_runtime::Application;
+Application and recipe layers own:
 
-struct NodeGraphView {
-    surface: NodeGraphSurfaceBinding,
-}
+- domain node and edge presentation;
+- insertion search and candidate policy;
+- context menus, toolbars, panels, and minimaps;
+- command meaning, validation, persistence, and collaboration;
+- visual tokens and product-specific accessibility labels.
 
-impl View for NodeGraphView {
-    fn init(app: &mut Application, _window: WindowId) -> Self {
-        Self {
-            surface: NodeGraphSurfaceBinding::new(
-                app.models_mut(),
-                Graph::default(),
-                NodeGraphViewState::default(),
-                NodeGraphEditorConfig::default(),
-            ),
-        }
-    }
+A single superclass-like graph widget must not absorb these policies merely to make the demo API
+shorter.
 
-    fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui {
-        self.surface.observe_in(cx);
-        node_graph_surface_in(cx, self.surface.surface_props()).into()
-    }
-}
-```
+## Migration Exit Gates
 
-The concrete `Application` owns the current compatibility model store used by `fret-node`; the
-application type is not a replaceable host parameter. The vNext Entity/Resource migration will
-replace that compatibility store without changing this concrete runtime boundary.
+The node graph can become a public vNext recipe only after it proves:
 
-Use this surface as the root of the editor composition, then add optional node portals, panels,
-toolbars, minimap, controls, diagnostics, or domain actions through the binding/controller path.
+- one Entity-backed authority path with no compatibility model mirror;
+- capability-scoped handlers with no retained callbacks;
+- atomic window publication and tear-out behavior;
+- exact Resource and Entity dependency invalidation;
+- keyboard, pointer capture, focus, semantics, and accessibility behavior;
+- bounded 10k-node pan, zoom, cull, hit-test, and local-edit costs;
+- an independent application that uses only the public facade and host.
 
-Concrete example:
+Until then, demos and package READMEs are internal behavior evidence. Do not use them as public
+onboarding.
 
-- `apps/fret-examples/src/node_graph_demo.rs`
+## Evidence
 
-Run it (desktop only):
-
-```bash
-cargo run -p fret-demo --features node-graph-demos --bin node_graph_demo
-```
-
-The demo includes a non-interactive help overlay (toggle: Cmd/Ctrl+H) and showcase toggles for
-panel-vs-floating placement of MiniMap/Controls.
-
-## Advanced (controlled mode) integration
-
-Use this when an app already owns graph state (e.g. collaborative CRDTs, external persistence, or a
-non-Rust host) and wants to apply deltas:
-
-- generate a transaction (or a change set),
-- apply it to your authoritative graph,
-- feed the updated `Graph` back into the UI.
-
-Entry points:
-
-- `docs/node-graph-controlled-mode.md`
-- `ecosystem/fret-node/examples/controlled_mode.rs`
-- `runtime::apply` / `runtime::changes`
-
-Use full document replacement (`NodeGraphSurfaceBinding::replace_document_action_host(...)`) for
-reset-style synchronization. Diff-first controlled replacement remains a follow-on decision: keep it
-transaction-explicit until a real workload proves the helper belongs in the public surface.
-
-## Extension points
-
-### Default declarative view policy
-
-The default `node_graph_surface(...)` path deliberately exposes a narrower view-policy surface than
-the full presenter trait:
-
-- `NodeGraphNodeTypes` owns portal-rendered per-node UI.
-- `NodeGraphSurfaceProps.edge_types` owns ReactFlow-style edge hint and custom paint-path policy.
-- `NodeGraphSurfaceProps.skin` owns paint-only node/edge/port chrome; the default surface currently
-  applies it to edge render hints.
-
-Custom `NodeGraphPresenter` is not part of the default declarative surface. It remains an advanced
-internal baseline until geometry, labels, context menus, and insertion/search policy are split into
-separate default-path contracts.
-
-### Presenter (advanced UI policy + derived labels)
-
-Use a `NodeGraphPresenter` to control:
-
-- node titles and port labels,
-- context menu content and actions,
-- edge label/marker hints and route hints,
-- measured geometry integration (when using portal editors).
-
-### `nodeTypes` / portal node renderers
-
-Use `NodeGraphNodeTypes` with the declarative portal path to render per-node UIs (text inputs,
-buttons, custom controls) while keeping the canvas itself policy-light.
-
-### `edgeTypes` / custom edge paths
-
-Use `NodeGraphEdgeTypes` through `NodeGraphSurfaceProps.edge_types` to register edge hint overrides
-and custom paint-path builders. The default declarative surface uses custom paths for painting,
-conservative paint culling, conservative spatial-index candidate rects, and exact path-distance hit
-filtering for edge interaction candidates. It also uses the custom path midpoint for edge-center
-anchors exposed through internals, and the declarative EdgeToolbar host consumes those anchors for
-child placement. `EdgeRenderHint.label` now renders through the same screen-space child layer at
-the edge-center anchor. For arbitrary non-interactive edge label children, use
-`node_graph_surface_with_edge_label_renderer(...)` and `NodeGraphDeclarativeEdgeLabelRenderer`; the
-renderer receives `NodeGraphEdgeLabelLayout` with the same screen-space anchor. Use
-`node_graph_surface_with_renderers(...)` when combining custom node portal and edge-label
-renderers. Edge-label renderers are hit-test transparent by default. For the first narrow
-pointer-interactive control contract, return `NodeGraphEdgeLabelHitTestMode::ChildBounds` from
-`edge_label_hit_test_mode(...)`; the default surface then routes pointer hit-testing only inside the
-custom child bounds, while points outside those bounds fall through to the canvas surface.
-Declarative EdgeToolbar remains the higher-level composition path for edge action clusters.
-
-### Styling (theme tokens + UI-only chrome hints)
-
-XyFlow uses a mix of global CSS variables and per-entity `node.style` / `edge.style` overrides.
-
-In `fret-node`, styling is intentionally split:
-
-- **Base tokens**: `NodeGraphStyle` (typed tokens derived from the app theme).
-- **Paint-only per-entity chrome**: `NodeGraphSkin` (node/edge/port chrome hints).
-- **Geometry-affecting overrides** (M2): a planned, UI-only, type-safe surface for per-node/per-edge
-  layout knobs (kept out of serialized `Graph`).
-
-Contract / guidance:
-
-- `docs/node-graph-addons-theming.md`
-- `docs/workstreams/fret-node-style-skinning-v2/README.md`
-
-## Built-in add-ons (UI overlays)
-
-- Panels, controls, minimap, and toolbar composition are crate-internal declarative overlay
-  primitives today; public recipes should stay binding/controller-first instead of depending on
-  retained widget names.
-
-Stable contract:
-
-- `docs/node-graph-addons-minimap-controls.md`
-
-Keep add-ons bound to the controller/store surface where possible. Guides and demos should not teach
-raw queue ownership or implementation-local surface state as the normal downstream API.
-
-## Blackboard variables (symbols) and symbol references
-
-`fret-node` treats graph-scoped symbols as first-class (`Graph.symbols`), and standardizes a
-built-in symbol reference node kind:
-
-- `fret.symbol_ref`
-
-Contract (baseline):
-
-- A symbol reference node's `Node.data` must be an object with a `symbol_id` string (UUID).
-- The referenced `symbol_id` must exist in `Graph.symbols`.
-
-Code pointers:
-
-- Contract helpers: `core::symbol_ref` (`SYMBOL_REF_NODE_KIND`)
-- Structural validation: `core::validate_graph_structural`
-- Copy/paste fragment captures referenced symbols: `ops::GraphFragment`
+- [UI closure map](./ui-closure-map.md)
+- [Public authoring contract](./adr/0334-public-authoring-and-element-lowering-v2.md)
+- [Handler contexts](./adr/0341-capability-scoped-ui-handler-contexts.md)
+- [Window publication](./adr/0344-view-placements-and-atomic-window-publication.md)

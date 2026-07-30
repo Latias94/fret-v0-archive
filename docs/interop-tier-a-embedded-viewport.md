@@ -1,80 +1,62 @@
-# Tier A Interop Cookbook: Embedded Viewport Surface
+# Embedded Viewport Contract
 
-Tier A is the recommended interop strategy in Fret: **host**, don’t “mix runtimes in one tree”.
+Embedded viewports are the Tier A interop boundary for video, game engines, design canvases, and
+other renderers that should not be translated into Fret elements. This is a mechanism contract,
+not a supported application cookbook. The vNext host and public composition path are incomplete.
 
-Instead of trying to unify focus/IME/semantics/scheduling across UI frameworks, Tier A embeds a
-foreign system as an isolated render surface:
+## Ownership
 
-- Foreign UI renders into an offscreen `RenderTargetId`.
-- Fret presents that target via `ViewportSurface`.
-- Input is forwarded explicitly as `ViewportInputEvent` (surface UV + target pixels).
+- The foreign renderer owns its scene, simulation, and rendering policy.
+- A renderer implementation owns concrete GPU objects and target registration.
+- The target host owns native or browser target lifetime and normalized input ingress.
+- Fret UI owns layout, clipping, focus, semantics, and the logical rectangle occupied by the
+  embedded surface.
+- Application policy owns which events are forwarded and how coordinate transforms are applied.
 
-This matches editor/engine workflows: viewports, video panels, node graphs, code editors, etc.
+Concrete GPU handles must not cross the backend-neutral `fret-render` boundary or become fields on
+UI elements.
 
-## Run the demo
+## Frame Contract
 
-Recommended (cookbook example):
+1. The foreign renderer records into an offscreen target identified by a stable render-target ID.
+2. Fret publishes a viewport-surface scene operation that references the ID and a logical UI rect.
+3. The render driver resolves the ID for the current target generation and composites it under the
+   same clip and transform rules as other scene operations.
+4. Target replacement waits for exact renderer release acknowledgement before native resources are
+   destroyed or reused.
 
-```bash
-cargo run -p fretboard-dev -- dev native --example embedded_viewport_basics
-```
+The offscreen target, UI placement, and host target have distinct lifetimes. Treating them as one
+object makes resize, multi-window movement, and live-code replacement unsafe.
 
-Maintainer harness (legacy demo):
+## Input Contract
 
-```bash
-cargo run -p fret-demo --bin embedded_viewport_demo
-```
+Input forwarding is explicit policy, not automatic passthrough:
 
-The demo shows:
+- convert window-logical coordinates into viewport-local coordinates;
+- preserve pointer identity, buttons, modifiers, wheel phase, and capture state;
+- forward events only when hit testing, modal barriers, and capture ownership permit it;
+- release foreign capture when the placement or window publication retires;
+- expose an accessibility fallback or semantic representation for essential controls.
 
-- render target allocation + resizing (preset buttons),
-- a viewport panel embedding the target,
-- input forwarding with visible feedback (click counter + color changes).
+Docking tear-out must rebind the placement to the destination window without changing the
+application Entity identity. The destination publication resolves window-scoped Resources again.
 
-## Minimal steps (what you implement in an app)
+## Required Evidence
 
-### 1) Store an embedded surface in your window state
+A supported vNext adapter requires:
 
-Use `EmbeddedViewportSurface` in your window state and pick an initial pixel size:
+- resize and scale-factor conformance;
+- clip, transform, and color-space correctness;
+- pointer, wheel, keyboard, focus, and capture tests;
+- target-loss and window-retirement teardown tests;
+- multi-window movement without stale target or handler use;
+- bounded frame-time and upload evidence for the intended workload.
 
-- `embedded_viewport::EmbeddedViewportSurface::new(format, color_space, initial_px_size)`
-
-### 2) Install the global viewport input hook
-
-Install `embedded_viewport::handle_viewport_input` as the app-wide viewport input hook.
-
-If you use the builder hook-preserving path, the extension helper composes directly there:
-
-- `fret::FretApp::new("my-app").window("my-app", (960.0, 720.0)).view_with_hooks::<MyView>(|d| d.drive_embedded_viewport())?`
-
-### 3) Record rendering into the offscreen target each frame
-
-The embedded helper owns the boilerplate:
-
-- ensure the target exists at the desired size,
-- create an encoder,
-- push the command buffer into the engine update.
-
-For “render it yourself” apps, implement `EmbeddedViewportRecord` and wire the recorder:
-
-- `driver.record_engine_frame(embedded_viewport::record_engine_frame::<S>)`
-
-Or use `drive_embedded_viewport()` which installs both input + recorder.
-
-### 4) Embed the surface in your UI
-
-Render the panel in your UI tree:
-
-- `surface.panel(cx, EmbeddedViewportPanelProps { forward_input: true, .. })`
-
-## Common pitfalls (learn these early)
-
-- **Don’t try to mix full runtimes in one tree**: focus/IME/semantics/input capture become undefined fast.
-- **Keep the boundary explicit**: Tier A is “a surface + forwarded input”, not shared widget ownership.
-- **Make resize behavior intentional**: decide who owns target size (fixed presets, panel-measured, or window-driven).
-- **Forward input only when you mean it**: `forward_input: true` is the opt-in.
+Until those gates close, existing embedded-viewport demos and adapters are migration evidence only.
 
 ## References
 
-- Design note: `docs/ui-ergonomics-and-interop.md`
-- Implementation: `ecosystem/fret/src/interop/embedded_viewport.rs`
+- [Host and renderer ownership](./adr/0338-vnext-crate-topology-and-host-boundaries.md)
+- [Window publication](./adr/0344-view-placements-and-atomic-window-publication.md)
+- [Docking and viewport closure](./ui-closure-map.md)
+- [Viewport input forwarding](./adr/0025-viewport-input-forwarding.md)

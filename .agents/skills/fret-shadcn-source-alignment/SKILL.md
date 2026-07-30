@@ -28,7 +28,7 @@ description: "Align shadcn/ui v4 + Radix behavior and composition to Fret. Defau
 - Does the drift actually live in example-local props (`size`, `variant`, `className`, slot wrappers) rather than the component source defaults?
 - Is the user asking for a named visual style (`new-york-v4`, `radix-nova`, `base-nova`, etc.) or just “shadcn” in general?
 - Is this actually a public-surface drift (upstream prop-driven API vs Fret model-only authoring surface)?
-- Is this actually a conversion-surface drift (`Ui` / `UiChild` / unified component conversion trait) rather than a widget recipe mismatch?
+- Is this actually a conversion-surface drift (`RenderOnce` / `Entity<View>` / `IntoElement`) rather than a widget recipe mismatch?
 - Is this actually an authoring-seam drift (`compose()` vs `build_parts(...)` vs `into_element_parts(...)`) rather than a widget/runtime mismatch?
 - Which layer should own the change (mechanism vs policy vs recipe)?
 - What regression protection is required: unit test, parity harness case, and/or diag script?
@@ -131,42 +131,14 @@ Check the intended surface first:
 If the mismatch is “our example code teaches the wrong import/build pattern”, fix the exemplar surface
 first, then the component internals if they still block the intended authoring flow.
 
-If the mismatch is specifically that first-party snippets still teach the wrong widget-local event
-surface, fix that teaching surface before touching internals:
+First-party snippets are frozen 0.1 behavior probes during the vNext replacement. Fix behavior and
+source-alignment evidence in place, but do not present their event, state, context, installer, or
+conversion vocabulary as current application guidance.
 
-- prefer `.action(...)` / `.action_payload(...)` on widgets that already expose stable action slots,
-- prefer `fret::view::AppActivateExt` (`.dispatch::<A>(cx)` / `.dispatch_payload::<A>(cx, payload)` /
-  `.listen(cx, ...)`) for activation-only surfaces,
-- that activation sugar is valid in both `View::render(&mut AppUi)` and extracted `UiCx` helper
-  functions, so snippets should not fall back to raw `.on_activate(...)` just because the example
-  was factored out of the root render function.
-
-If the mismatch is really about helper return types or explicit conversion trait names showing up
-in curated examples, consult:
-
-- `docs/workstreams/into-element-surface-fearless-refactor-v1/DESIGN.md`
-- `docs/workstreams/into-element-surface-fearless-refactor-v1/TARGET_INTERFACE_STATE.md`
-
-Current target:
-
-- app-facing teaching prefers `Ui` / `UiChild`,
-- the current U7 implementation uses the host-free `IntoUiElement` bridge for reusable generic and
-  advanced/manual-assembly helpers; never add a host type parameter to that trait,
-- U8 owns replacing the remaining conversion vocabulary with the sole public `IntoElement` path;
-  do not teach that target as already implemented,
-- `AnyElement` stays explicit only for raw/advanced seams.
-
-Do not expand first-party shadcn teaching surfaces by reintroducing `UiIntoElement`,
-`UiChildIntoElement`, `UiHostBoundIntoElement`, `UiBuilderHostBoundIntoElementExt`, or a new
-`IntoUiElement<H>` shape.
-
-Current implementation status to remember while aligning examples:
-
-- `UiHostBoundIntoElement`, `UiBuilderHostBoundIntoElementExt`, `UiIntoElement`, and
-  `UiChildIntoElement` are already deleted from code.
-- `IntoUiElement` is currently the thin, host-free heterogeneous-child bridge.
-- If a first-party snippet/helper still teaches those names, the problem is authoring-surface drift,
-  not shadcn parity success.
+If helper return types or conversion traits leak into curated examples, classify that as vNext
+authoring debt. The only target child contract is `IntoElement`; `RenderOnce` and `Entity<View>`
+must converge on it. Do not expand any frozen conversion trait or add a compatibility wrapper.
+Raw erased elements remain justified only inside a sealed advanced lowering boundary.
 
 ### 0.5) Audit public surface parity before inventing helpers
 
@@ -337,7 +309,7 @@ Prefer bounded, fast gates:
 
 ## Evidence anchors
 
-- Layers and contracts: `docs/architecture.md`, `docs/runtime-contract-matrix.md`
+- Layers and contracts: `docs/architecture.md`, `docs/ui-closure-map.md`
 - Goal-backward verification note: `.agents/skills/fret-skills-playbook/references/goal-backward-verification.md`
 - Reference stack (APG/Radix/Floating/cmdk): `docs/reference-stack-ui-behavior.md`
 - Crate/layer usage map: `docs/crate-usage-guide.md`
@@ -347,7 +319,7 @@ Prefer bounded, fast gates:
 - Layout footguns checklist (this skill): `.agents/skills/fret-shadcn-source-alignment/references/layout-parity-footguns.md`
 - Public-surface parity checklist (this skill): `.agents/skills/fret-shadcn-source-alignment/references/public-surface-parity.md`
 - UI Gallery exemplar + evidence note (this skill): `.agents/skills/fret-shadcn-source-alignment/references/ui-gallery-exemplar-and-evidence.md`
-- Into-element conversion cleanup: `docs/workstreams/into-element-surface-fearless-refactor-v1/DESIGN.md`, `docs/workstreams/into-element-surface-fearless-refactor-v1/TARGET_INTERFACE_STATE.md`
+- vNext conversion contract: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
 - Action hooks (component-owned policy): `docs/action-hooks.md`
 - Overlay ADRs:
   - `docs/adr/0067-overlay-policy-architecture-dismissal-focus-portal.md`

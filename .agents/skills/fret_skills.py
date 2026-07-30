@@ -75,7 +75,7 @@ SYMBOL_CHECKS: dict[str, list[tuple[str, str]]] = {
     ],
     "fret-repo-orientation": [
         ("docs/architecture.md", r""),
-        ("docs/runtime-contract-matrix.md", r""),
+        ("docs/ui-closure-map.md", r""),
     ],
 }
 

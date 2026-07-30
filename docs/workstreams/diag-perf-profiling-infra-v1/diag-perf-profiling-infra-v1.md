@@ -1,6 +1,6 @@
 # Diagnostics perf profiling infra v1
 
-Status: Active (infrastructure tracker)
+Status: Maintenance Oracle
 
 ## Goal
 

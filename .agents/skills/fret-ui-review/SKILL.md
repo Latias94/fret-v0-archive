@@ -136,7 +136,7 @@ Minimum deliverables (3-pack): Repro (smallest surface), Gate (script/test/perf)
 - Shadcn authoring golden path: `docs/shadcn-declarative-progress.md`
 - Build playbook (tokens + recipes): `.agents/skills/fret-app-ui-builder/SKILL.md`, `.agents/skills/fret-app-ui-builder/references/`
 - Polish pass rules: `.agents/skills/fret-app-ui-builder/references/polish/polish-pass.md`
-- Contracts/ADRs: `docs/architecture.md`, `docs/runtime-contract-matrix.md`, `docs/adr/`
+- Contracts/ADRs: `docs/architecture.md`, `docs/ui-closure-map.md`, `docs/adr/`
 - Diag gates: `.agents/skills/fret-diag-workflow/SKILL.md`
 - UI Gallery exemplar + evidence note: `.agents/skills/fret-shadcn-source-alignment/references/ui-gallery-exemplar-and-evidence.md`
 - UI Gallery authoring gates: `apps/fret-ui-gallery/src/lib.rs`

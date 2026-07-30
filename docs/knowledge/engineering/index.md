@@ -1,142 +1,52 @@
 ---
 type: Current State
-title: Engineering Knowledge Index
+title: Engineering Memory Index
 tags: fret,engineering-memory
-timestamp: 2026-06-30
+timestamp: 2026-07-29
 ---
 
-# Engineering Knowledge Index
+# Engineering Memory Index
 
-This bundle records compact engineering continuity notes for long-running Fret architecture work.
-It is a sidecar for session recovery and subagent synthesis, not a replacement for ADRs, plans, or workstreams.
+This bundle is continuity memory for long-running engineering work. It is not public framework
+documentation and does not replace ADRs, plans, tests, or workstream state.
 
 ## Current Pointers
 
-- [Current State](current-state.md)
-- [UI framework architecture goal handoff](sessions/2026-06-30-ui-framework-architecture-goal.md)
-- [UI framework audit findings](subagents/2026-06-30-ui-framework-architecture-audit-findings.md)
-- [U9 AppUi shell split audit](subagents/2026-07-02-u9-appui-shell-split-audit.md)
-- [U7 renderer scene/upload observability](progress/2026-07-01-u7-renderer-scene-upload-observability.md)
-- [U7 scene chunk compatibility bridge](progress/2026-07-01-u7-scene-chunk-compatibility-bridge.md)
-- [U7 boundary scene chunk diagnostics](progress/2026-07-01-u7-boundary-scene-chunk-diagnostics.md)
-- [U7 boundary scene chunk manifest](progress/2026-07-01-u7-boundary-scene-chunk-manifest.md)
-- [U7 render-plan scene chunk candidate telemetry](progress/2026-07-01-u7-render-plan-scene-chunk-candidate-telemetry.md)
-- [U7 scene chunk renderer input bridge](progress/2026-07-01-u7-scene-chunk-renderer-input-bridge.md)
-- [U7 render-plan stream range estimates](progress/2026-07-01-u7-render-plan-stream-range-estimates.md)
-- [U7 scene chunk encoding key cache](progress/2026-07-01-u7-scene-chunk-encoding-key-cache.md)
-- [U7 scene chunk encoding payload cache](progress/2026-07-01-u7-scene-chunk-encoding-payload-cache.md)
-- [U7 scene chunk payload-plan alignment diagnostics](progress/2026-07-01-u7-scene-chunk-payload-plan-alignment.md)
-- [U7 scene chunk stream fingerprint diagnostics](progress/2026-07-01-u7-scene-chunk-stream-fingerprint-diagnostics.md)
-- [U7 scene chunk reassembly dry-run blockers](progress/2026-07-01-u7-scene-chunk-reassembly-dry-run.md)
-- [U7 resident geometry upload diagnostics](progress/2026-07-01-u7-resident-geometry-upload-diagnostics.md)
-- [U7 resident partial-write dry-run diagnostics](progress/2026-07-01-u7-resident-partial-write-dry-run.md)
-- [U7 exact resident write-plan diagnostics](progress/2026-07-01-u7-exact-resident-write-plan.md)
-- [U7 resident stream coverage gate](progress/2026-07-01-u7-resident-stream-coverage-gate.md)
-- [U7 runtime resident write-plan decoupling](progress/2026-07-01-u7-runtime-resident-write-plan.md)
-- [U7 guarded quad instance partial upload](progress/2026-07-01-u7-guarded-quad-partial-upload.md)
-- [U7 non-quad resident partial uploads deferred](progress/2026-07-01-u7-non-quad-upload-closeout.md)
-- [U8 prepared shape cache budget](progress/2026-07-01-u8-prepared-shape-cache-budget.md)
-- [U8 glyph atlas page budget diagnostics](progress/2026-07-01-u8-glyph-atlas-page-budget.md)
-- [U8 scene text resource key dry-run diagnostics](progress/2026-07-01-u8-text-resource-key-dry-run.md)
-- [U8 scene text resource cache key](progress/2026-07-01-u8-scene-text-resource-cache-key.md)
-- [U8 scene chunk text resource cache key](progress/2026-07-01-u8-scene-chunk-text-resource-cache-key.md)
-- [U8 prepare atlas residency split](progress/2026-07-01-u8-prepare-atlas-residency-split.md)
-- [U8 visible text blob residency prepass](progress/2026-07-01-u8-visible-text-blob-residency.md)
-- [U8 visible glyph residency](progress/2026-07-01-u8-visible-glyph-residency.md)
-- [U8 editor line text identity](progress/2026-07-01-u8-editor-line-text-identity.md)
-- [U8 row scene cache delta preservation](progress/2026-07-01-u8-row-scene-cache-delta.md)
-- [U8 code-editor text/cache diagnostics](progress/2026-07-01-u8-code-editor-text-cache-diagnostics.md)
-- [U8 editor paint cache artifact gate](progress/2026-07-01-u8-editor-paint-cache-artifact-gate.md)
-- [U8 text budget gate wrapper](progress/2026-07-01-u8-text-budget-gate-wrapper.md)
-- [U8 web wasm runtime evidence closeout](progress/2026-07-02-u8-web-wasm-runtime-evidence.md)
-- [U8 web gallery-dev page availability audit](subagents/2026-07-02-u8-web-gallery-dev-page-audit.md)
-- [UI convergence closeout audits](subagents/2026-07-02-ui-convergence-closeout-audits.md)
-- [UI convergence plan closeout](progress/2026-07-02-ui-convergence-closeout.md)
-- [Phase 2 U2 stable element node index](progress/2026-07-02-phase2-u2-stable-element-index.md)
-- [Phase 2 U3 live fallback scan deletion](progress/2026-07-02-phase2-u3-live-fallback-scan-deletion.md)
-- [Phase 2 U4 ViewId bridge split](progress/2026-07-02-phase2-u4-viewid-bridge-split.md)
-- [Phase 2 U4 boundary store migration](progress/2026-07-02-phase2-u4-boundary-store-migration.md)
-- [Phase 2 U4 durable ViewId lifecycle](progress/2026-07-02-phase2-u4-durable-viewid-lifecycle.md)
-- [Phase 2 U5 boundary layout candidates](progress/2026-07-02-phase2-u5-boundary-layout-candidates.md)
-- [Phase 2 U5 observation boundary subscribers](progress/2026-07-02-phase2-u5-observation-boundary-subscribers.md)
-- [Phase 2 U6 chunk closure native payload](progress/2026-07-02-phase2-u6-chunk-closure-native-payload.md)
-- [Phase 2 U7 chunk-local text resource closure](progress/2026-07-02-phase2-u7-chunk-local-text-resource-closure.md)
-- [Phase 2 U8 explicit render scene source](progress/2026-07-02-phase2-u8-explicit-render-scene-source.md)
-- [Phase 2 U9 VertexColor viewport partial upload](progress/2026-07-02-phase2-u9-viewport-partial-upload.md)
-- [Phase 2 U10 workbench-lite settings diagnostics](progress/2026-07-02-phase2-u10-workbench-settings-diagnostics.md)
-- [Phase 2 U11 public mutation and toast wrappers](progress/2026-07-02-phase2-u11-public-mutation-toast-wrappers.md)
-- [Phase 2 U12 mutation-workbench starter](progress/2026-07-02-phase2-u12-mutation-workbench-starter.md)
-- [Phase 2 U13 surface quarantine records](progress/2026-07-02-phase2-u13-surface-quarantine-records.md)
-- [Phase 2 U14 AppUi facade narrowing](progress/2026-07-02-phase2-u14-appui-facade-narrowing.md)
-- [Phase 2 closeout](progress/2026-07-02-phase2-closeout.md)
-- [View boundary cache architecture research checkpoint](progress/2026-07-03-view-cache-architecture-research.md)
-- [Phase 3 U3 window snapshot and cache topology](progress/2026-07-03-phase3-u3-window-snapshot-cache-topology.md)
-- [Phase 3 U3 dirty/remove topology](progress/2026-07-03-phase3-u3-dirty-remove-topology.md)
-- [Phase 3 U4 build-time view-cache membership](progress/2026-07-03-phase3-u4-build-time-view-cache-membership.md)
-- [Phase 3 U5 parent repair deletion](progress/2026-07-03-phase3-u5-parent-repair-deletion.md)
-- [Phase 3 U5.5 retained parent query bridges](progress/2026-07-03-phase3-u5-5-retained-parent-query-bridges.md)
-- [Phase 3 U6 text cluster residency](progress/2026-07-03-phase3-u6-text-cluster-residency.md)
-- [Phase 3 U7 full-blob text helper scaffolding](progress/2026-07-03-phase3-u7-full-blob-text-helper-scaffolding.md)
-- [Phase 3 U8 renderer source split and FrameAssembler](progress/2026-07-03-phase3-u8-render-source-frame-assembler.md)
-- [Phase 3 U8 FrameAssembler audits](subagents/2026-07-03-phase3-u8-frame-assembler-audits.md)
-- [Phase 3 U9 manifest closure v2](progress/2026-07-03-phase3-u9-manifest-closure-v2.md)
-- [Phase 3 U9 manifest closure audits](subagents/2026-07-03-phase3-u9-manifest-closure-audits.md)
-- [Phase 3 U10 authoritative chunk launch](progress/2026-07-03-phase3-u10-authoritative-chunk-launch.md)
-- [Phase 3 U11 partial upload stream policy](progress/2026-07-03-phase3-u11-partial-upload-stream-policy.md)
-- [Phase 3 U12 public app facade cleanup](progress/2026-07-03-phase3-u12-public-app-facade-cleanup.md)
-- [Phase 3 U13 advanced raw and driver split](progress/2026-07-03-phase3-u13-advanced-raw-driver-split.md)
-- [Phase 3 U13 cookbook app-surface and IMUI quarantine tightening](progress/2026-07-03-phase3-u13-cookbook-imui-quarantine.md)
-- [Phase 3 U13 low-risk cookbook app surface migration](progress/2026-07-03-phase3-u13-low-risk-cookbook-app-surface.md)
-- [Phase 3 U13 cookbook raw seam discovery gate](progress/2026-07-03-phase3-u13-cookbook-raw-seam-discovery.md)
-- [Phase 3 U13 cookbook raw helper shrink](progress/2026-07-03-phase3-u13-cookbook-raw-helper-shrink.md)
-- [Phase 3 U13 fret-examples precise quarantine](progress/2026-07-03-phase3-u13-fret-examples-precise-quarantine.md)
-- [Phase 3 U13 form raw helper shrink](progress/2026-07-03-phase3-u13-form-raw-helper-shrink.md)
-- [Phase 3 U13 comparison surface classification](progress/2026-07-03-phase3-u13-comparison-surface-classification.md)
-- [Phase 3 U13 simple todo app surface shrink](progress/2026-07-03-phase3-u13-simple-todo-app-surface.md)
-- [Phase 3 U13 fret-examples explicit raw imports](progress/2026-07-03-phase3-u13-fret-examples-raw-imports.md)
-- [Phase 3 U13 internal harness classification](progress/2026-07-03-phase3-u13-internal-harness-classification.md)
-- [Phase 3 U13 command facade cookbook migration](progress/2026-07-03-phase3-u13-command-facade-cookbook-migration.md)
-- [Phase 3 U13 router facade cookbook migration](progress/2026-07-03-phase3-u13-router-facade-cookbook-migration.md)
-- [Phase 3 U13 examples root internal harness](progress/2026-07-03-phase3-u13-examples-root-internal-harness.md)
-- [Phase 3 U13 virtual list facade cookbook migration](progress/2026-07-03-phase3-u13-virtual-list-facade-cookbook-migration.md)
-- [Phase 3 U13 undo facade cookbook migration](progress/2026-07-03-phase3-u13-undo-facade-cookbook-migration.md)
-- [Phase 3 U13 data table output facade cleanup](progress/2026-07-03-phase3-u13-data-table-output-facade.md)
-- [Phase 3 U13 cookbook quarantine readonly audit](subagents/2026-07-03-phase3-u13-cookbook-quarantine-readonly-audit.md)
-- [Phase 3 U13 advanced facade audits](subagents/2026-07-03-phase3-u13-advanced-facade-audits.md)
-- [Phase 3 U13 IMUI action local-state migration](progress/2026-07-03-phase3-u13-imui-action-local-state.md)
-- [Phase 3 U13 IMUI editor local-state migration](progress/2026-07-03-phase3-u13-imui-editor-local-state.md)
-- [Phase 3 U13 IMUI debug draw host cleanup](progress/2026-07-04-phase3-u13-imui-debug-draw-host.md)
-- [Phase 3 U13 IMUI plot binding migration](progress/2026-07-04-phase3-u13-imui-plot-binding.md)
-- [Phase 3 U13 pointer drag facade](progress/2026-07-04-phase3-u13-pointer-drag-facade.md)
-- [Phase 3 U13 async inbox facade](progress/2026-07-04-phase3-u13-async-inbox-facade.md)
-- [Phase 3 U13 canvas facade](progress/2026-07-04-phase3-u13-canvas-facade.md)
-- [Phase 3 U13 chart facade](progress/2026-07-04-phase3-u13-chart-facade.md)
-- [Phase 3 U13 simple todo driver split](progress/2026-07-04-phase3-u13-simple-todo-driver-split.md)
-- [Phase 3 U13 renderer lab classification](progress/2026-07-04-phase3-u13-renderer-lab-classification.md)
-- [Phase 3 U13 gizmo facade migration](progress/2026-07-04-phase3-u13-gizmo-facade-migration.md)
-- [Phase 3 U13 cookbook quarantine follow-up audit](subagents/2026-07-04-phase3-u13-cookbook-quarantine-followup-audit.md)
-- [Phase 3 U13 canvas facade audit](subagents/2026-07-04-phase3-u13-canvas-facade-audit.md)
-- [Phase 3 U13 remaining surface audit](subagents/2026-07-04-phase3-u13-remaining-surface-audit.md)
-- [Phase 3 U13 IMUI cookbook facade audits](subagents/2026-07-03-phase3-u13-imui-cookbook-facade-audit.md)
-- [Phase 2 U4 boundary store audit](subagents/2026-07-02-phase2-u4-boundary-store-audit.md)
-- [Phase 2 U4 durable ViewId audit](subagents/2026-07-02-phase2-u4-durable-viewid-audit.md)
-- [Phase 2 U5 boundary bridge audit](subagents/2026-07-02-phase2-u5-boundary-bridge-audit.md)
-- [Phase 2 U5 observation fanout audit](subagents/2026-07-02-phase2-u5-observation-fanout-audit.md)
-- [Phase 2 U6 chunk closure audit](subagents/2026-07-02-phase2-u6-chunk-closure-audit.md)
-- [Phase 2 U7 text resource closure audit](subagents/2026-07-02-phase2-u7-text-closure-audit.md)
-- [Phase 2 U8 flat scene source audit](subagents/2026-07-02-phase2-u8-flat-scene-source-audit.md)
-- [Phase 2 U9 partial upload guard audit](subagents/2026-07-02-phase2-u9-partial-upload-audit.md)
-- [ADR numbering and pre-release smoke restored](progress/2026-07-02-adr-numbering-pre-release-smoke.md)
-- [U9 view context split](progress/2026-07-01-u9-view-context-split.md)
-- [U9 consumption profile gate hardening](progress/2026-07-01-u9-consumption-profile-gate.md)
-- [U9 view runtime split](progress/2026-07-01-u9-view-runtime-split.md)
-- [U9 view state and effects split](progress/2026-07-01-u9-view-state-effects-split.md)
-- [U9 view activation bridge split](progress/2026-07-01-u9-view-activation-split.md)
-- [U9 view action helpers split](progress/2026-07-02-u9-view-actions-split.md)
-- [U9 view data helpers split](progress/2026-07-02-u9-view-data-split.md)
-- [U9 view raw seam split](progress/2026-07-02-u9-view-raw-seam-split.md)
-- [U9 view bridge impls split](progress/2026-07-02-u9-view-bridges-split.md)
-- [U9 view scheduling and layout-query split](progress/2026-07-02-u9-view-scheduling-layout-split.md)
-- [U9 view lane barriers split](progress/2026-07-02-u9-view-lane-barriers-split.md)
-- [U9 AppUi shell split](progress/2026-07-02-u9-view-shell-split.md)
-- [Log](log.md)
+- [Derived current state](current-state.md)
+- [Derived chronological log](log.md)
+- [Current vNext registration](registry/2026-07/2026-07-29T155104Z-fret-vnext-architecture-refactor-v1-5259452f5b4840c8a69a06378ba5f0ff.md)
+- `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json`
+
+`current-state.md` and `log.md` are generated rollups. Do not edit them directly.
+
+## Storage Model
+
+- `registry/`: immutable work-lane registration snapshots.
+- `progress/`: immutable implementation checkpoints.
+- `sessions/`: immutable handoffs needed for continuity.
+- `subagents/`: immutable distilled audit findings.
+- `verification/`: immutable test or benchmark evidence.
+- `legacy/`: snapshots preserved before generated rollups replaced old hand-written views.
+
+Legacy shards remain searchable evidence but are intentionally not enumerated here. Use the derived
+views or search for a specific decision, failure, or unit:
+
+```bash
+rg -n '<term>' docs/knowledge/engineering
+```
+
+## Write Policy
+
+Create a shard only at a unit, decision, verification, blocker, or handoff boundary. Do not create a
+new progress file for every small commit. Register mutable external work through its
+`WORKSTREAM.json` instead of copying live TODO state into memory.
+
+After integrating new shards, render and validate the bundle:
+
+```bash
+python3 "$HOME/.codex/skills/engineering-wiki-memory/scripts/wiki_memory.py" render \
+  --root docs/knowledge/engineering --owner <integration-owner>
+python3 "$HOME/.codex/skills/engineering-wiki-memory/scripts/wiki_memory.py" validate \
+  --root docs/knowledge/engineering
+```

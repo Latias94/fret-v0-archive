@@ -1,6 +1,6 @@
 # Diag perf attribution v1 (fearless refactor)
 
-Status: Draft → Active (workstream tracker)
+Status: Maintenance Oracle
 
 ## Context
 

@@ -80,7 +80,6 @@ Interactive overlays remain caller-owned, with widget-produced outputs flowing t
 
 - ADR 0096: plot crate placement and portable rendering constraints.
 - ADR 0098: retained plot architecture and caching baseline.
-- `docs/audits/implot-alignment.md`: feature checklist (including `inf_lines_demo`).
 
 This ADR only defines the overlay/annotation contract. It does not change the rendering substrate or
 the series model contract.

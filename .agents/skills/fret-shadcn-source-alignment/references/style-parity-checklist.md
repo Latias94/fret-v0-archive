@@ -56,7 +56,7 @@ Checklist:
 Start points:
 
 - Rounded clipping ADR: `docs/adr/0063-rounded-clipping-and-soft-clip-masks.md`
-- Rendering substrate: `docs/runtime-contract-matrix.md` (Rendering substrate section)
+- Rendering substrate: `docs/ui-closure-map.md` (Paint, clips, and replay)
 
 ## 4) Shadows / elevation (quality vs perf trade)
 
@@ -86,7 +86,7 @@ Checklist:
 
 Start points:
 
-- Text contracts: `docs/runtime-contract-matrix.md` (Text input engine section)
+- Text contracts: `docs/ui-closure-map.md` (Text and IME)
 
 ## 6) Interaction state styling (hover/active/disabled)
 
@@ -132,4 +132,3 @@ Prefer gates that remain valid across refactors:
 Avoid:
 
 - adding new web goldens as the default response to a styling mismatch.
-

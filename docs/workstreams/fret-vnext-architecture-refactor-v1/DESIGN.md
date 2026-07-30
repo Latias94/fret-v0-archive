@@ -2,7 +2,7 @@
 
 Status: Active execution lane
 
-Last updated: 2026-07-12
+Last updated: 2026-07-30
 
 Authoritative plan:
 `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
@@ -47,7 +47,7 @@ positioning remain follow-up work under the plan's explicit boundaries.
 2. Each unit leaves one repro, one gate, and commit-addressable evidence.
 3. Current documentation distinguishes accepted target contracts from implementation state.
 4. Behavior and performance expectations change only through an explicit owning ADR/unit.
-5. The old-surface allowance shrinks monotonically and is zero before final deletion.
+5. Aggregate retired-rule debt never grows and every migrated root reaches zero before final deletion.
 6. Progress, validation, and residual risk are recorded in this lane, never in the plan body.
 
 ## Goal-backward truths
@@ -62,7 +62,7 @@ positioning remain follow-up work under the plan's explicit boundaries.
 
 ## First executable slice
 
-U1 froze ADRs 0334-0338 after a standalone model proved the authoring call-site contract. U8
+U1 froze ADRs 0334-0344 after standalone models proved the hard contract set. U8
 retired that model once `tools/test_vnext_authoring.py` proved the same positive and negative cases
 against the production `fret-ui` implementation. The slice also removes contradictory current
 doctrine, marks superseded plans and ADRs as historical, and establishes automated bidirectional

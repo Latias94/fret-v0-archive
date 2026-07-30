@@ -1,5 +1,18 @@
 # ADR 0056: Component Size/Density System (Tailwind-like Scales, GPUI-Inspired)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-30): ADR 0338 preserves this ADR's behavior contract but replaces
+`fret-ui-kit` package ownership with focused headless, primitive, or recipe owners. Existing paths
+remain migration evidence, not target ownership.
+
 
 ## Upstream references (non-normative)
 
@@ -157,7 +170,6 @@ Cons:
 
 ## References
 
-- MVP tracking: `docs/archive/mvp/active-plan.md` (MVP 47)
 - Theme/tokens: `docs/adr/0032-style-tokens-and-theme-resolution.md`, `docs/adr/0050-theme-config-schema-and-baseline-tokens.md`
 - gpui-component sizing ergonomics:
   - `repo-ref/gpui-component/crates/ui/src/styled.rs`

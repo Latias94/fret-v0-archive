@@ -1,34 +1,55 @@
 # IMUI Style Theme Editor Proof v1 - Closeout Audit - 2026-05-25
 
 Status: closed
-Last updated: 2026-05-25
+Last updated: 2026-07-30
 
-## Objective
+## Decision
 
-Close the Dear ImGui-style editor theme proof after shipping editor-owned preset metadata,
-reversible preset switching, a declarative preset picker, a thin IMUI adapter, and canonical
-workbench integration without copying `GetStyle`, `PushStyleVar`, or a global mutable style stack.
+The lane closed after proving an editor-owned theme preset workflow without adding Dear ImGui's
+runtime-global style model to Fret. The durable product contract is:
 
-## Completion Checklist
+- stable preset identity, labels, and key parsing belong to `fret-ui-editor`;
+- switching from the dense preset back to the default preset resets dense-only numeric tokens;
+- `EditorThemePresetPicker` is a declarative control with `ListBox` / `ListBoxOption` semantics;
+- the IMUI entry point is a one-hop adapter over that control;
+- the canonical editor-notes inspector and its device shell share the same preset model and picker.
 
-| Requirement | Evidence |
-| --- | --- |
-| Stable preset metadata and parser exist | `ecosystem/fret-ui-editor/src/theme.rs` |
-| Dense-to-default preset switching is reversible | `ecosystem/fret-ui-editor/src/theme.rs` tests |
-| Picker stamps ListBox/ListBoxOption semantics | `ecosystem/fret-ui-editor/src/controls/editor_theme_preset_picker.rs` |
-| IMUI adapter remains one-hop | `ecosystem/fret-ui-editor/src/imui.rs`, `ecosystem/fret-ui-editor/tests/imui_surface_policy.rs` |
-| Canonical editor-notes inspector exposes picker | `apps/fret-examples/src/editor_notes_demo.rs`, `apps/fret-examples/tests/imui_editor_workbench_golden_path_surface.rs` |
-| Device shell reuses the same inspector path | `apps/fret-examples/src/editor_notes_device_shell_demo.rs`, `apps/fret-examples/tests/editor_notes_device_shell_surface.rs` |
-| Fresh gates recorded | `docs/workstreams/imui-style-theme-editor-proof-v1/EVIDENCE_AND_GATES.md` |
+Fret did not add `ImGuiStyle`, `GetStyle`, `PushStyleVar`, or a runtime-global mutable style stack.
 
-## Residual Boundaries
+## Durable Evidence
 
-- No `ImGuiStyle` clone, `GetStyle`, `PushStyleVar`, or runtime-global style stack shipped.
-- Additional editor-owned theme tooling should start as a new follow-on in `fret-ui-editor`.
-- Runtime theme mechanics remain outside this lane unless future ADR-backed mechanism evidence
-  requires a contract change.
+- Preset model and reversible installation:
+  `ecosystem/fret-ui-editor/src/theme.rs` and
+  `ecosystem/fret-ui-editor/src/theme/tests/preset_baseline.rs`.
+- Declarative picker:
+  `ecosystem/fret-ui-editor/src/controls/editor_theme_preset_picker.rs`.
+- Thin immediate-style adapter:
+  `ecosystem/fret-ui-editor/src/imui/controls.rs` and
+  `ecosystem/fret-ui-editor/tests/imui_surface_policy.rs`.
+- Canonical product integration:
+  `apps/fret-examples/src/editor_notes_demo.rs` and
+  `apps/fret-examples/src/editor_notes_device_shell_demo.rs`.
+- Product-surface regression coverage:
+  `apps/fret-examples/tests/imui_editor_workbench_golden_path_surface.rs` and
+  `apps/fret-examples/tests/editor_notes_device_shell_surface.rs`.
 
-## Outcome
+## Recorded Verification
 
-The style/theme preset proof is closed. Fret now has the first product-facing style editor
-affordance while keeping policy in the editor layer.
+The 2026-05-25 closeout recorded:
+
+- `cargo check -p fret-ui-editor --features imui` passing;
+- 189 `fret-ui-editor` tests passing, including preset semantics, reversible replay, default-token
+  reset, and thin-adapter checks;
+- two canonical workbench surface tests and two device-shell surface tests passing;
+- two preset-key parser tests passing;
+- `cargo check -p fret-demo --bin imui_editor_workbench_demo` passing;
+- formatting and whitespace checks passing, apart from pre-existing line-ending warnings.
+
+These are historical closeout results. Current regression authority is the code and test anchors
+above, not the removed migration source gate or workstream catalog.
+
+## Follow-On Rule
+
+Additional theme tooling should start as an editor-owned follow-on. Runtime theme mechanics require
+new ADR-backed mechanism evidence; this closed lane is not authority for a global style stack or an
+arbitrary token editor.

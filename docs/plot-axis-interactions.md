@@ -1,5 +1,8 @@
 # Plot Axis Interactions (ImPlot Alignment Notes)
 
+Status: internal ecosystem behavior reference. Plot migration is deferred and this page does not
+define a supported vNext authoring surface.
+
 This document describes the axis-region interaction policy in `fret-plot` and how it aligns with
 the baseline UX of ImPlot. It complements `docs/plot-implot-alignment.md` and focuses on the parts
 that often feel "off" in editor-grade UIs: axis-only pan/zoom, fit behavior, and axis locks.
@@ -85,8 +88,8 @@ Axis locks are split into two independent flags:
 
 Locks apply consistently across plot-region and axis-region interactions.
 
-Lock state is stored in `PlotState::axis_locks`, so it can be persisted or shared when the caller
-provides an external `Model<PlotState>`.
+Lock state is part of the plot view state. The vNext migration must give that state explicit Entity
+ownership so persistence and sharing do not require a second model doctrine.
 
 ### UI & shortcuts
 

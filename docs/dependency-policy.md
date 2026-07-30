@@ -36,7 +36,9 @@ core/runtime/render <- ui
 render <- render-wgpu
 platform/runtime/ui/render <- host-winit | host-web
 runtime <- live-subsecond
-ui <- ui-headless/ui-primitives/recipes (policy points upward only)
+core <- ui-headless
+core/ui-headless/ui <- ui-primitives
+ui/ui-primitives <- recipes (policy points upward only)
 runtime/ui/render-wgpu/host/recipes <- fret composition
 ```
 

@@ -209,16 +209,16 @@ product-chain gate, its focused discovery-only form, the launched docking perf f
 expected `perf-docking/regression.summary.json`, `perf-docking/check.perf_thresholds.json`, and
 `perf-docking/*/trace.chrome.json` artifacts that DevTools-style consumers should surface first.
 The same JSON also includes `first_open_routes`; today that names `demo-metrics-debug`, its
-owner workstream at `docs/workstreams/imui-demo-metrics-debug-devtools-v1/WORKSTREAM.json`, its
+owner closeout at `docs/workstreams/imui-demo-metrics-debug-devtools-v1/CLOSEOUT_AUDIT_2026-05-25.md`, its
 canonical editor workbench demo, supporting editor proof/editor notes/device shell demos, and the
 current `diag stats`, `diag layout-perf-summary`, `diag memory-summary`, `diag triage`,
-`diag hotspots`, and `diag trace` commands. The route also carries the docking handoff owner
-`docs/workstreams/docking-multiwindow-imgui-parity/WORKSTREAM.json`, the bounded
+`diag hotspots`, and `diag trace` commands. The route also carries the stable docking contract owner
+`docs/adr/0072-docking-interaction-arbitration-matrix.md`, the bounded
 `imui-p3-multiwindow-parity` campaign validation command, and the real-host Wayland acceptance
 runbook at
 `docs/workstreams/docking-multiwindow-imgui-parity/M5_WAYLAND_COMPOSITOR_ACCEPTANCE_RUNBOOK_2026-04-21.md`.
 Route action objects also carry stable `id`, `category`, `primary`, and `requires_bundle` metadata
-owned by `docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/WORKSTREAM.json`, so GUI and
+owned by `docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/CLOSEOUT_AUDIT_2026-05-30.md`, so GUI and
 future command-palette consumers can distinguish launch actions from bundle-backed drill-downs
 without parsing command strings.
 Local Wayland policy-skip evidence stays explicitly separate from compositor acceptance.

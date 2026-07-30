@@ -166,7 +166,7 @@ Minimum deliverables (3-pack):
 
 - Execution-mode selection note: `references/execution-mode-selection.md`
 - Goal-backward verification note: `references/goal-backward-verification.md`
-- Layering and contracts: `docs/architecture.md`, `docs/runtime-contract-matrix.md`
+- Layering and contracts: `docs/architecture.md`, `docs/ui-closure-map.md`
 - Crate/layer usage map: `docs/crate-usage-guide.md`
 - Canonical shadcn migration status: `docs/shadcn-declarative-progress.md`
 - Upstream local-mirror policy: `docs/repo-ref.md`

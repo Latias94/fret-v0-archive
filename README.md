@@ -5,316 +5,109 @@
 </p>
 
 > [!WARNING]
-> **Experimental — under heavy development.**
->
-> This project is an experiment in AI-driven software development. The vast majority of the code, tests, and documentation were written by AI (Codex). Humans direct architecture, priorities, and design decisions, but have not reviewed most of the code line-by-line. Treat this accordingly — there will be bugs, rough edges, and things that don't work. Use at your own risk.
+> Fret is experimental and under a source-breaking architecture replacement. Current `main` is
+> not a supported application-authoring release. Most code, tests, and documentation were produced
+> with AI assistance and have not received complete human review.
 
-Fret is a GPU-first Rust application UI framework for desktop-first apps, editor-grade UI, and WebGPU/wasm demos.
+Fret is a GPU-first Rust UI framework aimed first at editor-grade desktop workbenches: strict
+lifecycle ownership, multi-window and docking workflows, rich text and input, layered rendering,
+and diagnostics that make interaction behavior inspectable.
 
-Modular by design, ecosystem included: start with small app surfaces today and grow into docking,
-overlays, multi-window workflows, and embedded viewports without swapping foundations.
+The repository contains substantial characterized mechanisms, but the framework product is not yet
+coherent enough for external adoption. General-purpose application UI is a hypothesis to earn after
+the editor-grade kernel, host composition, release graph, and independent consumer are proven.
 
-This repo focuses on the **core framework** (`crates/`) and incubates components + tooling
-in-tree (`ecosystem/`, `apps/`). Long-term, some ecosystem crates may move to a separate
-components repository.
-The Golden Path uses the shadcn-aligned default Component Surface, while other official surfaces
-and Domain UI Packages can mature independently.
+## vNext
 
-## vNext Contract Status
+Fret is replacing its 0.1 authoring, state, extension, host, launch, and aggregate-crate models. The
+accepted control plane is limited to twelve public nouns:
 
-Fret is executing a pre-release, source-breaking vNext architecture replacement. The accepted
-target is being frozen in ADRs 0334-0338; its implementation alignment starts as `Not implemented`
-and advances only when code and tests provide evidence.
+- `Entity`, `View`, `ViewCx`, `UpdateCx`
+- `RenderOnce`, `ComponentCx`, `IntoElement`
+- `Resource`, `Extension`, `ExtensionPoint`
+- `Task`, `Subscription`
 
-The taught vNext control plane is limited to `Entity`, `View`, `ViewCx`, `UpdateCx`, `RenderOnce`,
-`ComponentCx`, `IntoElement`, `Resource`, `Extension`, `ExtensionPoint`, `Task`, and
-`Subscription`. It replaces the current `AppUi`/`LocalState`/raw Model and Global, Plugin,
-`UiHost`-generic, app-driver, and aggregate-crate doctrines rather than wrapping them.
+The target contracts are owned by ADRs 0334-0344. Acceptance freezes a target; it does not imply
+that the implementation is complete. The current status is recorded in the
+[implementation alignment](./docs/adr/IMPLEMENTATION_ALIGNMENT.md).
 
+There is intentionally no copyable application quick start on this branch. The old 0.1 examples
+remain internal migration and behavior probes, not a parallel public API. U22 will publish one
+compile-checked native/web onboarding path only after the facade, hosts, and scaffold agree.
+
+- [Strategy](./STRATEGY.md)
 - [vNext architecture plan](./docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
-- [active vNext execution lane](./docs/workstreams/fret-vnext-architecture-refactor-v1/DESIGN.md)
-- [strategy](./STRATEGY.md)
+- [Active execution lane](./docs/workstreams/fret-vnext-architecture-refactor-v1/)
+- [ADR index](./docs/adr/README.md)
+- [Architecture](./docs/architecture.md)
 
-Commands and examples below remain the runnable 0.1 migration baseline until their owning vNext
-unit lands. They are current implementation evidence, not the target public contract.
-
-## What Fret looks like
+## What Exists Today
 
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="screenshots/todo_demo.png" alt="Fret todo demo screenshot" />
-      <p><strong>Todo demo</strong><br />Starter-scale app surface built on the shadcn-aligned Golden Path.</p>
+      <img src="screenshots/table.png" alt="Fret data table screenshot" />
+      <p><strong>Data-heavy UI</strong><br />Virtualized and interactive workbench surfaces are behavior and performance evidence.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="screenshots/table.png" alt="Fret UI Gallery table screenshot" />
-      <p><strong>UI Gallery / Table</strong><br />Component catalog and conformance surface for the shadcn-aligned Component Surface.</p>
+      <img src="screenshots/dialog_open.png" alt="Fret dialog screenshot" />
+      <p><strong>Interaction mechanisms</strong><br />Focus, overlays, semantics, and input behavior are covered independently of the public API migration.</p>
     </td>
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="screenshots/dialog_open.png" alt="Fret UI Gallery dialog screenshot" />
-      <p><strong>UI Gallery / Dialog</strong><br />Open-state overlay behavior with focus management and shadcn-aligned interaction semantics.</p>
+      <img src="screenshots/text_mixed_script_fallback.png" alt="Fret mixed-script text screenshot" />
+      <p><strong>Text system</strong><br />Shaping, fallback, input, IME, and accessibility mechanisms are preserved through the refactor.</p>
     </td>
     <td width="50%" valign="top">
-      <img src="screenshots/text_mixed_script_fallback.png" alt="Fret UI Gallery mixed-script text screenshot" />
-      <p><strong>Text / Mixed-script fallback</strong><br />Deterministic bundled-font rendering across Latin, CJK, and emoji on the native path.</p>
+      <img src="screenshots/todo_demo.png" alt="Fret legacy todo demo screenshot" />
+      <p><strong>Migration probe</strong><br />Existing apps remain regression harnesses until they move to the sole vNext authoring model.</p>
     </td>
   </tr>
 </table>
 
-## What Fret focuses on
+## Architecture Direction
 
-- **Small apps to editor-grade UI**: start with ordinary desktop/productivity UIs, then scale into
-  docking, panels, tear-off windows, overlays, embedded viewports, and richer interaction models.
-- **GPU-first UI + embedded viewports**: treat GPU-backed surfaces as first-class UI citizens
-  rather than special-case integrations.
-- **Declarative app authoring in Rust**: vNext centers on typed `Entity<V: View>`, stateless
-  `RenderOnce`, capability-specific contexts, and one direct `IntoElement` child contract.
-- **Mechanism/policy separation**: kernel/runtime crates stay policy-light; higher-level
-  interaction defaults live in ecosystem crates.
-- **Diagnostics and perf tooling**: `fretboard diag` gives app authors a shipped diagnostics core,
-  while `fretboard-dev diag` keeps the richer mono-repo maintainer workflows.
-- **Modular consumption**: portable core, pluggable platform/runner/render crates, and an explicit
-  WebGPU/wasm path.
+- Typed `Entity<V: View>` owns persistent state and identity.
+- Stateless `RenderOnce` and stateful `View` lower through one `IntoElement` contract.
+- Capability-specific contexts replace broad mutable application access during rendering.
+- Scoped `Resource` values own ambient services and invalidation.
+- Transactional `Extension` installation owns global contributions and teardown.
+- Window publication is atomic and retained products must not keep patch-domain code alive.
+- Native and web hosts compose backend-neutral render ownership; renderers own GPU details.
+- Supervised restart is the baseline live-code guarantee. Stronger Subsecond behavior remains
+  conditional on explicit safe-point evidence.
 
-## Project Direction
+The project preserves characterized layout, input, focus, text, semantics, paint, rendering,
+docking, and diagnostics behavior while replacing the competing ownership models around them.
 
-Fret draws inspiration from:
+## Repository
 
-- `Zed` / `GPUI` style UX and editor workflows.
-- Mature web UI design systems translated into Rust-native APIs (shadcn/Radix-style patterns).
+- `crates/`: framework mechanisms, runtime, platform, render, and host owners.
+- `ecosystem/`: components and application-layer packages under migration.
+- `apps/`: behavior, diagnostics, and product-validation harnesses.
+- `docs/adr/`: hard-to-change contracts.
+- `repo-ref/`: pinned upstream references; never runtime dependencies.
 
-Upstream/reference links live closer to the code that uses them:
-
-- [`ecosystem/fret-ui-shadcn/README.md`](ecosystem/fret-ui-shadcn/README.md) (shadcn/Radix/cmdk/Base UI references)
-- [`ecosystem/fret-ui-headless/README.md`](ecosystem/fret-ui-headless/README.md) (behavioral ports like cmdk score + Embla)
-- [`docs/reference-stack-ui-behavior.md`](./docs/reference-stack-ui-behavior.md) (APG + Radix + Floating UI + cmdk)
-
-The goal is to provide a smooth, general-purpose application framework that scales from app UIs to editor-grade UI without owning editor product domains.
-
-That general-purpose direction is an explicit product hypothesis, not a completed maturity claim.
-Fret is freezing horizontal capability expansion while it completes the contract-first vNext
-replacement and publishes one coherent release wave. Packaged cold-consumer preflight happens
-before broad migration; formal registry V1-to-V2 validation happens afterward:
-
-- [Fret strategy](./STRATEGY.md)
-- [vNext architecture plan](./docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
-- [External workbench validation plan](./docs/plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
-
-Passing these gates will establish an external engineering-consumption loop; it will not by itself
-prove independent market adoption or production maturity. The Experimental warning and the
-general-purpose target both remain in force.
-
-## Current 0.1 Quick Start (Migration Baseline)
-
-Need help setting up your toolchain or speeding up local builds? See [docs/setup.md](./docs/setup.md).
-
-Want the shortest onboarding path? Read [docs/first-hour.md](./docs/first-hour.md).
-
-Need help choosing the right example entry point (templates vs cookbook vs gallery vs labs)? See [docs/examples/README.md](./docs/examples/README.md).
-
-Repo CLI split:
-
-- In this workspace, maintainer commands such as `list`, `hotpatch`, and `theme`, plus the
-  repo-local `new` workflow, repo demo/cookbook `dev` shortcuts, and maintainer-only `diag`
-  taxonomy (`suite`, `campaign`, `registry`, promoted script catalogs) run through
-  `cargo run -p fretboard-dev -- ...`.
-- The published `fretboard` CLI keeps the public `dev`, `diag`, `assets`, `config`, and starter
-  `new` workflows.
-
-Use the onboarding ladder on purpose:
-
-- **Default**: `hello` → `simple-todo` → `todo`
-- **Comparison**: `simple_todo_v2_target` only when you want to compare local-state/list ergonomics against the Golden Path
-- **Advanced**: gallery, interop, docking, renderer, and maintainer demos
-
-For the runnable 0.1 implementation, start with `LocalState` for view-owned state, typed actions
-through `cx.actions()`, and the ladder above before dropping into richer selector/query or
-maintainer-only surfaces. These names are migration inputs, not vNext target doctrine. See
-[docs/README.md](./docs/README.md#state-management-target-and-migration-evidence) for the full surface map.
-
-### 1) Run a lightweight cookbook example (recommended)
+Contributors should start at the [documentation index](./docs/README.md) and
+[golden architecture](./docs/golden-architecture.md). Useful focused checks include:
 
 ```bash
-cargo run -p fretboard-dev -- dev native --example hello
-cargo run -p fretboard-dev -- dev native --example simple_todo
+cargo nextest run -p fret-runtime -p fret-ui
+python3 tools/check_layering.py
+python3 tools/check_vnext_topology.py
 ```
 
-### 2) Generate a new native app scaffold
-
-Start with `simple-todo` (minimal baseline):
-
-```bash
-cargo run -p fretboard-dev -- new simple-todo --name my-simple-todo
-cargo run -p fretboard -- dev native --manifest-path local/my-simple-todo/Cargo.toml
-```
-
-Then try the best-practice baseline (`todo`, includes selectors + queries):
-
-```bash
-cargo run -p fretboard-dev -- new todo --name my-todo
-cargo run -p fretboard -- dev native --manifest-path local/my-todo/Cargo.toml
-```
-
-### 3) Explore demos and gallery surfaces
-
-Discover runnable targets:
-
-```bash
-cargo run -p fretboard-dev -- list cookbook-examples
-cargo run -p fretboard-dev -- list native-demos --all
-cargo run -p fretboard-dev -- list web-demos
-```
-
-Run the UI gallery (optional; heavier than cookbook):
-
-```bash
-cargo run -p fret-ui-gallery
-```
-
-Run a web demo (optional):
-
-```bash
-cargo run -p fretboard-dev -- dev web --demo ui_gallery
-```
-
-### 4) Optional: diagnostics walkthrough (advanced)
-
-Fret includes an optional diagnostics + scripted UI automation toolchain on the public CLI
-(`fretboard diag`). Repo-only suite/campaign tooling remains on `fretboard-dev diag`.
-If you are new to it, start with the cookbook walkthrough:
-
-- [apps/fret-cookbook/README.md#diagnostics-optional](./apps/fret-cookbook/README.md#diagnostics-optional)
-- [docs/ui-diagnostics-and-scripted-tests.md](./docs/ui-diagnostics-and-scripted-tests.md)
-
-## Current 0.1 Todo View Example
-
-This is the current runnable 0.1 interface shape: typed actions, `LocalState`, and the default
-shadcn-aligned Component Surface. It is retained here as a migration and behavior baseline until
-U22 replaces current examples with the implemented vNext surface.
-
-```rust
-use fret::app::prelude::*;
-use fret::style::Space;
-
-mod act {
-    fret::actions!([Add = "app.todo.add.v1"]);
-}
-
-struct TodoView;
-
-fn install_todo_app(app: &mut App) {
-    shadcn::themes::apply_shadcn_new_york(
-        app,
-        shadcn::themes::ShadcnBaseColor::Slate,
-        shadcn::themes::ShadcnColorScheme::Light,
-    );
-}
-
-impl View for TodoView {
-    fn init(_app: &mut App, _window: WindowId) -> Self {
-        Self
-    }
-
-    fn render(&mut self, cx: &mut AppUi<'_, '_>) -> Ui {
-        let draft = cx.state().local::<String>();
-        let enabled = !draft.layout_value(cx).trim().is_empty();
-
-        cx.actions().local(&draft).set::<act::Add>(String::new());
-
-        let input = shadcn::Input::new(&draft)
-            .a11y_label("New task")
-            .placeholder("Add a task...")
-            .submit_action(act::Add);
-
-        let add_btn = shadcn::Button::new("Add").disabled(!enabled).action(act::Add);
-
-        ui::h_flex(|cx| ui::children![cx; input, add_btn])
-            .gap(Space::N2)
-            .items_center()
-            .into_element(cx)
-            .into()
-    }
-}
-
-fn main() -> fret::Result<()> {
-    FretApp::new("todo")
-        .window("todo", (560.0, 520.0))
-        .config_files(false)
-        .setup(install_todo_app)
-        .view::<TodoView>()?
-        .run()
-}
-```
-
-Reference implementation:
-
-- Cookbook: [`apps/fret-cookbook/examples/simple_todo.rs`](./apps/fret-cookbook/examples/simple_todo.rs)
-- App-grade example: [`apps/fret-examples/src/todo_demo.rs`](./apps/fret-examples/src/todo_demo.rs)
-- Guide: [`docs/examples/todo-app-golden-path.md`](./docs/examples/todo-app-golden-path.md)
-- Example taxonomy: [`docs/examples/README.md`](./docs/examples/README.md)
-
-## Current 0.1 Ecosystem Inventory (Incubating)
-
-This is the current workspace inventory, not the final vNext crate disposition. Fret keeps kernel
-mechanisms in `crates/` and incubates faster-moving pieces in `ecosystem/` while the migration is in
-progress.
-
-- Component and Policy Surfaces:
-  - [`fret-ui-kit`](./ecosystem/fret-ui-kit)
-  - [`fret-ui-shadcn`](./ecosystem/fret-ui-shadcn)
-  - [`fret-ui-material3`](./ecosystem/fret-ui-material3) (in progress)
-- App architecture helpers:
-  - [`fret-router`](./ecosystem/fret-router)
-  - [`fret-query`](./ecosystem/fret-query)
-  - [`fret-selector`](./ecosystem/fret-selector)
-- Specialized UI and tooling packages:
-  - [`fret-node`](./ecosystem/fret-node)
-  - [`fret-docking`](./ecosystem/fret-docking)
-  - [`fret-viewport-tooling`](./ecosystem/fret-viewport-tooling)
-- Visualization modules:
-  - [`fret-chart`](./ecosystem/fret-chart)
-  - [`fret-plot`](./ecosystem/fret-plot)
-  - [`fret-plot3d`](./ecosystem/fret-plot3d)
-- Icon packs and assets:
-  - [`fret-icons`](./ecosystem/fret-icons)
-  - [`fret-icons-lucide`](./ecosystem/fret-icons-lucide)
-  - [`fret-icons-radix`](./ecosystem/fret-icons-radix)
-  - [`fret-ui-assets`](./ecosystem/fret-ui-assets)
-
-## Entry Points
-
-The vNext target has one taught entry crate:
-
-- `fret`: ordinary authoring, defaults, one selected target host, and optional native-live
-  composition.
-
-Advanced consumers use direct owning crates; `fret-ui-shadcn` remains an official recipe surface,
-and the published `fretboard` owns public scaffolds, diagnostics, and live-code manifest production.
-
-The following list describes current 0.1 operational entry points only:
-
-- `fret`: desktop-first app facade and recommended starting point.
-- `fret-ui-shadcn`: default component surface (shadcn/ui-aligned recipes).
-- `fret-ui-kit`: migration-era component authoring glue and policy helpers; deleted by vNext after
-  its owners move to UI, headless, primitives, and recipe crates.
-- `fret-framework`: migration-era aggregate facade; deleted by vNext in favor of direct owners.
-- `fretboard`: templates, diagnostics, and native/web demo runner.
+The workspace uses Rust 1.92 and the Rust 2024 edition. The development toolchain is pinned in
+`rust-toolchain.toml`.
 
 ## References
 
-- Zed editor: https://github.com/zed-industries/zed
-- GPUI crate in Zed: https://github.com/zed-industries/zed/tree/main/crates/gpui
-
-## MSRV and Toolchain
-
-- MSRV is `1.92` (`workspace.package.rust-version`) aligned with current `wgpu` minimum requirements.
-- Development toolchain is pinned in `rust-toolchain.toml` for reproducible local and CI behavior.
+- [Zed](https://github.com/zed-industries/zed)
+- [GPUI](https://github.com/zed-industries/zed/tree/main/crates/gpui)
+- [UI behavior reference stack](./docs/reference-stack-ui-behavior.md)
 
 ## License
 
-Licensed under either of:
-
-- MIT License (`LICENSE-MIT`)
-- Apache License, Version 2.0 (`LICENSE-APACHE`)
+Licensed under either the MIT License (`LICENSE-MIT`) or Apache License, Version 2.0
+(`LICENSE-APACHE`).

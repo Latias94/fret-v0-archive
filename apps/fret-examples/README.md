@@ -1,16 +1,10 @@
-# fret-examples
+# `fret-examples`
 
-Shared harness code used by runnable shells (for example `apps/fret-demo`, `apps/fret-demo-web`, and other
-app-level test harnesses).
+Shared implementation code for in-tree demo shells and regression probes.
 
-This crate is intentionally **not** the primary onboarding surface. If you are looking for something to run:
+This package is not a public tutorial, scaffold, or supported authoring dependency. Its current
+call sites include frozen 0.1 APIs while U22 decides which behavior probes merit migration. New
+application code must not copy those patterns.
 
-- Templates ladder (recommended): [docs/examples/README.md](../../docs/examples/README.md)
-- Second-hour public app scaffold: `fretboard new workbench-lite --name my-workbench`
-- Cookbook lessons: `apps/fret-cookbook` (`cargo run -p fret-cookbook --example ...`)
-- UI gallery app: `apps/fret-ui-gallery` (`cargo run -p fret-ui-gallery`)
-- Demo shells: `apps/fret-demo` / `apps/fret-demo-web`
-
-`api_workbench_lite_demo` remains an advanced proof surface because it intentionally exercises
-lower-level runtime seams. Use the `workbench-lite` scaffold when the goal is copyable public app
-authoring through `fret::app::prelude::*`.
+See the [active architecture plan](../../docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
+and the [external workbench plan](../../docs/plans/2026-07-12-001-refactor-external-workbench-validation-plan.md).

@@ -1,161 +1,116 @@
-# Font System Audit (2026-02): Parley/fontique vs Zed (cosmic-text) vs Xilem (Parley)
+# Font System Comparison: Parley, Zed, And Xilem (2026-02)
 
+Status: non-normative reference evidence. ADR 0257 owns font selection, fallback, and variable-font
+identity. ADR 0259 owns system rescan and injected-font retention. This document does not report
+current implementation progress.
 
-## Upstream references (non-normative)
+## Scope
 
-This document references optional local checkouts under `repo-ref/` for convenience.
-Upstream sources:
+This comparison covers:
 
-- Parley: https://github.com/linebender/parley
-- Xilem: https://github.com/linebender/xilem
-- Zed: https://github.com/zed-industries/zed
+- font enumeration and family resolution;
+- fallback-chain composition;
+- cache identity and invalidation;
+- variable-font instance identity; and
+- diagnostics and system-font rescan behavior.
 
-See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
-Status: background audit input for
-`docs/workstreams/font-system-fearless-refactor-v1/`; not a live execution tracker.
+Optional upstream snapshots are pinned through `docs/repo-ref.md`:
 
-Scope: **font enumeration**, **caching**, **fallback chain semantics**, and **variable font instance identity**.
+- Parley/fontique: `repo-ref/parley`
+- Zed/GPUI: `repo-ref/zed`
+- Xilem/Masonry: `repo-ref/xilem`
 
-This audit is intended to inform and de-risk the active font-system workstream:
-`docs/workstreams/standalone/font-system-v1.md` and ADR 0257:
-`docs/adr/0257-font-selection-fallback-and-variable-font-instances-v1.md`.
+## Upstream Patterns
 
-## Baseline: current Fret direction
+### Zed And cosmic-text
 
-Fret’s stable text boundary is locked (ADR 0006). The renderer owns font selection and fallback.
-Fret currently shapes via **Parley** and enumerates/selects fonts via **fontique** (Parley’s font system).
+Zed's Linux text system delegates shaping and fallback to `cosmic_text::FontSystem`, then adapts
+selected fallback faces into application-level font identities. It also caches family resolution
+inputs rather than repeatedly scanning the font database.
 
-Key anchors:
+Reference: `repo-ref/zed/crates/gpui_linux/src/linux/text_system.rs`.
 
-- Renderer text + fallback injection: `crates/fret-render-wgpu/src/text/mod.rs`
-- Parley/fontique integration + family metadata: `crates/fret-render-text/src/parley_shaper.rs`
-- Font bootstrap + `TextFontStackKey` invalidation: `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md`
+Durable implications:
 
-## Upstream patterns (repo-ref)
+- fallback is dynamic even when the caller requests one family;
+- diagnostics need to distinguish requested families from faces actually used by shaped runs; and
+- family resolution belongs behind a renderer/font-resolver cache.
 
-### Zed / GPUI (Linux): cosmic-text owns fallback, app layers cache and adapt
+### Parley And fontique
 
-Zed’s Linux text system (`repo-ref/zed/crates/gpui/src/platform/linux/text_system.rs`) uses:
+Parley treats font selection as a pipeline stage, while fontique provides platform enumeration and
+structured fallback lookup. Script, locale, character coverage, and platform font availability all
+participate in selection.
 
-- `cosmic_text::FontSystem` for shaping and fallback.
-- An application-side cache keyed by `(family, features)` to avoid repeated DB scans.
-- A pragmatic “fallback font id injection” mechanism: when cosmic-text picks a fallback face, Zed materializes it into
-  its own `FontId` list on demand (and explicitly documents that some metadata like features may be arbitrary for those
-  fallback-only ids).
+References:
 
-Takeaway for Fret:
+- `repo-ref/parley/doc/design.md`
+- `repo-ref/parley/fontique/`
 
-- **Fallback is real-time and dynamic**: even with a requested family, the shaper may pick multiple fallback faces.
-- It’s valuable to have a **debuggable trace** of what was actually selected.
-- Caching family resolution results is worth doing at the renderer layer (or in a font-resolver wrapper).
+Durable implications:
 
-### Parley / fontique: fallback is script+locale aware and backend-driven
+- native fallback should use script and locale where the platform supplies that information;
+- deterministic bundled families are an override tier, especially on wasm, rather than the whole
+  native fallback model; and
+- the effective fallback policy must participate in shaping-cache identity.
 
-Parley’s design doc (`repo-ref/parley/doc/design.md`) positions font selection/fallback as a first-class pipeline stage:
+### Xilem And Masonry
 
-- selection based on script/locale and coverage,
-- “no tofu” as a guiding correctness property.
+Xilem exposes Parley-style generic and named font stacks. Its variable-font examples demonstrate a
+useful v1 bias: ordinary weight and style inputs should map to axes when possible, while arbitrary
+axis controls can remain an advanced surface.
 
-Fontique (inside `repo-ref/parley/fontique/`) provides:
+Reference: `repo-ref/xilem/xilem/examples/variable_clock.rs`.
 
-- system font enumeration per platform backend,
-- fallback lookup keyed by script and locale (platform-dependent, but structured).
+## Architecture Conclusions
 
-Takeaway for Fret:
+### Selection must be auditable
 
-- Treat **script+locale fallback** as the baseline on native platforms where system fonts exist.
-- Use curated/bundled fallbacks as an **override tier** (especially for wasm/deterministic bundles), rather than the
-  only fallback model.
+A bounded renderer-owned trace should record the requested family or generic family, the effective
+fallback policy revision, and the faces used by shaped runs. Default diagnostics can focus on
+missing-glyph cases; deeper traces may be opt-in. This makes tofu and platform drift diagnosable
+without moving font policy into the UI layer.
 
-### Xilem / Masonry: Parley-driven font stacks, variable fonts as “just weight”
+### Policy composition must be explicit
 
-Xilem exposes Parley-style `FontStack` (generic + named family) and demonstrates variable fonts by animating weight
-(`repo-ref/xilem/xilem/examples/variable_clock.rs` + widget plumbing).
+The renderer's effective selection input needs to compose:
 
-Takeaway for Fret:
+- requested family or generic family;
+- language/locale and derived script;
+- curated or bundled override tiers;
+- system-font availability; and
+- the font database/configuration revision.
 
-- A good v1 API can keep variable fonts mostly implicit (weight/slant map onto axes when present).
-- “Arbitrary axis UI” is useful, but can stay advanced/debug-only until the pipeline + cache keys are rock-solid.
+A fingerprint of that composition must participate in the font-stack key. Backend fallback that is
+invisible to cache identity can otherwise reuse stale shaping results.
 
-## Findings: what to optimize in Fret (architecture)
+### Cache at the resolver boundary
 
-### 1) Make selection auditable (diagnostics-first)
+Useful resolver caches include:
 
-Problem:
+- normalized family name to family identity;
+- generic family plus configuration revision to an effective stack; and
+- script/locale to fallback candidates when system fonts are available.
 
-- When “tofu” happens, it is hard to answer: “Which family did we request?” and “Which families did shaping actually
-  use for runs?”
+Cache invalidation follows the font database and policy revision, not UI component lifetimes.
 
-Recommendation:
+### Variable-font identity is structural
 
-- Keep a **renderer-owned per-frame font selection trace** in the diagnostics bundle, scoped and bounded.
-- Ensure it can be enabled in a “record all” mode for deep investigation, but defaults to recording only missing-glyph
-  cases to keep overhead low.
+Normalized axis coordinates belong in the authoritative instance/cache identity. Human-readable
+axis tags and values belong in diagnostics, not in a second identity system. Ordinary weight and
+slant inputs may select axes implicitly, while arbitrary axes remain an explicit advanced input.
 
-Status:
+### Rescan and injected-font ownership are separate
 
-- Implemented (2026-02): `RendererTextFontTraceSnapshot` is included in bundles via `fret-bootstrap`.
+System enumeration and rescans can be expensive and should not make the UI thread responsible for
+font discovery. Injected fonts need explicit bounded retention across a system rescan; a rescan must
+not silently discard application-provided faces or create unbounded hot-reload retention.
 
-### 1.5) Make font enumeration and rescans non-blocking (where possible)
+## Fret Contract Anchors
 
-Zed’s Linux text system explicitly calls out that font loading should be non-blocking (`// todo(linux) make font loading
-non-blocking` in `repo-ref/zed/.../text_system.rs`). Font enumeration and system rescans can be expensive on large font
-sets, and editor-grade apps often want to keep the UI thread responsive.
-
-Takeaway for Fret:
-
-- Prefer runner-owned async system font rescans on desktop platforms.
-- Ensure injected fonts survive a rescan boundary, but keep retention bounded to avoid unbounded growth under hot reload.
-
-Status:
-
-- Implemented (2026-02): async-by-default desktop system font rescan + bounded injected font blob retention (ADR 0259).
-
-### 2) Separate “policy composition” from “mechanism” in the renderer
-
-Problem:
-
-- Fallback behavior is currently expressed partially as “stack injection strings” and partially as backend fallback
-  behavior inside fontique. Without explicit composition rules, it’s easy for behavior to drift.
-
-Recommendation:
-
-- Introduce a renderer-internal “font fallback policy” object whose inputs are explicit:
-  - requested family or generic,
-  - locale (bcp47) and derived script,
-  - curated/bundled override tiers,
-  - system-font availability (wasm vs native).
-- Ensure a single “effective policy fingerprint” participates in `TextFontStackKey` so caches cannot alias.
-
-### 3) Cache the expensive pieces at the right boundary
-
-Problem:
-
-- Family enumeration and “resolve family id” calls can be made frequently (settings UIs, debug tooling, catalog refresh).
-
-Recommendation:
-
-- Keep a renderer-side cache for:
-  - `family_name(lowercase) -> FamilyId`,
-  - `(generic_family, config_revision) -> resolved stack family ids`,
-  - (optional) `(script, locale) -> fallback family ids` when system fonts are enabled.
-
-### 4) Variable font instance identity: keep correctness, add debuggability
-
-Problem:
-
-- Normalized coords are correct for cache keys, but not human-friendly for debugging.
-
-Recommendation:
-
-- Keep normalized coords as the authoritative internal identity input,
-  and add a **debug-only representation** (e.g. axis tags + values) into diagnostics traces.
-
-## Proposed milestones (workstream alignment)
-
-Use `docs/workstreams/standalone/font-system-v1.md` as the living tracker, with these “audit-informed” closures:
-
-- M0: variable font identity correctness (coords + synthesis if needed).
-- M1: explicit fallback composition rules (script/locale + curated overrides).
-- M2: auditable traces + conformance strings (bundles + diag scripts).
-- M3: optional public shaping knobs (features/variations).
+- `docs/adr/0006-text-system.md`
+- `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md`
+- `docs/adr/0257-font-selection-fallback-and-variable-font-instances-v1.md`
+- `docs/adr/0259-system-font-rescan-and-injected-font-retention-v1.md`
+- `crates/fret-render-text/src/parley_shaper.rs`
+- `crates/fret-render-wgpu/src/text/mod.rs`

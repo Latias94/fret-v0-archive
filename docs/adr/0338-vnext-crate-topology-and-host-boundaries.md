@@ -24,11 +24,26 @@
   ],
   "amends": [
     "0004",
+    "0056",
+    "0060",
     "0066",
+    "0067",
+    "0068",
+    "0069",
     "0077",
+    "0084",
+    "0100",
     "0106",
     "0109",
+    "0129",
     "0132",
+    "0231",
+    "0232",
+    "0240",
+    "0245",
+    "0287",
+    "0314",
+    "0325",
     "0330"
   ],
   "amended_by": [
@@ -47,397 +62,245 @@ Decision owner: vNext package responsibilities, backend-neutral rendering, nativ
 isolation, surface-target lifetime, presentation, accessibility ingress, composition, and release
 topology.
 
+Implementation status is maintained only in
+[`IMPLEMENTATION_ALIGNMENT.md`](IMPLEMENTATION_ALIGNMENT.md). Execution state belongs to the
+[active plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md) and
+[workstream](../workstreams/fret-vnext-architecture-refactor-v1/WORKSTREAM.json).
+
 ## Context
 
-Fret's current workspace grew by preserving intermediate boundaries. It now contains separate app,
-UI integration, render facade, render core, platform, runner, launch, bootstrap, framework, and UI
-kit crates whose public responsibilities overlap. The current `fret-render` is largely a concrete
-wgpu facade, while launch and runner code know both platform and renderer details. `UiHost` generic
-parameters propagate through authoring types. Native and web stacks duplicate runtime scheduling,
-and the current Subsecond integration lives inside host/launch code.
+Fret accumulated app, UI integration, render facade/core, platform, runner, launch, bootstrap,
+framework, and UI-kit crates with overlapping ownership. The graph remained coupled to concrete
+wgpu and host details while making composition and target lifetime implicit. More crates did not
+produce interchangeable backends or a provable Window/Canvas-to-surface teardown protocol.
 
-This structure makes the public graph harder to learn without buying backend interchangeability:
-the host still knows concrete rendering, composition is spread among aggregate crates, and target
-lifetime rules are implicit. It also makes safe renderer/Window or renderer/Canvas teardown hard to
-prove because raw handle ownership, GPU surface ownership, device loss, and host destruction do not
-share one generational protocol.
-
-vNext keeps crates only when they own an independently testable responsibility, isolate a target or
-heavy dependency, or define a release contract. Pure re-export, feature-forwarding, duplicated
-application ownership, and old/new bridge crates are deleted after migration.
-
-This ADR freezes a target contract. It does not claim that the current workspace implements the
-topology or lifetime protocol. Implementation evidence is tracked separately in
-`IMPLEMENTATION_ALIGNMENT.md`.
+vNext keeps a crate only for an independently testable responsibility, target/heavy-dependency
+isolation, external reuse boundary, or release contract. Pure forwarding, duplicated application
+ownership, and old/new bridge packages are removed.
 
 ## Decision
 
-### 1. Freeze one owner per hard package responsibility
+### One owner per hard responsibility
 
-The target public graph is:
+| Responsibility | vNext owner |
+| --- | --- |
+| Stable IDs, geometry, input, Window, semantics, and scene values | `fret-core` |
+| Portable event, wake, clipboard, IME, target, and service ports | `fret-platform` |
+| Application lifecycle, scopes, Resources, Extensions, epochs, handlers, Tasks, Subscriptions, and commands | `fret-runtime` |
+| View/RenderOnce lowering, UI mechanisms, contexts, dispatch, and accessibility convergence | `fret-ui` |
+| Backend-neutral frame, renderer, resource, target, and presentation contracts | `fret-render` |
+| Concrete wgpu device, surface, resource, pipeline, upload, and presentation implementation | `fret-render-wgpu` |
+| Winit loop, OS Window targets, native services, and supervisor ports | `fret-host-winit` |
+| Browser loop, Canvas targets, DOM/ARIA mirror, browser services, and reload | `fret-host-web` |
+| Subsecond `PatchEngine` adapter only | `fret-live-subsecond` |
+| Pure interaction state machines | `fret-ui-headless` |
+| Design-system-neutral primitives | `fret-ui-primitives` |
+| Recipe/domain policy | Focused ecosystem crates |
+| Optional runtime diagnostics | Focused diagnostics crates |
+| Ordinary app composition, defaults, and target/backend selection | `fret` |
 
-| Responsibility | vNext owner | Disposition |
+Fonts, i18n, assets, icons, AccessKit mapping, query, DND, docking, and domain ecosystems remain
+separate only when they own a real data, service, policy, reuse, or target boundary. Crate count is
+not optimized independently of ownership.
+
+The final workspace contains only the responsibility owners above. Transitional application,
+UI-bridge, framework, launch, renderer-core, platform/runner, bootstrap, and UI-kit aggregate
+packages receive no vNext forwarding or tombstone release.
+
+`fret-runtime` owns application and handler validation. `fret-ui` owns concrete handler contexts
+and dispatch after validation. Hosts forward normalized code-free events and service outcomes; no
+host exposes mutable `Application` or implements an action capability trait.
+
+### Backend-neutral render contract
+
+`fret-render` owns code-free renderer capabilities, negotiated features, frame/scene consumption,
+resource/service ports, `SurfaceTargetId`, target lifecycle, `SurfaceTargetLease`, metrics,
+presentation, release tickets/acknowledgements, and device-loss/rebind outcomes. A mock renderer can
+implement the whole contract.
+
+It does not depend on or expose wgpu, winit, web APIs, platform SDK types, Subsecond, component
+recipes, or diagnostics policy. `fret-render-core` is deleted rather than retained as a second
+contract.
+
+`fret-render-wgpu` exclusively owns concrete wgpu instances, adapters, devices, queues, surfaces,
+resources, atlases, pipelines, uploads, interop, present calls, and loss recovery. It depends on no
+Window toolkit and owns no OS Window, Canvas, event loop, DOM node, or application runtime.
+
+### Host owns the real target
+
+The native host owns each real Window; the web host owns each Canvas and adjacent browser
+integration. The renderer receives an opaque `SurfaceTargetLease` that retains the host target and
+permits raw-handle borrowing only inside a target-thread callback. It never receives an owned raw
+handle, `'static` reference, cloneable platform target, or target lifecycle authority.
+
+The host retains the target until the exact renderer binding is released and acknowledged.
+
+### Four independent coordinates
+
+| Coordinate | Meaning | Advances when |
 | --- | --- | --- |
-| Stable code-free IDs, geometry, input, window, semantics, and shared scene values | `fret-core` | Retain and narrow. |
-| Portable event, wake, clipboard, IME, target, and service ports | `fret-platform` | Retain and narrow. |
-| Application lifecycle, scopes, Resources, Extensions, epochs, handlers, Tasks, Subscriptions, and commands | `fret-runtime` | Absorb `fret-app`; delete old Model/Global/Plugin ownership. |
-| View/RenderOnce lowering, retained UI mechanisms, concrete UI handler contexts, dispatch wiring, and accessibility action convergence | `fret-ui` | Absorb `fret-ui-app`; remove `UiHost` propagation. |
-| Backend-neutral render, surface-target, frame-consumption, resource/service, and presentation contracts | `fret-render` | Replace the facade and absorb `fret-render-core`. |
-| Concrete GPU device, surface, presentation, atlas, upload, pipeline, and interop implementation | `fret-render-wgpu` | Retain as one backend implementation. |
-| Winit event loop, OS Window targets, native services, and supervisor ports | `fret-host-winit` | Replace native platform/runner/launch ownership. |
-| Browser event loop, Canvas targets, DOM/ARIA mirror, browser services, and reload signalling | `fret-host-web` | Replace web platform/runner/launch ownership. |
-| Subsecond `PatchEngine` adapter only | `fret-live-subsecond` | Extract from launch/bootstrap. |
-| Pure interaction state machines | `fret-ui-headless` | Retain. |
-| Design-system-neutral UI primitives | `fret-ui-primitives` | Extract mechanism from `fret-ui-kit`; delete the aggregate kit. |
-| Component recipes and domain policy | Existing focused ecosystem crates | Retain where independently useful. |
-| Optional runtime diagnostics | `fret-diag-runtime` and focused protocol/tool crates | Extract from bootstrap. |
-| Ordinary app-facing composition, defaults, and target/backend selection | `fret` | Sole taught facade. |
+| `SurfaceTargetId` | Stable logical Window/Canvas identity | A new logical target is created |
+| Target generation | ABA guard for the host object | The target object is recreated/replaced |
+| Binding generation | One renderer surface/device binding | Bind, rebind, release, or device-loss recovery |
+| Metrics revision | Ordered size/scale/color/visibility state | Metrics change without target replacement |
 
-Support crates such as fonts, i18n, assets, icons, AccessKit mapping, query, DND, docking, and domain
-ecosystems remain separate only when they own an independent data, service, policy, or target
-contract. Crate count is not optimized in isolation; duplicated ownership is.
+Every create, borrow, resize, reconfigure, present, release, and acknowledgement names the
+coordinates it consumes. Stale target/binding generations fail closed. Old metrics are ignored;
+new metrics apply in order or request requery. These coordinates are never collapsed.
 
-The final workspace has no active packages named `fret-app`, `fret-ui-app`, `fret-framework`,
-`fret-launch`, `fret-render-core`, `fret-platform-native`, `fret-platform-web`,
-`fret-runner-winit`, `fret-runner-web`, `fret-bootstrap`, or `fret-ui-kit`.
+### Target-thread token
 
-During U7, the existing host-generic UI engine is not copied into a legacy package and is not kept
-behind an ignored generic alias. The retained implementation is converted in place to concrete
-`Application`; all in-tree consumers receive the mechanical host-shape migration needed to keep
-the unpublished workspace buildable. `fret-ui-app` loses its dependency edges and action owner in
-U7, may remain as an empty migration package until U23, and gains no forwarding implementation or
-new consumer. Authoring, recipe, renderer, and host redesign still belongs to their owning later
-units.
+Raw handle access and target mutation require a host-private `TargetThreadToken` that is
+non-constructible, `!Send`, `!Sync`, and valid only for the callback and coordinates that created
+it. Borrowed handles cannot escape, become durable pointers, or move to workers. Renderer command
+queues may be thread-safe after binding; target lifecycle remains on the event-loop/browser thread.
 
-The U7 source-oracle refresh is bound as mechanism baseline transition
-`8cf8835ffea3a4e5d457c36949945779504cefd63b460426655b0ba7e33a331a` ->
-`ee9b12e3535bd9000bf63955bae6e15d241b08ff3d0977db152f55aa45b1e15f`. This ADR owns the
-mechanical fingerprint changes caused by replacing host-generic UI call paths with concrete
-`Application` and migrating their consumers. The same digest includes one intentional
-accessibility capability correction; ADR 0340 owns that behavior change. No other mechanism
-expectation changes under this topology decision.
+### Exact release and quarantine
 
-ADR 0341 completes the action boundary: `fret-runtime` owns `Application`, the owner/epoch
-`HandlerId` registry, and invocation validation, while `fret-ui` owns concrete handler-context
-construction and UI dispatch wiring after validation succeeds. A target host forwards normalized,
-code-free input and service outcomes only. It does not implement an action capability trait, and no
-backend embedding adapter exposes mutable `Application` as an action host.
-
-### 2. Make `fret-render` genuinely backend-neutral
-
-`fret-render` owns contracts and code-free values that any renderer can implement:
-
-- renderer capability and negotiated feature descriptions;
-- backend-neutral frame/scene consumption and result/error types;
-- resource and service ports expressed in stable IDs/data;
-- `SurfaceTargetId`, target lifecycle events, and `SurfaceTargetLease`;
-- binding, metrics, presentation, release-ticket, and acknowledgement protocols;
-- device-loss/rebind outcomes without a concrete GPU API.
-
-`fret-render` cannot depend on or expose `wgpu`, `winit`, `web-sys`, platform SDK types, Subsecond,
-component recipes, or diagnostics policy. A mock renderer must be able to implement the entire
-contract in tests.
-
-The old `fret-render-core` is an isolated migration source, not a permanent second render contract.
-It gains no new consumers and is deleted after its reverse dependencies reach zero.
-
-### 3. Give `fret-render-wgpu` exclusive concrete GPU ownership
-
-`fret-render-wgpu` consumes the backend-neutral `fret-render` contract and exclusively owns:
-
-- wgpu instances, adapters, devices, queues, surfaces, surface configuration, and present calls;
-- GPU buffers, textures, atlases, pipelines, bind groups, upload/residency state, and interop;
-- concrete device/surface-loss recovery;
-- renderer-specific validation and performance policy.
-
-It does not depend on winit and does not own an OS Window, browser Canvas, event loop, DOM node, or
-application runtime. It borrows target handles only through the lease protocol described below.
-
-`FlatCompat` remains an explicit measured migration adapter until its independently tracked render
-classes are closed. It is not part of the host contract and cannot be selected or observed as a
-normal host policy.
-
-### 4. Keep the real Window or Canvas in the target host
-
-The native host owns each winit `Window`; the web host owns each Canvas and its adjacent browser
-integration. The host must retain the real target for at least as long as a renderer may hold a GPU
-surface derived from its raw handle.
-
-The renderer receives a `SurfaceTargetLease`, not ownership of the Window/Canvas. The lease is an
-opaque, host-retaining capability with a backend-neutral command/acknowledgement channel. It permits
-raw-handle borrowing only during a target-thread callback and never returns an owned raw handle,
-`'static` reference, or cloneable platform target.
-
-The host cannot destroy, replace, or detach the real target until the exact live binding has been
-released and acknowledged by the renderer.
-
-### 5. Keep four target generations orthogonal
-
-Surface lifecycle messages carry four independent coordinates:
-
-| Coordinate | Meaning | Changes when |
-| --- | --- | --- |
-| `SurfaceTargetId` | Stable logical target identity. | A new logical Window/Canvas target is created. |
-| Target generation | ABA protection for the host-owned target object. | The target object is recreated/replaced under the logical ID. |
-| Binding generation | Identity of one renderer surface/device binding. | The renderer binds/rebinds/releases a GPU surface, including device-loss recovery. |
-| Metrics revision | Ordering for size, scale, color-space, visibility, and related target metrics. | Target metrics change without requiring target or binding replacement. |
-
-These values cannot be collapsed into one revision. Every create, borrow, resize, reconfigure,
-present, release, and acknowledgement message names the coordinates it consumes. Stale target or
-binding generations fail closed. An older metrics revision is ignored without invalidating a valid
-target; a newer revision is applied in order or requests requery.
-
-### 6. Enforce target-thread affinity with a non-transferable token
-
-Raw handles and target mutation are available only while the host invokes a renderer callback with
-a `TargetThreadToken`. The token is private to the host/port implementation, contains an explicit
-`!Send + !Sync` marker, cannot be constructed by consumers, and is valid only for the current
-callback and target coordinates.
-
-The callback borrows `RawWindowHandle`/`RawDisplayHandle` or the equivalent Canvas handle for that
-scope. Implementations cannot store the borrowed handle, move the token to a worker, invoke it from
-an arbitrary executor, or turn the borrow into a durable pointer. GPU commands may execute through
-the renderer's own thread-safe queues after binding, but target-handle access and host lifecycle
-remain on the declared event-loop/browser main thread.
-
-### 7. Use release tickets and exact acknowledgement
-
-Closing, replacement, reload, or a binding change uses this protocol:
-
-```text
-host quarantines target presentation
--> host issues ReleaseTicket(target id, target generation, binding generation)
--> renderer stops new submissions for that binding
--> renderer settles or abandons presentation under backend rules
--> renderer destroys/releases the GPU surface binding
--> renderer returns ReleaseAck for the exact ticket
--> host validates the ticket once
--> host may drop/recreate the Window or Canvas
+```mermaid
+sequenceDiagram
+    participant H as Host
+    participant R as Renderer
+    H->>H: Quarantine presentation
+    H->>R: ReleaseTicket(target, target gen, binding gen)
+    R->>R: Stop submissions and settle/abandon present
+    R->>R: Destroy concrete surface binding
+    R-->>H: Exact ReleaseAck
+    H->>H: Validate once, then drop/recreate target
 ```
 
-Duplicate, missing, wrong-target, wrong-generation, or late acknowledgement is a typed stale/poisoned
-outcome and never releases a newer target. Dropping a Rust lease object alone is not acknowledgement;
-the renderer must confirm that concrete surface use ended.
+Dropping a Rust lease is not acknowledgement. Duplicate, missing, late, wrong-target, or
+wrong-generation acknowledgement cannot release a newer target.
 
-### 8. Quarantine on release timeout; never force-drop a live target
+Release has a bounded deadline. Timeout quarantines target and binding, records exact diagnostics,
+stops presentation and raw-handle access, and requests native supervised restart or deterministic
+web reload. It never authorizes force-dropping a target whose raw handle may still be in use. The
+process/page teardown is the final safety boundary.
 
-Release has a checked-in bounded deadline so teardown cannot hang silently. Timeout performs all of
-the following:
+### Device loss and rebind
 
-- marks the target and binding quarantined;
-- stops further presentation and raw-handle access;
-- records target, generation, renderer, outstanding ticket, and owner diagnostics;
-- requests native supervised process restart or deterministic web full reload.
+Device or surface loss invalidates the binding generation, not necessarily the logical target. The
+renderer requests rebind of the same target, host target recreation, or quarantine/restart. Rebind
+uses a fresh target-thread borrow; old raw handles are never reused. GPU resource recovery is
+renderer-owned, while target lifetime and metrics remain host-owned.
 
-Timeout does not permit the host to force-drop a Window/Canvas whose raw handle may still be used by
-the renderer. The real target remains retained until process/page teardown provides the final safety
-boundary. A host destructor must follow the same rule; it cannot use an unbounded wait or an unsafe
-best-effort drop.
+### Focused native host
 
-### 9. Make device loss and rebind explicit
+`fret-host-winit` owns winit translation/thread affinity; OS Window creation and target leases;
+resize/scale/lifecycle; native clipboard, file, cursor, IME, timer, wake, and origin-tagged
+completion adapters; fixed-point/frame ordering; render-driver invocation; supervisor signalling;
+and private code-free patch-byte ingress.
 
-Device or surface loss invalidates the binding generation, not automatically the logical target.
-The renderer reports a backend-neutral loss outcome and requests one of:
+It may depend on portable/runtime/UI/render contracts, but cannot name or depend on wgpu, the wgpu
+backend, Subsecond, diagnostics policy, or component recipes. It does not parse patch manifests or
+call a patch engine. Runtime Workspace/Resource scopes are not host target identity.
 
-- rebind the same target generation under a new binding generation;
-- recreate the host target, which advances target generation and then binding generation;
-- quarantine and restart/reload when safety or capability cannot be proven.
+### Focused web host
 
-The host grants a fresh target-thread borrow for rebind. A renderer cannot reuse a raw handle saved
-from the old binding. Presentation from an invalid binding fails closed. Resource/atlas recovery is
-renderer-owned; Window/Canvas lifetime and metrics remain host-owned.
+`fret-host-web` owns DOM event translation, RAF and browser services, Canvas lifecycle/metrics,
+origin-tagged completions, DOM/ARIA mirror, browser focus and accessibility ingress, IME, and reload
+signalling.
 
-### 10. Give native lifecycle one focused host
+Portable semantics remain host-neutral data. The host maintains DOM nodes keyed by stable semantics
+coordinates and removes stale nodes. Browser focus, accessibility actions, keyboard focus, and IME
+converge on one UI-owned coordinator. The host translates and forwards; it neither owns role-to-key
+policy nor a competing focus state machine. ADR 0340 defines the shared action request and
+validation.
 
-`fret-host-winit` owns:
-
-- winit event translation and event-loop thread affinity;
-- OS Window creation, target lease retention, resize/scale/lifecycle events, and release handling;
-- native clipboard, file, cursor, IME, timers, wake, and origin-tagged completion adapters;
-- runtime fixed-point/frame ordering and injected render-driver invocation;
-- supervisor signalling and private code-free candidate-byte ingress.
-
-It depends on `fret-platform`, `fret-runtime`, `fret-ui`, and `fret-render` contracts. It cannot
-depend on or name wgpu, `fret-render-wgpu`, Subsecond, `fret-live-subsecond`, diagnostics policy, or
-component recipes. It does not parse patch manifests or call a patch engine.
-
-Workspace attachment and scope lifetime remain runtime concepts. A Window target is not itself a
-Workspace, Resource scope, Entity, or renderer surface.
-
-### 11. Give browser lifecycle and accessibility one focused host
-
-`fret-host-web` owns:
-
-- DOM event translation, RAF scheduling, browser timers/services, and Canvas target lifetime;
-- device-pixel-ratio, resize, visibility, clipboard, file, and IME translation;
-- origin-tagged browser completion ingress;
-- the browser-observable DOM/ARIA accessibility mirror adjacent to the Canvas;
-- browser focus, accessibility action ingress, and deterministic reload signalling.
-
-Portable semantics remain stable, host-neutral data. The web host maps stable semantics IDs to DOM
-nodes with roles, names, values, relationships, geometry, hidden/inert state, and focus proxies. It
-removes stale nodes and fails closed on actions for an old target/generation/semantics ID.
-
-Browser focus, accessibility invoke/value/scroll/text-selection actions, keyboard focus movement,
-and IME composition all enter one UI-owned focus/action coordinator. The host translates and
-forwards; it does not maintain a competing focus state machine. Composition is cancelled or
-committed according to the same target/generation transition that changes focus, so DOM focus and
-the GPU UI cannot independently own IME.
-
-AccessKit mapping may supply portable semantics conversions, but it is not by itself the browser
-DOM adapter or action-routing owner.
-
-ADR 0340 defines the shared action ingress: hosts forward one request carrying window, tree, and
-semantics-revision coordinates; `fret-ui` validates it before mutation and dispatches only to the
-advertised target binding. Hosts do not own role-to-key policy or per-action hook fan-out.
-
-### 12. Make web Rust development reload deterministic
-
-Web Rust code changes use this sequence:
+### Deterministic web reload
 
 ```text
-build complete
--> publish complete artifact set atomically
--> request target/DOM teardown
--> wait for renderer ReleaseAck or quarantine
--> remove the DOM/ARIA mirror
--> perform exactly one full runtime/page reload
--> build a new CodeEpoch from startup
+complete build -> atomically publish artifacts -> request target/DOM teardown
+-> await ReleaseAck or quarantine -> remove DOM/ARIA mirror
+-> perform exactly one full runtime/page reload -> create a new CodeEpoch
 ```
 
-A failed build leaves the current page running and reports an actionable error. Web does not report
-`PreparedPatch`, engine apply, transaction commit, or structural in-process patch success. Theme,
-asset, locale, and other already-supported data-only Resource refresh may remain independent of
-`CodeEpoch` and full reload.
+A failed build leaves the current page running. Web never reports in-process patch preparation or
+engine commit. Data-only Resource refresh remains independent.
 
-### 13. Put default composition only in `fret`
+### Composition and release wave
 
-Only the taught `fret` facade selects the default renderer (`fret-render-wgpu`), one target host,
-default Extensions/recipes, optional diagnostics, and the explicit native-live adapter. Direct-crate
-advanced consumers may compose the same public ports themselves.
+Only `fret` selects the default renderer, one target host, default Extensions/recipes, optional
+diagnostics, and explicit native-live adapter. Advanced consumers may compose the same focused
+ports directly. Hosts do not select renderers; renderers do not select targets; live-code adapters
+do not select hosts; lower layers do not depend upward on `fret`.
 
-Neither host selects a renderer. `fret-render` does not select a host. `fret-render-wgpu` does not
-select a target. `fret-live-subsecond` does not select or depend on a host. Runtime/UI/kernel crates
-do not depend upward on `fret` or ecosystem policy.
+Ordinary profiles exclude Subsecond and diagnostics unless requested. Portable/headless profiles
+cannot acquire target/backend dependencies through defaults.
 
-Ordinary facade profiles exclude Subsecond and diagnostics runtime unless explicitly requested.
-Portable/headless profiles cannot acquire target or backend dependencies through default features.
-
-### 14. Publish the topology as one exact-version release wave
-
-Every retained public Fret crate enters vNext through one coherent `0.2.x` release wave. Each crate
-carries the same release-wave ID/version, and published Fret-to-Fret dependencies use exact
-`=<wave version>` requirements. A supported graph cannot mix `0.1`, multiple wave IDs, or multiple
-versions of one Fret package.
-
-Deleted crates receive no `0.2` forwarding or tombstone package. If a partial immutable publication
-is defective, every retained crate is republished in one complete next-patch wave and official
-scaffolds/lockfiles reject the partial wave.
+All retained public crates enter vNext in one coherent `0.2.x` release wave with the same wave ID
+and exact Fret-to-Fret dependency versions. A supported graph cannot mix 0.1, wave IDs, or multiple
+versions. A defective immutable publication is repaired by a complete next-patch wave, not partial
+version skew.
 
 ## Supersession and Amendment
 
-This ADR supersedes the old Plugin/panel repository split, component-repository topology, UiHost
-generic boundary, runtime action-hook placement, platform backend, crate aggregate, runner-reset,
-golden app-driver, ecosystem integration, UI-kit taxonomy, and View/host ownership decisions listed
-in metadata. ADRs 0334-0337 carry authoring, Resource/Extension, code-lifetime, and live-patch
-semantics that were previously mixed into those decisions.
+This ADR supersedes the package, platform, runner, bootstrap, component aggregate, host-generic,
+and ownership decisions listed in metadata. ADRs 0334-0337 own authoring, Resource/Extension, code
+lifetime, and patch policy.
 
-ADR 0341 amends this ADR by assigning concrete UI handler contexts and dispatch wiring to
-`fret-ui`, while keeping registry/epoch validation in `fret-runtime` and forbidding target-host or
-embedding action adapters.
-
-It amends:
-
-- ADR 0004: stable renderer resource handles remain, while the host/render boundary gains target,
-  binding, metrics, release-ticket, and acknowledgement generations.
-- ADR 0066: `fret-ui` remains mechanism-only; headless/primitives/recipe ownership follows the vNext
-  topology and `fret-ui-kit` is deleted.
-- ADR 0077: docking split sizing remains policy/data above UI mechanisms and integrates through the
-  official docking Extension rather than host-specific ownership.
-- ADR 0106: bootstrap services/defaults become Extensions and focused crates composed only by
-  `fret`; the bootstrap aggregate is deleted.
-- ADR 0109: `fret` remains the sole taught facade, but direct advanced crates expose vNext owners and
-  no framework/launch aggregate.
-- ADR 0132: explicit viewport units and input mapping remain; target hosts translate them through
-  portable ports without owning embedded renderer policy.
-- ADR 0330: the retained engine remains internal mechanism, but its code-free products and public
-  advanced escape hatches follow ADRs 0334 and 0336 while this ADR owns package placement.
+ADR 0341 assigns concrete contexts/dispatch to `fret-ui`, validation to `fret-runtime`, and forbids
+host action adapters. This ADR amends the listed renderer, UI-kit, docking, bootstrap, facade,
+viewport, engine, headless, primitive, and recipe decisions by applying the package and target
+boundaries above. Their behavior contracts remain accepted; references that assign ownership to
+the `fret-ui-kit` aggregate are replaced by the focused owners in this ADR.
 
 ## Consequences
 
 ### Positive
 
-- Each public crate has one explainable responsibility or target/dependency isolation role.
-- Native and web hosts can use a mock or future renderer without importing its API.
-- Window/Canvas destruction and renderer surface release become generational and testable.
-- Concrete GPU ownership stays concentrated in one renderer crate.
-- Browser accessibility, focus, actions, and IME have one explicit convergence path.
-- Ordinary authors learn one composition root while advanced consumers retain focused crates.
+- Every public crate has one explainable responsibility or isolation reason.
+- Hosts accept mock or future renderers without importing backend APIs.
+- Window/Canvas destruction and surface release are generational and testable.
+- Concrete GPU ownership is isolated from event loops and targets.
+- Browser accessibility, focus, actions, and IME converge explicitly.
+- Ordinary authors learn one composition root.
 
 ### Costs
 
-- The workspace, release graph, CI, scaffolds, docs, and every in-tree consumer require coordinated
-  migration.
-- Target leases, release tickets, thread tokens, and four coordinates add protocol machinery.
-- Timeout recovery may retain a target until supervised process/page teardown.
-- Native/web implementations must be rebuilt alongside old isolated paths during migration.
-- All retained crates must release together; independent versioning is intentionally constrained.
+- Workspace, CI, scaffolds, docs, release graph, and consumers require coordinated migration.
+- Target leases, four coordinates, tickets, tokens, and quarantine add protocol machinery.
+- Timeout may retain a target until process/page teardown.
+- Native and web hosts require complete replacement paths.
+- Retained crates release together initially.
 
 ## Rejected Alternatives
 
-- **Keep every crate and rename modules:** preserves duplicate ownership and aggregate feature
-  forwarding without a contract benefit.
-- **Let hosts own wgpu surfaces:** binds target lifecycle to one backend and makes alternate/mock
-  rendering impossible at the real boundary.
-- **Let the renderer own Window/Canvas:** couples event loops, services, accessibility, and GPU
-  ownership and makes host replacement unsafe.
-- **Return owned or `'static` raw handles:** permits renderer use after target destruction.
-- **Use one generation for target, binding, and metrics:** cannot distinguish stale GPU binding from
-  ordinary resize or target ABA.
-- **Force-drop on release timeout:** can invalidate a raw handle while a backend still uses it.
-- **Put Subsecond in the native host:** makes the host a patch-policy owner and infects ordinary
-  native profiles.
-- **Use AccessKit types as the complete web accessibility implementation:** portable semantics do
-  not create browser-visible DOM/ARIA nodes or route browser actions by themselves.
-- **Keep framework/bootstrap/launch tombstones for compatibility:** creates a released dual
-  architecture that vNext explicitly rejects.
+- **Keep all crates and rename modules:** preserves duplicate ownership and forwarding without
+  isolation value.
+- **Let hosts own wgpu surfaces:** binds target lifecycle to one backend.
+- **Let renderers own Window/Canvas:** couples event loops, accessibility, services, and GPU state.
+- **Return owned or static raw handles:** permits use after target destruction.
+- **Use one generation for target, binding, and metrics:** conflates ABA, GPU loss, and resize.
+- **Force-drop after release timeout:** can invalidate a live raw handle.
+- **Put Subsecond in the native host:** gives the host patch-policy ownership.
+- **Publish compatibility tombstones:** creates a supported dual architecture.
 
-## Required Evidence and Gates
+## Risks and Mitigations
 
-Implementation remains `Not implemented` until all of these pass:
+| Risk | Mitigation |
+| --- | --- |
+| Package consolidation creates a new aggregate. | Keep responsibility and forbidden-dependency gates per retained crate. |
+| Release acknowledgement never arrives. | Quarantine, retain the target, and restart/reload at a real safety boundary. |
+| Thread-affine handles escape. | Use a private non-transferable token and scoped borrow compile tests. |
+| Host and renderer select each other implicitly. | Enforce dependency/source gates and compose defaults only in `fret`. |
+| Exact-version release waves increase operational cost. | Automate complete-wave validation and republish all retained crates together initially. |
 
-- a machine-readable package disposition and role gate for every workspace package;
-- source and dependency gates proving portable crates and hosts exclude forbidden target/backend,
-  Subsecond, diagnostics-policy, and recipe dependencies;
-- a complete mock renderer implementing `fret-render` with no wgpu/platform dependency;
-- wgpu adapter tests with no winit dependency and preserved renderer conformance/pixel/performance
-  evidence;
-- target-thread compile/runtime tests proving the token and raw handle borrow cannot escape;
-- create/resize/rebind/present/device-loss/release/drop tests over all four coordinates;
-- exact release-ticket acknowledgement, duplicate/stale acknowledgement, deadline, quarantine, and
-  supervised restart/full-reload tests;
-- real hidden native Window and browser Canvas lifetime smokes;
-- native fixed-point, multi-window, IME, completion-origin, and mock-renderer injection tests;
-- browser frame, Canvas metrics, IME, DOM/ARIA tree, focus, action round-trip, stale semantics, and
-  full-reload tests;
-- source gates proving composition occurs only in `fret` and hosts contain no wgpu or Subsecond
-  name/type/dependency;
-- topology zero ledgers for every deleted package across manifests, source, features, CI, scaffolds,
-  current docs, and release configuration;
-- exact-version release-wave closure and registry-only consumer evidence.
+## Required Evidence
 
-## Reference Evidence
+Alignment requires reproducible evidence that:
 
-- Portable resource-handle contract: ADR 0004
-- Public authoring and UI lowering: ADR 0334
-- Scoped Resources and Extensions: ADR 0335
-- Runtime ownership and safe points: ADR 0336
-- Live-code transaction: ADR 0337
-- Capability-scoped UI handler contexts: ADR 0341
-- Current render facade: `crates/fret-render/`
-- Current concrete renderer: `crates/fret-render-wgpu/`
-- Current native/web platform and runners: `crates/fret-platform-native/`,
-  `crates/fret-platform-web/`, `crates/fret-runner-winit/`, and `crates/fret-runner-web/`
-- Current aggregate launch/bootstrap paths: `crates/fret-launch/` and
-  `ecosystem/fret-bootstrap/`
-- Target package and release policy: `docs/dependency-policy.md` and `docs/repo-structure.md`
+1. Every package has one machine-checked role and deleted package names reach zero across active
+   manifests, source, features, CI, scaffolds, docs, and release configuration.
+2. Portable crates and hosts exclude forbidden backend, platform, Subsecond, diagnostics-policy,
+   and recipe dependencies.
+3. A complete mock renderer implements `fret-render` with no GPU/platform dependency, and the wgpu
+   backend has no winit dependency.
+4. Thread-token and raw-handle tests prove the borrow cannot escape or cross threads.
+5. Create, resize, metrics ordering, rebind, present, loss, release, stale/duplicate acknowledgement,
+   deadline, quarantine, and restart/reload work over all four coordinates.
+6. Real hidden native Window and browser Canvas tests prove target lifetime outlives surface use.
+7. Native fixed-point/multi-window/IME/origin and browser RAF/Canvas/IME/DOM-ARIA/focus/action/reload
+   conformance pass with injected renderers.
+8. Source policy proves composition occurs only in `fret`, and an external registry-only consumer
+   resolves one exact-version release wave without deleted packages.

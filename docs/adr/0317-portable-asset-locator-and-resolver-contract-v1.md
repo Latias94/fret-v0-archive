@@ -328,12 +328,12 @@ Primary evidence anchors for the current landed slice:
 - `ecosystem/fret-ui-assets/src/asset_resolver.rs`
 - `ecosystem/fret-icons/tests/semantic_alias_conflicts.rs`
 
-Related contracts and workstreams:
+Related contracts:
 
 - `docs/adr/0065-icon-system-and-asset-packaging.md`
 - `docs/adr/0066-fret-ui-runtime-contract-surface.md`
 - `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md`
 - `docs/adr/0258-font-catalog-refresh-and-revisioning-v1.md`
 - `docs/adr/0259-system-font-rescan-and-injected-font-retention-v1.md`
-- `docs/workstreams/resource-loading-fearless-refactor-v1/README.md`
-- `docs/workstreams/resource-loading-fearless-refactor-v1/TODO.md`
+- `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
+- `docs/adr/IMPLEMENTATION_ALIGNMENT.md`

@@ -48,18 +48,11 @@ Guidance:
 - Do not reintroduce `use fret_ui_shadcn as shadcn;` or `use fret_ui_shadcn::{self as shadcn, ...};`.
 - For app-facing starter/documentation surfaces, align with the current `fret` guidance in
   `docs/crate-usage-guide.md` instead of copying direct-crate examples blindly.
-- For widgets that already expose stable action slots, prefer `.action(...)` / `.action_payload(...)`
-  over legacy `.on_click(...)` spelling on copyable first-party snippets.
-- For activation-only surfaces inside first-party snippets, prefer `fret::view::AppActivateExt`
-  (`.dispatch::<A>(cx)` / `.dispatch_payload::<A>(cx, payload)` / `.listen(cx, ...)`) rather than
-  reopening raw `.on_activate(...)`; this stays valid in both `AppUi` and extracted `UiCx`
-  helper functions.
-- Keep copyable first-party snippets aligned with the active authoring target state:
-  - app-facing teaching snippets/pages prefer `Ui`, `UiChild`, and `UiCx`,
-  - current generic and advanced/manual-assembly reusable helpers use the host-free
-    `IntoUiElement` bridge; never add a host type parameter or revive `UiChildIntoElement<H>`,
-  - U8 owns convergence on the sole public `IntoElement` path, so examples must not claim that
-    target is already implemented,
+- Treat current gallery snippets as frozen behavior probes, not copyable vNext examples.
+- Keep snippets aligned with the active authoring target state:
+  - do not expand frozen event, context, state, installer, or conversion APIs,
+  - the sole target child conversion is `IntoElement`, shared by `RenderOnce` and `Entity<View>`,
+  - migrate a snippet only as part of the owning U16/U22 vertical slice,
   - page/document wrapper seams should keep typed preview inputs typed for as long as possible;
     prefer wrapper entry points such as `DocSection::build(cx, title, preview)` when the wrapper
     itself can own the final landing,
@@ -68,8 +61,7 @@ Guidance:
   - `AnyElement` stays for explicit raw/diagnostics/helper seams only,
   - do not eagerly call `.into_element(cx)` just to cross a docs/page scaffold boundary unless the
     wrapper is intentionally a raw seam that truly owns a concrete `AnyElement` contract,
-  - do not teach the legacy split conversion trait names in copyable snippet tabs unless the
-    example is explicitly documenting a raw/advanced seam.
+  - do not expose legacy conversion names in user-visible snippet tabs.
 
 ## 3) Stable automation requires stable `test_id`
 

@@ -1,36 +1,26 @@
-# Audits (Notes Only)
+# Reference Audits
 
-This folder contains *audit notes* used to track alignment against upstream UI sources (Radix, shadcn/ui)
-and internal closure targets. These files are not the project progress source of truth.
+This directory contains a deliberately small set of dated, non-normative comparison notes. It is
+not part of the default documentation path and is never a source of current implementation status,
+API guidance, milestones, or release readiness.
 
-For current priorities and milestones, prefer:
+Keep an audit here only when both conditions hold:
 
-- `docs/roadmap.md`
-- `docs/shadcn-declarative-progress.md`
+1. it contains upstream comparison evidence that is not already captured by an ADR, a current
+   architecture plan, `repo-ref/`, or executable tests; and
+2. an active ADR or architecture plan still cites that evidence.
 
-## Key entry points
+Delete component checklists, TODO lists, generated coverage summaries, execution journals, and
+dated application-layer snapshots after their durable conclusions move into an ADR, a current
+plan, or an executable gate. Git and the engineering wiki retain forensic history.
 
-### shadcn/ui (New York v4)
+## Retained comparisons
 
-- Alignment summary: `docs/audits/shadcn-new-york-v4-alignment.md`
-- Coverage tracking: `docs/audits/shadcn-new-york-v4-coverage.md`
-- Depth checklist: `docs/audits/shadcn-new-york-v4-depth-checklist.md`
-- TODO tracker: `docs/audits/shadcn-new-york-v4-todo.md`
-- Web layout conformance notes: `docs/audits/shadcn-web-layout-conformance.md`
+- `gpui-ergonomics-boundary-audit-2026-07.md`: historical GPUI/Fret authoring and ownership
+  comparison used as input to the vNext architecture plan. Superseded Fret API names in this audit
+  describe the measured baseline; they are not authoring guidance.
+- `font-system-parley-zed-xilem-2026-02.md`: focused font-selection, fallback, caching, and variable
+  font comparison cited by ADR 0257 and ADR 0259.
 
-### Radix primitives
-
-- Coverage overview: `docs/audits/radix-primitives-coverage.md`
-- Per-component notes: `docs/audits/radix-*.md`
-
-### Other audits
-
-- GPUI ergonomics and boundary audit (implemented baseline):
-  `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md`; execution contract:
-  `docs/plans/2026-07-09-002-refactor-gpui-ergonomics-boundary-plan.md`
-- Action availability coverage: `docs/audits/action-availability-coverage.md`
-- Examples raw-model boundary audit: `docs/audits/examples-authoring-surface-raw-model-audit.md`
-- Charts: `docs/audits/echarts-alignment.md`, `docs/delinea-echarts-alignment.md`
-- Plot alignment: `docs/audits/implot-alignment.md`, `docs/audits/implot3d-alignment.md`
-- Text system comparison (Fret vs Zed): `docs/audits/text-system-fret-vs-zed.md`
-- Renderer parity (Fret vs reference sources): `docs/audits/renderer-parity-2026-02.md`
+Current contracts live in `docs/adr/`. Current public guidance starts at `docs/README.md`. Active
+execution state belongs to the registered vNext plan and wiki workstream, not this directory.

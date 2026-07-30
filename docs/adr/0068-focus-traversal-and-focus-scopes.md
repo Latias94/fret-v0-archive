@@ -1,5 +1,18 @@
 # ADR 0068: Focus Traversal and Focus Scopes (Tab/Shift+Tab, Modal-Aware)
 
+<!-- fret-adr-metadata
+{
+  "schema_version": 1,
+  "amended_by": [
+    "0338"
+  ]
+}
+-->
+
+vNext amendment note (2026-07-30): ADR 0338 preserves this ADR's behavior contract but replaces
+`fret-ui-kit` package ownership with focused headless, primitive, or recipe owners. Existing paths
+remain migration evidence, not target ownership.
+
 
 ## Upstream references (non-normative)
 

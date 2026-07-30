@@ -1,52 +1,47 @@
-# App architecture recipes and integrations
+# vNext App Architecture Patterns
 
-This file intentionally holds the longer “copy/paste” content so `SKILL.md` can stay short.
+Fret does not yet ship a supported vNext scaffold or copyable runtime-integration recipe. Until
+U22 closes the facade, host, and documentation together, use these ownership patterns to review
+internal migration code; do not present 0.1 helpers as public guidance.
 
-## Common ecosystem integrations
+## State and services
 
-Use these defaults unless a domain requires a custom policy:
+- Persistent domain and UI state belongs to an `Entity<T>` or a field of an Entity-backed `View`.
+- Ambient clients, pools, configuration, and query services belong to explicitly scoped
+  `Resource` declarations.
+- Feature registration and replacement belong to transactional `Extension` contributions.
+- Subtree-only presentation context is frame-local and must not enter retained arbitrary typed
+  state.
 
-- HTTP APIs (`reqwest`): perform fetch in `use_query_async(...)`, map transport errors to
-  `QueryError::{transient, permanent}`, invalidate namespace after mutations.
-- SQL (`sqlx`/SQLite): use queries for read models, commands/inbox for writes/transactions,
-  then invalidate affected query namespaces.
-- GraphQL: key by operation + normalized variables, keep mutation flow command-driven,
-  invalidate dependent query namespaces.
-- SSE/WebSocket streams: treat as inbox streams (data-only messages) instead of forcing query polling.
+## Asynchronous work
 
-References:
+- Imperative work started from an Entity update is an owner-bound `Task`.
+- Long-lived streams are owner-bound `Subscription` declarations with code-free descriptors.
+- Background results cross into the runtime as data and validate owner, epoch, scope, and current
+  placement before mutation.
+- Closing the owner or scope cancels work, rejects late completion, and quiesces before code
+  replacement.
 
-- `docs/integrating-tokio-and-reqwest.md`
-- `docs/workstreams/state-management-v1/state-management-v1-extension-contract.md`
+## Query and persistence
 
-## Recipes you can copy
+- Query clients are Resources; observable cache entries are Entities.
+- Query keys use stable structural values, not process-local `TypeId`.
+- Writes remain explicit mutations and invalidate named query keys or namespaces after success.
+- Database transactions finish off the UI thread; only data results cross the apply boundary.
+- Polling and retry are explicit policy, never an accidental consequence of render cadence.
 
-### A) Debounced persistence (UI timer + background save)
+## UI publication
 
-Use a UI-visible timer effect to debounce saves, then write on a background lane.
+- Rendering reads state immutably and records exact Entity/Resource dependencies.
+- Failed Resource lookup or child lowering leaves the current Window publication intact.
+- Handlers retain `HandlerId` plus sealed metadata; callback code stays in owner/epoch registries.
+- Window-local sources and interaction state belong to the placement, not the Entity identity.
 
-Suggested structure:
+## References
 
-- Keep `save_timer: Option<TimerToken>` in window state.
-- On each “mutation” command:
-  - cancel the previous timer (`Effect::CancelTimer`),
-  - allocate a new token (`app.next_timer_token()`),
-  - schedule a one-shot timer (`Effect::SetTimer { after: 250ms }`).
-- On `Event::Timer { token }` (matching your token):
-  - snapshot the data you need (clone/serialize on main thread),
-  - spawn a background task that writes to disk.
-
-Persistence location (dev-friendly):
-
-- Project-local state under `.fret/` (`fret_app::PROJECT_CONFIG_DIR`).
-
-Reference for config dir conventions: `crates/fret-app/src/config_files.rs`.
-
-### B) Async load at startup (background load → inbox → apply)
-
-1. During window init, create an inbox and store it in app globals or window state.
-2. Spawn a background task to read/decode.
-3. When a message arrives, apply to Models and request redraw.
-
-Use `InboxOverflowStrategy::DropOldest` for “latest wins” streams (logs, incremental loads).
-
+- `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
+- `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
+- `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
+- `docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md`
+- `docs/adr/0344-view-placements-and-atomic-window-publication.md`
+- `docs/service-injection-and-overrides.md`

@@ -33,21 +33,10 @@ Rule of thumb:
 - Prefer a **narrow, source-aligned surface** that matches the upstream component contract while
   preserving Fret internals.
 
-If curated docs/examples still have to spell `UiIntoElement`, `UiChildIntoElement`,
-`UiHostBoundIntoElement`, or `UiBuilderHostBoundIntoElementExt`, classify that as
-**conversion-surface drift** rather than a component-parity success. The owning follow-up tracker
-is:
-
-- `docs/workstreams/into-element-surface-fearless-refactor-v1/DESIGN.md`
-- `docs/workstreams/into-element-surface-fearless-refactor-v1/TARGET_INTERFACE_STATE.md`
-
-Target guidance:
-
-- app-facing helpers teach `Ui` / `UiChild`,
-- current reusable generic and advanced/manual-assembly helpers use the host-free `IntoUiElement`
-  bridge instead of any `IntoUiElement<H>` or `UiChildIntoElement<H>` shape,
-- U8 owns convergence on the sole public `IntoElement` path; do not present it as current API,
-- raw `AnyElement` remains explicit for justified raw seams only.
+Any curated example that exposes a frozen child-conversion trait has **conversion-surface drift**.
+Do not polish or generalize that API. Migrate the owning vertical slice to the sole `IntoElement`
+contract, or keep the example explicitly internal until U16/U22. Raw erased elements are permitted
+only at a sealed advanced lowering boundary.
 
 ## Preferred adaptation patterns
 

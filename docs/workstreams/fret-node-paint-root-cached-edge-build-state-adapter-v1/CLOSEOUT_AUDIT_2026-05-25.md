@@ -1,63 +1,49 @@
 # Fret Node Paint Root Cached Edge Build State Adapter v1 - Closeout Audit
 
 Date: 2026-05-25
-Status: Closed
+Status: Historical (closed and superseded)
 
-## Closeout Claim
+## Verdict
 
-Cached edge build-state host/services/scale route inputs are isolated behind a named adapter seam.
-The lane did not include cached edge-label build-state routing.
+This lane isolated cached-edge build-state host, services, and scale inputs behind a named adapter.
+It deliberately excluded edge-label routing and cache-local scene policy. The retained
+implementation was later deleted with the entire retained canvas compatibility island.
 
-## Shipped State
+## Shipped Contract
 
-- `cached_edges/build_state_adapter.rs` defines `PaintRootCachedEdgeBuildStateCx` and the route-input
-  contract for cached edge build-state initialization and budget stepping.
-- `cached_edges/build_state_retained_cx.rs` is the retained `PaintCx` binding and owns `app`,
-  `services`, and `scale_factor` field reads.
-- `cached_edges/edges/single.rs` no longer reads `cx.app`, `cx.services`, or `cx.scale_factor` for
-  cached edge build-state routing.
-- `cached_edges/edges/tiled.rs` no longer reads `cx.app`, `cx.services`, or `cx.scale_factor` for
-  cached edge build-state routing.
-- `ecosystem/fret-node/src/lib.rs` has focused source-policy coverage for the adapter, retained
-  binding, edge route helpers, and the edge-label scope guard.
+- `PaintRootCachedEdgeBuildStateCx` expressed only the inputs required to initialize and budget-step
+  cached-edge build state.
+- The retained `PaintCx` binding alone read `app`, `services`, and `scale_factor`.
+- Single-rect and tiled edge route helpers stopped reading those retained fields directly.
+- Source-policy coverage locked the adapter/binding split and guarded edge-label routing as a
+  separate operation family.
 
-## Scope Held
+The durable conclusion is that route helpers should consume a capability-shaped input contract;
+runtime context field access belongs at one explicit binding edge.
 
-The following operation families remain intentionally outside this lane:
+## Historical Evidence
 
-- cached edge-label build-state host/services/scale route inputs,
-- cache-local temporary scene construction,
-- cache-local clip-op construction,
-- overlay routing.
-
-## Follow-On Recommendation
-
-Start a separate lane for cached edge-label build-state route inputs. It should mirror the same
-operation-family scope discipline and avoid merging label budget-step work with temporary-scene or
-overlay cleanup.
-
-## Evidence Anchors
+Commit `38af47d613` contains the implementation and closeout state. Historical code paths were:
 
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/build_state_adapter.rs`
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/build_state_retained_cx.rs`
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/edges/single.rs`
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/edges/tiled.rs`
-- `ecosystem/fret-node/src/lib.rs`
-- `docs/workstreams/fret-node-paint-root-cached-edge-build-state-adapter-v1/EVIDENCE_AND_GATES.md`
+- the focused source-policy test in `ecosystem/fret-node/src/lib.rs`
 
-## Gates
+Recorded closeout validation:
 
-- `cargo fmt --package fret-node` - passed.
-- `cargo test -p fret-node --features compat-retained-canvas paint_root_cached_edge_build_state_adapter` -
+- `cargo test -p fret-node --features compat-retained-canvas paint_root_cached_edge_build_state_adapter`
   passed.
-- `cargo check -p fret-node` - passed.
-- `cargo check -p fret-node --features compat-retained-canvas` - passed.
-- `python3 tools/check_workstream_catalog.py` - passed.
-- `python3 tools/check_layering.py` - passed.
-- `git diff --check` - passed.
+- `cargo fmt --package fret-node` passed.
+- Default and `compat-retained-canvas` `cargo check -p fret-node` passed.
+- `python3 tools/check_layering.py` and `git diff --check` passed.
 
-## Residual Risk
+These gates are historical evidence; the feature, test, and retained modules no longer exist.
 
-Cached edge-label build-state routing still reads retained host/services/scale fields directly by
-design because this lane kept labels out of scope. That is a known follow-on, not an incomplete
-piece of this lane.
+## Supersession And Scope
+
+Edge-label route inputs, temporary scenes, clip ops, replay, cache keys, and overlays were not part
+of this lane. The first three became separate closed slices. Commit `575c57921d` then removed all
+retained canvas sources. The canonical successor is
+`docs/workstreams/fret-node-retained-exit-and-parity-seams-v1/CLOSEOUT_AUDIT_2026-05-28.md`.

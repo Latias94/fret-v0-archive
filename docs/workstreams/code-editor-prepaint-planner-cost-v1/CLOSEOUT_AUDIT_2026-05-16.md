@@ -36,19 +36,17 @@ Current lane bundle:
 - `rows_scene_prepaint_planned`: sum `2890`, max `289`
 - `rows_scene_prepaint_plan_used`: sum `2890`, max `289`
 
-Post-merge direction evidence:
+Post-merge direction evidence preserved by this closeout and Git history:
 
-- `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md` entry
-  `2026-05-15 20:21:29 +08:00` reports the current macOS typical autoscroll sample as
-  paint/widget dominated, not layout, VirtualList, cache-miss, or row-scene planner dominated.
+- The `2026-05-15 20:21:29 +08:00` macOS typical autoscroll sample was paint/widget dominated,
+  not layout, VirtualList, cache-miss, or row-scene planner dominated.
 - The same entry reports row replay hit rate `100%`,
   rows painted/scene-replayed/scene-stored=`289/289/0`, and code-editor paint p50/p95 total
   `126/149us`.
 
 ## Gates
 
-The lane's gates were already recorded in
-`docs/workstreams/code-editor-prepaint-planner-cost-v1/EVIDENCE_AND_GATES.md`:
+The lane closed with these gates:
 
 - `cargo nextest run -p fret-code-editor prepaint_row_scene_replay_plan --features syntax-rust --no-fail-fast`
 - `cargo nextest run -p fret-code-editor --features syntax-rust --no-fail-fast`
@@ -69,8 +67,8 @@ value compared with closing Editor Canvas paint/cache replay attribution.
 
 ## Follow-On
 
-Continue in `docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-todo.md` P1.5
-(`Editor canvas paint replay`).
+Continue through the maintained editor paint runbook:
+`docs/workstreams/ui-perf-zed-smoothness-v1/editor-paint-contract-stabilization-runbook.md`.
 
 The next slice should verify the current row-scene replay short-circuit and then attribute any
 remaining `paint.widget` / Canvas cost across:

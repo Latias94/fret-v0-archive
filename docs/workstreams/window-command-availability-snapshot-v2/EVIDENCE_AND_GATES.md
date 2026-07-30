@@ -1,6 +1,6 @@
 # Evidence And Gates
 
-Status: Active
+Status: Maintenance Oracle
 Last updated: 2026-06-21
 
 ## Repro

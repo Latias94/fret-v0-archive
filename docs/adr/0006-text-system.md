@@ -89,8 +89,8 @@ perf workstreams (non-normative):
   Default live-resize text layout keeps exact wrap widths; bucketing is experimental because it can
   make line breaks visually disagree with the final flex item width during resize.
 
-For the current “Zed smoothness” effort, the workstream log is the canonical evidence trail for these experiments:
-`docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md`.
+The maintained editor-grade performance probes and baselines are indexed by
+`docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md`.
 
 ## Notes / Future Work
 

@@ -1,58 +1,46 @@
 # Fret Node Paint Root Cached Edge Build State Clip Ops Adapter v1 - Closeout Audit
 
 Date: 2026-05-25
-Status: Closed
+Status: Historical (closed and superseded)
 
-## Closeout Claim
+## Verdict
 
-Cached edge build-state cache-local clip stack construction and temp-op merge policy are isolated
-behind a named helper. `build_state/ops.rs` no longer owns direct `PushClipRect`/`PopClip` policy.
+This lane separated cache-local clip-stack construction and temporary-op merge policy from
+build-state completion bookkeeping. It preserved behavior, including the trailing `PopClip`
+sentinel. The retained implementation was later deleted with the retained canvas island.
 
-## Shipped State
+## Shipped Contract
 
-- `cached_edges/build_state/clip_ops.rs` defines
-  `paint_root_cached_edge_build_state_initial_clip_ops()` and
-  `paint_root_cached_edge_build_state_merge_temp_ops()`.
-- `clip_ops.rs` owns `SceneOp::PushClipRect`, `SceneOp::PopClip`, and the trailing pop-clip merge
-  behavior.
-- `cached_edges/build_state/ops.rs` keeps `finish_build_state_step` completion bookkeeping and
-  delegates clip construction/merge policy.
-- `ecosystem/fret-node/src/lib.rs` has focused source-policy coverage proving the helper boundary.
+- `paint_root_cached_edge_build_state_initial_clip_ops` owned initial `PushClipRect`/`PopClip`
+  construction.
+- `paint_root_cached_edge_build_state_merge_temp_ops` owned insertion before the trailing pop.
+- `finish_build_state_step` retained `next_edge` bookkeeping and delegated clip policy.
+- Source-policy coverage ensured the bookkeeping module did not reconstruct the low-level clip
+  protocol.
 
-## Scope Held
+The durable conclusion is to keep sentinel-sensitive scene-op protocols behind one small helper;
+callers should own workflow state, not reproduce vector-layout invariants.
 
-The following operation families remain intentionally outside this lane:
+## Historical Evidence
 
-- temporary scene construction,
-- replay scene sinks,
-- cache key semantics,
-- route-input host/services/scale adapters,
-- overlay routing.
-
-## Follow-On Recommendation
-
-Prefer a paint-root overlay routing or replay/cache-key cleanup lane next. The cached edge
-build-state internals now have separate seams for route inputs, temporary scenes, and clip ops.
-
-## Evidence Anchors
+Commit `4b2921c9a5` contains the implementation and closeout state. Historical anchors were:
 
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/build_state/clip_ops.rs`
 - `ecosystem/fret-node/src/ui/canvas/widget/paint_root/cached_edges/build_state/ops.rs`
-- `ecosystem/fret-node/src/lib.rs`
-- `docs/workstreams/fret-node-paint-root-cached-edge-build-state-clip-ops-adapter-v1/EVIDENCE_AND_GATES.md`
+- the focused source-policy test in `ecosystem/fret-node/src/lib.rs`
 
-## Gates
+Recorded closeout validation:
 
-- `cargo fmt --package fret-node` - passed.
-- `cargo test -p fret-node --features compat-retained-canvas paint_root_cached_edge_build_state_clip_ops_adapter` -
+- `cargo test -p fret-node --features compat-retained-canvas paint_root_cached_edge_build_state_clip_ops_adapter`
   passed.
-- `cargo check -p fret-node` - passed.
-- `cargo check -p fret-node --features compat-retained-canvas` - passed.
-- `python3 tools/check_workstream_catalog.py` - passed.
-- `python3 tools/check_layering.py` - passed.
-- `git diff --check` - passed.
+- `cargo fmt --package fret-node` passed.
+- Default and `compat-retained-canvas` `cargo check -p fret-node` passed.
+- `python3 tools/check_layering.py` and `git diff --check` passed.
 
-## Residual Risk
+No behavior change was intended or reported. These gates describe deleted historical code.
 
-No behavior change was intended. The helper preserves the existing trailing `PopClip` sentinel
-behavior; broader cached edge overlay/replay/cache-key cleanup remains separate.
+## Supersession And Scope
+
+Temporary scene construction, replay sinks, cache keys, route inputs, and overlay routing stayed
+outside this slice. Commit `575c57921d` removed the retained canvas sources. The canonical successor
+is `docs/workstreams/fret-node-retained-exit-and-parity-seams-v1/CLOSEOUT_AUDIT_2026-05-28.md`.

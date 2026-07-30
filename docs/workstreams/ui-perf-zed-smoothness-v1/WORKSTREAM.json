@@ -2,223 +2,49 @@
   "schema_version": 1,
   "slug": "ui-perf-zed-smoothness-v1",
   "title": "UI Performance Zed Smoothness v1",
-  "status": "active",
-  "updated": "2026-05-24",
+  "status": "maintenance",
+  "updated": "2026-07-30",
   "scope_kind": "execution",
-  "problem": "Establish and maintain Fret's editor-grade UI performance and architecture closure against Zed/GPUI and egui by keeping real editor scenarios such as scroll, input, resize, text, rendering, caching, and view reuse under repeatable p50/p95/max and renderer payload contracts. Core contracts, resource semantics, and redundant code cleanup should be fixed before broad optimization, and fearless refactors should proceed only when measured evidence proves the hot path.",
+  "problem": "Preserve editor-grade scroll, input, resize, text, rendering, caching, and view-reuse performance oracles while vNext changes their owners.",
   "authoritative_docs": [
     {
-      "role": "positioning",
-      "path": "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1.md"
-    },
-    {
-      "role": "status",
-      "path": "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-audit.md"
-    },
-    {
-      "role": "target",
+      "role": "design",
       "path": "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md"
     },
     {
       "role": "execution",
-      "path": "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-todo.md"
-    },
-    {
-      "role": "execution",
-      "path": "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md"
-    },
-    {
-      "role": "execution",
-      "path": "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-execution-plan.md"
-    },
-    {
-      "role": "execution",
       "path": "docs/workstreams/ui-perf-zed-smoothness-v1/editor-paint-contract-stabilization-runbook.md"
-    },
-    {
-      "role": "status",
-      "path": "docs/workstreams/ui-perf-zed-smoothness-v1/GOAL_AUDIT_2026-05-17.md"
-    },
-    {
-      "role": "reference",
-      "path": "docs/workstreams/standalone/ui-perf-gpui-gap-v1.md"
-    },
-    {
-      "role": "reference",
-      "path": "docs/workstreams/standalone/ui-perf-resize-path-v1.md"
-    },
-    {
-      "role": "reference",
-      "path": "docs/workstreams/perf-baselines/README.md"
     }
   ],
   "repro": {
-    "summary": "Start with the contract matrix, keep the resize gates green, then use the target-machine editor paint validation runner before widening any renderer or display-list owner lane.",
+    "summary": "Audit the contract matrix, preflight the target environment, then run the bounded editor paint validation.",
     "commands": [
-      "python tools/perf/diag_resize_probes_gate.py --suite ui-resize-probes --attempts 3 --repeat 7",
-      "python tools/perf/diag_resize_probes_gate.py --suite ui-code-editor-resize-probes --attempts 3 --repeat 7",
-      "python tools/perf/diag_editor_paint_contract_preflight.py",
-      "python tools/perf/diag_editor_paint_contract_validate.py --date-tag <date>",
-      "python tools/perf/diag_editor_paint_contract_validate.py --date-tag <date>-attrib --with-paint-perf",
-      "python tools/perf/diag_hit_test_torture_dispatch_gate.py --repeat 7"
+      "python3 tools/perf/audit_perf_baselines.py --matrix docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md --strict",
+      "python3 tools/perf/diag_editor_paint_contract_preflight.py"
     ]
   },
   "gates": [
     {
-      "name": "perf-baseline-matrix-audit",
-      "command": "python tools/perf/audit_perf_baselines.py --matrix docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md --strict"
+      "name": "workstream-state",
+      "command": "python3 tools/check_workstream_state.py"
     },
     {
-      "name": "resize-probes-gate",
-      "command": "python tools/perf/diag_resize_probes_gate.py --suite ui-resize-probes --attempts 3 --repeat 7"
-    },
-    {
-      "name": "code-editor-resize-probes-gate",
-      "command": "python tools/perf/diag_resize_probes_gate.py --suite ui-code-editor-resize-probes --attempts 3 --repeat 7"
-    },
-    {
-      "name": "code-editor-planned-replay-paint-gate",
-      "command": "cargo nextest run -p fret-code-editor prepaint_row_scene_replay_plan_moves_row_text_work_out_of_paint planned_replay_rows_with_selection_still_paint_overlay --features syntax-rust --no-fail-fast"
-    },
-    {
-      "name": "imui-hello-semantic-smoke-suite",
-      "command": "target/debug/fretboard-dev.exe diag suite imui-hello-semantic-smoke --dir target/fret-diag/imui-hello-semantic-smoke-suite-r2 --session-auto --timeout-ms 180000 --launch -- target/debug/imui_hello_demo.exe"
-    },
-    {
-      "name": "hit-test-torture-dispatch-perf-gate",
-      "command": "python tools/perf/diag_hit_test_torture_dispatch_gate.py --repeat 7"
-    },
-    {
-      "name": "tool-launched-diag-config-small-by-default",
-      "command": "cargo nextest run -p fret-diag tool_launch_config_defaults_are_small_by_default --no-fail-fast"
-    },
-    {
-      "name": "editor-paint-contract-validate-plan",
-      "command": "python tools/perf/diag_editor_paint_contract_validate.py --dry-run --date-tag workstream-gate"
-    },
-    {
-      "name": "editor-paint-contract-windows-handoff-plan",
-      "command": "python tools/perf/diag_editor_paint_contract_windows_handoff.py --dry-run --date-tag workstream-gate"
-    },
-    {
-      "name": "editor-paint-contract-artifacts-verify",
-      "command": "python tools/perf/diag_editor_paint_contract_verify_artifacts.py target/fret-diag/editor-paint-contract-validate-<date> --attribution-dir target/fret-diag/editor-paint-contract-validate-<date>-attrib"
-    },
-    {
-      "name": "editor-paint-contract-closeout",
-      "command": "python tools/perf/diag_editor_paint_contract_closeout.py target/fret-diag/editor-paint-contract-validate-<date> --attribution-dir target/fret-diag/editor-paint-contract-validate-<date>-attrib"
-    },
-    {
-      "name": "workstream-json-valid",
-      "command": "python -m json.tool docs/workstreams/ui-perf-zed-smoothness-v1/WORKSTREAM.json"
-    },
-    {
-      "name": "workstream-catalog",
-      "command": "python tools/check_workstream_catalog.py"
+      "name": "performance-baselines",
+      "command": "python3 tools/perf/audit_perf_baselines.py --matrix docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md --strict"
     }
   ],
   "evidence": [
-    "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1.md",
-    "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-audit.md",
     "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-contract-matrix.md",
-    "docs/workstreams/ui-perf-zed-smoothness-v1/editor-paint-contract-stabilization-runbook.md",
-    "docs/workstreams/ui-perf-zed-smoothness-v1/GOAL_AUDIT_2026-05-17.md",
-    "docs/workstreams/ui-perf-zed-smoothness-v1/GOAL_AUDIT_2026-05-16.md",
-    "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-todo.md",
-    "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-log.md",
-    "docs/workstreams/editor-canvas-paint-replay-slice-v1/WORKSTREAM.json",
-    "docs/workstreams/editor-canvas-paint-replay-plan-cache-v1/WORKSTREAM.json",
-    "docs/workstreams/editor-canvas-paint-replay-preedit-plan-cache-v1/WORKSTREAM.json",
-    "docs/workstreams/editor-canvas-paint-replay-resource-touch-v1/WORKSTREAM.json",
-    "docs/workstreams/editor-canvas-paint-replay-resource-touch-v1/CLOSEOUT_AUDIT_2026-05-24.md",
-    "docs/workstreams/editor-canvas-paint-replay-row-setup-v1/WORKSTREAM.json",
-    "docs/workstreams/editor-canvas-paint-replay-row-setup-v1/CLOSEOUT_AUDIT_2026-05-24.md",
-    "docs/workstreams/editor-canvas-paint-replay-fast-path-v1/WORKSTREAM.json",
-    "docs/workstreams/editor-canvas-paint-replay-fast-path-v1/CLOSEOUT_AUDIT_2026-05-24.md",
-    "docs/workstreams/editor-canvas-paint-replay-canvas-exclusive-v1/WORKSTREAM.json",
-    "target/fret-diag/editor-paint-contract-validate-20260524-r65-row-fast-path-baseline/summary.json",
-    "target/fret-diag/editor-paint-contract-validate-20260524-r65-row-fast-path-attrib/summary.json",
-    "target/fret-diag/editor-paint-contract-validate-20260524-r65-row-fast-path-baseline/artifact-verification.summary.json",
-    "target/fret-diag/editor-paint-contract-validate-20260524-r65-row-fast-path-baseline/editor-paint-contract-closeout.summary.json",
-    "docs/workstreams/code-editor-prepaint-planner-cost-v1/CLOSEOUT_AUDIT_2026-05-16.md",
-    "docs/workstreams/code-editor-row-fragment-replay-contract-v1/WORKSTREAM.json",
     "docs/workstreams/perf-baselines/README.md",
-    "docs/workstreams/standalone/ui-perf-setter-idempotency-v1.md",
-    "docs/workstreams/diag-v2-hardening-and-switches-v1/README.md",
-    "docs/code-editor.md",
-    "docs/adr/0251-text-intrinsic-sizing-min-max-content-v1.md",
-    "docs/adr/IMPLEMENTATION_ALIGNMENT.md",
-    "crates/fret-ui/src/layout/engine/flow.rs",
-    "crates/fret-ui/src/tree/paint_cache.rs",
-    "crates/fret-ui/src/tree/tests/interactive_resize_flow_rebuild.rs",
-    "crates/fret-ui/src/tree/tests/paint_cache.rs",
-    "crates/fret-runtime/src/runner_monitor_topology_diagnostics.rs",
-    "crates/fret-launch/src/runner/desktop/runner/app_handler.rs",
-    "crates/fret-app/src/app.rs",
-    "crates/fret-diag/src/compare.rs",
-    "crates/fret-diag/src/diag_perf/code_editor_rows.rs",
-    "crates/fret-diag/src/diag_perf/reporting.rs",
-    "crates/fret-diag/src/diag_perf/runs_rows.rs",
-    "crates/fret-diag/src/diag_perf/stats_rows.rs",
-    "crates/fret-diag/src/stats/bundle_stats_compute.inc.rs",
-    "crates/fret-diag/src/stats/bundle_stats_report.inc.rs",
-    "crates/fret-diag/src/stats/bundle_stats_snapshot.rs",
-    "crates/fret-diag/src/triage_json.rs",
-    "crates/fret-diag/src/tests.rs",
-    "apps/fret-ui-gallery/src/driver/diag_snapshot.rs",
-    "apps/fret-ui-gallery/src/ui/previews/pages/editors/markdown.rs",
-    "ecosystem/fret-code-editor-buffer/src/lib.rs",
-    "ecosystem/fret-code-editor/src/editor/diagnostics.rs",
-    "ecosystem/fret-code-editor/src/editor/handle/model.rs",
-    "ecosystem/fret-code-editor/src/editor/handle/view.rs",
-    "ecosystem/fret-code-editor/src/editor/paint/mod.rs",
-    "ecosystem/fret-code-editor/src/editor/paint/scene.rs",
-    "ecosystem/fret-code-editor/src/editor/state.rs",
-    "ecosystem/fret-code-editor/src/editor/tests/row_geom_cache.rs",
-    "ecosystem/fret-code-editor/src/editor/tests/row_text_cache.rs",
-    "ecosystem/fret-code-editor/src/editor/tests/state_lifecycle.rs",
-    "ecosystem/fret-code-view/src/prepare.rs",
-    "ecosystem/fret-docking/src/dock/manager.rs",
-    "ecosystem/fret-ui-kit/src/viewport_tooling.rs",
-    "tools/perf/audit_perf_baselines.py",
-    "tools/perf/test_audit_perf_baselines.py",
-    "tools/perf/diag_resize_probes_gate.py",
-    "tools/perf/test_diag_resize_probes_gate.py",
-    "tools/perf/diag_hit_test_torture_dispatch_gate.py",
-    "tools/perf/diag_editor_paint_contract_preflight.py",
-    "tools/perf/test_diag_editor_paint_contract_preflight.py",
-    "tools/perf/diag_editor_paint_contract_validate.py",
-    "tools/perf/test_diag_editor_paint_contract_validate.py",
-    "tools/perf/diag_editor_paint_contract_windows_handoff.py",
-    "tools/perf/test_diag_editor_paint_contract_windows_handoff.py",
-    "tools/perf/diag_editor_paint_contract_verify_artifacts.py",
-    "tools/perf/test_diag_editor_paint_contract_verify_artifacts.py",
-    "tools/perf/diag_editor_paint_contract_closeout.py",
-    "tools/perf/test_diag_editor_paint_contract_closeout.py",
-    "tools/diag-scripts/ui-gallery/code-editor/ui-gallery-code-editor-torture-soft-wrap-editing-baseline.json",
-    "tools/diag-scripts/ui-gallery/perf/ui-gallery-window-resize-stress-steady.json",
-    "tools/diag-scripts/ui-editor/imui/imui-hello-demo-semantic-smoke.json",
-    "tools/diag-scripts/suites/imui-hello-semantic-smoke/suite.json",
-    "tools/diag-scripts/ui-gallery/code-editor/ui-gallery-code-editor-torture-autoscroll-steady.json",
-    "tools/diag-scripts/ui-gallery/code-editor/ui-gallery-code-editor-torture-autoscroll-typical.json",
-    "tools/diag-scripts/ui-gallery/code-editor/ui-gallery-code-editor-torture-decorations-soft-wrap-inline-preedit-composed-wheel-steady.json",
-    "tools/diag-scripts/ui-gallery/perf/ui-gallery-hit-test-torture-stripes-move-sweep-via-nav-steady.json",
-    "tools/diag-scripts/suites/perf-ui-gallery-hit-test-torture-steady/suite.json",
-    "docs/workstreams/ui-perf-zed-smoothness-v1/ui-perf-zed-smoothness-v1-execution-plan.md",
-    "docs/workstreams/standalone/ui-perf-gpui-gap-v1.md",
-    "docs/workstreams/standalone/ui-perf-resize-path-v1.md"
+    "tools/perf/diag_editor_paint_contract_validate.py"
   ],
   "adr_refs": [
-    "docs/adr/0066-fret-ui-runtime-contract-surface.md",
-    "docs/adr/0076-declarative-layout-performance-hardening.md",
     "docs/adr/0095-renderer-perf-snapshot-and-stress-harness.md",
     "docs/adr/0143-text-layout-cache-boundary-and-glyph-residency.md",
-    "docs/adr/0251-text-intrinsic-sizing-min-max-content-v1.md",
     "docs/adr/0161-canvas-cache-policy-and-hosted-resource-caches.md"
   ],
   "continue_policy": {
     "default_action": "continue",
-    "notes": "The target-machine Windows RTX4090 editor-paint closeout for 20260523-r58 passed validation, attribution, artifact verification, and closeout. The verified owner decision is owner=canvas-paint-replay, action=open-canvas-paint-replay-slice, with paint.widget / Canvas as the dominant attribution owner. The first follow-on editor-canvas-paint-replay-slice-v1 is closed after r59. The second follow-on editor-canvas-paint-replay-plan-cache-v1 is closed after r61 as a baseline-neutral overlapping-window replay-plan cache improvement; r61 still selected owner=canvas-paint-replay, and complex-wheel/preedit-heavy frames reported no plan-cache hits. The third follow-on editor-canvas-paint-replay-preedit-plan-cache-v1 is closed after r62; it restored partial replay-plan cache reuse for non-preedit rows and moved complex-wheel from plan_cache_hits=0/candidates=10115/probe=2800us/key_compare=323us to plan_cache_hits=10041/candidates=74/probe=7us/key_compare=0us. The fourth follow-on editor-canvas-paint-replay-resource-touch-v1 is closed after r63 as a baseline-neutral planned replay hosted-resource touch cleanup; r63 closeout still selects owner=canvas-paint-replay. The fifth follow-on editor-canvas-paint-replay-row-setup-v1 is closed after r64 as a diagnostics-only attribution slice; rebuilt target-machine attribution shows typical-autoscroll setup_p95/sum=62/9418us and complex-wheel setup_p95/sum=44/1280us, while closeout still selects owner=canvas-paint-replay. The sixth follow-on editor-canvas-paint-replay-fast-path-v1 is closed after r65; it removed the no-overlay planned replay row setup hot path and the closeout still selects owner=canvas-paint-replay, so the next follow-on should be a fresh bounded lane for the remaining Canvas exclusive / paint-widget overhead outside row setup. Do not reopen closed historical Canvas attribution lanes unless fresh evidence explicitly makes them the right scope. Local independent optimization slices may continue when they have their own evidence, but they must not drive checked-in baseline changes unless the Windows RTX4090 artifacts justify it. Split narrow follow-ons only for the remaining Canvas replay owner, implementation-heavy rewrites, Linux profile adoption, or code-editor feature closure when the audit or contract matrix identifies a concrete hotspot or missing environment profile. Do not mark the broader performance goal complete while ui-perf-contract-audit.md still says the goal is active or while Linux and other environment-specific baselines remain missing."
-  },
-  "lane_slug": "diagnostics-performance"
+    "notes": "Maintain measured editor-grade oracles. Historical journals and TODOs live in Git history; open bounded owner-specific optimization lanes only from fresh evidence."
+  }
 }

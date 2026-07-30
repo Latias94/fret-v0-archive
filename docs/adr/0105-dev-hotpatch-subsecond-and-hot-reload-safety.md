@@ -291,7 +291,8 @@ Notes:
     - To force direct explicitly: set `FRET_HOTPATCH_VIEW_CALL_STRATEGY=direct` (preferred) or the legacy `FRET_HOTPATCH_VIEW_CALL_DIRECT=1`.
     - To experiment with view-level Subsecond calling: set `FRET_HOTPATCH_VIEW_CALL_STRATEGY=hotfn` (may crash).
     - Prefer full rebuild + restart (`r` in `dx serve`) for now when iterating on view code on Windows.
-  - Tracking: `docs/todo-tracker.md` ("Hotpatch golden path validation loop").
+  - Current replacement contract and implementation status: ADR 0337 and
+    `docs/adr/IMPLEMENTATION_ALIGNMENT.md`.
 
 ## Alternatives Considered
 

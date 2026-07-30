@@ -1,5 +1,8 @@
 # Tracy Timeline Profiling (via `tracing`)
 
+Status: internal repository workflow. Current demo commands still use the frozen bootstrap
+integration to expose Tracy; they are profiling evidence, not a supported vNext app setup.
+
 This repository supports a native (desktop) Tracy workflow by streaming `tracing` spans/events into Tracy.
 This provides a **timeline view** of frame phases (runner + UI), with nested spans and per-thread tracks.
 

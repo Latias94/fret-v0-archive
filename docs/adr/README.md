@@ -1,67 +1,71 @@
-# ADR Index (Module-Oriented)
+# Architecture Decision Records
 
-This index groups ADRs by subsystem so that implementation work can quickly locate the relevant contracts.
+ADRs record hard-to-change contracts and their rationale. They are decision history, not project
+status pages or implementation journals.
 
-Notes:
+Start with:
 
-- ADR filenames keep their numeric IDs stable.
-- Cross-references in `docs/architecture.md` should remain valid even as the code evolves.
-- Implementation audit tracking: `docs/adr/IMPLEMENTATION_ALIGNMENT.md`.
+- [Fret architecture](../architecture.md)
+- [Golden architecture index](../golden-architecture.md)
+- [Current implementation alignment](IMPLEMENTATION_ALIGNMENT.md)
+- [vNext architecture plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
 
-See `docs/adr/0027-framework-scope-and-responsibilities.md` for the framework vs editor-app scope
-boundary, and `docs/adr/0328-product-language-and-ecosystem-positioning.md` for the shared product
-language and ecosystem positioning.
+## Active vNext Owners
 
-Non-normative code references:
+ADRs 0334-0344 are the accepted vNext contract set. Later ADRs should be rare: amend one of these
+owners unless the decision is genuinely independent and hard to reverse.
 
-- Zed/GPUI (upstream: https://github.com/zed-industries/zed) is used as an implementation reference for runtime
-  substrate shapes (window/input dispatch, scheduling, overlays, theme, and settings).
-  See `docs/repo-ref.md` for optional local snapshots.
-
-## Active vNext Contract Owners
-
-ADRs 0334-0344 are the accepted vNext target contract set. ADRs 0334-0341 own the registered
-replacement domains below; ADRs 0342-0344 are narrower normative follow-ons that close advanced
-carrier, virtual-list, placement, and atomic Window publication details without creating parallel
-top-level domains. Consult the alignment matrix before assuming any target API exists.
-
-| Active ADR | Owned vNext domains or follow-on boundary |
+| ADR | Decision owner |
 | --- | --- |
-| [`0334-public-authoring-and-element-lowering-v2.md`](0334-public-authoring-and-element-lowering-v2.md) | Public authoring, Entity/View identity, and the sole element-lowering call-site contract. |
-| [`0335-scoped-resources-and-transactional-extensions.md`](0335-scoped-resources-and-transactional-extensions.md) | Scoped Resources, Resource migration, transactional Extensions, ExtensionPoints, and attributable contributions. |
-| [`0336-owned-runtime-code-and-code-free-retention.md`](0336-owned-runtime-code-and-code-free-retention.md) | Runtime code ownership, code-free retention, owner/epoch work, safe points, quiescence, and census zero. |
-| [`0337-transactional-live-code-patching.md`](0337-transactional-live-code-patching.md) | Patch-candidate authenticity and the irreversible native live-code transaction/restart policy. |
-| [`0338-vnext-crate-topology-and-host-boundaries.md`](0338-vnext-crate-topology-and-host-boundaries.md) | Package topology, backend-neutral rendering, target-host lifetime, composition, and release waves. |
-| [`0339-query-resource-ownership-and-cache-lifecycles.md`](0339-query-resource-ownership-and-cache-lifecycles.md) | Scoped Query service ownership, stable keys, explicit observers, owner-bound fetches, and independent cache lifecycles. |
-| [`0340-host-neutral-accessibility-action-ingress.md`](0340-host-neutral-accessibility-action-ingress.md) | Snapshot coordinates, backend-neutral accessibility requests, exact capabilities, target-only dispatch, and fail-closed outcomes. |
-| [`0341-capability-scoped-ui-handler-contexts.md`](0341-capability-scoped-ui-handler-contexts.md) | Concrete UI handler contexts, owner-bound View listeners, signature-validated invocation, and retained HandlerId bindings. |
-| [`0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`](0342-frame-local-advanced-elements-and-sealed-node-dispatch.md) | Detailed advanced Element carrier lifecycle, Canvas phase transfer, sealed retained nodes, static dispatch, and code-free resource release. |
-| [`0343-placement-owned-virtual-list-windowing.md`](0343-placement-owned-virtual-list-windowing.md) | View-only row construction, data-only virtualizer inputs, placement-local prepaint products and invalidation, and bounded code-free keep-alive. |
-| [`0344-view-placements-and-atomic-window-publication.md`](0344-view-placements-and-atomic-window-publication.md) | Entity/placement identity separation, monotonic render attempts, and single-head Window publication of tree, handlers, dependencies, membership, and state. |
+| [0334](0334-public-authoring-and-element-lowering-v2.md) | Public authoring, Entity/View identity, and element lowering. |
+| [0335](0335-scoped-resources-and-transactional-extensions.md) | Scoped Resources, transactional Extensions, and attributable contributions. |
+| [0336](0336-owned-runtime-code-and-code-free-retention.md) | Runtime code ownership, epochs, quiescence, and code-free retention. |
+| [0337](0337-transactional-live-code-patching.md) | Patch authenticity, live-code transaction boundaries, and restart policy. |
+| [0338](0338-vnext-crate-topology-and-host-boundaries.md) | Package topology, rendering ownership, target hosts, composition, and release waves. |
+| [0339](0339-query-resource-ownership-and-cache-lifecycles.md) | Query service ownership, entries, observers, fetch work, and cache lifecycles. |
+| [0340](0340-host-neutral-accessibility-action-ingress.md) | Accessibility snapshots, host-neutral requests, capabilities, and fail-closed dispatch. |
+| [0341](0341-capability-scoped-ui-handler-contexts.md) | Capability-scoped handler contexts, View listeners, signatures, and HandlerId bindings. |
+| [0342](0342-frame-local-advanced-elements-and-sealed-node-dispatch.md) | Advanced Element lifetimes, sealed nodes, static dispatch, and resource release. |
+| [0343](0343-placement-owned-virtual-list-windowing.md) | View-owned row construction, placement-local virtualization, and bounded keep-alive. |
+| [0344](0344-view-placements-and-atomic-window-publication.md) | Placement identity, render attempts, and atomic Window publication. |
 
-Historical ADRs remain navigable below, but an ADR marked `Superseded` is not current contract
-truth. Retained mechanism ADRs with `amended_by` metadata remain active only together with their
-vNext amendment.
+Acceptance does not mean implementation. Read
+[IMPLEMENTATION_ALIGNMENT.md](IMPLEMENTATION_ALIGNMENT.md) before relying on a target API or crate.
 
-## How To Use ADRs
+## Authority
 
-- `Status: Accepted`: stable contract; implementations should conform.
-- `Status: Accepted (vNext contract freeze)`: accepted target contract; consult
-  `IMPLEMENTATION_ALIGNMENT.md` before assuming any API or crate exists. Acceptance is not
-  implementation evidence.
-- `Status: Proposed`: under active design; treat as a decision gate before scaling surface area (currently rare; prefer landing decisions as `Accepted` once locked).
-- `Status: Deferred`: intentionally out of framework scope for now.
-- `Status: Superseded`: historical decision replaced by the ADRs listed in `superseded_by`; do not
-  implement new work against it.
+When documents disagree, use this order:
 
-vNext decision relations use one machine-readable JSON comment per participating ADR:
+1. The active ADR that owns the contract.
+2. A narrower accepted ADR that explicitly amends that owner.
+3. Current implementation alignment and behavior-level evidence.
+4. The active workstream plan for execution order.
+5. Historical workstreams, audits, and wiki shards as context only.
+
+Existing layout, input, focus, text, semantics, rendering, and docking ADRs remain mechanism
+constraints where they do not conflict with the vNext owner graph.
+
+## Lifecycle
+
+- **Proposed**: under design; do not scale implementation around it yet.
+- **Accepted**: current stable contract.
+- **Accepted (vNext contract freeze)**: accepted target contract; implementation may be incomplete.
+- **Deferred**: intentionally outside the current delivery scope.
+- **Superseded**: retained decision history; do not implement new work against it.
+
+Superseded ADRs stay in this directory because the rejected alternatives and replacement rationale
+remain useful. They are excluded from active navigation instead of copied into an archive tree.
+
+## Metadata
+
+vNext participants carry one machine-readable comment:
 
 ```text
 <!-- fret-adr-metadata
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": ["public-authoring"],
   "supersedes": ["0039"],
   "amends": []
@@ -69,454 +73,36 @@ vNext decision relations use one machine-readable JSON comment per participating
 -->
 ```
 
-Replacement ADRs declare `supersedes`/`amends`; historical ADRs declare the matching
-`superseded_by`/`amended_by`. Their machine-readable alignment advances through
-`not-implemented`, `partially-aligned`, `aligned-with-known-gaps`, or `aligned` only when the ADR and
-alignment matrix name current code and test evidence. Arrays are sorted and primary amendments have
-exactly one owner. Check the complete graph with:
+Replacement relations must be reciprocal and sorted. Validate them with:
 
 ```bash
 python3 tools/check_adr_supersession.py
 ```
 
-## vNext ADR Policy
+## Writing Rules
 
-The [vNext architecture refactor plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md)
-and ADRs 0334-0344 are the current contract authority. Add another numbered ADR only for a distinct
-hard-to-change contract that those owners cannot amend cleanly. Contract changes must update the
-metadata graph, this index, and `IMPLEMENTATION_ALIGNMENT.md` in the same change.
+An ADR contains the decision, context, alternatives, consequences, normative requirements, and
+replacement relations. It does not contain:
 
-The [external workbench validation plan](../plans/2026-07-12-001-refactor-external-workbench-validation-plan.md)
-remains an active follow-on after the coherent vNext V1 handoff. It does not make the superseded 0.1
-authoring, state, host, or crate graph current again. Numeric order and the backlog below are
-navigation aids, not execution priority. See [`STRATEGY.md`](../../STRATEGY.md).
+- per-commit implementation logs;
+- volatile repository counts;
+- duplicated workstream checklists;
+- long command transcripts;
+- status prose already represented by metadata and alignment evidence.
 
-## Historical And Deferred Decision Inventory
+Keep implementation detail in the active workstream or an immutable wiki evidence shard. Keep the
+alignment page to one current gap and one to three evidence anchors per active owner.
 
-This section preserves the pre-vNext backlog as navigation and mechanism evidence. It is not an
-active execution queue. Before resuming an item, rebase its owner, terminology, and dependency
-direction onto ADRs 0334-0344 and the active vNext unit graph. Entries that name deleted target
-crates describe their historical proposal, not an allowed target architecture.
+## Discovery
 
-### Historical P0 Labels
+There is intentionally no hand-maintained all-ADR catalog. Filenames keep stable numeric IDs, and
+repository search is the complete index:
 
-- **Frame Pipeline v2 + ViewBoundary execution model**
-  - Proposed: `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`
-  - Decide: the explicit build / request-layout / layout / prepaint / paint / renderer phase
-    contract, the first-class boundary state model, and the migration rule for deleting old
-    view-cache / paint-cache / containment paths after perf-gated replacement.
-  - Implement: `crates/fret-ui` frame pipeline, boundary diagnostics, code-editor vertical slice,
-    and workstream `docs/workstreams/ui-frame-pipeline-v2-fearless-refactor-v1/`.
+```bash
+rg --files docs/adr | sort
+rg -l "focus|virtual list|renderer" docs/adr
+rg -n "superseded_by|amended_by" docs/adr
+```
 
-- **Rounded-rect box-shadow scene primitive**
-  - Proposed: `docs/adr/0318-rounded-rect-shadow-scene-primitive-v1.md`
-  - Decide: the first-class scene-op shape for geometric box shadows, its clip/transform/order
-    semantics, and how renderer-owned degradation differs from ADR 0286 effect shadows.
-
-- **Renderer v3: postprocessing substrate + effect semantics**
-  - Proposed: `docs/adr/0116-renderer-architecture-v3-render-plan-and-postprocessing-substrate.md`,
-    `docs/adr/0117-effect-layers-and-backdrop-filters-scene-semantics-v1.md`
-  - Decide: public effect ops shape, ordering/clip/transform rules, and integration with the renderer plan.
-
-- **Paint/Brush primitives (gradients, procedural patterns)**
-  - Proposed: `docs/adr/0233-paint-primitives-brushes-and-gradients-v1.md`
-  - Decide: minimal paint vocabulary (solid/gradients), coordinate + color space rules, and how this
-    layers into controlled `MaterialId` extensibility (ADR 0123).
-
-- **Imported render targets + external texture imports (staged, capability-gated)**
-  - Proposed: `docs/adr/0234-imported-render-targets-and-external-texture-imports-v1.md`
-  - Decide: end-to-end “contract path” validation, per-frame keepalive/lifetime rules, and how
-    capability-gated zero-copy imports layer in without leaking backend handles (ADR 0122 / ADR 0119).
-
-- **Controlled materials registry (Tier B procedural paints)**
-  - Proposed: `docs/adr/0235-controlled-materials-registry-and-procedural-paints-v1.md`
-  - Decide: registry surface (`MaterialId`), fixed param payload, budgets/telemetry, and deterministic fallbacks.
-
-- **Compositing groups and blend modes (isolated saveLayer blends)**
-  - Proposed: `docs/adr/0247-compositing-groups-and-blend-modes-v1.md`
-  - Decide: minimal blend vocabulary for UI-native looks and deterministic degradation under budgets.
-
-- **Sampled materials (v2; fixed binding shapes)**
-  - Proposed: `docs/adr/0242-sampled-materials-and-fixed-binding-shapes-v2.md`
-  - Decide: controlled “params + one image” expansion without opening arbitrary shader/resource graphs.
-
-- **Pointer motion snapshots (velocity + paint-time reads)**
-  - Proposed: `docs/adr/0243-pointer-motion-snapshots-and-move-coalescing-v1.md`
-  - Decide: a non-reactive pointer snapshot seam that stays consistent under transforms and coalesced move delivery.
-
-- **Procedural determinism (explicit seeds + explicit time)**
-  - Proposed: `docs/adr/0244-procedural-material-determinism-seeds-and-time-inputs-v1.md`
-  - Decide: no hidden time in Tier B materials; stable seeds; reduced-motion-friendly inputs.
-
-- **Creative authoring surface (ecosystem recipes)**
-  - Proposed: `docs/adr/0245-ecosystem-visual-recipes-and-creative-authoring-surface-v1.md`
-  - Rebase: the historical proposal named `fret-ui-kit`; ADR 0338 instead assigns neutral
-    interaction to `fret-ui-primitives` and recipes/catalogs to focused recipe owners.
-
-- **Pointer coordinate spaces (window-local vs element-local, transform-aware)**
-  - Proposed: `docs/adr/0238-pointer-coordinate-spaces-and-element-local-mapping-v1.md`
-  - Decide: the canonical coordinate spaces exposed to widgets, capture semantics, and a minimal
-    mechanism helper surface to avoid ad-hoc `position - bounds.origin` math across the ecosystem.
-
-- **Mask layers (alpha masks beyond rect/rrect clipping)**
-  - Proposed: `docs/adr/0239-mask-layers-and-alpha-masks-v1.md`
-  - Decide: v1 mask stack shape, gradient-only portable sources, hit-testing semantics (mask is
-    paint-only), and deterministic degradation under budgets.
-
-- **Frame clock and reduced-motion gates (animation time base)**
-  - Proposed: `docs/adr/0240-frame-clock-and-reduced-motion-gates-v1.md`
-  - Decide: monotonic per-frame clock exposure without poisoning view-cache keys, and the canonical
-    reduced-motion response pattern for ecosystem components.
-
-- **User-facing effect recipes and tier selection (Tier A vs Tier B)**
-  - Proposed: `docs/adr/0134-effect-recipes-and-tier-selection-v1.md`
-  - Rebase: decide the user-facing postprocessing story through focused recipe owners; do not
-    restore the deleted `fret-ui-kit` aggregate.
-
-- **Renderer budgets (intermediates + streaming uploads)**
-  - Proposed: `docs/adr/0118-renderer-intermediate-budgets-and-effect-degradation-v1.md`,
-    `docs/adr/0121-streaming-upload-budgets-and-backpressure-v1.md`
-  - Decide: accounting scopes, deterministic degradation rules, and observability requirements.
-
-- **Streaming surfaces + capture**
-  - Proposed: `docs/adr/0119-streaming-images-and-video-surfaces.md`,
-    `docs/adr/0120-offscreen-rendering-frame-capture-and-readback.md`
-  - Decide: minimal pixel-format/metadata vocabulary, coalescing keys, and capability-gated fast paths.
-
-- **Font discovery + user font loading + stable IDs**
-  - Update: `docs/adr/0029-text-pipeline-and-atlas-strategy.md`, `docs/adr/0014-settings-and-configuration-files.md`
-  - Update: `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md`
-  - Proposed: `docs/adr/0257-font-selection-fallback-and-variable-font-instances-v1.md`
-  - Decide: persistence format (store family + features + fallbacks, never numeric `FontId`), and invalidation/revision semantics when font DB changes.
-  - Implement: `crates/fret-render-wgpu/src/text/mod.rs`, platform font enumeration hooks (future: `crates/fret-platform`).
-
-- **Docking keep-alive + early submission + programmatic close without flicker**
-  - Update: `docs/adr/0013-docking-ops-and-persistence.md`, `docs/adr/0011-overlays-and-multi-root.md`
-  - Decide: what it means for a dock host to be "kept alive" when collapsed/hidden, and the required ordering constraints for building docking targets.
-  - Decide: the `DockOp` pattern that avoids one-frame "holes" when closing tabs programmatically (ImGui `SetTabItemClosed`-class issue).
-  - Implement: `ecosystem/fret-docking/src/dock/space.rs`, `ecosystem/fret-docking/src/dock/manager.rs`, app integration points applying `DockOp` + invalidation.
-
-- **Docking drag vs overlays vs viewport capture: arbitration matrix**
-  - Update: `docs/adr/0072-docking-interaction-arbitration-matrix.md` (Accepted)
-  - Decide: drag start/stop precedence, which overlays close/freeze during dock drags, and how modal barriers intentionally block docking/tool input.
-  - Implement: `ecosystem/fret-docking/src/dock/space.rs`, `ecosystem/fret-ui-kit/src/overlay.rs`, `crates/fret-ui/src/tree/mod.rs` (capture + layering).
-
-- **Multi-window degradation policy (single-window platforms)**
-  - Update: `docs/adr/0083-multi-window-degradation-policy.md` (Accepted)
-  - Implement: `crates/fret-core` import fallback + `ecosystem/fret-docking` tear-off degradation (demo harness still recommended).
-
-### Historical P1 Labels
-
-- **Docking split sizing + resizable primitive contract**
-  - Update: `docs/adr/0077-resizable-panel-groups-and-docking-split-sizing.md` (Accepted)
-  - Decide: runtime-owned resize mechanics, docking integration shape, and whether to eventually persist pixel `preferred_px` hints vs fractions-only.
-  - Implement: docking host rendering in `ecosystem/fret-docking`, runtime substrate in `crates/fret-ui`.
-
-- **Effect vocabulary extensions (color matrix + alpha threshold)**
-  - Proposed: `docs/adr/0236-effect-steps-color-matrix-and-alpha-threshold-v1.md`
-  - Decide: minimal postprocessing steps needed for SVG-filter-class recipes without going full material graphs.
-
-- **Text input semantics for multiline + IME composition ranges**
-  - Update: `docs/adr/0071-text-input-multiline-composition-contract.md` (Accepted)
-  - Update: `docs/adr/0045-text-geometry-queries-hit-testing-and-caret-metrics.md`, `docs/adr/0046-multiline-text-layout-and-geometry-queries.md`
-  - Decide: exact selection/composition range semantics (byte vs grapheme), and caret-rect reporting requirements for IME candidate placement.
-
-- **Active descendant semantics for composite widgets (command palette / listbox / combobox)**
-  - Update: `docs/adr/0073-active-descendant-and-composite-widget-semantics.md` (Accepted)
-  - Decide: minimal schema extension to support cmdk-style navigation without moving focus away from text input.
-  - Implement: semantics production in `crates/fret-ui/src/tree/mod.rs`, AccessKit mapping in `crates/fret-a11y-accesskit/src/lib.rs`, backend glue in `crates/fret-runner-winit/src/accessibility.rs`.
-
-- **Accessibility conformance baseline (Narrator/VoiceOver/AT-SPI)**
-  - Update: `docs/adr/0033-semantics-tree-and-accessibility-bridge.md`
-  - Decide: minimum roles/actions/fields required for text fields (value/selection/composition), menus, tabs, and viewports.
-  - Implement: semantics production in `crates/fret-ui/src/tree/mod.rs`, AccessKit mapping in `crates/fret-a11y-accesskit/src/lib.rs`, backend glue in `crates/fret-runner-winit/src/accessibility.rs`.
-
-- **Cross-root focus traversal and focus scopes**
-  - Update: `docs/adr/0068-focus-traversal-and-focus-scopes.md`, `docs/adr/0020-focus-and-command-routing.md`
-  - Decide: traversal order across overlay roots, modal trap semantics, and focus restore rules for nested overlays + docking.
-
-## Task Jump Table (Fast Navigation)
-
-Use this as the “what should I read first?” map when implementing a subsystem.
-
-- **vNext public authoring + identity**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
-- **vNext scoped state + extensions**: `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
-- **vNext code ownership + retained lifetime**: `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`
-- **vNext native live code + restart**: `docs/adr/0337-transactional-live-code-patching.md`
-- **vNext crates + renderer/host boundary**: `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
-- **vNext Query ownership + cache lifecycle**: `docs/adr/0339-query-resource-ownership-and-cache-lifecycles.md`
-- **vNext accessibility action ingress**: `docs/adr/0340-host-neutral-accessibility-action-ingress.md`
-- **vNext UI handler contexts + listeners**: `docs/adr/0341-capability-scoped-ui-handler-contexts.md`
-- **vNext advanced Elements + retained node dispatch**: `docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`
-- **vNext virtual-list windowing**: `docs/adr/0343-placement-owned-virtual-list-windowing.md`
-- **vNext View placements + atomic Window publication**: `docs/adr/0344-view-placements-and-atomic-window-publication.md`
-- **Product language and ecosystem positioning**: `docs/adr/0328-product-language-and-ecosystem-positioning.md`, `docs/adr/0027-framework-scope-and-responsibilities.md`, `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`
-- **Typed actions + action dispatch (action-first authoring)**: `docs/adr/0307-action-registry-and-typed-action-dispatch-v1.md`, `docs/adr/0312-payload-actions-v2.md`, `docs/adr/0020-focus-and-command-routing.md`, `docs/adr/0021-keymap-file-format.md`, `docs/adr/0218-input-dispatch-phases-prevent-default-and-action-availability-v2.md`
-- **View runtime + stateful/stateless composition**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`, `docs/adr/0343-placement-owned-virtual-list-windowing.md`, `docs/adr/0344-view-placements-and-atomic-window-publication.md`
-- **Frame pipeline + runtime view boundaries**: `docs/adr/0327-frame-pipeline-v2-and-view-boundaries.md`, `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0336-owned-runtime-code-and-code-free-retention.md`, `docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md`, `docs/adr/0343-placement-owned-virtual-list-windowing.md`, `docs/adr/0344-view-placements-and-atomic-window-publication.md`, `docs/adr/0165-dirty-views-and-notify-gpui-aligned.md`, `docs/adr/0175-prepaint-windowed-virtual-surfaces.md`
-- **Fluent authoring ergonomics (unified builder surface)**: `docs/adr/0160-unified-authoring-builder-surface-v1.md`
-- **Declarative layout semantics (Flex + sizing)**: `docs/adr/0057-declarative-layout-style-and-flex-semantics.md`, `docs/adr/0035-layout-constraints-and-optional-taffy-integration.md`, `docs/adr/0042-virtualization-and-large-lists.md`
-- **Direction / RTL boundary (logical LTR/RTL only)**: `docs/adr/0329-direction-and-writing-mode-boundary.md`, `docs/audits/radix-direction.md`
-- **Tailwind layout vocabulary (margin/position/grid/aspect-ratio)**: `docs/adr/0062-tailwind-layout-primitives-margin-position-grid-aspect-ratio.md`
-- **Container queries (panel-width responsiveness)**: `docs/adr/0231-container-queries-and-frame-lagged-layout-queries-v1.md`
-- **Environment queries (viewport/device capabilities)**: `docs/adr/0232-environment-queries-and-viewport-snapshots-v1.md`
-- **Adaptive authoring taxonomy (query axes + public-surface split)**:
-  `docs/adr/0325-adaptive-authoring-surface-and-query-axis-taxonomy-v1.md`
-- **Environment queries (preference extensions)**: `docs/adr/0246-environment-queries-preference-extensions-v1.md`
-- **Rounded clipping / overflow-hidden**: `docs/adr/0063-rounded-clipping-and-soft-clip-masks.md`
-- **Overflow conventions (surfaces, focus rings, portals)**: `docs/adr/0087-overflow-and-clipping-conventions.md`
-- **Docking + multi-window tear-off**: `docs/adr/0013-docking-ops-and-persistence.md`, `docs/adr/0011-overlays-and-multi-root.md`, `docs/adr/0017-multi-window-display-and-dpi.md`, `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md`
-- **Headless drag-and-drop toolbox (sensors/collision/modifiers)**: `docs/adr/0157-headless-dnd-v1-contract-surface.md`, `docs/adr/0149-headless-dnd-toolbox-and-ui-integration.md`, `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md`
-- **Pointer identity and multi-pointer dispatch**: `docs/adr/0150-pointer-identity-and-multi-pointer-capture.md`, `docs/adr/0017-multi-window-display-and-dpi.md`, `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md`
-- **Multi-pointer drag sessions (host + routing keys)**: `docs/adr/0151-multi-pointer-drag-sessions-and-routing-keys.md`, `docs/adr/0150-pointer-identity-and-multi-pointer-capture.md`, `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md`
-- **Docking interaction arbitration (overlays/tools)**: `docs/adr/0072-docking-interaction-arbitration-matrix.md`
-- **Dismissable non-modal overlays (outside press)**: `docs/adr/0069-outside-press-and-dismissable-non-modal-overlays.md`
-- **Text input / IME**: `docs/adr/0012-keyboard-ime-and-text-input.md`, `docs/adr/0029-text-pipeline-and-atlas-strategy.md`, `docs/adr/0020-focus-and-command-routing.md`
-- **Color emoji / polychrome glyph pipeline**: `docs/adr/0152-polychrome-glyphs-and-emoji-pipeline-v1.md`, `docs/adr/0029-text-pipeline-and-atlas-strategy.md`, `docs/adr/0142-text-system-v2-parley-attributed-spans-and-quality-baseline.md`
-- **Multiline text input + IME composition**: `docs/adr/0071-text-input-multiline-composition-contract.md`
-- **Typography (weight/line-height/tracking)**: `docs/adr/0058-typography-v1-textstyle-weight-lineheight-tracking.md`
-- **Text editing commands + selection model**: `docs/adr/0044-text-editing-state-and-commands.md`
-- **Text geometry queries (caret/hit-test, multiline affinity)**: `docs/adr/0045-text-geometry-queries-hit-testing-and-caret-metrics.md`, `docs/adr/0046-multiline-text-layout-and-geometry-queries.md`
-- **Editor-grade code editor workstream**: `docs/adr/0185-code-editor-ecosystem-v1.md`, `docs/adr/0179-text-navigation-and-word-boundaries-v1.md`, `docs/adr/0180-web-ime-and-text-input-bridge-v1.md`, `docs/adr/0188-code-editor-display-fragments-and-displaymap-composition-v1.md`
-- **Editor ecosystem theming / skinning boundary**: `docs/adr/0316-editor-ecosystem-token-namespaces-and-skinning-boundary-v1.md`, `docs/adr/0154-ecosystem-crate-taxonomy-glue-and-ui-kit-split-v1.md`, `docs/adr/0270-theme-token-contract-tiers-and-missing-token-policy-v1.md`, `docs/adr/0066-fret-ui-runtime-contract-surface.md`
-- **Shortcut arbitration / AltGr / multi-stroke bindings**: `docs/adr/0043-shortcut-arbitration-pending-bindings-and-altgr.md`, `docs/adr/0021-keymap-file-format.md`, `docs/adr/0020-focus-and-command-routing.md`, `docs/adr/0218-input-dispatch-phases-prevent-default-and-action-availability-v2.md`
-- **Observability + diagnostics bundles + scripted UI interaction tests**: `docs/adr/0036-observability-tracing-and-ui-inspector-hooks.md`, `docs/adr/0159-ui-diagnostics-snapshot-and-scripted-interaction-tests.md`
-- **Renderer (ordering, batching, shapes/SDF)**: `docs/adr/0009-renderer-ordering-and-batching.md`, `docs/adr/0030-shape-rendering-and-sdf-semantics.md`, `docs/adr/0002-display-list.md`
-- **Renderer clipping (soft/rounded)**: `docs/adr/0063-rounded-clipping-and-soft-clip-masks.md`
-- **Icons (semantic keys + SVG-first packaging)**: `docs/adr/0065-icon-system-and-asset-packaging.md`
-- **Portable asset locator + resolver contract**: `docs/adr/0317-portable-asset-locator-and-resolver-contract-v1.md`, `docs/adr/0065-icon-system-and-asset-packaging.md`, `docs/adr/0147-font-stack-bootstrap-and-textfontstackkey-v1.md`
-- **Editor interaction affordances (selection/docking highlights)**: `docs/adr/0030-shape-rendering-and-sdf-semantics.md`, `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0011-overlays-and-multi-root.md`
-- **Engine viewports (embedded 3D)**: `docs/adr/0010-wgpu-context-ownership.md`, `docs/adr/0015-frame-lifecycle-and-submission-order.md`, `docs/adr/0025-viewport-input-forwarding.md`, `docs/adr/0038-engine-render-hook-and-submission-coordinator.md`
-- **Viewport tools and overlays**: `docs/adr/0153-viewport-tooling-host-helpers-and-arbitration-v1.md`, `docs/adr/0049-viewport-tools-input-capture-and-overlays.md`
-- **Ecosystem crate ownership**: `docs/adr/0338-vnext-crate-topology-and-host-boundaries.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`
-- **Inspector / property editing (example editor layer)**: `docs/adr/0048-inspector-property-protocol-and-editor-registry.md`
-- **Theme tokens and theme config (P0 styling)**: `docs/adr/0032-style-tokens-and-theme-resolution.md`, `docs/adr/0050-theme-config-schema-and-baseline-tokens.md`
-- **State-driven style resolution (interactive states)**: `docs/adr/0219-state-driven-style-resolution-v1.md`
-- **Elevation and shadows (no-blur baseline)**: `docs/adr/0060-shadows-and-elevation.md`
-- **Focus rings (outline) and focus-visible**: `docs/adr/0061-focus-rings-and-focus-visible.md`
-- **Component sizing/density (Tailwind-like scales)**: `docs/adr/0056-component-size-and-density-system.md`
-- **Editor-scale performance**: `docs/adr/0042-virtualization-and-large-lists.md`, `docs/adr/0070-virtualization-contract.md`, `docs/adr/0034-timers-animation-and-redraw-scheduling.md`, `docs/adr/0036-observability-tracing-and-ui-inspector-hooks.md`, `docs/adr/0055-frame-recording-and-subtree-replay-caching.md`, `docs/adr/0213-cache-roots-and-cached-subtree-semantics-v1.md`
-- **Entity/Resource observation and invalidation**: `docs/adr/0334-public-authoring-and-element-lowering-v2.md`, `docs/adr/0335-scoped-resources-and-transactional-extensions.md`, `docs/adr/0005-retained-ui-tree.md`
-- **Editor-scale lists contract (keys + data source)**: `docs/adr/0047-virtual-list-data-source-and-stable-item-keys.md`
-
-Note: P0 explicitly defers “dashed borders” as a general `SceneOp::Quad` feature. Implement dashed selection rectangles
-and docking drop-zone highlights as component-level overlay primitives that expand into multiple short `SceneOp::Quad`
-segments (see ADR 0030 and ADR 0039 for the rationale and semantics).
-
-## Code Entry Points (Current Implementation)
-
-These anchors describe the current 0.1 implementation and migration evidence, not the accepted vNext
-package graph. Use `rg` to drill down from them and ADR 0338 to determine the target owner.
-
-- App/effects/models: `crates/fret-app/src/app.rs`
-- Desktop runner (winit + wgpu): `crates/fret-launch/src/runner/mod.rs`
-- UI runtime substrate (UiTree + declarative bridge): `crates/fret-ui/src/tree/mod.rs` and `crates/fret-ui/src/declarative/`
-- Docking UI (`DockSpace`, policy-heavy): `ecosystem/fret-docking/src/dock/space.rs`
-- Core contracts (IDs, dock graph, scene ops): `crates/fret-core/src/lib.rs`
-- Renderer (quads/SDF/text hooks): `crates/fret-render-wgpu/src/renderer/mod.rs`
-- Demo (end-to-end wiring): `apps/fret-examples/src/components_gallery.rs`, `apps/fret-examples/src/docking_demo.rs`
-
-## Current Focus
-
-Implementation priority is ADRs 0334-0344 in dependency order through the active vNext workstream.
-Existing layout, focus, input, text, paint, semantics, docking, and renderer ADRs remain mechanism
-constraints where they do not conflict with the vNext metadata graph. The replacement ADRs may
-advance beyond `Not implemented` only when their required code/tests exist; coherence fixtures and
-plans are contract feasibility evidence, not implementation alignment.
-
-## Organization Policy
-
-- Keep ADRs in a single directory (`docs/adr/`) so links remain stable.
-- Use this index to group ADRs by subsystem and by scope, instead of moving files around.
-
-## App Runtime (`fret-app`)
-
-- `docs/adr/0001-app-effects.md`
-- `docs/adr/0014-settings-and-configuration-files.md`
-- `docs/adr/0016-plugin-and-panel-boundaries.md`
-- `docs/adr/0020-focus-and-command-routing.md`
-- `docs/adr/0021-keymap-file-format.md`
-- `docs/adr/0022-when-expressions.md`
-- `docs/adr/0023-command-metadata-menus-and-palette.md`
-- `docs/adr/0127-undo-redo-infrastructure-boundary.md`
-- `docs/adr/0031-app-owned-models-and-leasing-updates.md`
-- `docs/adr/0319-public-authoring-state-lanes-and-identity-contract-v1.md`
-- `docs/adr/0085-model-handle-lifecycle-and-weak-models.md`
-- `docs/adr/0086-models-are-main-thread-only-and-not-send.md`
-- `docs/adr/0034-timers-animation-and-redraw-scheduling.md`
-- `docs/adr/0043-shortcut-arbitration-pending-bindings-and-altgr.md`
-- `docs/adr/0044-text-editing-state-and-commands.md`
-
-## Core Contracts (`fret-core`)
-
-- `docs/adr/0002-display-list.md`
-- `docs/adr/0004-resource-handles.md`
-- `docs/adr/0006-text-system.md`
-- `docs/adr/0058-typography-v1-textstyle-weight-lineheight-tracking.md`
-- `docs/adr/0045-text-geometry-queries-hit-testing-and-caret-metrics.md`
-- `docs/adr/0046-multiline-text-layout-and-geometry-queries.md`
-- `docs/adr/0012-keyboard-ime-and-text-input.md`
-- `docs/adr/0071-text-input-multiline-composition-contract.md`
-- `docs/adr/0018-key-codes-and-shortcuts.md`
-- `docs/adr/0043-shortcut-arbitration-pending-bindings-and-altgr.md`
-- `docs/adr/0019-scene-state-stack-and-layers.md`
-- `docs/adr/0078-scene-transform-and-clip-composition.md`
-- `docs/adr/0079-scene-layers-marker-only-v1.md`
-- `docs/adr/0080-vector-path-contract.md`
-- `docs/adr/0277-path-stroke-style-v2.md`
-- `docs/adr/0278-path-paint-surface-v1.md`
-- `docs/adr/0081-draworder-is-non-semantic.md`
-
-## UI Runtime (`fret-ui`)
-
-- `docs/adr/0005-retained-ui-tree.md`
-- `docs/adr/0011-overlays-and-multi-root.md`
-- `docs/adr/0013-docking-ops-and-persistence.md`
-- `docs/adr/0072-docking-interaction-arbitration-matrix.md`
-- `docs/adr/0020-focus-and-command-routing.md`
-- `docs/adr/0028-declarative-elements-and-element-state.md`
-- `docs/adr/0039-component-authoring-model-render-renderonce-and-intoelement.md`
-- `docs/adr/0066-fret-ui-runtime-contract-surface.md`
-- `docs/adr/0330-retained-runtime-internal-and-compat-surface.md`
-- `docs/adr/0128-canvas-widgets-and-interactive-surfaces.md`
-- `docs/adr/0186-kurbo-geometry-backend-for-canvas-hit-testing.md`
-- `docs/adr/0135-node-graph-canvas-middleware.md`
-- `docs/adr/0331-jellyflow-headless-node-graph-engine-boundary.md`
-- `docs/adr/0130-viewport-gizmos-engine-pass-and-ui-overlay-boundary.md`
-- `docs/adr/0067-overlay-policy-architecture-dismissal-focus-portal.md`
-- `docs/adr/0069-outside-press-and-dismissable-non-modal-overlays.md`
-- `docs/adr/0103-layout-driven-anchored-overlays.md`
-- `docs/adr/0032-style-tokens-and-theme-resolution.md`
-- `docs/adr/0050-theme-config-schema-and-baseline-tokens.md`
-- `docs/adr/0101-semantic-theme-keys-and-extensible-token-registry.md`
-- `docs/adr/0056-component-size-and-density-system.md`
-- `docs/adr/0060-shadows-and-elevation.md`
-- `docs/adr/0061-focus-rings-and-focus-visible.md`
-- `docs/adr/0068-focus-traversal-and-focus-scopes.md`
-- `docs/adr/0033-semantics-tree-and-accessibility-bridge.md`
-- `docs/adr/0288-a11y-numeric-and-range-semantics-v1.md`
-- `docs/adr/0289-a11y-tri-state-checked-semantics-v1.md`
-- `docs/adr/0290-a11y-pressed-semantics-v1.md`
-- `docs/adr/0291-a11y-required-and-invalid-semantics-v1.md`
-- `docs/adr/0292-a11y-busy-semantics-v1.md`
-- `docs/adr/0293-a11y-hidden-semantics-v1.md`
-- `docs/adr/0294-a11y-visited-semantics-v1.md`
-- `docs/adr/0295-a11y-multiselectable-semantics-v1.md`
-- `docs/adr/0296-a11y-live-region-semantics-v1.md`
-- `docs/adr/0297-a11y-heading-semantics-v1.md`
-- `docs/adr/0084-virtualized-accessibility-and-collection-semantics.md`
-- `docs/adr/0035-layout-constraints-and-optional-taffy-integration.md`
-- `docs/adr/0057-declarative-layout-style-and-flex-semantics.md`
-- `docs/adr/0062-tailwind-layout-primitives-margin-position-grid-aspect-ratio.md`
-- `docs/adr/0051-model-observation-and-ui-invalidation-propagation.md`
-- `docs/adr/0042-virtualization-and-large-lists.md`
-- `docs/adr/0070-virtualization-contract.md`
-- `docs/adr/0055-frame-recording-and-subtree-replay-caching.md`
-- `docs/adr/0047-virtual-list-data-source-and-stable-item-keys.md`
-- `docs/adr/0099-markdown-rendering-streaming-and-injection.md`
-- `docs/adr/0065-icon-system-and-asset-packaging.md`
-- `docs/adr/0317-portable-asset-locator-and-resolver-contract-v1.md`
-- `docs/adr/0044-text-editing-state-and-commands.md`
-- `docs/adr/0045-text-geometry-queries-hit-testing-and-caret-metrics.md`
-- `docs/adr/0046-multiline-text-layout-and-geometry-queries.md`
-- `docs/adr/0083-multi-window-degradation-policy.md`
-
-## Renderer (`fret-render`)
-
-- `docs/adr/0009-renderer-ordering-and-batching.md`
-- `docs/adr/0030-shape-rendering-and-sdf-semantics.md`
-- `docs/adr/0088-renderer-architecture-v2-scene-compiler.md`
-- `docs/adr/0116-renderer-architecture-v3-render-plan-and-postprocessing-substrate.md`
-- `docs/adr/0117-effect-layers-and-backdrop-filters-scene-semantics-v1.md`
-- `docs/adr/0118-renderer-intermediate-budgets-and-effect-degradation-v1.md`
-- `docs/adr/0119-streaming-images-and-video-surfaces.md`
-- `docs/adr/0120-offscreen-rendering-frame-capture-and-readback.md`
-- `docs/adr/0121-streaming-upload-budgets-and-backpressure-v1.md`
-- `docs/adr/0122-renderer-capabilities-and-optional-zero-copy-imports.md`
-- `docs/adr/0123-renderer-extensibility-materials-effects-and-sandboxing-v1.md`
-- `docs/adr/0124-streaming-image-update-effects-and-metadata-v1.md`
-- `docs/adr/0125-frame-capture-options-and-determinism-v1.md`
-- `docs/adr/0306-paint-evaluation-spaces-v1.md`
-- `docs/adr/0095-renderer-perf-snapshot-and-stress-harness.md`
-
-## Platform (`fret-platform`)
-
-- `docs/adr/0003-platform-boundary.md`
-- `docs/adr/0090-platform-backends-native-web.md`
-- `docs/adr/0093-window-close-and-web-runner-destroy.md`
-- `docs/adr/0139-window-styles-and-utility-windows.md`
-- `docs/adr/0311-window-chrome-actions-and-visibility-v1.md`
-- `docs/adr/0310-window-background-materials-v1.md`
-- `docs/adr/0017-multi-window-display-and-dpi.md`
-- `docs/adr/0033-semantics-tree-and-accessibility-bridge.md`
-- `docs/adr/0034-timers-animation-and-redraw-scheduling.md`
-- `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md`
-- `docs/adr/0043-shortcut-arbitration-pending-bindings-and-altgr.md`
-- `docs/adr/0053-external-drag-payload-portability.md`
-- `docs/adr/0054-platform-capabilities-and-portability-matrix.md`
-
-## Engine Integration / Viewports
-
-- `docs/adr/0007-viewport-surfaces.md`
-- `docs/adr/0010-wgpu-context-ownership.md`
-- `docs/adr/0015-frame-lifecycle-and-submission-order.md`
-- `docs/adr/0025-viewport-input-forwarding.md`
-- `docs/adr/0038-engine-render-hook-and-submission-coordinator.md`
-- `docs/adr/0040-color-management-and-compositing-contracts.md`
-- `docs/adr/0153-viewport-tooling-host-helpers-and-arbitration-v1.md`
-- `docs/adr/0114-window-scoped-layout-engine-and-viewport-roots.md`
-
-## Example Editor App Notes (Out of Scope for Fret Framework)
-
-- `docs/adr/0024-undo-redo-and-edit-transactions.md`
-- `docs/adr/0026-asset-database-and-import-pipeline.md`
-- `docs/adr/0048-inspector-property-protocol-and-editor-registry.md`
-- `docs/adr/0049-viewport-tools-input-capture-and-overlays.md`
-
-## Cross-Cutting
-
-- `docs/adr/0008-threading-logging-errors.md`
-- `docs/adr/0184-execution-and-concurrency-surface-v1.md`
-- `docs/adr/0027-framework-scope-and-responsibilities.md`
-- `docs/adr/0029-text-pipeline-and-atlas-strategy.md`
-- `docs/adr/0096-plot-widgets-and-crate-placement.md`
-- `docs/adr/0097-plot3d-rendering-strategy.md`
-- `docs/adr/0098-plot-architecture-and-performance.md`
-- `docs/adr/0190-delinea-headless-chart-engine.md`
-- `docs/adr/0191-delinea-transform-pipeline-and-datazoom-semantics.md`
-- `docs/adr/0192-delinea-axis-scales-and-coordinate-mapping.md`
-- `docs/adr/0193-delinea-marks-identity-and-renderer-contract.md`
-- `docs/adr/0194-delinea-large-data-and-progressive-rendering.md`
-- `docs/adr/0195-delinea-interaction-and-hit-testing-contract.md`
-- `docs/adr/0196-delinea-multi-axis-and-layout-contract.md`
-- `docs/adr/0197-delinea-axis-interaction-locks-and-shortcuts.md`
-- `docs/adr/0198-delinea-datazoom-y-and-2d-semantics.md`
-- `docs/adr/0199-delinea-row-selection-and-filtering-contract.md`
-- `docs/adr/0200-delinea-datazoom-component-composition-and-span-policy.md`
-- `docs/archive/delinea-adr-bootstrap/README.md`
-- `docs/adr/0105-dev-hotpatch-subsecond-and-hot-reload-safety.md`
-- `docs/adr/0106-ecosystem-bootstrap-ui-assets-and-dev-tools.md`
-- `docs/adr/0109-user-facing-crate-surfaces-and-golden-path.md`
-- `docs/adr/0110-golden-path-ui-app-driver-and-pipelines.md`
-- `docs/adr/0111-ecosystem-integration-contracts.md`
-- `docs/adr/0112-ui-assets-facade-and-golden-path-wiring.md`
-- `docs/adr/0317-portable-asset-locator-and-resolver-contract-v1.md`
-- `docs/adr/0092-crate-structure-core-backends-apps.md`
-- `docs/adr/0089-radix-aligned-headless-primitives-in-fret-components-ui.md`
-- `docs/adr/0100-headless-table-engine.md`
-- `docs/adr/0126-node-graph-editor-and-typed-connections.md`
-- `docs/adr/0058-typography-v1-textstyle-weight-lineheight-tracking.md`
-- `docs/adr/0059-text-overflow-ellipsis-and-truncation.md`
-- `docs/adr/0036-observability-tracing-and-ui-inspector-hooks.md`
-- `docs/adr/0037-workspace-boundaries-and-components-repository.md`
-- `docs/adr/0040-color-management-and-compositing-contracts.md`
-- `docs/adr/0041-drag-and-drop-clipboard-and-cross-window-drag-sessions.md`
-- `docs/adr/0149-headless-dnd-toolbox-and-ui-integration.md`
-- `docs/adr/0150-pointer-identity-and-multi-pointer-capture.md`
-- `docs/adr/0151-multi-pointer-drag-sessions-and-routing-keys.md`
-- `docs/adr/0152-polychrome-glyphs-and-emoji-pipeline-v1.md`
-- `docs/adr/0316-editor-ecosystem-token-namespaces-and-skinning-boundary-v1.md`
-- `docs/adr/0056-component-size-and-density-system.md`
-- `docs/adr/0052-ui-host-runtime-boundary.md`
-- `docs/adr/0053-external-drag-payload-portability.md`
-- `docs/adr/0054-platform-capabilities-and-portability-matrix.md`
+Optional upstream checkouts such as Zed/GPUI are non-normative. See [repo-ref policy](../repo-ref.md)
+for pinned reference revisions.

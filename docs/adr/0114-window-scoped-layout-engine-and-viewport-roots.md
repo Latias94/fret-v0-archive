@@ -271,8 +271,6 @@ Debug surfaces:
 ## References
 
 - Non-reentrant measurement + `AvailableSpace`: `docs/adr/0113-available-space-and-non-reentrant-measurement.md`
-- Refactor roadmap (living doc): `docs/layout-engine-refactor-roadmap.md`
-- Migration inventory (living checklist): `docs/layout-engine-v2-migration-inventory.md`
 - Taffy integration boundaries: `docs/adr/0035-layout-constraints-and-optional-taffy-integration.md`
 - Declarative Flex semantics: `docs/adr/0057-declarative-layout-style-and-flex-semantics.md`
 - Container-owned Taffy performance hardening (near-term): `docs/adr/0076-declarative-layout-performance-hardening.md`
@@ -282,6 +280,5 @@ Debug surfaces:
 - Engine viewport surfaces: `docs/adr/0007-viewport-surfaces.md`
 - Multi-root layering: `docs/adr/0011-overlays-and-multi-root.md`
 - Frame lifecycle: `docs/adr/0015-frame-lifecycle-and-submission-order.md`
-- Refactor progress tracker: `docs/layout-engine-refactor-roadmap.md`
 - GPUI reference: `repo-ref/zed/crates/gpui/src/window.rs`, `repo-ref/zed/crates/gpui/src/taffy.rs`
   (see also `repo-ref/zed/crates/gpui/src/elements/div.rs`, `repo-ref/zed/crates/ui/src/components/tab.rs`)

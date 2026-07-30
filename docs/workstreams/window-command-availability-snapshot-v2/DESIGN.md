@@ -1,6 +1,6 @@
 # Window Command Availability Snapshot v2
 
-Status: Active
+Status: Maintenance Oracle
 Last updated: 2026-06-20
 
 ## Problem

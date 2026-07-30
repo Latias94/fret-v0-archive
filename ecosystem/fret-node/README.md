@@ -1,57 +1,26 @@
 # `fret-node`
 
-Node-graph foundation and integration surfaces for Fret editor workflows.
-
-This crate provides headless graph model/schema building blocks plus optional UI integration
-surfaces for node-graph editors.
+Headless graph data structures and an experimental editor-grade node-graph implementation.
 
 ## Status
 
-Experimental learning project (not production-ready).
+The graph model, geometry, selection, routing, and interaction tests are retained as mechanism
+evidence. The checked-in UI binding and examples still use the frozen 0.1 authoring generation and
+are not a supported vNext API. U21 owns migrating a deliberately chosen node-graph proof or
+deleting the application-facing adapters.
 
-## Recommended usage (declarative-first)
-
-New app code should prefer the declarative surface:
-
-- `NodeGraphSurfaceBinding` (canonical app-facing bundle: graph + view state mirrors + controller)
-- `node_graph_surface(...)` (declarative UI entry point)
-
-Minimal composition pattern:
-
-```rust
-use fret_node::io::{NodeGraphEditorConfig, NodeGraphViewState};
-use fret_node::Graph;
-use fret_node::ui::{NodeGraphSurfaceBinding, node_graph_surface};
-
-fn init(app: &mut fret::App, graph: Graph) -> NodeGraphSurfaceBinding {
-    NodeGraphSurfaceBinding::new(
-        app.models_mut(),
-        graph,
-        NodeGraphViewState::default(),
-        NodeGraphEditorConfig::default(),
-    )
-}
-
-fn view(cx: &mut fret_ui::ElementContext<'_>, surface: &NodeGraphSurfaceBinding) {
-    surface.observe(cx);
-    node_graph_surface(cx, surface.surface_props());
-}
-```
-
-See `apps/fret-examples/src/node_graph_demo.rs` for a runnable example.
+Do not add another compatibility facade around the existing UI surface. New integration must use
+the sole `Entity<View>` and `IntoElement` model after Window publication and advanced Element
+contracts are complete.
 
 ## Features
 
-- `ui` / `fret-ui`: enable `crates/fret-ui` integration helpers (declarative node graph surface,
-  styling surfaces)
-- `canvas-rstar`: opt into an R-tree spatial index backend for large graphs
-- `app-integration`: optional `fret-app` helpers (commands/default bindings)
-- `headless`: build headless-only graph model surfaces
+- `headless`: graph model surfaces without UI integration;
+- `ui` / `fret-ui`: frozen in-tree UI probe;
+- `canvas-rstar`: optional spatial index for non-uniform large graphs;
+- `app-integration`: frozen 0.1 command and binding helpers.
 
-## Upstream references (non-normative)
-
-Node-graph editors have a lot of established interaction vocabulary. These projects are useful for
-design intent and parity targets:
-
-- XyFlow (React Flow): https://github.com/xyflow/xyflow
-- egui-snarl (Rust node graph editor): https://github.com/zakarumych/egui-snarl
+Upstream projects such as XyFlow and `egui-snarl` remain non-normative behavior references. Fret's
+normative ownership contracts are [ADR 0334](../../docs/adr/0334-public-authoring-and-element-lowering-v2.md),
+[ADR 0342](../../docs/adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md), and the
+[active architecture plan](../../docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md).

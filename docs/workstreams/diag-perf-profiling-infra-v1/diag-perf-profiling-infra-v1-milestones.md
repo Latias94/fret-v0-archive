@@ -1,5 +1,7 @@
 # Diagnostics perf profiling infra v1 — Milestones
 
+Status: Maintenance Oracle
+
 ## M0 — Additive CPU delta signals
 
 Exit criteria:
