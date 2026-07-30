@@ -29,15 +29,6 @@ class Debt:
 
 
 @dataclass(frozen=True)
-class FrameLocalAllowance:
-    selector: Selector
-    category: str
-    type_signature: str
-    hazards: tuple[str, ...]
-    reason: str
-
-
-@dataclass(frozen=True)
 class SealedType:
     path: str
     item: str
@@ -70,7 +61,6 @@ class RetainedOwner:
     rust_paths: tuple[tuple[str, ...], ...]
     field_inventory_sha256: str
     fully_analyzed_fields: tuple[str, ...]
-    temporary_coverage_debt: str | None
 
 
 @dataclass(frozen=True)
@@ -129,7 +119,6 @@ class DefinitionReferenceInventoryPolicy:
 class Policy:
     retained_zones: tuple[Selector, ...]
     temporary_debts: tuple[Debt, ...]
-    frame_local_allowances: tuple[FrameLocalAllowance, ...]
     sealed_types: tuple[SealedType, ...]
     retained_owners: tuple[RetainedOwner, ...]
     generic_element_state_access: GenericElementStateAccessPolicy
@@ -161,9 +150,6 @@ class CheckResult:
     violations: tuple[Violation, ...]
     accepted_debts: tuple[Debt, ...]
     retained_field_count: int
-    frame_local_allowance_count: int
-    production_rust_file_count: int
-    removed_identifier_count: int
     migrated_element_state_file_count: int
     migrated_element_state_count: int
     generic_element_state_access_file_count: int
@@ -171,4 +157,3 @@ class CheckResult:
     universal_element_dispatch_access_file_count: int
     universal_element_dispatch_access_definition_count: int
     retained_owner_count: int
-    accepted_owner_coverage_debts: tuple[RetainedOwner, ...]

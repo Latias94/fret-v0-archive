@@ -1493,12 +1493,49 @@ impl WindowCommandActionAvailabilityDemand {
     }
 }
 
+pub(super) struct LegacyTypedValue {
+    value: Option<Box<dyn Any>>,
+}
+
+impl LegacyTypedValue {
+    fn new(value: Box<dyn Any>) -> Self {
+        Self { value: Some(value) }
+    }
+
+    fn as_any(&self) -> &dyn Any {
+        self.value
+            .as_deref()
+            .expect("legacy typed value is present while retained")
+    }
+
+    fn downcast_ref<S: Any>(&self) -> Option<&S> {
+        self.as_any().downcast_ref::<S>()
+    }
+
+    fn into_inner(mut self) -> Box<dyn Any> {
+        self.value
+            .take()
+            .expect("legacy typed value is present when detached")
+    }
+}
+
+impl Drop for LegacyTypedValue {
+    fn drop(&mut self) {
+        let Some(value) = self.value.take() else {
+            return;
+        };
+        let _ = drop_legacy_typed_values_individually(std::iter::once(value));
+    }
+}
+
 #[derive(Default)]
 pub struct WindowElementState {
-    pub(super) rendered_state: HashMap<ElementStateKey, Box<dyn Any>>,
-    pub(super) next_state: HashMap<ElementStateKey, Box<dyn Any>>,
+    pub(super) rendered_state: HashMap<ElementStateKey, LegacyTypedValue>,
+    pub(super) next_state: HashMap<ElementStateKey, LegacyTypedValue>,
     selectable_text_state: TwoFrameKernelStateStore<crate::element::SelectableTextState>,
     virtual_list_state: TwoFrameKernelStateStore<crate::virtual_list::VirtualListState>,
+    retained_virtual_list_host_state:
+        TwoFrameKernelStateStore<crate::windowed_surface_host::RetainedVirtualListHostState>,
     scroll_state: TwoFrameKernelStateStore<crate::scroll::ScrollState>,
     scrollbar_state: TwoFrameKernelStateStore<crate::element::ScrollbarState>,
     view_cache_build_boundaries: ViewCacheBuildBoundaryStore,
@@ -1586,6 +1623,22 @@ pub struct WindowElementState {
     identity_warnings: Vec<IdentityDiagnosticsRecord>,
     #[cfg(feature = "diagnostics")]
     overlay_placement: Vec<OverlayPlacementDiagnosticsRecord>,
+}
+
+fn drop_legacy_typed_values_individually(values: impl IntoIterator<Item = Box<dyn Any>>) -> bool {
+    let mut panicked = false;
+    for value in values {
+        if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)))
+        {
+            panicked = true;
+            if let Err(secondary) =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload)))
+            {
+                std::mem::forget(secondary);
+            }
+        }
+    }
+    panicked
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1855,6 +1908,7 @@ impl WindowElementState {
         self.advance_element_state_buffers();
         self.selectable_text_state.prepare_for_frame();
         self.virtual_list_state.prepare_for_frame();
+        self.retained_virtual_list_host_state.prepare_for_frame();
         self.scroll_state.prepare_for_frame();
         self.scrollbar_state.prepare_for_frame();
         self.layout_query_regions.prepare_for_frame();
@@ -2053,9 +2107,33 @@ impl WindowElementState {
         self.rendered_state.len() + self.next_state.len()
     }
 
+    pub(crate) fn take_legacy_typed_values(&mut self) -> Vec<Box<dyn Any>> {
+        let mut values = Vec::with_capacity(self.rendered_state.len() + self.next_state.len());
+        values.extend(
+            std::mem::take(&mut self.rendered_state)
+                .into_values()
+                .map(LegacyTypedValue::into_inner),
+        );
+        values.extend(
+            std::mem::take(&mut self.next_state)
+                .into_values()
+                .map(LegacyTypedValue::into_inner),
+        );
+        values
+    }
+
+    pub(crate) fn drop_legacy_typed_values_isolated(&mut self) -> bool {
+        drop_legacy_typed_values_individually(self.take_legacy_typed_values())
+    }
+
     fn advance_element_state_buffers(&mut self) {
-        self.rendered_state = std::mem::take(&mut self.next_state);
-        self.next_state.clear();
+        let stale = std::mem::replace(
+            &mut self.rendered_state,
+            std::mem::take(&mut self.next_state),
+        );
+        let _ = drop_legacy_typed_values_individually(
+            stale.into_values().map(LegacyTypedValue::into_inner),
+        );
     }
 
     pub(super) fn state_any_ref(
@@ -2065,10 +2143,10 @@ impl WindowElementState {
     ) -> Option<&dyn Any> {
         let key = ElementStateKey::new(element, kind);
         if let Some(v) = self.next_state.get(&key) {
-            return Some(&**v);
+            return Some(v.as_any());
         }
         if let Some(v) = self.rendered_state.get(&key) {
-            return Some(&**v);
+            return Some(v.as_any());
         }
         None
     }
@@ -2083,10 +2161,6 @@ impl WindowElementState {
             .get(&ElementStateKey::new(element, kind))
             .and_then(|value| value.downcast_ref::<S>())
             .map(f)
-    }
-
-    pub(crate) fn has_state(&self, element: GlobalElementId, kind: LegacyGlobalId) -> bool {
-        self.state_any_ref(element, kind).is_some()
     }
 
     pub(crate) fn register_layout_query_region(
@@ -2208,6 +2282,32 @@ impl WindowElementState {
             .with_mut(element, crate::virtual_list::VirtualListState::default, f)
     }
 
+    pub(crate) fn with_retained_virtual_list_host_state<R>(
+        &mut self,
+        element: GlobalElementId,
+        f: impl FnOnce(&mut crate::windowed_surface_host::RetainedVirtualListHostState) -> R,
+    ) -> R {
+        let membership = KernelStateMembership::RetainedVirtualListHost(element);
+        self.record_kernel_state_membership(membership);
+        self.retained_virtual_list_host_state.with_mut(
+            element,
+            crate::windowed_surface_host::RetainedVirtualListHostState::default,
+            f,
+        )
+    }
+
+    pub(crate) fn has_retained_virtual_list_host_state(&self, element: GlobalElementId) -> bool {
+        self.retained_virtual_list_host_state.contains(element)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn retained_virtual_list_host_state(
+        &self,
+        element: GlobalElementId,
+    ) -> Option<&crate::windowed_surface_host::RetainedVirtualListHostState> {
+        self.retained_virtual_list_host_state.get(element)
+    }
+
     pub(crate) fn with_scroll_state<R>(
         &mut self,
         element: GlobalElementId,
@@ -2244,6 +2344,9 @@ impl WindowElementState {
                 self.selectable_text_state.touch(element)
             }
             KernelStateMembership::VirtualList(element) => self.virtual_list_state.touch(element),
+            KernelStateMembership::RetainedVirtualListHost(element) => {
+                self.retained_virtual_list_host_state.touch(element)
+            }
             KernelStateMembership::Scroll(element) => self.scroll_state.touch(element),
             KernelStateMembership::Scrollbar(element) => self.scrollbar_state.touch(element),
         }
@@ -2258,16 +2361,16 @@ impl WindowElementState {
 
     fn take_state_box(&mut self, key: &ElementStateKey) -> Option<Box<dyn Any>> {
         if let Some(v) = self.next_state.remove(key) {
-            return Some(v);
+            return Some(v.into_inner());
         }
         if let Some(v) = self.rendered_state.remove(key) {
-            return Some(v);
+            return Some(v.into_inner());
         }
         None
     }
 
     fn insert_state_box(&mut self, key: ElementStateKey, value: Box<dyn Any>) {
-        self.next_state.insert(key, value);
+        self.next_state.insert(key, LegacyTypedValue::new(value));
     }
 
     #[cfg(test)]
@@ -4377,6 +4480,113 @@ mod tests {
     }
 
     #[test]
+    fn legacy_typed_values_detach_both_frame_buffers_for_isolated_teardown() {
+        let mut app = Application::new();
+        let mut state = WindowElementState::default();
+        let first_kind = state_kind::<u32>(&mut app);
+        let second_kind = state_kind::<u64>(&mut app);
+        state.insert_state_box(
+            ElementStateKey::new(GlobalElementId(1), first_kind),
+            Box::new(1_u32),
+        );
+        state.advance_element_state_buffers();
+        state.insert_state_box(
+            ElementStateKey::new(GlobalElementId(2), second_kind),
+            Box::new(2_u64),
+        );
+
+        let values = state.take_legacy_typed_values();
+
+        assert_eq!(values.len(), 2);
+        assert_eq!(state.legacy_element_state_entry_count_for_tests(), 0);
+    }
+
+    #[test]
+    fn ordinary_window_state_drop_isolates_every_legacy_typed_value() {
+        struct DropProbe {
+            drops: Arc<AtomicUsize>,
+            panics: bool,
+        }
+
+        impl Drop for DropProbe {
+            fn drop(&mut self) {
+                self.drops.fetch_add(1, Ordering::SeqCst);
+                if self.panics {
+                    panic!("isolated legacy element-state destructor panic");
+                }
+            }
+        }
+
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut app = Application::new();
+        let mut state = WindowElementState::default();
+        let kind = state_kind::<DropProbe>(&mut app);
+        state.insert_state_box(
+            ElementStateKey::new(GlobalElementId(1), kind),
+            Box::new(DropProbe {
+                drops: drops.clone(),
+                panics: true,
+            }),
+        );
+        state.insert_state_box(
+            ElementStateKey::new(GlobalElementId(2), kind),
+            Box::new(DropProbe {
+                drops: drops.clone(),
+                panics: false,
+            }),
+        );
+        state.advance_element_state_buffers();
+        state.insert_state_box(
+            ElementStateKey::new(GlobalElementId(3), kind),
+            Box::new(DropProbe {
+                drops: drops.clone(),
+                panics: true,
+            }),
+        );
+
+        drop(state);
+
+        assert_eq!(drops.load(Ordering::SeqCst), 3);
+    }
+
+    #[test]
+    fn frame_advance_isolates_stale_legacy_typed_value_drops() {
+        struct DropProbe {
+            drops: Arc<AtomicUsize>,
+            panics: bool,
+        }
+
+        impl Drop for DropProbe {
+            fn drop(&mut self) {
+                self.drops.fetch_add(1, Ordering::SeqCst);
+                if self.panics {
+                    panic!("isolated stale element-state destructor panic");
+                }
+            }
+        }
+
+        let drops = Arc::new(AtomicUsize::new(0));
+        let mut app = Application::new();
+        let mut state = WindowElementState::default();
+        let kind = state_kind::<DropProbe>(&mut app);
+        for (element, panics) in [(GlobalElementId(1), true), (GlobalElementId(2), false)] {
+            state.insert_state_box(
+                ElementStateKey::new(element, kind),
+                Box::new(DropProbe {
+                    drops: drops.clone(),
+                    panics,
+                }),
+            );
+        }
+        state.advance_element_state_buffers();
+
+        state.advance_element_state_buffers();
+
+        assert_eq!(drops.load(Ordering::SeqCst), 2);
+        assert_eq!(state.legacy_element_state_entry_count_for_tests(), 0);
+    }
+
+    #[test]
     fn transient_events_survive_one_frame_and_clear_on_read() {
         let mut state = WindowElementState::default();
         let element = GlobalElementId(123);
@@ -5085,6 +5295,42 @@ mod tests {
         state.with_virtual_list_state(element, |virtual_list| {
             assert_eq!(virtual_list.metrics.count(), 0);
         });
+    }
+
+    #[test]
+    fn retained_virtual_list_host_state_is_sealed_and_cache_replayable() {
+        let mut state = WindowElementState::default();
+        let cache_root = GlobalElementId(1);
+        let element = GlobalElementId(2);
+        let key = 7;
+
+        state.prepare_for_frame(FrameId(1), 0);
+        state.begin_view_cache_scope(cache_root);
+        state.with_retained_virtual_list_host_state(element, |host| {
+            host.by_key.insert(key, NodeId::default());
+            host.order.push_back(key);
+        });
+        state.record_view_cache_subtree_membership(cache_root, vec![element], Vec::new());
+        state.end_view_cache_scope(cache_root);
+
+        assert!(state.has_retained_virtual_list_host_state(element));
+        assert!(state.rendered_state.is_empty());
+        assert!(state.next_state.is_empty());
+
+        state.prepare_for_frame(FrameId(2), 0);
+        state.inherit_view_cache_state_if_recorded(cache_root);
+        state.touch_view_cache_kernel_state_if_recorded(cache_root);
+        state.with_retained_virtual_list_host_state(element, |host| {
+            assert_eq!(host.by_key.get(&key), Some(&NodeId::default()));
+            assert_eq!(host.order.front(), Some(&key));
+        });
+
+        assert!(state.rendered_state.is_empty());
+        assert!(state.next_state.is_empty());
+
+        state.prepare_for_frame(FrameId(3), 0);
+        state.prepare_for_frame(FrameId(4), 0);
+        assert!(!state.has_retained_virtual_list_host_state(element));
     }
 
     #[test]
@@ -5987,11 +6233,11 @@ mod tests {
 
         state.prepare_for_frame(FrameId(2), 0);
         state.inherit_view_cache_state_if_recorded(root);
-        assert!(state.has_state(accepted, state_kind));
+        assert!(state.state_any_ref(accepted, state_kind).is_some());
 
         state.prepare_for_frame(FrameId(3), 0);
-        assert!(state.has_state(accepted, state_kind));
-        assert!(!state.has_state(discarded, state_kind));
+        assert!(state.state_any_ref(accepted, state_kind).is_some());
+        assert!(state.state_any_ref(discarded, state_kind).is_none());
     }
 
     #[test]

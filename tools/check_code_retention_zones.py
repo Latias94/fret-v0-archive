@@ -21,7 +21,6 @@ from vnext_code_retention.contracts import (
     DefinitionReferenceInventoryPolicy,
     Finding,
     ForbiddenTokenSequence,
-    FrameLocalAllowance,
     GenericElementStateAccessPolicy,
     GenericElementStateBoundary,
     MigratedElementState,
@@ -263,25 +262,6 @@ def load_policy(path: Path) -> Policy:
             )
         )
 
-    allowances: list[FrameLocalAllowance] = []
-    for index, entry in enumerate(_table_list(data, "frame_local_allowance")):
-        context = f"frame_local_allowance[{index}]"
-        category = _required_string(entry, "category", context=context)
-        if category != "panic_payload":
-            raise PolicyError(
-                f"{context}.category must be 'panic_payload'; "
-                "broad frame-local exemptions are forbidden"
-            )
-        allowances.append(
-            FrameLocalAllowance(
-                selector=_selector(entry, context=context),
-                category=category,
-                type_signature=_required_string(entry, "type_signature", context=context),
-                hazards=_hazards(entry, context=context),
-                reason=_required_string(entry, "reason", context=context),
-            )
-        )
-
     sealed: list[SealedType] = []
     for index, entry in enumerate(_table_list(data, "sealed_type")):
         context = f"sealed_type[{index}]"
@@ -321,11 +301,6 @@ def load_policy(path: Path) -> Policy:
         )
         if _SHA256_RE.fullmatch(inventory_digest) is None:
             raise PolicyError(f"{context}.field_inventory_sha256 must be lowercase SHA-256")
-        coverage_debt = entry.get("temporary_coverage_debt")
-        if coverage_debt is not None and (
-            not isinstance(coverage_debt, str) or not coverage_debt.strip()
-        ):
-            raise PolicyError(f"{context}.temporary_coverage_debt must be a non-empty string")
         owners.append(
             RetainedOwner(
                 key=RetainedOwnerKey(source_path, canonical_item),
@@ -341,16 +316,13 @@ def load_policy(path: Path) -> Policy:
                     "fully_analyzed_fields",
                     context=context,
                 ),
-                temporary_coverage_debt=coverage_debt,
             )
         )
 
     removed_entry = data.get("removed_symbols")
-    if removed_entry is None:
-        raise PolicyError("removed_symbols must be one TOML table")
     if not isinstance(removed_entry, dict):
         raise PolicyError("removed_symbols must be one TOML table")
-    roots = tuple(
+    removed_roots = tuple(
         _exact_repo_path(value, field="removed_symbols.production_rust_roots")
         for value in _string_array(
             removed_entry,
@@ -358,17 +330,19 @@ def load_policy(path: Path) -> Policy:
             context="removed_symbols",
         )
     )
-    identifiers = _string_array(
+    removed_identifiers = _string_array(
         removed_entry,
         "identifiers",
         context="removed_symbols",
     )
-    for identifier in identifiers:
-        if identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None:
-            raise PolicyError(
-                "removed_symbols.identifiers must contain canonical exact Rust identifiers"
-            )
-    removed = RemovedSymbolPolicy(roots, identifiers)
+    if any(
+        identifier.startswith("r#") or _IDENTIFIER_RE.fullmatch(identifier) is None
+        for identifier in removed_identifiers
+    ):
+        raise PolicyError(
+            "removed_symbols.identifiers must contain canonical exact Rust identifiers"
+        )
+    removed_symbols = RemovedSymbolPolicy(removed_roots, removed_identifiers)
 
     forbidden_token_sequences: list[ForbiddenTokenSequence] = []
     for index, entry in enumerate(_table_list(data, "forbidden_token_sequence")):
@@ -627,13 +601,12 @@ def load_policy(path: Path) -> Policy:
     return Policy(
         retained_zones=retained,
         temporary_debts=tuple(debts),
-        frame_local_allowances=tuple(allowances),
         sealed_types=tuple(sealed),
         retained_owners=tuple(owners),
         generic_element_state_access=generic_access,
         generic_element_state_boundaries=tuple(generic_boundaries),
         migrated_element_states=migrated,
-        removed_symbols=removed,
+        removed_symbols=removed_symbols,
         forbidden_token_sequences=tuple(forbidden_token_sequences),
         universal_element_dispatch_access=universal_dispatch_access,
     )
@@ -649,7 +622,6 @@ def _resolve_inside_root(root: Path, relative: str) -> Path:
 def _policy_unit_paths(policy: Policy) -> set[str]:
     paths = {selector.path for selector in policy.retained_zones}
     paths.update(debt.selector.path for debt in policy.temporary_debts)
-    paths.update(allowance.selector.path for allowance in policy.frame_local_allowances)
     paths.update(entry.path for entry in policy.sealed_types)
     paths.update(owner.key.path for owner in policy.retained_owners)
     paths.update(boundary.path for boundary in policy.generic_element_state_boundaries)
@@ -780,34 +752,6 @@ def _load_drop_index(
                 exact.add((crate_root, canonical))
 
     return DropIndex(frozenset(exact), frozenset(ambiguous_terminals))
-
-
-def _removed_symbol_violations(
-    source_index: ProductionRustIndex[IndexedRustSource],
-    policy: RemovedSymbolPolicy,
-) -> tuple[tuple[Violation, ...], int]:
-    if not policy.production_rust_roots:
-        return (), 0
-    records = _production_records(source_index, policy.production_rust_roots)
-    identifiers = frozenset(policy.identifiers)
-    violations: list[Violation] = []
-    for record in records:
-        source = record.source
-        if not any(identifier in source for identifier in identifiers):
-            continue
-        for token in record.unit.tokens:
-            identifier = token.text.removeprefix("r#")
-            if identifier not in identifiers or _IDENTIFIER_RE.fullmatch(token.text) is None:
-                continue
-            violations.append(
-                Violation(
-                    "removed-production-rust-symbol",
-                    f"removed Rust identifier {identifier!r} must not be reintroduced",
-                    record.path,
-                    token.line,
-                )
-            )
-    return tuple(violations), len(records)
 
 
 def _generic_element_state_access_reference_inventory(
@@ -994,6 +938,30 @@ def _forbidden_token_sequence_violations(
                 )
             )
             break
+    return tuple(violations)
+
+
+def _removed_symbol_violations(
+    source_index: ProductionRustIndex[IndexedRustSource],
+    policy: RemovedSymbolPolicy,
+) -> tuple[Violation, ...]:
+    identifiers = frozenset(policy.identifiers)
+    violations: list[Violation] = []
+    for record in _production_records(source_index, policy.production_rust_roots):
+        if not any(identifier in record.source for identifier in identifiers):
+            continue
+        for token in record.unit.tokens:
+            identifier = token.text.removeprefix("r#")
+            if identifier not in identifiers or _IDENTIFIER_RE.fullmatch(token.text) is None:
+                continue
+            violations.append(
+                Violation(
+                    "removed-production-rust-symbol",
+                    f"removed Rust identifier {identifier!r} must not be reintroduced",
+                    record.path,
+                    token.line,
+                )
+            )
     return tuple(violations)
 
 
@@ -1230,12 +1198,10 @@ def _retained_owner_findings(
 ) -> tuple[
     list[Violation],
     dict[Selector, Finding],
-    list[RetainedOwner],
     frozenset[Selector],
 ]:
     violations: list[Violation] = []
     findings: dict[Selector, Finding] = {}
-    accepted_coverage_debts: list[RetainedOwner] = []
     analyzed_owner_fields: set[Selector] = set()
     owner_counts = Counter(owner.key for owner in policy.retained_owners)
     for key, count in owner_counts.items():
@@ -1296,29 +1262,16 @@ def _retained_owner_findings(
                     item.line,
                 )
             )
-        partial_fields = [
-            field for field in item.fields if field.name not in fully_analyzed
-        ]
-        if partial_fields and owner.temporary_coverage_debt is None:
+        partial_fields = [field for field in item.fields if field.name not in fully_analyzed]
+        if partial_fields:
             violations.append(
                 Violation(
-                    "missing-retained-owner-coverage-debt",
+                    "retained-owner-field-unclassified",
                     f"{key.label} has {len(partial_fields)} field(s) outside full analysis",
                     key.path,
                     item.line,
                 )
             )
-        elif not partial_fields and owner.temporary_coverage_debt is not None:
-            violations.append(
-                Violation(
-                    "stale-retained-owner-coverage-debt",
-                    f"{key.label} is fully analyzed and must not retain coverage debt",
-                    key.path,
-                    item.line,
-                )
-            )
-        elif partial_fields:
-            accepted_coverage_debts.append(owner)
 
         analyzer = TypeAnalyzer(graph, definition.unit)
         for field in item.fields:
@@ -1342,7 +1295,6 @@ def _retained_owner_findings(
     return (
         violations,
         findings,
-        accepted_coverage_debts,
         frozenset(analyzed_owner_fields),
     )
 
@@ -1376,11 +1328,7 @@ def _check_indexed_repository(
             policy.forbidden_token_sequences,
         )
     )
-    removed_symbol_violations, production_rust_file_count = _removed_symbol_violations(
-        source_index,
-        policy.removed_symbols,
-    )
-    violations.extend(removed_symbol_violations)
+    violations.extend(_removed_symbol_violations(source_index, policy.removed_symbols))
     violations.extend(
         _generic_element_state_boundary_violations(
             source_index,
@@ -1426,7 +1374,6 @@ def _check_indexed_repository(
     (
         owner_violations,
         findings,
-        accepted_owner_coverage_debts,
         analyzed_owner_fields,
     ) = _retained_owner_findings(
         type_analysis,
@@ -1456,26 +1403,6 @@ def _check_indexed_repository(
                 f"temporary debt is listed more than once: {selector.label}",
             )
         )
-    for selector in sorted(
-        _duplicates(allowance.selector for allowance in policy.frame_local_allowances)
-    ):
-        violations.append(
-            Violation(
-                "duplicate-frame-local-allowance",
-                f"frame-local allowance is listed more than once: {selector.label}",
-            )
-        )
-
-    retained_set = set(retained_unique)
-    for allowance in policy.frame_local_allowances:
-        if allowance.selector in retained_set:
-            violations.append(
-                Violation(
-                    "overlapping-zone-classification",
-                    f"field cannot be both retained and frame-local: {allowance.selector.label}",
-                )
-            )
-
     for selector in retained_unique:
         resolved = _field_for(selector, units)
         if isinstance(resolved, Violation):
@@ -1494,37 +1421,6 @@ def _check_indexed_repository(
                 canonical_type_signature(field.tokens),
                 hazards,
                 field.line,
-            )
-
-    for allowance in dict.fromkeys(policy.frame_local_allowances):
-        resolved = _field_for(allowance.selector, units)
-        if isinstance(resolved, Violation):
-            violations.append(resolved)
-            continue
-        item, field = resolved
-        hazards = TypeAnalyzer(type_analysis, units[allowance.selector.path]).analyze(
-            field.tokens,
-            item,
-        )
-        signature = canonical_type_signature(field.tokens)
-        if not hazards:
-            violations.append(
-                Violation(
-                    "stale-frame-local-allowance",
-                    "frame-local panic payload allowance no longer guards a code-bearing field",
-                    allowance.selector.path,
-                    field.line,
-                )
-            )
-        elif signature != allowance.type_signature or hazards != allowance.hazards:
-            violations.append(
-                Violation(
-                    "frame-local-allowance-drift",
-                    f"expected {allowance.type_signature!r} {list(allowance.hazards)!r}, "
-                    f"observed {signature!r} {list(hazards)!r}",
-                    allowance.selector.path,
-                    field.line,
-                )
             )
 
     debt_by_selector: dict[Selector, Debt] = {}
@@ -1577,23 +1473,10 @@ def _check_indexed_repository(
                     debt.selector.path,
                 )
             )
-        for owner in accepted_owner_coverage_debts:
-            violations.append(
-                Violation(
-                    "retained-owner-coverage-debt-remains",
-                    f"zero-debt mode rejects {owner.key.label}: "
-                    f"{owner.temporary_coverage_debt}",
-                    owner.key.path,
-                )
-            )
-
     return CheckResult(
         violations=tuple(violations),
         accepted_debts=tuple(sorted(accepted, key=lambda debt: debt.selector)),
         retained_field_count=len(retained_unique),
-        frame_local_allowance_count=len(policy.frame_local_allowances),
-        production_rust_file_count=production_rust_file_count,
-        removed_identifier_count=len(policy.removed_symbols.identifiers),
         migrated_element_state_file_count=migrated_element_state_file_count,
         migrated_element_state_count=len(policy.migrated_element_states.states),
         generic_element_state_access_file_count=generic_element_state_access_file_count,
@@ -1606,9 +1489,6 @@ def _check_indexed_repository(
         ),
         retained_owner_count=len(
             dict.fromkeys(owner.key for owner in policy.retained_owners)
-        ),
-        accepted_owner_coverage_debts=tuple(
-            sorted(accepted_owner_coverage_debts, key=lambda owner: owner.key)
         ),
     )
 
@@ -1753,8 +1633,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"[code-retention-zones] ok: {result.retained_field_count} exact retained field(s); "
         f"{len(result.accepted_debts)} temporary debt item(s); "
         f"{result.retained_owner_count} retained owner(s); "
-        f"{len(result.accepted_owner_coverage_debts)} owner coverage debt item(s); "
-        f"{result.frame_local_allowance_count} exact frame-local panic allowance(s); "
         f"{result.migrated_element_state_count} migrated element state(s) absent from legacy "
         f"generic access and TypeId dispatch with exact production reference inventories across "
         f"{result.migrated_element_state_file_count} production Rust file(s); "
@@ -1763,20 +1641,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{result.generic_element_state_access_file_count} production Rust file(s); "
         f"{result.universal_element_dispatch_access_definition_count} universal element-dispatch "
         f"definition(s) with an exact reference inventory across "
-        f"{result.universal_element_dispatch_access_file_count} production Rust file(s); "
-        f"{result.removed_identifier_count} removed identifier(s) absent from "
-        f"{result.production_rust_file_count} production Rust file(s)"
+        f"{result.universal_element_dispatch_access_file_count} production Rust file(s)"
     )
     for debt in result.accepted_debts:
         print(
             f"  DEBT {debt.selector.label} [{', '.join(debt.hazards)}]: {debt.reason}"
-        )
-    fully_analyzed_by_owner = _owner_fully_analyzed_fields(policy)
-    for owner in result.accepted_owner_coverage_debts:
-        print(
-            f"  COVERAGE-DEBT {owner.key.label} "
-            f"[{len(fully_analyzed_by_owner[owner.key])} fully analyzed]: "
-            f"{owner.temporary_coverage_debt}"
         )
     return 0
 

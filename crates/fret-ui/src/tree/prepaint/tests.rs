@@ -554,13 +554,9 @@ fn prepaint_caps_retained_host_prefetch_step_to_bound_attach_detach_delta() {
 
     // Mark this VirtualList as a retained host (ADR 0177) so prepaint applies window shifts via
     // reconcile rather than rerender.
-    crate::elements::with_element_state(
-        &mut app,
-        window,
-        element,
-        crate::windowed_surface_host::RetainedVirtualListHostMarker::default,
-        |_| {},
-    );
+    crate::elements::with_window_state(&mut app, window, |state| {
+        state.with_retained_virtual_list_host_state(element, |_| {});
+    });
 
     let bounds = Rect::new(
         fret_core::Point::new(Px(0.0), Px(0.0)),

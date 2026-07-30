@@ -51,6 +51,10 @@ impl<T> TwoFrameKernelStateStore<T> {
         }
     }
 
+    pub(super) fn contains(&self, element: GlobalElementId) -> bool {
+        self.next.contains_key(&element) || self.rendered.contains_key(&element)
+    }
+
     #[cfg(any(test, feature = "diagnostics"))]
     pub(super) fn get(&self, element: GlobalElementId) -> Option<&T> {
         self.next
@@ -73,6 +77,7 @@ impl<T> TwoFrameKernelStateStore<T> {
 pub(super) enum KernelStateMembership {
     SelectableText(GlobalElementId),
     VirtualList(GlobalElementId),
+    RetainedVirtualListHost(GlobalElementId),
     Scroll(GlobalElementId),
     Scrollbar(GlobalElementId),
 }
@@ -82,6 +87,7 @@ impl KernelStateMembership {
         match self {
             Self::SelectableText(element) => element,
             Self::VirtualList(element) => element,
+            Self::RetainedVirtualListHost(element) => element,
             Self::Scroll(element) => element,
             Self::Scrollbar(element) => element,
         }

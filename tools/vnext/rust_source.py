@@ -11,6 +11,13 @@ _CHAR_LITERAL_RE = re.compile(
 )
 _CFG_TEST_RE = re.compile(r"#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]")
 _RAW_STRING_START_RE = re.compile(r'(?:br|cr|r)(?P<hashes>#{0,255})"')
+_LEXICAL_TOKEN_RE = re.compile(
+    r"//|/\*|(?<![A-Za-z0-9_])(?:br|cr|r)#{0,255}\"|"
+    + _CHAR_LITERAL_RE.pattern
+    + r'|[bc]?"'
+)
+_BLOCK_COMMENT_DELIMITER_RE = re.compile(r"/\*|\*/")
+_NON_NEWLINE_RE = re.compile(r"[^\n]")
 
 
 def _blank(chars: list[str], start: int, end: int) -> None:
@@ -31,63 +38,66 @@ def _raw_string_end(source: str, start: int) -> int | None:
     return len(source) if close < 0 else close + len(delimiter)
 
 
+def _normal_string_end(source: str, quote_start: int) -> int:
+    cursor = quote_start + 1
+    while True:
+        quote = source.find('"', cursor)
+        if quote < 0:
+            return len(source)
+        backslash_count = 0
+        index = quote - 1
+        while index >= quote_start and source[index] == "\\":
+            backslash_count += 1
+            index -= 1
+        if backslash_count % 2 == 0:
+            return quote + 1
+        cursor = quote + 1
+
+
+def _block_comment_end(source: str, start: int) -> int:
+    depth = 1
+    cursor = start + 2
+    while match := _BLOCK_COMMENT_DELIMITER_RE.search(source, cursor):
+        depth += 1 if match.group(0) == "/*" else -1
+        cursor = match.end()
+        if depth == 0:
+            return cursor
+    return len(source)
+
+
+def _blank_lexical_segment(source: str, start: int, end: int) -> str:
+    return _NON_NEWLINE_RE.sub(" ", source[start:end])
+
+
 def mask_comments_and_literals(source: str) -> str:
     """Blank comments and literals while preserving offsets and line breaks."""
 
-    chars = list(source)
-    index = 0
-    while index < len(source):
-        if source.startswith("//", index):
-            end = source.find("\n", index + 2)
+    pieces: list[str] = []
+    copied_through = 0
+    search_from = 0
+    while match := _LEXICAL_TOKEN_RE.search(source, search_from):
+        start = match.start()
+        token = match.group(0)
+        if token == "//":
+            end = source.find("\n", match.end())
             end = len(source) if end < 0 else end
-            _blank(chars, index, end)
-            index = end
-            continue
-        if source.startswith("/*", index):
-            depth = 1
-            cursor = index + 2
-            while cursor < len(source) and depth:
-                if source.startswith("/*", cursor):
-                    depth += 1
-                    cursor += 2
-                elif source.startswith("*/", cursor):
-                    depth -= 1
-                    cursor += 2
-                else:
-                    cursor += 1
-            _blank(chars, index, cursor)
-            index = cursor
-            continue
-        if source[index] == "'":
-            char_literal = _CHAR_LITERAL_RE.match(source, index)
-            if char_literal is not None:
-                _blank(chars, index, char_literal.end())
-                index = char_literal.end()
+        elif token == "/*":
+            end = _block_comment_end(source, start)
+        elif token.startswith(("r", "br", "cr")):
+            end = _raw_string_end(source, start)
+            if end is None:
+                search_from = match.end()
                 continue
-        raw_end = (
-            _raw_string_end(source, index)
-            if source[index] in {"b", "c", "r"}
-            else None
-        )
-        if raw_end is not None:
-            _blank(chars, index, raw_end)
-            index = raw_end
-            continue
-        quote_start = index + 1 if source.startswith(('b"', 'c"'), index) else index
-        if source[quote_start : quote_start + 1] == '"':
-            cursor = quote_start + 1
-            while cursor < len(source):
-                if source[cursor] == "\\":
-                    cursor += 2
-                    continue
-                cursor += 1
-                if source[cursor - 1] == '"':
-                    break
-            _blank(chars, index, cursor)
-            index = cursor
-            continue
-        index += 1
-    return "".join(chars)
+        elif token.startswith("'"):
+            end = match.end()
+        else:
+            end = _normal_string_end(source, match.end() - 1)
+        pieces.append(source[copied_through:start])
+        pieces.append(_blank_lexical_segment(source, start, end))
+        copied_through = end
+        search_from = end
+    pieces.append(source[copied_through:])
+    return "".join(pieces)
 
 
 def matching_delimiter(source: str, start: int, opening: str, closing: str) -> int:

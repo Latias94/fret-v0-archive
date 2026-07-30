@@ -773,19 +773,11 @@ fn retained_virtual_list_keep_alive_reuses_detached_items_when_scrolling_back() 
         list: crate::elements::GlobalElementId,
         key: crate::ItemKey,
     ) -> bool {
-        let Some(state_kind) = app.legacy_element_state_kind_id_if_registered::<
-            crate::windowed_surface_host::RetainedVirtualListKeepAliveState,
-        >() else {
-            return false;
-        };
         app.with_global_mut_untracked(crate::elements::ElementRuntime::new, |runtime, _| {
             let window_state = runtime.for_window_mut(window);
             window_state
-                .try_with_state_mut::<
-                    crate::windowed_surface_host::RetainedVirtualListKeepAliveState,
-                    _,
-                >(list, state_kind, |state| state.by_key.contains_key(&key))
-                .unwrap_or(false)
+                .retained_virtual_list_host_state(list)
+                .is_some_and(|state| state.by_key.contains_key(&key))
         })
     }
 
@@ -1696,10 +1688,8 @@ fn retained_virtual_list_host_updates_window_without_rerendering_view_cache_root
     );
 
     assert!(
-        crate::elements::has_element_state::<
-            crate::windowed_surface_host::RetainedVirtualListHostMarker,
-        >(&mut app, window, vlist_element),
-        "expected retained virtual list host marker state to exist"
+        crate::elements::has_retained_virtual_list_host_state(&mut app, window, vlist_element,),
+        "expected retained virtual list host state to exist"
     );
 
     let vlist_node =

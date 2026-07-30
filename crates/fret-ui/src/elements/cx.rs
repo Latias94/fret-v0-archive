@@ -5004,17 +5004,9 @@ impl<'a> ElementContext<'a> {
             move |i| (key_at_for_keys)(i),
             range_extractor,
             move |cx, items| {
-                cx.root_state(
-                    crate::windowed_surface_host::RetainedVirtualListHostMarker::default,
-                    |_| {},
-                );
-                // Keep the retained keep-alive bucket's element-local state alive across frames
-                // (including view-cache hits) so window shifts can actually reuse previously
-                // mounted item subtrees. The actual budget is controlled by `VirtualListProps`.
-                cx.root_state(
-                    crate::windowed_surface_host::RetainedVirtualListKeepAliveState::default,
-                    |_| {},
-                );
+                let host = cx.root_id();
+                cx.window_state
+                    .with_retained_virtual_list_host_state(host, |_| {});
                 cx.root_state(
                     || crate::windowed_surface_host::RetainedVirtualListHostCallbacks {
                         key_at: Arc::clone(&key_at),

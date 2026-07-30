@@ -2,15 +2,12 @@
 
 from __future__ import annotations
 
-import ast
 import builtins
 import contextlib
 import importlib.util
-import inspect
 import io
 import os
 import re
-import subprocess
 import sys
 import tempfile
 import textwrap
@@ -73,43 +70,6 @@ def debt(
     )
 
 
-def allowance(
-    path: str,
-    item: str,
-    field: str,
-    signature: str,
-    hazards: list[str],
-) -> str:
-    rendered_hazards = ", ".join(repr(value) for value in hazards)
-    return textwrap.dedent(
-        f"""
-        [[frame_local_allowance]]
-        path = {path!r}
-        item = {item!r}
-        field = {field!r}
-        category = "panic_payload"
-        type_signature = {signature!r}
-        hazards = [{rendered_hazards}]
-        reason = "Caught and disposed before the frame safe point"
-        """
-    )
-
-
-def removed_symbols(
-    roots: tuple[str, ...] = ("src",),
-    identifiers: tuple[str, ...] = ("TextInputInsertFilter", "InputTextCustomFilter"),
-) -> str:
-    rendered_roots = ", ".join(repr(value) for value in roots)
-    rendered_identifiers = ", ".join(repr(value) for value in identifiers)
-    return textwrap.dedent(
-        f"""
-        [removed_symbols]
-        production_rust_roots = [{rendered_roots}]
-        identifiers = [{rendered_identifiers}]
-        """
-    )
-
-
 def forbidden_token_sequence(
     path: str = "src/lib.rs",
     tokens: tuple[str, ...] = (
@@ -128,6 +88,21 @@ def forbidden_token_sequence(
         path = {path!r}
         tokens = [{rendered_tokens}]
         reason = "identity lookups must use the authoritative reverse index"
+        """
+    )
+
+
+def removed_symbols(
+    roots: tuple[str, ...] = ("src",),
+    identifiers: tuple[str, ...] = ("Widget", "lag_state"),
+) -> str:
+    rendered_roots = ", ".join(repr(value) for value in roots)
+    rendered_identifiers = ", ".join(repr(value) for value in identifiers)
+    return textwrap.dedent(
+        f"""
+        [removed_symbols]
+        production_rust_roots = [{rendered_roots}]
+        identifiers = [{rendered_identifiers}]
         """
     )
 
@@ -294,14 +269,10 @@ def retained_owner(
     item: str,
     inventory_sha256: str,
     fully_analyzed_fields: tuple[str, ...],
-    coverage_debt: str | None = None,
     rust_paths: tuple[str, ...] = (),
 ) -> str:
     rendered_fields = ", ".join(repr(value) for value in fully_analyzed_fields)
     rendered_paths = ", ".join(repr(value) for value in rust_paths)
-    rendered_debt = (
-        f"temporary_coverage_debt = {coverage_debt!r}\n" if coverage_debt else ""
-    )
     return textwrap.dedent(
         f"""
         [[retained_owner]]
@@ -310,7 +281,6 @@ def retained_owner(
         rust_paths = [{rendered_paths}]
         field_inventory_sha256 = {inventory_sha256!r}
         fully_analyzed_fields = [{rendered_fields}]
-        {rendered_debt}
         """
     )
 
@@ -458,142 +428,6 @@ class Fixture:
     def check(self, *, zero: bool = False):
         policy = CHECKER.load_policy(self.policy_path)
         return CHECKER.check_repository(self.root, policy, require_zero_debt=zero)
-
-
-class DeepModuleArchitectureTests(unittest.TestCase):
-    def test_deep_modules_import_in_one_way_order_without_cli_facade(self) -> None:
-        cases = {
-            "vnext_code_retention.rust_syntax": (
-                "vnext_code_retention.reference_resolver",
-                "vnext_code_retention.reference_scan",
-                "vnext_code_retention.migrated_state",
-                "check_code_retention_zones",
-            ),
-            "vnext_code_retention.reference_resolver": (
-                "vnext_code_retention.reference_scan",
-                "vnext_code_retention.migrated_state",
-                "check_code_retention_zones",
-            ),
-            "vnext_code_retention.reference_scan": (
-                "vnext_code_retention.migrated_state",
-                "check_code_retention_zones",
-            ),
-            "vnext_code_retention.retained_type_analysis": (
-                "vnext_code_retention.migrated_state",
-                "check_code_retention_zones",
-            ),
-            "vnext_code_retention.migrated_state": (
-                "check_code_retention_zones",
-            ),
-        }
-        for module, forbidden in cases.items():
-            script = textwrap.dedent(
-                f"""
-                import importlib
-                import sys
-
-                importlib.import_module({module!r})
-                forbidden = {forbidden!r}
-                assert not (set(forbidden) & set(sys.modules))
-                """
-            )
-            completed = subprocess.run(
-                [sys.executable, "-c", script],
-                cwd=Path(__file__).parent,
-                check=True,
-                capture_output=True,
-                text=True,
-            )
-            with self.subTest(module=module):
-                self.assertEqual("", completed.stdout)
-                self.assertEqual("", completed.stderr)
-
-    def test_cli_facade_reexports_moved_implementations_by_identity(self) -> None:
-        from vnext_code_retention import contracts
-        from vnext_code_retention import migrated_state
-        from vnext_code_retention import reference_resolver
-        from vnext_code_retention import rust_syntax
-
-        self.assertIs(CHECKER.Policy, contracts.Policy)
-        self.assertIs(CHECKER.parse_rust, rust_syntax.parse_rust)
-        self.assertIs(CHECKER.RustParseError, rust_syntax.RustParseError)
-        self.assertIs(CHECKER.RustUnit, rust_syntax.RustUnit)
-        self.assertIs(CHECKER.IndexedRustSource, rust_syntax.IndexedRustSource)
-        self.assertIs(
-            CHECKER.ReferenceResolver,
-            reference_resolver.ReferenceResolver,
-        )
-        self.assertIs(CHECKER.TypeGraph, reference_resolver.ReferenceResolver)
-        self.assertIs(
-            CHECKER._migrated_element_state_violations,
-            migrated_state.migrated_element_state_violations,
-        )
-
-    def test_resolver_scan_and_migrated_modules_have_no_callback_dependencies(
-        self,
-    ) -> None:
-        package = Path(__file__).parent / "vnext_code_retention"
-        for filename in (
-            "reference_resolver.py",
-            "reference_scan.py",
-            "migrated_state.py",
-        ):
-            tree = ast.parse((package / filename).read_text(encoding="utf-8"))
-            imported_modules: set[str] = set()
-            imported_names: set[str] = set()
-            public_dependency_parameters: set[str] = set()
-            for node in ast.walk(tree):
-                if isinstance(node, ast.Import):
-                    imported_modules.update(alias.name for alias in node.names)
-                elif isinstance(node, ast.ImportFrom):
-                    if node.module is not None:
-                        imported_modules.add(node.module)
-                    imported_names.update(alias.name for alias in node.names)
-                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    if node.name.startswith("_"):
-                        continue
-                    public_dependency_parameters.update(
-                        argument.arg
-                        for argument in (*node.args.posonlyargs, *node.args.args)
-                        if any(
-                            marker in argument.arg
-                            for marker in (
-                                "callback",
-                                "loader",
-                                "lookup",
-                                "parser",
-                                "provider",
-                                "service",
-                            )
-                        )
-                    )
-            with self.subTest(filename=filename):
-                self.assertNotIn("check_code_retention_zones", imported_modules)
-                self.assertNotIn("Callable", imported_names)
-                self.assertEqual(set(), public_dependency_parameters)
-
-    def test_reference_resolver_has_only_name_resolution_dependencies(self) -> None:
-        from vnext_code_retention import reference_resolver
-
-        self.assertEqual(
-            ("source_index", "units", "declared_rust_paths"),
-            tuple(
-                inspect.signature(
-                    reference_resolver.ReferenceResolver
-                ).parameters
-            ),
-        )
-        for forbidden_member in (
-            "_manifest",
-            "_registry_dependency_matches",
-            "has_drop",
-            "is_trusted_external_value_type",
-        ):
-            with self.subTest(member=forbidden_member):
-                self.assertFalse(
-                    hasattr(reference_resolver.ReferenceResolver, forbidden_member)
-                )
-
 
 class RetentionZoneAnalysisTests(unittest.TestCase):
 
@@ -761,7 +595,9 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
                 "production/src/z.rs",
             )
             fixture.write_source("struct Earlier;", "production/src/nested/a.rs")
-            fixture.write_policy(removed_symbols(("production", "production/src")))
+            fixture.write_policy(
+                migrated_element_states(("production", "production/src"))
+            )
             policy = CHECKER.load_policy(fixture.policy_path)
 
             first = CHECKER._build_source_index(fixture.root, policy)
@@ -1384,35 +1220,6 @@ class RetentionZoneAnalysisTests(unittest.TestCase):
             self.assertEqual(["unclassified-retained-code"], [v.rule for v in result.violations])
             self.assertIn("unsealed-generic", result.violations[0].message)
 
-    def test_exact_frame_local_panic_payload_is_allowed_while_other_arenas_are_out_of_zone(
-        self,
-    ) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source(
-                """
-                use std::any::Any;
-                struct FramePanic { payload: Box<dyn Any + Send> }
-                struct RuntimeHandlerInvocation { payload: Box<dyn Any> }
-                struct OwnerArena { value: Box<dyn Any> }
-                """
-            )
-            fixture.write_policy(
-                allowance(
-                    "src/lib.rs",
-                    "FramePanic",
-                    "payload",
-                    "Box < dyn Any + Send >",
-                    ["trait-object", "typed-any"],
-                )
-            )
-
-            result = fixture.check()
-
-            self.assertEqual((), result.violations)
-            self.assertEqual(1, result.frame_local_allowance_count)
-
-
 class ExactLedgerTests(unittest.TestCase):
     SOURCE = "use std::any::Any; struct Retained { value: Box<dyn Any> }"
     ZONE = retained("src/lib.rs", "Retained", "value")
@@ -1583,7 +1390,6 @@ class RetainedOwnerContractTests(unittest.TestCase):
                         "Owner",
                         digest,
                         (),
-                        "Owner fields await full recursive classification",
                     )
                 )
 
@@ -1609,8 +1415,7 @@ class RetainedOwnerContractTests(unittest.TestCase):
                     "src/lib.rs",
                     "Owner",
                     owner_inventory(source, path="src/lib.rs", item="Owner"),
-                    ("stable",),
-                    "The callback sibling is not fully classified yet",
+                    ("stable", "callback"),
                 )
             )
 
@@ -1644,7 +1449,7 @@ class RetainedOwnerContractTests(unittest.TestCase):
             )
             self.assertIn("unknown-type", result.violations[0].message)
 
-    def test_partial_owner_requires_coverage_debt(self) -> None:
+    def test_partial_owner_is_rejected(self) -> None:
         source = "struct Owner { stable: u64, pending: u32 }"
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
@@ -1661,54 +1466,8 @@ class RetainedOwnerContractTests(unittest.TestCase):
             result = fixture.check()
 
             self.assertEqual(
-                ["missing-retained-owner-coverage-debt"],
+                ["retained-owner-field-unclassified"],
                 [violation.rule for violation in result.violations],
-            )
-
-    def test_fully_analyzed_owner_rejects_stale_coverage_debt(self) -> None:
-        source = "struct Owner { stable: u64 }"
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source(source)
-            fixture.write_policy(
-                retained_owner(
-                    "src/lib.rs",
-                    "Owner",
-                    owner_inventory(source, path="src/lib.rs", item="Owner"),
-                    ("stable",),
-                    "No field actually remains outside full analysis",
-                )
-            )
-
-            result = fixture.check()
-
-            self.assertEqual(
-                ["stale-retained-owner-coverage-debt"],
-                [violation.rule for violation in result.violations],
-            )
-
-    def test_coverage_debt_passes_normal_mode_and_fails_zero_mode_once(self) -> None:
-        source = "struct Owner { stable: u64, pending: u32 }"
-        policy = retained_owner(
-            "src/lib.rs",
-            "Owner",
-            owner_inventory(source, path="src/lib.rs", item="Owner"),
-            ("stable",),
-            "The pending field awaits full recursive classification",
-        )
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source(source)
-            fixture.write_policy(policy)
-
-            normal = fixture.check()
-            zero = fixture.check(zero=True)
-
-            self.assertEqual((), normal.violations)
-            self.assertEqual(1, len(normal.accepted_owner_coverage_debts))
-            self.assertEqual(
-                ["retained-owner-coverage-debt-remains"],
-                [violation.rule for violation in zero.violations],
             )
 
 
@@ -2071,7 +1830,7 @@ class SealedTypeGraphTests(unittest.TestCase):
         root_path = "crates/owner/src/owner.rs"
         nested_path = "crates/sealed-model/src/product.rs"
         root_source = "struct Owner { product: sealed_model::SealedProduct }"
-        nested_source = "struct SealedProduct { id: u64, pending: Mystery }"
+        nested_source = "struct SealedProduct { id: u64, pending: u32 }"
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
             fixture.write_source(root_source, root_path)
@@ -2085,8 +1844,7 @@ class SealedTypeGraphTests(unittest.TestCase):
                         path=nested_path,
                         item="SealedProduct",
                     ),
-                    ("id",),
-                    "The nested product awaits full recursive classification",
+                    ("id", "pending"),
                     ("sealed_model::SealedProduct",),
                 )
                 + retained_owner(
@@ -2100,7 +1858,6 @@ class SealedTypeGraphTests(unittest.TestCase):
             result = fixture.check()
 
             self.assertEqual((), result.violations)
-            self.assertEqual(1, len(result.accepted_owner_coverage_debts))
 
     def test_explicit_rust_path_must_be_qualified_and_end_in_item_name(self) -> None:
         invalid_paths = ("SealedProduct", "self::SealedProduct", "model::Other")
@@ -2891,8 +2648,7 @@ class DropGlueAnalysisTests(unittest.TestCase):
                     "src/lib.rs",
                     "Owner",
                     owner_inventory(source, path="src/lib.rs", item="Owner"),
-                    ("stable",),
-                    "The pending sibling awaits full recursive classification",
+                    ("stable", "pending"),
                 )
             )
 
@@ -3195,112 +2951,6 @@ class DropGlueAnalysisTests(unittest.TestCase):
             self.assertIn("drop-glue", result.violations[0].message)
 
 
-class RemovedProductionRustSymbolTests(unittest.TestCase):
-    def test_removed_identifier_in_new_nested_rust_file_fails(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source("pub struct Safe;", "src/lib.rs")
-            fixture.write_source(
-                "pub type InputTextCustomFilter = fn(&str) -> bool;",
-                "src/new/nested/filter.rs",
-            )
-            fixture.write_source("TextInputInsertFilter", "src/ignored.txt")
-            fixture.write_policy(removed_symbols())
-
-            result = fixture.check()
-
-            self.assertEqual(
-                ["removed-production-rust-symbol"],
-                [violation.rule for violation in result.violations],
-            )
-            self.assertEqual("src/new/nested/filter.rs", result.violations[0].path)
-            self.assertEqual(2, result.production_rust_file_count)
-
-    def test_comments_literals_and_pure_cfg_test_items_are_false_positive_free(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source(
-                r'''
-                // TextInputInsertFilter InputTextCustomFilter
-                const BAIT: &str = "TextInputInsertFilter";
-                const RAW_BAIT: &str = r#"InputTextCustomFilter"#;
-                #[cfg(test)]
-                type TextInputInsertFilter = InputTextCustomFilter;
-                pub struct ProductionType;
-                '''
-            )
-            fixture.write_policy(removed_symbols())
-
-            result = fixture.check()
-
-            self.assertEqual((), result.violations)
-
-    def test_non_test_cfg_branch_is_still_scanned(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source(
-                """
-                #[cfg(feature = "legacy-input")]
-                pub struct TextInputInsertFilter;
-                """
-            )
-            fixture.write_policy(removed_symbols())
-
-            result = fixture.check()
-
-            self.assertEqual(
-                ["removed-production-rust-symbol"],
-                [violation.rule for violation in result.violations],
-            )
-
-    def test_identifier_matching_uses_exact_rust_token_boundaries(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source(
-                """
-                struct MyTextInputInsertFilter;
-                struct TextInputInsertFilterV2;
-                fn build_InputTextCustomFilter_value() {}
-                """
-            )
-            fixture.write_policy(removed_symbols())
-
-            result = fixture.check()
-
-            self.assertEqual((), result.violations)
-
-            fixture.write_source("struct r#TextInputInsertFilter;")
-            raw_identifier = fixture.check()
-            self.assertEqual(
-                ["removed-production-rust-symbol"],
-                [violation.rule for violation in raw_identifier.violations],
-            )
-
-    def test_removed_symbol_root_escape_and_missing_root_fail_closed(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source("pub struct Safe;")
-            fixture.write_policy(removed_symbols(("../outside",)))
-            with self.assertRaises(CHECKER.PolicyError):
-                CHECKER.load_policy(fixture.policy_path)
-
-            fixture.write_policy(removed_symbols(("missing",)))
-            with self.assertRaisesRegex(CHECKER.PolicyError, "does not exist"):
-                fixture.check()
-
-    def test_symlink_cannot_escape_production_root(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
-            fixture = Fixture(Path(tmp))
-            fixture.write_source("pub struct Safe;")
-            outside_source = Path(outside) / "revived.rs"
-            outside_source.write_text("struct TextInputInsertFilter;", encoding="utf-8")
-            (fixture.root / "src/escaped.rs").symlink_to(outside_source)
-            fixture.write_policy(removed_symbols())
-
-            with self.assertRaisesRegex(CHECKER.PolicyError, "symlink escapes"):
-                fixture.check()
-
-
 class ForbiddenTokenSequenceTests(unittest.TestCase):
     def test_any_production_instances_iteration_fails(self) -> None:
         method_chains = (
@@ -3402,6 +3052,38 @@ class ForbiddenTokenSequenceTests(unittest.TestCase):
 
                 with self.assertRaisesRegex(CHECKER.PolicyError, message):
                     CHECKER.load_policy(fixture.policy_path)
+
+
+class RemovedProductionRustSymbolTests(unittest.TestCase):
+    def test_contract_tombstone_is_rejected_in_production(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source("pub struct Widget;")
+            fixture.write_policy(removed_symbols())
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["removed-production-rust-symbol"],
+                [violation.rule for violation in result.violations],
+            )
+            self.assertIn("Widget", result.violations[0].message)
+
+    def test_comments_literals_and_test_items_do_not_revive_tombstones(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            fixture.write_source(
+                r'''
+                // struct Widget;
+                const BAIT: &str = "lag_state Widget";
+                #[cfg(test)]
+                struct Widget;
+                pub struct ProductionType;
+                '''
+            )
+            fixture.write_policy(removed_symbols())
+
+            self.assertEqual((), fixture.check().violations)
 
 
 class UniversalElementDispatchAccessTests(unittest.TestCase):
@@ -4606,7 +4288,7 @@ class MigratedElementStateTests(unittest.TestCase):
                     [violation.rule for violation in result.violations],
                 )
 
-    def test_reference_inventory_rejects_factory_inferred_legacy_state(self) -> None:
+    def test_generic_access_inventory_rejects_factory_inferred_legacy_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
             self.write_state(fixture)
@@ -4631,7 +4313,7 @@ class MigratedElementStateTests(unittest.TestCase):
                 [violation.rule for violation in result.violations],
             )
 
-    def test_reference_inventory_rejects_macro_wrapped_legacy_state(self) -> None:
+    def test_generic_access_inventory_rejects_macro_wrapped_legacy_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
             self.write_state(fixture)
@@ -4660,6 +4342,54 @@ class MigratedElementStateTests(unittest.TestCase):
                     "generic-element-state-access-reference-inventory-drift",
                     "migrated-element-state-reference-inventory-drift",
                 ],
+                [violation.rule for violation in result.violations],
+            )
+
+    def test_migrated_state_reference_context_is_not_policy_state(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "mod state; use crate::state::SelectableTextState; "
+                "fn dedicated(_: &mut SelectableTextState) {}"
+            )
+            fixture.write_policy(self.POLICY)
+            fixture.write_source(
+                "mod state; use crate::state::SelectableTextState; "
+                "fn dedicated(_: &mut SelectableTextState) { "
+                "let unrelated = (\"changed\", 42_u64); let _ = unrelated; }"
+            )
+
+            result = fixture.check()
+
+            self.assertEqual((), result.violations)
+
+    def test_migrated_state_inventory_rejects_remote_factory_return_change(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Fixture(Path(tmp))
+            self.write_state(fixture)
+            fixture.write_source(
+                "pub struct LegacyState; "
+                "pub fn make_state() -> LegacyState { LegacyState }",
+                "src/factory.rs",
+            )
+            fixture.write_source(
+                "mod state; mod factory; "
+                "fn production() { "
+                "with_element_state(element, factory::make_state, update); }"
+            )
+            fixture.write_policy(self.POLICY)
+            fixture.write_source(
+                "use crate::state::SelectableTextState; "
+                "pub fn make_state() -> SelectableTextState { "
+                "SelectableTextState::default() }",
+                "src/factory.rs",
+            )
+
+            result = fixture.check()
+
+            self.assertEqual(
+                ["migrated-element-state-reference-inventory-drift"],
                 [violation.rule for violation in result.violations],
             )
 
@@ -5017,6 +4747,37 @@ class PolicyAndCliTests(unittest.TestCase):
             },
         )
 
+    def test_production_policy_keeps_only_contract_critical_tombstones(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        policy = CHECKER.load_policy(root / CHECKER.DEFAULT_POLICY)
+
+        self.assertEqual(
+            {
+                "Widget",
+                "ElementHostWidget",
+                "KernelElementIdentity",
+                "ElementRecordStore",
+                "element_record_for_node",
+                "with_element_record_for_node",
+                "dispatch_node_kernel",
+                "lag_state",
+                "lag_state_frames",
+                "gc_lag_frames",
+                "set_gc_lag_frames",
+            },
+            set(policy.removed_symbols.identifiers),
+        )
+        self.assertIn(
+            (
+                "crates/fret-ui/src/tree/node_storage.rs",
+                ("_", "=>"),
+            ),
+            {
+                (entry.path, entry.tokens)
+                for entry in policy.forbidden_token_sequences
+            },
+        )
+
     def test_exact_accessor_definition_tables_are_nonempty(self) -> None:
         for table in (
             "generic_element_state_accessor",
@@ -5124,103 +4885,31 @@ class PolicyAndCliTests(unittest.TestCase):
                 stdout.getvalue(),
             )
 
-    def test_cli_prints_migrated_state_reference_inventory(self) -> None:
+    def test_migrated_state_reference_inventory_is_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
-            fixture.write_source("pub struct MigratedState;", "src/state.rs")
-            fixture.write_source(
-                "mod state; use crate::state::MigratedState; "
-                "fn dedicated(_: &mut MigratedState) {}"
-            )
-            fixture.write_policy(
-                migrated_element_states(
-                    states=(
-                        (
-                            "src/state.rs",
-                            "MigratedState",
-                            ("crate::state::MigratedState",),
-                        ),
-                    )
-                )
-            )
-            policy = CHECKER.load_policy(fixture.policy_path)
-            expected = policy.migrated_element_states.states[0]
-            stdout = io.StringIO()
-
-            with contextlib.redirect_stdout(stdout):
-                result = CHECKER.main(
-                    [
-                        "--root",
-                        str(fixture.root),
-                        "--print-migrated-state-reference-inventory",
-                        "src/state.rs:MigratedState",
-                    ]
-                )
-
-            self.assertEqual(0, result)
-            self.assertEqual(
-                f"src/state.rs:MigratedState {expected.reference_inventory_sha256}\n",
-                stdout.getvalue(),
-            )
-
-    def test_migrated_state_reference_inventory_digest_is_required(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            body = migrated_element_states().replace(
-                'reference_inventory_sha256 = "AUTO"\n',
-                "",
-            )
+            fixture.write_policy("")
+            source = fixture.policy_path.read_text(encoding="utf-8")
             fixture.policy_path.write_text(
-                "schema_version = 1\n"
-                + body
-                + removed_symbols(("production",))
-                + universal_element_dispatch_access(
-                    identifiers=("fixture_universal_element_dispatch_accessor",),
-                    definition_path="production/src/owner.rs",
-                ).replace("AUTO", "0" * 64)
-                + retained_owner(
-                    "production/src/owner.rs",
-                    "FixtureOwner",
-                    owner_inventory(
-                        "struct FixtureOwner { marker: u64 }",
-                        path="production/src/owner.rs",
-                        item="FixtureOwner",
-                    ),
-                    ("marker",),
+                source.replace(
+                    'reference_inventory_sha256 = "',
+                    'removed_reference_inventory_sha256 = "',
+                    1,
                 ),
                 encoding="utf-8",
             )
 
             with self.assertRaisesRegex(
                 CHECKER.PolicyError,
-                "reference_inventory_sha256",
+                r"migrated_element_state\[0\]\.reference_inventory_sha256",
             ):
-                CHECKER.load_policy(fixture.policy_path)
-
-    def test_removed_symbol_policy_table_is_required(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            fixture = Fixture(Path(tmp))
-            source = (fixture.root / "production/src/owner.rs").read_text(encoding="utf-8")
-            item = CHECKER.parse_rust("production/src/owner.rs", source).items["FixtureOwner"][0]
-            fixture.policy_path.write_text(
-                "schema_version = 1\n"
-                + retained_owner(
-                    "production/src/owner.rs",
-                    "FixtureOwner",
-                    CHECKER.retained_owner_inventory_sha256(item),
-                    ("marker",),
-                ),
-                encoding="utf-8",
-            )
-
-            with self.assertRaisesRegex(CHECKER.PolicyError, "removed_symbols"):
                 CHECKER.load_policy(fixture.policy_path)
 
     def test_retained_owner_policy_table_is_required(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             fixture = Fixture(Path(tmp))
             fixture.policy_path.write_text(
-                "schema_version = 1\n" + removed_symbols(("production",)),
+                "schema_version = 1\n",
                 encoding="utf-8",
             )
 

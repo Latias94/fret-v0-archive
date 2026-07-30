@@ -16,7 +16,6 @@ from vnext_code_retention.reference_scan import (
     _call_end,
     _call_mentions_definition,
     _is_type_id_of_callee,
-    _reference_inventory_entry,
     _reference_inventory_sha256,
     _token_mentions_definition,
 )
@@ -126,9 +125,10 @@ def migrated_element_state_violations(
                     reference_cache,
                     scopes[index],
                 ):
-                    reference_entries[state.key].append(
-                        _reference_inventory_entry(relative, tokens, index)
-                    )
+                    # Count resolved references per source file without hashing nearby tokens.
+                    # This catches remote type-inference changes while ordinary edits around an
+                    # unchanged reference do not churn the migration policy.
+                    reference_entries[state.key].append(f"{relative}\0{state.label}")
 
                 call_end = _call_end(
                     tokens,

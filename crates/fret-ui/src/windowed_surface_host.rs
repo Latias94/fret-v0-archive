@@ -15,9 +15,6 @@ pub(crate) type RetainedVirtualListRowFn =
 
 pub(crate) type RetainedVirtualListRangeExtractor = fn(VirtualRange) -> Vec<usize>;
 
-#[derive(Default)]
-pub(crate) struct RetainedVirtualListHostMarker;
-
 pub(crate) struct RetainedVirtualListHostCallbacks {
     pub key_at: RetainedVirtualListKeyAtFn,
     pub row: RetainedVirtualListRowFn,
@@ -25,7 +22,7 @@ pub(crate) struct RetainedVirtualListHostCallbacks {
 }
 
 #[derive(Default)]
-pub(crate) struct RetainedVirtualListKeepAliveState {
+pub(crate) struct RetainedVirtualListHostState {
     pub by_key: HashMap<ItemKey, NodeId>,
     pub order: VecDeque<ItemKey>,
 }

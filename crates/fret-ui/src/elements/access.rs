@@ -155,35 +155,28 @@ pub(crate) fn try_with_element_state<S: Any, R>(
     })
 }
 
-pub(crate) fn has_element_state<S: Any>(
-    app: &mut Application,
-    window: AppWindowId,
-    element: GlobalElementId,
-) -> bool {
-    let state_kind = app.legacy_element_state_kind_id_if_registered::<S>();
-    with_window_state(app, window, |state| {
-        state_kind.is_some_and(|state_kind| state.has_state(element, state_kind))
-    })
-}
-
 pub(crate) fn mark_retained_virtual_list_needs_reconcile_if_present(
     app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     kind: crate::tree::UiDebugRetainedVirtualListReconcileKind,
 ) -> bool {
-    let state_kind = app.legacy_element_state_kind_id_if_registered::<
-        crate::windowed_surface_host::RetainedVirtualListHostMarker,
-    >();
     with_window_state(app, window, |state| {
-        let Some(state_kind) = state_kind else {
-            return false;
-        };
-        if !state.has_state(element, state_kind) {
+        if !state.has_retained_virtual_list_host_state(element) {
             return false;
         }
         state.mark_retained_virtual_list_needs_reconcile(element, kind);
         true
+    })
+}
+
+pub(crate) fn has_retained_virtual_list_host_state(
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+) -> bool {
+    with_window_state(app, window, |state| {
+        state.has_retained_virtual_list_host_state(element)
     })
 }
 

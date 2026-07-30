@@ -2174,9 +2174,6 @@ fn reconcile_retained_virtual_list_hosts(
     >() else {
         return;
     };
-    let keep_alive_kind = app.legacy_element_state_kind_id::<
-        crate::windowed_surface_host::RetainedVirtualListKeepAliveState,
-    >();
     let mut row_accessibility_hook_kinds = AccessibilityHookKinds::from_app(&*app);
 
     enum RetainedVirtualListReconcileItems {
@@ -2401,12 +2398,8 @@ fn reconcile_retained_virtual_list_hosts(
             }
         }
 
-        let mut keep_alive_state = window_state.with_state_mut(
-            element,
-            keep_alive_kind,
-            crate::windowed_surface_host::RetainedVirtualListKeepAliveState::default,
-            std::mem::take,
-        );
+        let mut keep_alive_state =
+            window_state.with_retained_virtual_list_host_state(element, std::mem::take);
         let mut keep_alive_by_key: HashMap<crate::ItemKey, NodeId> = keep_alive_state.by_key;
         let mut keep_alive_order = keep_alive_state.order;
         let keep_alive_pool_len_before = keep_alive_by_key.len().min(u32::MAX as usize) as u32;
@@ -2562,12 +2555,9 @@ fn reconcile_retained_virtual_list_hosts(
 
         keep_alive_state.by_key = keep_alive_by_key;
         keep_alive_state.order = keep_alive_order;
-        window_state.with_state_mut(
-            element,
-            keep_alive_kind,
-            crate::windowed_surface_host::RetainedVirtualListKeepAliveState::default,
-            |st| *st = keep_alive_state,
-        );
+        window_state.with_retained_virtual_list_host_state(element, |state| {
+            *state = keep_alive_state;
+        });
         ui.set_children_barrier(node, next_children.clone());
         window_frame
             .children

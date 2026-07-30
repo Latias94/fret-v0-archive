@@ -549,7 +549,7 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
         placements,
         handlers,
         _frame,
-        _element_state,
+        mut _element_state,
         _scroll_bindings,
     } = publication;
     let mut panicked = false;
@@ -557,6 +557,7 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
     drop_ui_publication_field(placements, &mut panicked);
     drop_ui_publication_field(handlers, &mut panicked);
     drop_ui_publication_field(_frame, &mut panicked);
+    panicked |= _element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(_element_state, &mut panicked);
     drop_ui_publication_field(_scroll_bindings, &mut panicked);
     panicked
@@ -616,20 +617,26 @@ fn dispose_ui_panic_payload(payload: Box<dyn Any + Send + 'static>) {
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
+    use std::collections::HashMap;
     use std::rc::Rc;
 
+    use fret_core::NodeId;
     use fret_runtime::Application;
     use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
     use fret_runtime::resource::ScopeKey;
     use fret_runtime::window_publication::WindowHandlerKindId;
 
-    use crate::GlobalElementId;
     use crate::action::ActivateReason;
     use crate::authoring::{
         ACTIVATE_HANDLER_KIND, Listener, UiHandlerAdvertisement, UiHandlerKind,
     };
+    use crate::declarative::frame::WindowFrame;
+    use crate::elements::WindowElementState;
+    use crate::{GlobalElementId, UiTree};
 
-    use super::{drop_ui_publication_field, seal_handler_bindings};
+    use super::{
+        WindowUiPublication, drop_ui_publication, drop_ui_publication_field, seal_handler_bindings,
+    };
 
     struct FieldDropProbe {
         label: &'static str,
@@ -664,6 +671,52 @@ mod tests {
 
         assert!(panicked);
         assert_eq!(*drops.borrow(), ["tree", "frame", "state"]);
+    }
+
+    #[test]
+    fn full_publication_drop_isolates_multiple_panicking_typed_values() {
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window_scope = app
+            .create_window_scope(ScopeKey::from_u128(0x3444_5000), "drop isolation", None)
+            .unwrap();
+        let draft = app
+            .begin_window_publication(&authority, window_scope)
+            .unwrap();
+        let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        let mut element_state = WindowElementState::default();
+        for (index, (label, panics)) in [("first", true), ("second", true), ("third", false)]
+            .into_iter()
+            .enumerate()
+        {
+            element_state.with_state_mut(
+                GlobalElementId(index as u64 + 1),
+                kind,
+                || FieldDropProbe {
+                    label,
+                    drops: drops.clone(),
+                    panics,
+                },
+                |_| {},
+            );
+        }
+        let product = WindowUiPublication {
+            id: draft.id(),
+            window_scope,
+            tree: UiTree::new(),
+            root: NodeId::default(),
+            placements: HashMap::new(),
+            handlers: HashMap::new(),
+            _frame: WindowFrame::default(),
+            _element_state: element_state,
+            _scroll_bindings: Vec::new(),
+        };
+
+        assert!(drop_ui_publication(product));
+        let mut observed = drops.borrow().clone();
+        observed.sort_unstable();
+        assert_eq!(observed, ["first", "second", "third"]);
     }
 
     #[derive(Default)]

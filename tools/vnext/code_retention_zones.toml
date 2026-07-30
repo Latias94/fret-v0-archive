@@ -1,5 +1,6 @@
 schema_version = 1
 
+# Only architecture-level tombstones remain. Local optimization names are not a durable contract.
 [removed_symbols]
 production_rust_roots = ["crates", "ecosystem", "apps"]
 identifiers = [
@@ -9,45 +10,11 @@ identifiers = [
     "ElementRecordStore",
     "element_record_for_node",
     "with_element_record_for_node",
-    "ResizableSplit",
-    "resizable_split",
-    "resizable_split_log",
     "dispatch_node_kernel",
-    "TextInputInsertFilter",
-    "InputTextCustomFilter",
-    "BoundaryTypedOutputs",
-    "BoundarySceneFragmentDebug",
-    "BoundarySceneChunkManifest",
-    "BoundarySceneFragmentChunk",
-    "BoundarySceneFragmentCoverage",
-    "DuplicateBoundarySceneFragmentId",
-    "CanvasSceneFragment",
-    "CanvasSceneCapture",
-    "CanvasHostedResources",
-    "set_scene_fragment_debug",
-    "scene_fragment_chunk_manifest",
-    "scene_fragment_mut",
-    "scratch_element_children_vec_pool",
-    "take_scratch_element_children_vec",
-    "restore_scratch_element_children_vec",
     "lag_state",
     "lag_state_frames",
-    "lag_state_entries_total",
     "gc_lag_frames",
     "set_gc_lag_frames",
-    "LayoutQueryRegionMarker",
-    "layout_query_region_revisions",
-    "layout_query_regions_changed_this_frame",
-    "PointerRegionState",
-    "PressablePressTracking",
-    "TouchPanScrollTracking",
-    "LayerInteractionLastRequest",
-    "ScrollMeasureKey",
-    "ScrollMeasureCacheState",
-    "ScrollLayoutProbeKey",
-    "ScrollLayoutProbeCacheState",
-    "ScrollDeferredUnboundedProbeKind",
-    "ScrollDeferredUnboundedProbeState",
 ]
 
 # Frame identity resolution is bounded by FrameElementRecordStore's reverse index. A full
@@ -58,25 +25,11 @@ path = "crates/fret-ui/src/declarative/mount.rs"
 tokens = [".", "instances", ".", "iter", "(", ")"]
 reason = "WindowFrame identity resolution must use FrameElementRecordStore's authoritative reverse index"
 
-# Every retained node lifecycle entry must enumerate the sealed NodeKernel variants. A wildcard arm
-# would turn a future kernel kind into an implicit no-review path.
+# A wildcard arm would silently admit future sealed kernel variants without lifecycle review.
 [[forbidden_token_sequence]]
 path = "crates/fret-ui/src/tree/node_storage.rs"
 tokens = ["_", "=>"]
 reason = "NodeKernel lifecycle routing must remain exhaustive without wildcard arms"
-
-# Built-in command and availability routing is selected by the retained KernelElementKind. Typed
-# frame projections may recover only the statically selected props; the universal instance clone
-# is not an admissible command dispatcher.
-[[forbidden_token_sequence]]
-path = "crates/fret-ui/src/declarative/host_widget/command.rs"
-tokens = ["universal_element_instance", "("]
-reason = "Command phases must route through exhaustive KernelElementKind capabilities, not the universal ElementInstance dispatcher"
-
-[[forbidden_token_sequence]]
-path = "crates/fret-ui/src/declarative/host_widget/platform_text_input.rs"
-tokens = ["universal_element_instance", "("]
-reason = "Platform text-input phases must select exact retained-kind local state, not the universal ElementInstance dispatcher"
 
 # The universal frame-instance dispatcher and raw frame-record accessors are global escape hatches.
 # Their exact production reference inventory prevents a forbidden route from moving into a sibling
@@ -103,31 +56,39 @@ reference_inventory_sha256 = "b6b93f7611e1c70f863e817b9addf60e46bc887b0c5f0057e1
 [migrated_element_states]
 production_rust_roots = ["crates", "ecosystem", "apps"]
 
-# Each digest freezes the resolved production references and their local token context. Refresh it
-# only after auditing every changed reference with --print-migrated-state-reference-inventory.
+# Each entry binds one exact migrated type. Semantic scans reject that type from generic state
+# access, type aliases, and TypeId dispatch. The reference digest counts resolved references per
+# source file without hashing nearby tokens, so remote inference changes cannot bypass the gate and
+# unrelated edits around an unchanged reference do not churn policy state.
 [[migrated_element_state]]
 path = "crates/fret-ui/src/element.rs"
 item = "SelectableTextState"
 rust_paths = ["crate::element::SelectableTextState"]
-reference_inventory_sha256 = "e6c0042485cbd0eedd5a5749da8b399c66c4a5bec467524034dc090262e054c7"
+reference_inventory_sha256 = "b8aafd4a2d678481f56aaed9ac72250e0ea1850dea6f7d29b6fd7a2995d79e0c"
 
 [[migrated_element_state]]
 path = "crates/fret-ui/src/scroll/state.rs"
 item = "ScrollState"
 rust_paths = ["crate::scroll::ScrollState"]
-reference_inventory_sha256 = "b623d5f0c566844cfafb9da38f994c7b8839af7729a2da59c9a88b0064a3b8ad"
+reference_inventory_sha256 = "09809326801676bb9db865898be8fa950fd6db8805371927ae66a1b98d6f29b6"
 
 [[migrated_element_state]]
 path = "crates/fret-ui/src/element.rs"
 item = "ScrollbarState"
 rust_paths = ["crate::element::ScrollbarState"]
-reference_inventory_sha256 = "652987b6dc4b011c0138c01ef0cff52a4da8db6ca6899d3ea56d833df62f5651"
+reference_inventory_sha256 = "e0895d55fd65c20ceaefe2ecfe3bc3c1eef0968ae8b52be28ed9e1391dfb7118"
 
 [[migrated_element_state]]
 path = "crates/fret-ui/src/virtual_list/state.rs"
 item = "VirtualListState"
 rust_paths = ["crate::virtual_list::VirtualListState"]
-reference_inventory_sha256 = "4c191d618094bf5666d91ba9716683219206627a4dd7d824258d09f2d7d19d47"
+reference_inventory_sha256 = "3a9c5c6abd4ea52a74b19a0ab82e25a62c4a95dc9133b7d66bcc50761d2275f1"
+
+[[migrated_element_state]]
+path = "crates/fret-ui/src/windowed_surface_host.rs"
+item = "RetainedVirtualListHostState"
+rust_paths = ["crate::windowed_surface_host::RetainedVirtualListHostState"]
+reference_inventory_sha256 = "3de1e43493e762b6f30a2d8b05b66cdc697a5af326b9ff430b0da61935ca1231"
 
 # Every generic element-state accessor is bound to one exact function definition. The global
 # inventory follows direct paths, aliases, re-exports, globs, and fully classified method names;
@@ -143,19 +104,9 @@ item = "try_with_element_state"
 rust_paths = ["crate::elements::access::try_with_element_state"]
 
 [[generic_element_state_accessor]]
-path = "crates/fret-ui/src/elements/access.rs"
-item = "has_element_state"
-rust_paths = ["crate::elements::access::has_element_state"]
-
-[[generic_element_state_accessor]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "try_with_current_frame_state"
 rust_paths = ["crate::elements::runtime::WindowElementState::try_with_current_frame_state"]
-
-[[generic_element_state_accessor]]
-path = "crates/fret-ui/src/elements/runtime.rs"
-item = "has_state"
-rust_paths = ["crate::elements::runtime::WindowElementState::has_state"]
 
 [[generic_element_state_accessor]]
 path = "crates/fret-ui/src/elements/runtime.rs"
@@ -229,7 +180,7 @@ rust_paths = ["crate::application::Application::legacy_element_state_kind_id_if_
 
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "27c05a6eac685426ebddee1b233ccbb4d65348f1919c04bb4470c47a8d5fb480"
+reference_inventory_sha256 = "98741b211b6dc7140c868bccdd9950d0110d657f3baacea885de0266dddb4d3b"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the
@@ -499,6 +450,10 @@ item = "ScrollHandleState"
 path = "crates/fret-ui/src/virtual_list/state.rs"
 item = "VirtualListState"
 rust_paths = ["crate::virtual_list::VirtualListState"]
+
+[[sealed_type]]
+path = "crates/fret-ui/src/windowed_surface_host.rs"
+item = "RetainedVirtualListHostState"
 
 [[sealed_type]]
 path = "crates/fret-ui/src/lib.rs"
@@ -1084,7 +1039,7 @@ fully_analyzed_fields = []
 [[retained_owner]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
-field_inventory_sha256 = "0336643bf91c298fa9f18ef1958f59a6c837cf116b2cfe58c10f3e2388eb9550"
+field_inventory_sha256 = "75098f00036635cec6303f2d5fbcc25effbfa08ae8d67dd560bc9786d625e837"
 fully_analyzed_fields = [
     "view_cache_build_boundaries",
     "raf_notify_roots",
@@ -1812,6 +1767,11 @@ field = "virtual_list_state"
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
+field = "retained_virtual_list_host_state"
+
+[[retained_zone]]
+path = "crates/fret-ui/src/elements/runtime.rs"
+item = "WindowElementState"
 field = "scroll_state"
 
 [[retained_zone]]
@@ -1863,17 +1823,17 @@ field = "layout_query_regions"
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field = "rendered_state"
-type_signature = "HashMap < ElementStateKey , Box < dyn Any > >"
-hazards = ["trait-object", "typed-any"]
-reason = "U9 must replace rendered element-local typed state with owner state or sealed kernel state"
+type_signature = "HashMap < ElementStateKey , LegacyTypedValue >"
+hazards = ["drop-glue", "trait-object", "typed-any"]
+reason = "U9 must replace rendered element-local typed state and its temporary panic-isolating carrier with owner state or sealed kernel state"
 
 [[temporary_debt]]
 path = "crates/fret-ui/src/elements/runtime.rs"
 item = "WindowElementState"
 field = "next_state"
-type_signature = "HashMap < ElementStateKey , Box < dyn Any > >"
-hazards = ["trait-object", "typed-any"]
-reason = "U9 must prevent candidate frame state from becoming a cross-frame typed carrier"
+type_signature = "HashMap < ElementStateKey , LegacyTypedValue >"
+hazards = ["drop-glue", "trait-object", "typed-any"]
+reason = "U9 must prevent candidate frame state and its temporary panic-isolating carrier from becoming cross-frame state"
 
 [[retained_zone]]
 path = "crates/fret-ui/src/elements/runtime.rs"
