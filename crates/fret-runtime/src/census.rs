@@ -304,9 +304,11 @@ impl EpochCensusError {
 }
 
 /// An unwind-safe registration for code that is currently executing.
+#[doc(hidden)]
 pub struct CodeLease {
     ledger: Rc<RefCell<CarrierLedger>>,
-    carrier: CarrierId,
+    carrier: Option<CarrierId>,
+    origin: CodeOrigin,
     runtime: Weak<RuntimeInner>,
 }
 
@@ -314,19 +316,32 @@ impl CodeLease {
     pub(crate) fn new(
         ledger: &Rc<RefCell<CarrierLedger>>,
         carrier: CarrierId,
+        origin: CodeOrigin,
         runtime: Weak<RuntimeInner>,
     ) -> Self {
         Self {
             ledger: ledger.clone(),
-            carrier,
+            carrier: Some(carrier),
+            origin,
             runtime,
         }
+    }
+
+    pub(crate) fn into_registered_carrier(mut self) -> (CodeOrigin, CarrierId) {
+        let carrier = self
+            .carrier
+            .take()
+            .expect("a live code lease owns one registered carrier");
+        (self.origin, carrier)
     }
 }
 
 impl Drop for CodeLease {
     fn drop(&mut self) {
-        let unregistered = self.ledger.borrow_mut().unregister(self.carrier).is_ok();
+        let Some(carrier) = self.carrier.take() else {
+            return;
+        };
+        let unregistered = self.ledger.borrow_mut().unregister(carrier).is_ok();
         if unregistered && let Some(runtime) = self.runtime.upgrade() {
             runtime.reap_pending_owner_closures();
         }

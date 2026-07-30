@@ -31,7 +31,8 @@ U7 is complete. U8 and U9 are partial. Exit when Fret has one production authori
 retained products cannot retain patch-domain code, public tooling emits trustworthy patch
 manifests, and the runtime coordinator proves pre-`Closing` rejection/reversible staging plus
 post-`Closing` irreversible commit and supervised-restart behavior. The two generic
-`WindowElementState` maps and incomplete external authoring evidence currently block exit.
+`WindowElementState` maps and incomplete external authoring evidence currently block exit;
+provider values have already moved to counted lexical frame carriers.
 
 ## M3 - Renderers, hosts, and live adapter (pending)
 

@@ -60,6 +60,9 @@ pub enum RuntimeRestartReason {
         window: ScopeId,
         publication: WindowPublicationId,
     },
+    UiFrameCarrierDropPanicked {
+        owner: OwnerId,
+    },
     UiWindowShutdownPanicked {
         window: ScopeId,
     },
@@ -75,7 +78,8 @@ impl RuntimeRestartReason {
             | Self::SubscriptionCallbackPanicked { owner, .. }
             | Self::SubscriptionDriverFailed { owner, .. }
             | Self::PlatformCompletionDispatchPanicked { owner }
-            | Self::AsyncWorkAccounting { owner } => Some(*owner),
+            | Self::AsyncWorkAccounting { owner }
+            | Self::UiFrameCarrierDropPanicked { owner } => Some(*owner),
             Self::Extension(_)
             | Self::UiPlacementWorkFailed
             | Self::UiPublicationRetirementPanicked { .. }

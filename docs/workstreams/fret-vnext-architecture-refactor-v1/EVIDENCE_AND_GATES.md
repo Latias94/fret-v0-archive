@@ -16,8 +16,12 @@ memory lives under `docs/knowledge/engineering/`.
 | Runtime View publication | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 38 tests |
 | Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 23 tests |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
-| UI library | `cargo nextest run -p fret-ui --lib` | Pass: 1,341 tests |
-| UI lint | `cargo clippy -p fret-ui --lib --features diagnostics -- -D warnings` | Pass |
+| Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
+| Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/)' --no-fail-fast` | Pass: 5 tests |
+| Runtime library | `cargo nextest run -p fret-runtime --lib --no-fail-fast` | Pass: 276 tests |
+| UI all targets | `cargo nextest run -p fret-ui --all-targets --no-fail-fast` | Pass: 1,391 tests |
+| Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
+| Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
 | Retention checker tests | `python3 tools/test_check_code_retention_zones.py` | Pass: 170 tests |
 | Retention production policy | `python3 tools/check_code_retention_zones.py --root .` | Pass: 132 fields, 18 owners, 2 debts |
@@ -38,6 +42,13 @@ the sealed two-frame kernel store. The tests cover cross-frame cache replay, ret
 without rerendering the owning cache root, detached-row reuse, expiry, layout, paint, semantics,
 scrolling, and prepaint behavior.
 
+`ElementContext::provide` no longer writes `ProvidedState<T>` into either generic Window state map.
+Provider values are lexical `FrameLocal` carriers: normal and callback-panic exits destroy them
+before census unregister, while a destructor panic is isolated and leaves a restart-visible
+blocker rather than producing false zero. The runtime completion hook is a `#[doc(hidden)]`
+sibling-crate bridge, never an `Application` or `fret` facade API; a cleanup/reaper fault is
+isolated before the original callback panic is resumed.
+
 ## Open contract gaps
 
 - U8 is partial. The sole View/RenderOnce/IntoElement path exists, but final consumer migration,
@@ -45,7 +56,8 @@ scrolling, and prepaint behavior.
   to later units.
 - U9 is partial. `WindowElementState.next_state` and `WindowElementState.rendered_state` still retain
   arbitrary typed values. They must be replaced by Entity-owned state, publication-scoped handler
-  bindings, frame-local carriers, or sealed concrete kernel stores; another erased container is not
+  bindings, active-frame carriers, or sealed concrete kernel stores. Erasure is allowed only inside
+  a counted active frame and must not cross publication; another retained erased container is not
   an acceptable replacement.
 - Required Resource absence still needs dependency-aware retry semantics without replacing the
   current Window head on a failed candidate.

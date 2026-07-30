@@ -149,6 +149,17 @@ impl ChangedEntities {
     }
 }
 
+/// Outcome of destroying one frame-local code carrier.
+///
+/// Panic outcomes are isolated after the runtime records their poison and restart state. Callers
+/// may therefore preserve an earlier user-code panic without risking a double unwind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameCarrierFinish {
+    Dropped,
+    DropPanicked,
+    AccountingFault,
+}
+
 /// The sole vNext owner for portable application and runtime state.
 pub struct Application {
     // Drop unowned typed payloads while the runtime census is still alive.
@@ -565,6 +576,7 @@ impl Application {
         self.inner.finish_owner_close(owner, proof, &mut entities)
     }
 
+    #[doc(hidden)]
     pub fn begin_frame(
         &self,
         origin: CodeOrigin,
@@ -572,6 +584,52 @@ impl Application {
     ) -> Result<CodeLease, UserDispatchError> {
         self.reject_extension_origin(origin)?;
         self.enter_user_code(origin, CodeCarrierKind::FrameLocal, label)
+    }
+
+    /// Destroy one frame-local carrier under runtime accounting.
+    ///
+    /// This integration hook unregisters the carrier only after its value is destroyed. A
+    /// destructor panic is isolated, leaves the carrier as a census blocker, poisons its owner,
+    /// and requests supervised restart.
+    pub(crate) fn finish_frame_carrier<T>(&self, lease: CodeLease, value: T) -> FrameCarrierFinish {
+        let (origin, carrier) = lease.into_registered_carrier();
+        let dropped = catch_unwind(AssertUnwindSafe(|| {
+            self.inner.drop_carrier_value(origin, carrier, value)
+        }));
+        let panic = match dropped {
+            Ok(panic) => panic,
+            Err(panic) => {
+                self.inner.poison_owner(origin.owner());
+                self.inner
+                    .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: origin.owner(),
+                    });
+                let _ = dispose_panic_payload(panic);
+                return FrameCarrierFinish::AccountingFault;
+            }
+        };
+        let Some(panic) = panic else {
+            return match catch_unwind(AssertUnwindSafe(|| {
+                self.inner.reap_pending_owner_closures()
+            })) {
+                Ok(_) => FrameCarrierFinish::Dropped,
+                Err(panic) => {
+                    self.inner.poison_owner(origin.owner());
+                    self.inner
+                        .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                            owner: origin.owner(),
+                        });
+                    let _ = dispose_panic_payload(panic);
+                    FrameCarrierFinish::AccountingFault
+                }
+            };
+        };
+        self.inner
+            .request_restart(RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                owner: origin.owner(),
+            });
+        let _ = dispose_panic_payload(panic);
+        FrameCarrierFinish::DropPanicked
     }
 
     pub(crate) fn enter_user_code(
@@ -1651,7 +1709,7 @@ impl RuntimeInner {
         label: &'static str,
     ) -> CodeLease {
         let carrier = self.register_static_carrier(origin, kind, label);
-        CodeLease::new(&self.census, carrier, self.self_weak.clone())
+        CodeLease::new(&self.census, carrier, origin, self.self_weak.clone())
     }
 
     pub(crate) fn poison_owner(&self, owner: OwnerId) {
@@ -2909,11 +2967,16 @@ fn resume_first_panic(panic: Option<PanicPayload>) {
 
 #[cfg(test)]
 mod panic_tests {
-    use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind, panic_any, resume_unwind};
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::resume_first_panic;
+    use super::{Application, FrameCarrierFinish, resume_first_panic};
+    use crate::census::CodeCarrierKind;
+    use crate::owner::{OwnerError, OwnerState};
+    use crate::restart::RuntimeRestartReason;
 
     struct PanicPayloadBomb(Arc<AtomicUsize>);
 
@@ -2929,6 +2992,187 @@ mod panic_tests {
         fn drop(&mut self) {
             resume_first_panic(Some(Box::new(PanicPayloadBomb(self.0.clone()))));
         }
+    }
+
+    struct CountDrop<'a> {
+        drops: Rc<Cell<usize>>,
+        census: crate::census::Census<'a>,
+        origin: crate::owner::CodeOrigin,
+    }
+
+    impl Drop for CountDrop<'_> {
+        fn drop(&mut self) {
+            assert_eq!(
+                self.census.count(self.origin, CodeCarrierKind::FrameLocal),
+                1
+            );
+            self.drops.set(self.drops.get() + 1);
+        }
+    }
+
+    struct PanicOnDrop(Rc<Cell<usize>>);
+
+    impl Drop for PanicOnDrop {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional frame carrier drop panic");
+        }
+    }
+
+    #[test]
+    fn finishing_a_frame_carrier_drops_value_before_unregistering_its_lease() {
+        let app = Application::new();
+        let origin = app.origin();
+        let drops = Rc::new(Cell::new(0));
+        let lease = app.begin_frame(origin, "frame carrier test").unwrap();
+
+        let outcome = app.finish_frame_carrier(
+            lease,
+            CountDrop {
+                drops: Rc::clone(&drops),
+                census: app.census(),
+                origin,
+            },
+        );
+
+        assert_eq!(outcome, FrameCarrierFinish::Dropped);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn finishing_the_last_frame_carrier_reaps_a_pending_entity_owner() {
+        let mut app = Application::new();
+        let entity = app.new_entity(()).unwrap();
+        let entity_id = entity.id();
+        let origin = app.entity_origin(entity_id).unwrap();
+        let lease = app
+            .begin_frame(origin, "closing Entity frame carrier")
+            .unwrap();
+
+        drop(entity);
+        assert!(app.entity_origin(entity_id).is_err());
+        assert_eq!(app.owner_state(origin.owner()), Ok(OwnerState::Closing));
+
+        let outcome = app.finish_frame_carrier(lease, ());
+
+        assert_eq!(outcome, FrameCarrierFinish::Dropped);
+        assert_eq!(
+            app.owner_state(origin.owner()),
+            Err(OwnerError::Stale {
+                owner: origin.owner(),
+            })
+        );
+        assert_eq!(app.census().owner_total(origin.owner()), 0);
+    }
+
+    #[test]
+    fn frame_carrier_drop_panic_is_isolated_and_blocks_false_zero() {
+        let app = Application::new();
+        let origin = app.origin();
+        let drops = Rc::new(Cell::new(0));
+        let lease = app.begin_frame(origin, "panicking frame carrier").unwrap();
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.finish_frame_carrier(lease, PanicOnDrop(Rc::clone(&drops)))
+        }));
+
+        assert_eq!(result.unwrap(), FrameCarrierFinish::DropPanicked);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                owner: origin.owner(),
+            })
+        );
+        let error = app.check_epoch_empty(origin.epoch()).unwrap_err();
+        assert_eq!(error.blockers().len(), 1);
+        assert_eq!(error.blockers()[0].label(), "panicking frame carrier");
+    }
+
+    #[test]
+    fn frame_carrier_finish_isolates_a_pending_owner_reaper_panic() {
+        let mut app = Application::new();
+        let drops = Rc::new(Cell::new(0));
+        let entity = app.new_entity(PanicOnDrop(Rc::clone(&drops))).unwrap();
+        let entity_id = entity.id();
+        let entity_origin = app.entity_origin(entity_id).unwrap();
+        let blocker = app
+            .begin_frame(entity_origin, "pending owner reaper blocker")
+            .unwrap();
+
+        drop(entity);
+        let (blocker_origin, blocker_carrier) = blocker.into_registered_carrier();
+        assert!(
+            app.inner
+                .drop_carrier_value(blocker_origin, blocker_carrier, ())
+                .is_none()
+        );
+        let frame = app
+            .begin_frame(app.origin(), "frame carrier triggering owner reap")
+            .unwrap();
+
+        let result = catch_unwind(AssertUnwindSafe(|| app.finish_frame_carrier(frame, ())));
+
+        assert_eq!(result.unwrap(), FrameCarrierFinish::AccountingFault);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: entity_origin.owner(),
+            })
+        );
+        assert_eq!(
+            app.census()
+                .count(entity_origin, CodeCarrierKind::TypedState),
+            1
+        );
+        assert_eq!(
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            1
+        );
+    }
+
+    #[test]
+    fn frame_carrier_reaper_fault_preserves_an_already_caught_callback_panic() {
+        struct CallbackPanic;
+
+        let mut app = Application::new();
+        let entity = app.new_entity(PanicOnDrop(Rc::new(Cell::new(0)))).unwrap();
+        let entity_id = entity.id();
+        let entity_origin = app.entity_origin(entity_id).unwrap();
+        let blocker = app
+            .begin_frame(entity_origin, "pending reaper callback blocker")
+            .unwrap();
+
+        drop(entity);
+        let (blocker_origin, blocker_carrier) = blocker.into_registered_carrier();
+        assert!(
+            app.inner
+                .drop_carrier_value(blocker_origin, blocker_carrier, ())
+                .is_none()
+        );
+        let frame = app
+            .begin_frame(app.origin(), "frame carrier after callback panic")
+            .unwrap();
+        let callback = catch_unwind(AssertUnwindSafe(|| panic_any(CallbackPanic)));
+
+        assert_eq!(
+            app.finish_frame_carrier(frame, ()),
+            FrameCarrierFinish::AccountingFault
+        );
+        let resumed = catch_unwind(AssertUnwindSafe(|| {
+            resume_unwind(callback.expect_err("the callback must panic"));
+        }));
+
+        assert!(
+            resumed
+                .expect_err("the callback panic must remain observable")
+                .is::<CallbackPanic>()
+        );
     }
 
     #[test]

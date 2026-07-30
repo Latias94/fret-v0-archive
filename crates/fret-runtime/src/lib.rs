@@ -81,6 +81,8 @@ mod task_future;
 pub mod task_group;
 pub mod text_interaction_settings;
 pub mod time;
+#[doc(hidden)]
+pub mod ui_integration;
 pub mod ui_resources;
 pub mod when_expr;
 pub mod window_chrome;

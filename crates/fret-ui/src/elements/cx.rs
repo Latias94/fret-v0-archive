@@ -1,7 +1,7 @@
 use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::hash::Hash;
-use std::panic::Location;
+use std::panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind};
 use std::sync::Arc;
 #[cfg(debug_assertions)]
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -14,6 +14,8 @@ use fret_core::window::{ColorScheme, ContrastPreference, ForcedColorsMode};
 use fret_core::{
     AppWindowId, Color, Edges, EffectChain, EffectMode, EffectQuality, NodeId, Px, Rect,
 };
+use fret_runtime::census::CodeLease;
+use fret_runtime::ui_integration::finish_frame_carrier;
 use fret_runtime::{
     Application, CommandId, Effect, FrameId, Model, ModelId, ModelUpdateError, TimerToken,
 };
@@ -90,6 +92,7 @@ pub struct ElementContext<'a> {
     render_pass_id: u64,
     window_state: &'a mut WindowElementState,
     stack: Vec<GlobalElementId>,
+    frame_providers: Vec<FrameProvider>,
     observation_owner_overrides: Vec<GlobalElementId>,
     state_slot_owners: HashMap<GlobalElementId, GlobalElementId>,
     callsite_counters: Vec<CallsiteCounters>,
@@ -121,9 +124,10 @@ fn next_render_pass_id() -> u64 {
     NEXT_RENDER_PASS_ID.fetch_add(1, Ordering::Relaxed)
 }
 
-#[derive(Debug)]
-struct ProvidedState<T> {
-    value: Option<T>,
+struct FrameProvider {
+    owner: GlobalElementId,
+    value: Box<dyn Any>,
+    lease: CodeLease,
 }
 
 struct LocalModelSlot<T> {
@@ -153,12 +157,6 @@ fn note_call_in_render_evaluation(
 impl<T> Default for LocalModelSlot<T> {
     fn default() -> Self {
         Self { model: None }
-    }
-}
-
-impl<T> Default for ProvidedState<T> {
-    fn default() -> Self {
-        Self { value: None }
     }
 }
 
@@ -230,6 +228,7 @@ impl<'a> ElementContext<'a> {
             render_pass_id: next_render_pass_id(),
             window_state,
             stack: vec![root],
+            frame_providers: Vec::new(),
             observation_owner_overrides: Vec::new(),
             state_slot_owners: HashMap::new(),
             callsite_counters: vec![CallsiteCounters::new()],
@@ -308,6 +307,7 @@ impl<'a> ElementContext<'a> {
             render_pass_id: next_render_pass_id(),
             window_state,
             stack: vec![root],
+            frame_providers: Vec::new(),
             observation_owner_overrides: Vec::new(),
             state_slot_owners: HashMap::new(),
             callsite_counters: vec![CallsiteCounters::new()],
@@ -347,6 +347,10 @@ impl<'a> ElementContext<'a> {
 
     pub fn root_id(&self) -> GlobalElementId {
         *self.stack.last().expect("root exists")
+    }
+
+    fn finish_frame_provider(&self, provider: FrameProvider) {
+        finish_frame_carrier(self.app, provider.lease, provider.value);
     }
 
     fn observation_owner(&self) -> GlobalElementId {
@@ -473,10 +477,15 @@ impl<'a> ElementContext<'a> {
 
     /// Like [`Self::provided`], but allows filtering values while continuing the ancestor search.
     pub fn provided_where<S: Any>(&self, predicate: impl Fn(&S) -> bool) -> Option<&S> {
-        self.inherited_state_where::<ProvidedState<S>>(|slot| {
-            slot.value.as_ref().is_some_and(&predicate)
+        self.frame_providers.iter().rev().find_map(|provider| {
+            if !self.stack.contains(&provider.owner) {
+                return None;
+            }
+            provider
+                .value
+                .downcast_ref::<S>()
+                .filter(|value| predicate(value))
         })
-        .and_then(|slot| slot.value.as_ref())
     }
 
     /// Returns the last known `NodeId` for a declarative element, if available.
@@ -1021,17 +1030,31 @@ impl<'a> ElementContext<'a> {
 
     /// Installs `value` as an inherited provider value for the current subtree.
     ///
-    /// This is the preferred authoring surface for provider-style patterns. It keeps provider
-    /// semantics separate from raw root state while still using the same element-state substrate.
+    /// Provider values are frame-local code carriers. They are destroyed when this lexical scope
+    /// exits and never enter retained element state, caches, or a Window publication.
     pub fn provide<S: Any, R>(&mut self, value: S, f: impl FnOnce(&mut Self) -> R) -> R {
-        let prev = self.root_state(ProvidedState::<S>::default, |slot| {
-            slot.value.replace(value)
+        // This legacy erased API has no placement-owned vNext provider surface yet. Keep its
+        // carrier on the Application owner rather than inventing a false Entity or placement
+        // attribution during migration.
+        let lease = self
+            .app
+            .begin_frame(self.app.origin(), "ElementContext provider")
+            .expect("provider construction requires an open frame");
+        self.frame_providers.push(FrameProvider {
+            owner: self.root_id(),
+            value: Box::new(value),
+            lease,
         });
-        let out = f(self);
-        self.root_state(ProvidedState::<S>::default, |slot| {
-            slot.value = prev;
-        });
-        out
+        let result = catch_unwind(AssertUnwindSafe(|| f(self)));
+        let provider = self
+            .frame_providers
+            .pop()
+            .expect("a provider scope retains its frame carrier until exit");
+        self.finish_frame_provider(provider);
+        match result {
+            Ok(output) => output,
+            Err(panic) => resume_unwind(panic),
+        }
     }
 
     pub fn observe_model<T>(&mut self, model: &Model<T>, invalidation: Invalidation) {
@@ -5174,8 +5197,41 @@ mod tests {
     use super::chain_timer_handlers;
     use crate::action::{FocusActionCx, OnTimer, TimerActionHooks};
     use fret_core::{AppWindowId, Point, Px, Rect, Size};
-    use fret_runtime::{Application, TimerToken};
+    use fret_runtime::census::CodeCarrierKind;
+    use fret_runtime::{Application, Entity, RuntimeRestartReason, TimerToken};
+    use std::cell::Cell;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+    use std::rc::Rc;
     use std::sync::{Arc, Mutex};
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Provider(u32);
+
+    struct PanickingProvider(Rc<Cell<u32>>);
+
+    impl Drop for PanickingProvider {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional frame provider drop panic");
+        }
+    }
+
+    struct PanickingReaperEntity(Rc<Cell<u32>>);
+
+    impl Drop for PanickingReaperEntity {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional provider reaper panic");
+        }
+    }
+
+    struct ReaperCascade {
+        _child: Entity<PanickingReaperEntity>,
+    }
+
+    struct ReaperTrigger {
+        _entity: Entity<ReaperCascade>,
+    }
 
     fn invoke_timer_handler(
         handler: &OnTimer,
@@ -5196,6 +5252,241 @@ mod tests {
             None,
         );
         handler(&mut cx, token)
+    }
+
+    #[test]
+    fn providers_are_lexical_frame_carriers_not_retained_element_state() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let window = AppWindowId::default();
+        let root = GlobalElementId(1);
+        let mut runtime = ElementRuntime::default();
+        let mut cx = ElementContext::new(
+            &mut app,
+            &mut runtime,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(100.0), Px(100.0)),
+            ),
+            root,
+        );
+
+        cx.provide(Provider(1), |cx| {
+            assert_eq!(cx.provided::<Provider>(), Some(&Provider(1)));
+            assert_eq!(
+                cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
+                1
+            );
+            cx.scope(|cx| {
+                assert_eq!(cx.provided::<Provider>(), Some(&Provider(1)));
+                cx.provide(Provider(2), |cx| {
+                    assert_eq!(cx.provided::<Provider>(), Some(&Provider(2)));
+                    assert_eq!(
+                        cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
+                        2
+                    );
+                });
+                assert_eq!(cx.provided::<Provider>(), Some(&Provider(1)));
+            });
+            cx.with_root_name("isolated-provider-root", |cx| {
+                assert_eq!(cx.provided::<Provider>(), None);
+            });
+        });
+
+        assert_eq!(cx.provided::<Provider>(), None);
+        assert_eq!(
+            cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
+            0
+        );
+        drop(cx);
+        assert_eq!(
+            runtime
+                .for_window(window)
+                .expect("provider Window state")
+                .legacy_element_state_entry_count_for_tests(),
+            0
+        );
+    }
+
+    #[test]
+    fn provider_scope_is_restored_after_callback_panic() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let window = AppWindowId::default();
+        let mut runtime = ElementRuntime::default();
+        let mut cx = ElementContext::new(
+            &mut app,
+            &mut runtime,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(100.0), Px(100.0)),
+            ),
+            GlobalElementId(2),
+        );
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            cx.provide(Provider(7), |cx| {
+                assert_eq!(cx.provided::<Provider>(), Some(&Provider(7)));
+                panic!("intentional provider callback panic");
+            });
+        }));
+
+        let panic = result.expect_err("the provider callback must resume its original panic");
+        assert_eq!(
+            panic.downcast_ref::<&str>(),
+            Some(&"intentional provider callback panic")
+        );
+        assert_eq!(cx.provided::<Provider>(), None);
+        assert_eq!(
+            cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
+            0
+        );
+        drop(cx);
+        assert_eq!(
+            runtime
+                .for_window(window)
+                .expect("provider Window state")
+                .legacy_element_state_entry_count_for_tests(),
+            0
+        );
+    }
+
+    #[test]
+    fn provider_destructor_panic_is_isolated_and_leaves_a_frame_census_blocker() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let window = AppWindowId::default();
+        let mut runtime = ElementRuntime::default();
+        let mut cx = ElementContext::new(
+            &mut app,
+            &mut runtime,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(100.0), Px(100.0)),
+            ),
+            GlobalElementId(3),
+        );
+        let drops = Rc::new(Cell::new(0));
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            cx.provide(PanickingProvider(Rc::clone(&drops)), |_| 41)
+        }));
+
+        assert_eq!(result.expect("provider drop panic must be isolated"), 41);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert_eq!(
+            cx.app.restart_reason(),
+            Some(RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                owner: origin.owner(),
+            })
+        );
+        drop(cx);
+        assert_eq!(
+            runtime
+                .for_window(window)
+                .expect("provider Window state")
+                .legacy_element_state_entry_count_for_tests(),
+            0
+        );
+    }
+
+    #[test]
+    fn provider_callback_panic_remains_primary_when_provider_drop_panics() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let window = AppWindowId::default();
+        let mut runtime = ElementRuntime::default();
+        let mut cx = ElementContext::new(
+            &mut app,
+            &mut runtime,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(100.0), Px(100.0)),
+            ),
+            GlobalElementId(4),
+        );
+        let drops = Rc::new(Cell::new(0));
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            cx.provide(PanickingProvider(Rc::clone(&drops)), |_| {
+                panic!("intentional provider callback panic")
+            });
+        }));
+
+        let panic = result.expect_err("the callback panic must remain primary");
+        assert_eq!(
+            panic.downcast_ref::<&str>(),
+            Some(&"intentional provider callback panic")
+        );
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert_eq!(
+            cx.app.restart_reason(),
+            Some(RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                owner: origin.owner(),
+            })
+        );
+    }
+
+    #[test]
+    fn provider_callback_panic_remains_primary_when_cleanup_reaps_an_entity_panic() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let reaper_drops = Rc::new(Cell::new(0));
+        let child = app
+            .new_entity(PanickingReaperEntity(Rc::clone(&reaper_drops)))
+            .expect("child Entity");
+        let child_owner = app
+            .entity_origin(child.id())
+            .expect("child Entity origin")
+            .owner();
+        let parent = app
+            .new_entity(ReaperCascade { _child: child })
+            .expect("parent Entity");
+        let window = AppWindowId::default();
+        let mut runtime = ElementRuntime::default();
+        let mut cx = ElementContext::new(
+            &mut app,
+            &mut runtime,
+            window,
+            Rect::new(
+                Point::new(Px(0.0), Px(0.0)),
+                Size::new(Px(100.0), Px(100.0)),
+            ),
+            GlobalElementId(5),
+        );
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            cx.provide(ReaperTrigger { _entity: parent }, |_| {
+                panic!("intentional provider callback panic")
+            });
+        }));
+
+        let panic = result.expect_err("the callback panic must remain primary");
+        assert_eq!(
+            panic.downcast_ref::<&str>(),
+            Some(&"intentional provider callback panic")
+        );
+        assert_eq!(reaper_drops.get(), 1);
+        assert_eq!(
+            cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert_eq!(
+            cx.app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting { owner: child_owner })
+        );
     }
 
     #[test]

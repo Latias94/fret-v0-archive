@@ -180,7 +180,7 @@ rust_paths = ["crate::application::Application::legacy_element_state_kind_id_if_
 
 [generic_element_state_access]
 production_rust_roots = ["crates", "ecosystem", "apps"]
-reference_inventory_sha256 = "98741b211b6dc7140c868bccdd9950d0110d657f3baacea885de0266dddb4d3b"
+reference_inventory_sha256 = "4a0a27de8a0427098cfc46676be9939a2286572042d770c451db92bdea8741d5"
 
 # Pressable may use the generic element-state store only for declarative action hooks. Its
 # pointer transaction belongs to the Window-owned pointer gesture ledger, regardless of the

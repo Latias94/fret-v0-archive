@@ -34,6 +34,8 @@ fn root_exports_the_vnext_control_plane_from_its_owners() {
     );
     assert!(!ROOT.contains("pub use fret_runtime::*;"));
     assert!(!ROOT.contains("pub use fret_ui::*;"));
+    assert!(!ROOT.contains("ui_integration"));
+    assert!(!ROOT.contains("CodeLease"));
 }
 
 #[test]

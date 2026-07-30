@@ -183,9 +183,10 @@ With exclusive relevant runtime/UI authority, prepare performs:
 Prepare creates no reachability. Dropping an uncommitted preparation keeps the old head and sends
 candidate cleanup through panic-isolated retirement.
 
-Prepared/draft/attempt/swap types are sealed `#[doc(hidden)]` sibling-crate integration machinery.
-They are not taught facade/prelude APIs. Their Rust visibility exists only to cross the
-`fret-runtime`/`fret-ui` crate boundary and is not a compatibility promise.
+Prepared/draft/attempt/swap types and carrier-completion hooks are sealed `#[doc(hidden)]`
+sibling-crate integration machinery. They are not taught facade/prelude APIs. Their Rust
+visibility exists only to cross the `fret-runtime`/`fret-ui` crate boundary and is not a
+compatibility promise; carrier completion is never an `Application` facade method.
 
 ### Commit is exactly one infallible head swap
 

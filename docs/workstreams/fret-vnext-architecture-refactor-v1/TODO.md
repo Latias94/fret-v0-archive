@@ -46,9 +46,14 @@ fixtures. It remains open for the plan's complete publication, external authorin
 and deletion gates. Do not close U8 by adding a second prelude, feature-gated vNext facade, or
 old-to-new forwarding layer.
 
-U9 has sealed concrete stores for framework kernel state and the current retained virtual-list
-host slice no longer uses generic `Any` or TypeId dispatch. The normal retention gate passes. The
-zero-debt gate still rejects exactly:
+U9 has sealed concrete stores for framework kernel state, and the retained virtual-list host no
+longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
+left retained element state: they now exist only for the lexical callback extent as counted
+`FrameLocal` carriers, unregister after successful destruction, and leave a poisoned census
+blocker plus supervised-restart request if destruction panics. Framework erasure in that active
+frame is permitted by ADR 0336; it is not another retained state store.
+
+The normal retention gate passes. The zero-debt gate still rejects exactly:
 
 - `crates/fret-ui/src/elements/runtime.rs:WindowElementState.next_state`
 - `crates/fret-ui/src/elements/runtime.rs:WindowElementState.rendered_state`
@@ -58,7 +63,7 @@ state. Split those responsibilities into their final owners before deleting the 
 
 - persistent application state belongs to `Entity<View>` or an exact Resource;
 - event and action code belongs to owner/epoch-aware handler bindings with publication membership;
-- provider values and advanced element carriers are frame-local;
+- advanced element values and phase carriers are frame-local;
 - code-free framework state belongs to sealed concrete stores.
 
 The retention checker and its generic/universal inventories are bounded migration gates. Do not add
@@ -68,8 +73,9 @@ reach zero; do not carry this temporary Rust front end to U23.
 
 ## Next actions
 
-1. Complete the U9 ownership split for the two generic state maps, preserving two-frame expiry,
-   cache membership replay, panic cleanup, stale-generation rejection, and Window shutdown tests.
+1. Complete the U9 ownership split for the two generic state maps. Move callbacks through the
+   publication-owned handler path, preserve two-frame expiry and cache membership semantics for
+   state, and retain panic, stale-generation, and Window shutdown coverage.
 2. Add dependency-aware retry interest for missing required Resources without replacing a valid
    Window head on a failed candidate.
 3. Finish the remaining U8 publication and external authoring evidence required by the plan.
