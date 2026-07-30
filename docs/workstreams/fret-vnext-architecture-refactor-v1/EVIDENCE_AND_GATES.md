@@ -2,7 +2,7 @@
 
 Status: Active evidence
 
-Last updated: 2026-07-30
+Last updated: 2026-07-31
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
@@ -72,6 +72,9 @@ isolated before the original callback panic is resumed.
 - Public documentation has one vNext-oriented entry graph. Superseded plans, redundant audits,
   hand-maintained parity ledgers, temporary root plans, and narrative test journals were deleted;
   immutable engineering memory and Git preserve history without placing it in default navigation.
+- Registry publication is deliberately unavailable before U17: there is no automated release or
+  release-PR workflow and no workflow receives a registry credential. The existing
+  `release-plz.toml` describes migration debt; it is not current publication authority.
 
 ## Canonical gates
 

@@ -233,6 +233,12 @@ and exact Fret-to-Fret dependency versions. A supported graph cannot mix 0.1, wa
 versions. A defective immutable publication is repaired by a complete next-patch wave, not partial
 version skew.
 
+Until the coherent-wave release unit closes, the repository has no automated release or release-PR
+workflow and no CI job receives registry publication credentials. `release-plz.toml` is a bounded
+migration inventory during that interval, not authority to publish the transitional 0.1 package
+graph. U17 restores release automation only together with the final package disposition, exact
+internal dependency wave, resumable registry ledger, and registry-only consumer evidence.
+
 ## Supersession and Amendment
 
 This ADR supersedes the package, platform, runner, bootstrap, component aggregate, host-generic,
@@ -304,3 +310,5 @@ Alignment requires reproducible evidence that:
    conformance pass with injected renderers.
 8. Source policy proves composition occurs only in `fret`, and an external registry-only consumer
    resolves one exact-version release wave without deleted packages.
+9. Before the coherent-wave release unit, workflow source contains no registry credential or
+   release command; the final release workflow is introduced atomically with its closure gates.

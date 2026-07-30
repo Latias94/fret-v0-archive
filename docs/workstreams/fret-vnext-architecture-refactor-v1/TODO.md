@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-30
+Last updated: 2026-07-31
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -70,6 +70,11 @@ The retention checker and its generic/universal inventories are bounded migratio
 more token-window hashes or parser features. Delete the checker, policy, and synthetic parser tests
 atomically in the final U9 type-closure slice after the two remaining fields and legacy consumers
 reach zero; do not carry this temporary Rust front end to U23.
+
+Registry publication is frozen. The transitional 0.1 package graph has no automated release or
+release-PR workflow, and CI receives no registry credential. `release-plz.toml` remains a migration
+inventory until U17 atomically replaces it with the final package disposition, exact wave, registry
+ledger, and registry-only consumer proof.
 
 ## Next actions
 
