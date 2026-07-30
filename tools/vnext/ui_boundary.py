@@ -51,12 +51,7 @@ CURRENT_UI_DOCS = (
     Path("crates/fret-ui/README.md"),
     Path("crates/fret-app/README.md"),
     Path("docs/action-hooks.md"),
-    Path("docs/authoring-golden-path.md"),
-    Path("docs/component-author-guide.md"),
-    Path("docs/component-authoring-contracts.md"),
     Path("docs/crate-usage-guide.md"),
-    Path("docs/examples/todo-app-golden-path.md"),
-    Path("docs/first-hour.md"),
     Path("docs/shadcn-declarative-progress.md"),
     Path("docs/service-injection-and-overrides.md"),
     Path("docs/node-graph-how-to-build-like-xyflow.md"),
@@ -77,6 +72,59 @@ FORBIDDEN_SOURCE_SYMBOLS = (
     "EffectSink",
     "TimeHost",
     "DragHost",
+)
+
+POLICY_ROOT_EXPORT_TERMS = (
+    "Dialog",
+    "Popover",
+    "Menu",
+    "Tooltip",
+    "Dismiss",
+    "AutoFocus",
+    "FocusTrap",
+    "RovingFocus",
+    "Typeahead",
+    "ScrollDismiss",
+    "HoverIntent",
+    "ResizablePanelGroup",
+)
+_EXTERNALLY_PUBLIC_ROOT_ITEM_RE = re.compile(
+    r"\bpub\b(?!\s*\()\s+"
+    r"(?:"
+    r"(?P<use>use\s+[^;]+;)"
+    r"|(?:(?:unsafe|async|const)\s+)*(?P<kind>type|struct|enum|trait|fn|mod)\s+"
+    r"(?P<name>[A-Za-z_][A-Za-z0-9_]*)[^;{]*(?:;|\{)"
+    r")"
+)
+_POLICY_PUBLIC_MEMBER_PATTERNS = (
+    (
+        "scroll-dismiss",
+        re.compile(r"\bpub\s+fn\s+\w*scroll_dismiss\w*\b"),
+    ),
+    (
+        "dismiss-action-hook",
+        re.compile(
+            r"\bpub\s+(?:enum|struct|type)\s+"
+            r"(?:DismissReason|DismissRequestCx|OnDismissRequest|"
+            r"OnDismissiblePointerMove)\b"
+        ),
+    ),
+    (
+        "dismissible-public-member",
+        re.compile(
+            r"(?i)\bpub\s+(?:fn|struct|enum|type|mod)\s+\w*dismissible\w*\b"
+        ),
+    ),
+    (
+        "auto-focus-action-hook",
+        re.compile(
+            r"\bpub\s+(?:struct|type)\s+"
+            r"(?:AutoFocusRequestCx|OnOpenAutoFocus|OnCloseAutoFocus)\b"
+        ),
+    ),
+)
+_POLICY_PUBLIC_MEMBER_CANDIDATE_RE = re.compile(
+    r"scroll_dismiss|dismiss|auto_?focus", re.IGNORECASE
 )
 
 PORTABLE_WEB_EXCEPTION_PACKAGES = frozenset(
@@ -743,6 +791,65 @@ def _public_accessibility_action_ingresses(
     return ingresses
 
 
+def _scan_public_policy_vocabulary(
+    original: str,
+    source: str,
+    relative: Path,
+    source_relative: Path,
+) -> list[Violation]:
+    violations: list[Violation] = []
+    if source_relative == Path("lib.rs"):
+        for match in _EXTERNALLY_PUBLIC_ROOT_ITEM_RE.finditer(source):
+            statement = match.group(0)
+            normalized = statement.casefold().replace("_", "")
+            terms = [
+                term
+                for term in POLICY_ROOT_EXPORT_TERMS
+                if term.casefold() in normalized
+            ]
+            if match.group("kind") == "mod":
+                # The resizable-panel module is a mechanism namespace used by recipe
+                # crates. Component-policy modules remain forbidden at the root.
+                terms = [
+                    term
+                    for term in terms
+                    if not (
+                        term == "ResizablePanelGroup"
+                        and match.group("name") == "resizable_panel_group"
+                    )
+                ]
+            if terms:
+                violations.append(
+                    Violation(
+                        "policy-coded-ui-root-export",
+                        "fret-ui root exports component policy vocabulary: "
+                        + ", ".join(terms),
+                        relative,
+                        _line_no(original, match.start()),
+                    )
+                )
+
+    if _POLICY_PUBLIC_MEMBER_CANDIDATE_RE.search(source) is None:
+        return violations
+
+    seen_member_offsets: set[int] = set()
+    for rule, pattern in _POLICY_PUBLIC_MEMBER_PATTERNS:
+        for match in pattern.finditer(source):
+            if match.start() in seen_member_offsets:
+                continue
+            seen_member_offsets.add(match.start())
+            violations.append(
+                Violation(
+                    f"policy-coded-ui-public-member:{rule}",
+                    "fret-ui public APIs must expose interaction facts; component "
+                    "policy belongs in headless or recipe crates",
+                    relative,
+                    _line_no(original, match.start()),
+                )
+            )
+    return violations
+
+
 def scan_ui_source(
     root: Path, *, require_accessibility_ingress: bool = False
 ) -> list[Violation]:
@@ -760,6 +867,14 @@ def scan_ui_source(
         relative = path.resolve().relative_to(root)
         source_relative = path.relative_to(source_root)
         source_records.append((relative, source_relative, original, source))
+        violations.extend(
+            _scan_public_policy_vocabulary(
+                original,
+                source,
+                relative,
+                source_relative,
+            )
+        )
         accessibility_action_ingresses.extend(
             _public_accessibility_action_ingresses(
                 original,

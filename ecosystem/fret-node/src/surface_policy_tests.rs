@@ -47,18 +47,12 @@ const FRET_EXAMPLES_CARGO_TOML: &str = include_str!("../../../apps/fret-examples
 const FRET_EXAMPLES_LIB_RS: &str = include_str!("../../../apps/fret-examples/src/lib.rs");
 const FRET_DEMO_CARGO_TOML: &str = include_str!("../../../apps/fret-demo/Cargo.toml");
 const FRETBOARD_NATIVE_RS: &str = include_str!("../../../apps/fretboard/src/dev/native.rs");
-const FRET_NODE_README_MD: &str = include_str!("../README.md");
 const NODE_GRAPH_XYFLOW_GUIDE_MD: &str =
     include_str!("../../../docs/node-graph-how-to-build-like-xyflow.md");
-const NODE_GRAPH_XYFLOW_PARITY_MD: &str = include_str!("../../../docs/node-graph-xyflow-parity.md");
-const XYFLOW_GAP_ANALYSIS_MD: &str =
-    include_str!("../../../docs/workstreams/standalone/xyflow-gap-analysis.md");
 const ADR_0128_CANVAS_WIDGETS_MD: &str =
     include_str!("../../../docs/adr/0128-canvas-widgets-and-interactive-surfaces.md");
 const ADR_0135_NODE_GRAPH_CANVAS_MIDDLEWARE_MD: &str =
     include_str!("../../../docs/adr/0135-node-graph-canvas-middleware.md");
-const NODE_GRAPH_CONTROLLED_MODE_MD: &str =
-    include_str!("../../../docs/node-graph-controlled-mode.md");
 const NODE_GRAPH_DEMO_RS: &str = include_str!("../../../apps/fret-examples/src/node_graph_demo.rs");
 const UI_GALLERY_CARGO_TOML: &str = include_str!("../../../apps/fret-ui-gallery/Cargo.toml");
 const UI_GALLERY_NODE_GRAPH_CULL_TORTURE_RS: &str = include_str!(
@@ -223,56 +217,20 @@ fn resize_handle_vocabulary_lives_in_fret_canvas() {
 }
 
 #[test]
-fn public_node_graph_guides_teach_binding_first_surface() {
-    assert!(FRET_NODE_README_MD.contains("## Recommended usage (declarative-first)"));
-    assert!(FRET_NODE_README_MD.contains("NodeGraphSurfaceBinding"));
-    assert!(FRET_NODE_README_MD.contains("node_graph_surface(...)"));
-    assert!(!FRET_NODE_README_MD.contains("NodeGraphCanvas::new("));
-    assert!(!FRET_NODE_README_MD.contains("NodeGraphCanvas::with_store"));
-
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("## Recommended (binding-first) integration"));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphSurfaceBinding::new("));
-    assert!(
-        NODE_GRAPH_XYFLOW_GUIDE_MD
-            .contains("node_graph_surface_in(cx, self.surface.surface_props())")
-    );
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphController::new(surface.store_model())"));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("dispatch_transaction*"));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("fit_view_nodes_in_bounds*"));
-
-    for forbidden in [
-        "The UI consumes:",
-        "`Model<Graph>` (for painting and hit-testing)",
-        "`Model<NodeGraphViewState>` (pan/zoom/selection)",
-        "optional `Model<NodeGraphStore>`",
-        "NodeGraphCanvas::new(",
-        "NodeGraphCanvas::with_store",
-    ] {
+fn vnext_node_graph_status_rejects_retired_authoring() {
+    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("# Node Graph Subsystem Status"));
+    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("no copyable application example"));
+    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("Entity-backed authority path"));
+    for forbidden in ["fret::app::prelude", "AppUi", "ElementContext", "FretApp"] {
         assert!(
             !NODE_GRAPH_XYFLOW_GUIDE_MD.contains(forbidden),
-            "XyFlow-style guide must stay binding-first; found stale teaching text `{forbidden}`"
+            "vNext node-graph status must not teach retired authoring text `{forbidden}`"
         );
     }
 }
 
 #[test]
-fn retained_node_graph_current_guidance_stays_declarative() {
-    assert!(XYFLOW_GAP_ANALYSIS_MD.contains("Status note (2026-05-28)"));
-    assert!(XYFLOW_GAP_ANALYSIS_MD.contains("NodeGraphSurfaceBinding"));
-    assert!(XYFLOW_GAP_ANALYSIS_MD.contains("node_graph_surface(...)"));
-    assert!(XYFLOW_GAP_ANALYSIS_MD.contains("NodeGraphController"));
-
-    for forbidden in [
-        "prefer `fret-node::NodeGraphCanvas`",
-        "Use `fret-node::NodeGraphCanvas` as the engine",
-        "`ecosystem/fret-node/src/ui/canvas/widget.rs`: retained `NodeGraphCanvas` widget",
-    ] {
-        assert!(
-            !XYFLOW_GAP_ANALYSIS_MD.contains(forbidden),
-            "standalone XyFlow gap analysis must not teach deleted retained guidance: {forbidden}"
-        );
-    }
-
+fn superseded_node_graph_adrs_reject_retained_canvas_guidance() {
     assert!(ADR_0135_NODE_GRAPH_CANVAS_MIDDLEWARE_MD.contains("Status: Superseded"));
     assert!(ADR_0135_NODE_GRAPH_CANVAS_MIDDLEWARE_MD.contains("NodeGraphSurfaceBinding"));
     assert!(ADR_0135_NODE_GRAPH_CANVAS_MIDDLEWARE_MD.contains("NodeGraphStore"));
@@ -385,24 +343,9 @@ fn binding_surface_covers_instance_style_sync_and_history_helpers() {
 }
 
 #[test]
-fn binding_guides_keep_projection_models_out_of_the_authority_story() {
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("one authoritative store"));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("store-derived projection models"));
-    assert!(
-        !NODE_GRAPH_XYFLOW_GUIDE_MD.contains("store/controller mirrors as one app-facing bundle")
-    );
-    assert!(
-        NODE_GRAPH_CONTROLLED_MODE_MD
-            .contains("Projection model handles are observation/sync targets")
-    );
-    assert!(
-        NODE_GRAPH_CONTROLLED_MODE_MD
-            .contains("mutations must still flow through binding helpers, `NodeGraphController`, or `NodeGraphStore`")
-    );
-    assert!(
-        !NODE_GRAPH_CONTROLLED_MODE_MD
-            .contains("explicit graph/view/editor-config mirrors plus controller state")
-    );
+fn vnext_node_graph_status_keeps_one_authority_story() {
+    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("The graph document remains authoritative"));
+    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("not competing stores"));
 }
 
 #[test]
@@ -489,43 +432,10 @@ fn default_declarative_surface_exposes_edge_types_and_skin_without_custom_presen
     assert!(edge_labels_source.contains("node_graph.edge_label."));
     assert!(cache_source.contains("edge_types_rev"));
     assert!(cache_source.contains("skin_rev"));
-
-    for docs in [NODE_GRAPH_XYFLOW_GUIDE_MD, NODE_GRAPH_XYFLOW_PARITY_MD] {
-        assert!(docs.contains("Default declarative view policy"));
-        assert!(docs.contains("NodeGraphSurfaceProps.edge_types"));
-        assert!(docs.contains("NodeGraphSurfaceProps.skin"));
-        assert!(docs.contains("conservative spatial-index candidate rects"));
-        assert!(docs.contains("exact path-distance hit"));
-        assert!(docs.contains("custom path midpoint"));
-        assert!(docs.contains("declarative EdgeToolbar"));
-        assert!(docs.contains("EdgeRenderHint.label"));
-        assert!(docs.contains("node_graph_surface_with_edge_label_renderer"));
-        assert!(docs.contains("node_graph_surface_with_renderers"));
-        assert!(docs.contains("NodeGraphDeclarativeEdgeLabelRenderer"));
-        assert!(docs.contains("NodeGraphEdgeLabelHitTestMode::ChildBounds"));
-        assert!(docs.contains(
-            "Custom `NodeGraphPresenter` is not part of the default declarative surface"
-        ));
-    }
 }
 
 #[test]
 fn controlled_sync_public_surface_stays_full_replace_first_until_workload_proves_diff_helper() {
-    assert!(NODE_GRAPH_CONTROLLED_MODE_MD.contains("### Current replace policy"));
-    assert!(NODE_GRAPH_CONTROLLED_MODE_MD.contains("**full replace first**"));
-    assert!(NODE_GRAPH_CONTROLLED_MODE_MD.contains("NodeGraphSurfaceBinding::replace_document("));
-    assert!(
-        NODE_GRAPH_CONTROLLED_MODE_MD
-            .contains("NodeGraphController::replace_document_and_sync_models(")
-    );
-    assert!(NODE_GRAPH_CONTROLLED_MODE_MD.contains("replace_graph(...)"));
-    assert!(
-        NODE_GRAPH_CONTROLLED_MODE_MD.contains(
-            "Diff-first replace helpers remain intentionally deferred until we have a concrete"
-        ),
-        "controlled-mode docs must keep the public helper decision explicit"
-    );
-
     let binding_surface = binding_surface();
     let controlled_sync_sources =
         [binding_surface.as_str(), UI_CONTROLLER_STORE_SYNC_RS].join("\n");
@@ -607,23 +517,11 @@ fn declarative_interaction_hook_contract_stays_store_first() {
         ADR_0135_NODE_GRAPH_CANVAS_MIDDLEWARE_MD
             .contains("Hooks receive a `NodeGraphDeclarativeInteractionContext`")
     );
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphDeclarativeInteractionHook"));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphDeclarativeInsertNodePickerRequest"));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphDeclarativeInsertNodePickerState"));
     assert!(
         NODE_GRAPH_XYFLOW_GUIDE_MD
-            .contains("NodeGraphDeclarativeInsertNodePickerCandidateProvider")
+            .contains("interaction, overlays, and domain-specific render policy")
     );
-    assert!(
-        NODE_GRAPH_XYFLOW_GUIDE_MD.contains("NodeGraphDeclarativeInsertNodePickerOverlayBinding")
-    );
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("node_graph_surface_with_insert_node_picker"));
-    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("not mutable graph ownership"));
-    assert!(NODE_GRAPH_CONTROLLED_MODE_MD.contains("NodeGraphSurfaceProps::interaction_hook"));
-    assert!(
-        NODE_GRAPH_CONTROLLED_MODE_MD
-            .contains("must commit graph edits through\n  binding/controller/store helpers")
-    );
+    assert!(NODE_GRAPH_XYFLOW_GUIDE_MD.contains("Event products retain handler IDs"));
 }
 
 #[test]

@@ -22,13 +22,13 @@ DEVTOOLS_GUI_DOC = "docs/workstreams/diag-fearless-refactor-v2/DEVTOOLS_GUI_DOGF
 DEVTOOLS_WORKSTREAM_DOC = "docs/workstreams/diag-devtools-gui-v1/diag-devtools-gui-v1.md"
 DEVTOOLS_MCP_DOC = "docs/workstreams/diag-devtools-gui-v1/diag-devtools-gui-v1-ai-mcp.md"
 DEMO_METRICS_DEBUG_OWNER_DOC = (
-    "docs/workstreams/imui-demo-metrics-debug-devtools-v1/WORKSTREAM.json"
+    "docs/workstreams/imui-demo-metrics-debug-devtools-v1/CLOSEOUT_AUDIT_2026-05-25.md"
 )
 DEMO_METRICS_DEBUG_ACTION_METADATA_DOC = (
-    "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/WORKSTREAM.json"
+    "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/CLOSEOUT_AUDIT_2026-05-30.md"
 )
 DEMO_METRICS_DEBUG_DOCKING_OWNER_DOC = (
-    "docs/workstreams/docking-multiwindow-imgui-parity/WORKSTREAM.json"
+    "docs/adr/0072-docking-interaction-arbitration-matrix.md"
 )
 DEMO_METRICS_DEBUG_WAYLAND_ACCEPTANCE_DOC = "docs/workstreams/docking-multiwindow-imgui-parity/M5_WAYLAND_COMPOSITOR_ACCEPTANCE_RUNBOOK_2026-04-21.md"
 DEVTOOLS_GUI_SOURCE = "apps/fret-devtools/src/native.rs"

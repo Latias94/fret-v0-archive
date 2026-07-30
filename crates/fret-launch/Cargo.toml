@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-description = "Application launch glue that wires Fret app, platform, runner, and renderer stacks."
+description = "Frozen pre-vNext host-composition package retained only for migration."
 
 [features]
 # Some upstream macros (`objc`'s `msg_send!`) include `cfg(feature = "cargo-clippy")`.

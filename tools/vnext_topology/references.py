@@ -61,8 +61,6 @@ _NEGATED_ACTIVE_GUIDANCE_PREFIX_RE = re.compile(
 def is_active_reference_file(
     root: Path,
     path: Path,
-    *,
-    historical_workstreams: frozenset[str],
 ) -> bool:
     try:
         relative = path.relative_to(root)
@@ -72,12 +70,10 @@ def is_active_reference_file(
         return False
     if any(part in {".git", "repo-ref", "target"} for part in relative.parts):
         return False
+    if relative.parts[:2] in {("docs", "archive"), ("docs", "workstreams")}:
+        return False
     if relative.parts and relative.parts[0] == "docs":
-        if legacy_surface.is_explicitly_historical_doc(
-            root,
-            path,
-            historical_workstreams=historical_workstreams,
-        ):
+        if legacy_surface.is_explicitly_historical_doc(root, path):
             return False
     if relative.parts and relative.parts[0] == "tools":
         if len(relative.parts) >= 2 and relative.parts[1] in {
@@ -85,17 +81,12 @@ def is_active_reference_file(
             "vnext_topology",
         }:
             return False
-        is_versioned_surface_allowance = (
-            path.name.startswith("legacy_surface_")
-            and path.name.endswith("_allowance.toml")
-        )
         if path.name.startswith("test_") or path.name in {
             "_legacy_surface_policy.py",
             "check_vnext_topology.py",
-            "legacy_surface_allowance.toml",
             "package_disposition.toml",
             "ui_boundary.py",
-        } or is_versioned_surface_allowance:
+        }:
             return False
     return True
 
@@ -115,7 +106,6 @@ def iter_active_reference_files(root: Path) -> Iterable[Path]:
         root / "tools",
     ]
     seen: set[Path] = set()
-    historical_workstreams = legacy_surface.historical_workstream_slugs(root)
     for candidate in roots:
         if candidate.is_file():
             paths = [candidate]
@@ -127,11 +117,7 @@ def iter_active_reference_files(root: Path) -> Iterable[Path]:
             if (
                 not path.is_file()
                 or path in seen
-                or not is_active_reference_file(
-                    root,
-                    path,
-                    historical_workstreams=historical_workstreams,
-                )
+                or not is_active_reference_file(root, path)
             ):
                 continue
             seen.add(path)
@@ -148,6 +134,8 @@ def iter_reference_tree_files(root: Path, candidate: Path) -> Iterable[Path]:
         except ValueError:
             continue
         skip_names = {".git", "__pycache__", "repo-ref", "target"}
+        if relative == Path("docs"):
+            skip_names.update({"archive", "workstreams"})
         if relative.parts[:1] == ("tools",):
             skip_names.update({"fixtures", "vnext_topology"})
         dirnames[:] = [name for name in dirnames if name not in skip_names]

@@ -46,7 +46,7 @@ pub fn render(cx: &mut AppComponentCx<'_>) -> impl UiChild + use<> {
         (
             12u32,
             0u32,
-            "docs/workstreams/ai-elements-port/ai-elements-port.md",
+            "src/commit_custom_children.rs",
             ui_ai::CommitFileStatusKind::Added,
             Some(
                 shadcn::Badge::new("NEW")

@@ -1,0 +1,42 @@
+schema_version = 1
+
+# Existing entries are immutable until this temporary migration gate is retired. New rules may be
+# appended. The scanner digest binds path selection, root ownership, historical filtering, Rust
+# masking, and count semantics; rule digests bind each pattern and its prefilter hints.
+[scanner]
+digest = "68b4d94362b56e10d3dc19b5d43284a6579e83de1a15ccbf954235e42b66dc63"
+
+[rules]
+"authoring.app-ui" = "b2856a84dccce02e1c5394b7a0b94339acf89382c7bc1b3c7ade4ef6ac3d847a"
+"authoring.into-ui-element" = "c05ef94b4a198e72e296a2d09c7aad131c8093e58fd6569333903a11db4c31c2"
+"authoring.render-trait" = "6411fef69efdebb354b9767295d83dcc418f0a093878674ed1cc44f09ca5ae08"
+"authoring.ui-builder" = "96b1db746a4c571efccaddeeb4f92e3ba4227e8801d7f76df4433a50f0738127"
+"authoring.ui-child" = "4db087602be72700a0d29d3dd4b61425f7e65a0ebf9724dc6715e852d711fc64"
+"authoring.ui-patch-target" = "176a1bb92a727cf7ecbc55ee62619042dbe85eff5dc27ea59730932481e61315"
+"compat.fret-app" = "5478ed19daf09e0c95b4259bcb4ecb6e1a3faf5af9d08816c98ce31f70c10c9c"
+"compat.fret-bootstrap" = "85878058588138cf545d4e34abc35ac0edd11569df144c6cf6d70a3f7f65d73f"
+"compat.fret-framework" = "d7bcfa87061f54478a99caa21bb0b269b84832208fb419e375f2e36dff8c4960"
+"compat.fret-launch" = "c82f05cd3cd0001d3bda57d5d216445b150922a0a9940582b59323764cca6420"
+"compat.fret-platform-native" = "5a65c4171bf2837aabf5f9ee1027800953c857c526d52d2c180b1b951d953a37"
+"compat.fret-platform-web" = "f866717853193fc2a487d023a45091fb7695e75633d915b8bebc2994b781a7bf"
+"compat.fret-render-core" = "721f52dfd5da64c269d1c877c592186719f2ebc9779cf55534648eba81692853"
+"compat.fret-runner-web" = "3e8444d30f9e0f22425832c4c9399738f9b60dd3ef2344abf208927c373d4ed2"
+"compat.fret-runner-winit" = "f24b08f448a2ad3e5f855cebb4c44cb956ca5c3359d7246b95985dddf94beb82"
+"compat.fret-ui-kit" = "d9026e953625d689b17d26a08d7cd2ec54018211dc6fb0c66d153055a605f1df"
+"extension.install-into-app" = "5b7fd1608eedaa34854865cd109d40007707ecb947fa35167ceded9153f5418a"
+"extension.plugin-registrar" = "a9df58b42368cece8396a2e6e7a67c8026170413517471563996a2331c31cb70"
+"extension.plugin-trait" = "d2e4554121f4f5f1505c8cc866c994b3e4d44ed57174494a9389efeb2a3b6117"
+"host.element-context-generic" = "2f20d03fe315f809969b522ce5c868dbaa18e498c82e956268aa2ebcba0e22a7"
+"host.fn-driver" = "cc97bdec17dc5ad7531aaeede57ee987bfc984fd9379500c180df03503a461b5"
+"host.fret-app" = "b60d87de0b9d62a86520ca57398308ba53b58f0d3c83f99f3bf24be1335a0bbf"
+"host.ui-app-driver" = "10592ad6a30515c07783300c3aaf2808bd112a3bee06931f551663dfcbc6c147"
+"host.ui-host" = "f8baf5584053cef284563ed2917b11265009d3ca77c0cc1c9353386ff69465e2"
+"host.ui-tree-generic" = "0342edeaee12c9a38b823aa2c71a7092d8b86cb073b051fae94fb603317068f1"
+"host.widget-generic" = "386e3307ec58c54a551fd0136ef4395fed1e4289d09664426444d01b8bb2c7ee"
+"host.winit-app-driver" = "79092b2d9a68afd759857e8296bc47b0ee4e6a424411c18261e423a501e5c1db"
+"state.global-api" = "5ffe43fb21909262c32c5a89b9d752e3334cc4bdf4d8dcc7cf863561c9b43e76"
+"state.global-type" = "968e1a6b19ca46018f2cb7d03477b79eb7e23b87cf2f0fbae3869904ba1e8f89"
+"state.local-state" = "0a24c753e1fd99439a48ed31f777de42fd277e5dbd7afd7da27ff25aab3cc2f7"
+"state.model" = "30b32651cdb48ca6459de566df1c49c635ba617fbbe2999a9e8cb91fdbe136c7"
+"state.model-store" = "a0004116bdff766966179696f174f2a20498dd30b73263a4649c494ea34e6f99"
+"state.weak-model" = "dd16f5fbdfcbe4caf7d6be5fc615386b4540ec205de9106696a4b91dfdd079c2"

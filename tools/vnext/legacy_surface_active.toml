@@ -1,7 +1,0 @@
-schema_version = 2
-mode = "checkpoint"
-scanner_contract_version = 3
-scanner_contract_sha256 = "12ed0d821631ba809e6a7b1c7753aeb884a4cb1b28e909d9dac306ca81bacf8f"
-transition = "u7-concrete-application-host-shape"
-checkpoint_commit = "2b63c6d385c49912fdd16904f1d5d977b8f8d53e"
-checkpoint_ledger = "tools/vnext/legacy_surface_v3_allowance.toml"

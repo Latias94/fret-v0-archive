@@ -1,32 +1,34 @@
-"""Monotonic retirement ledger for the pre-vNext Fret public surface."""
+"""Monotonic aggregate gate for the pre-vNext Fret surface."""
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import inspect
 import json
 import os
 import re
 import subprocess
-import sys
-import tempfile
-from bisect import bisect_right
-from collections import Counter
+import tomllib
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterable, Mapping, Sequence
+from typing import Iterable, Mapping, Sequence
 
-import tomllib
+from vnext.rust_source import (
+    mask_cfg_test_items,
+    mask_comments_literals_and_cfg_test_items,
+)
+from vnext_mechanism_baseline.snapshots import (
+    BaselineRefError,
+    resolve_commit as resolve_snapshot_commit,
+)
+from vnext_topology.ledger import load_disposition
 
 
-LEDGER_RELATIVE_PATH = Path("tools/vnext/legacy_surface_allowance.toml")
-SCHEMA_VERSION = 2
-SCANNER_CONTRACT_VERSION = 2
+FIXED_SCAN_ROOTS = frozenset({".", ".github", "docs", "tools"})
 TEXT_SUFFIXES = frozenset(
     {".json", ".md", ".ps1", ".py", ".rs", ".sh", ".toml", ".txt", ".yaml", ".yml"}
 )
-ALWAYS_HISTORICAL_DOC_DIRS = frozenset({"archive"})
-HISTORICAL_WORKSTREAM_STATUSES = frozenset({"closed", "historical"})
 EXPLICIT_HISTORICAL_DOC_PATTERNS = (
     r"(?im)^\s*Status\s*:\s*Superseded\b",
     r'(?im)^\s*"status"\s*:\s*"superseded"\s*,?\s*$',
@@ -34,75 +36,68 @@ EXPLICIT_HISTORICAL_DOC_PATTERNS = (
     r"(?im)^\s*status\s*:\s*superseded\s*$",
     r"(?im)^\s*superseded_by\s*:\s*\S+\s*$",
 )
-EXCLUDED_TOOL_DIRS = frozenset({"fixtures", "vnext", "vnext_topology", "__pycache__"})
-EXCLUDED_TREE_DIRS = frozenset({"__pycache__", "target"})
+EXCLUDED_TREE_DIRS = frozenset({".git", "__pycache__", "repo-ref", "target"})
+EXCLUDED_PATH_PREFIXES = (("docs", "archive"), ("docs", "workstreams"))
+EXCLUDED_TOOL_DIRS = frozenset({"fixtures", "vnext", "vnext_topology"})
 EXCLUDED_TOOL_FILES = frozenset(
     {
         "_legacy_surface_policy.py",
         "check_layering.py",
         "check_surface_policy.py",
         "check_vnext_topology.py",
-        "generate_legacy_surface_baseline.py",
         "test_check_layering.py",
-        "test_check_surface_policy.py",
         "test_check_vnext_topology.py",
     }
 )
-SCANNER_IMPLEMENTATION_FUNCTIONS = (
+SCAFFOLD_TEMPLATE_PATH = Path("crates/fretboard/src/scaffold/templates.rs")
+HISTORICAL_METADATA_LINE_LIMIT = 80
+DEFAULT_RUST_MASKING = "comments-literals-and-cfg-test-items"
+SCAFFOLD_RUST_MASKING = "cfg-test-items-only"
+ROOT_OWNERSHIP_SEMANTICS = "longest-exact-root-prefix;dot-owns-top-level-files-only"
+COUNTING_SEMANTICS = "non-overlapping-regex-matches-grouped-by-owning-root-and-rule"
+LEGACY_RULE_CONTRACT_PATH = Path("tools/vnext/legacy_surface_contract.toml")
+_SHA256_RE = re.compile(r"[0-9a-f]{64}")
+_SCANNER_BEHAVIOR_FUNCTIONS = (
     "required_roots_from_disposition",
-    "callsite_fingerprint",
-    "_historical_workstream_slugs",
-    "_is_explicitly_historical_doc",
-    "_is_scannable_path_location",
-    "_is_scannable_file",
-    "_iter_tree_files",
-    "_iter_root_files",
-    "scan_observations",
-    "resolve_commit",
+    "_is_explicitly_historical_text",
+    "_owning_root",
+    "_is_scannable_path",
+    "_should_prune_directory",
+    "_iter_worktree_files",
+    "_source_for_scan",
+    "_merge_text_counts",
+    "scan_surface_counts",
     "_tree_blobs_at_commit",
-    "_path_belongs_to_scan_root",
-    "scan_observations_at_commit",
-    "_belongs_to_root",
+    "_read_git_blobs",
+    "scan_surface_counts_at_commit",
+    "_changed_worktree_paths",
+    "_changed_surface_deltas",
+    "_growth_violations",
+    "compare_surface_counts",
 )
 
 
 @dataclass(frozen=True)
 class LegacyRule:
-    rule: str
+    name: str
     pattern: str
 
     @property
     def regex(self) -> re.Pattern[str]:
+        # Legacy names may contain spaces, but never cross a source line.
         return re.compile(self.pattern.replace(r"\s", r"[^\S\r\n]"))
 
 
 @dataclass(frozen=True)
-class Observation:
-    root: str
-    path: Path
-    rule: str
+class SurfaceCount:
     count: int
-    fingerprints: tuple[str, ...]
+    path: Path
     line_no: int
     source: str
 
 
 @dataclass(frozen=True)
-class AllowanceRecord:
-    baseline: int
-    allowance: int
-    baseline_fingerprints: tuple[str, ...]
-    allowance_fingerprints: tuple[str, ...]
-
-
-@dataclass(frozen=True)
-class TransitionAllowanceBudgets:
-    compare: Counter[tuple[str, str]]
-    current: Counter[tuple[str, str]]
-
-
-@dataclass(frozen=True)
-class LedgerViolation:
+class LegacySurfaceViolation:
     rule: str
     message: str
     path: Path
@@ -115,23 +110,46 @@ def crate_name_pattern(name: str) -> str:
     return rf"(?<![A-Za-z0-9_-])(?:{'|'.join(sorted(variants))})(?![A-Za-z0-9_-])"
 
 
+def legacy_generic_type_pattern(name: str) -> str:
+    escaped = re.escape(name)
+    return (
+        rf"(?:->|[:=,(<\[&|]|\b(?:as|for|impl)\b)\s*\b{escaped}\s*<|"
+        rf"\bpub\s+use\b[^;]*\b{escaped}\b|"
+        rf"\bpub\s+type\s+{escaped}\b[^=;]*=|"
+        rf"\bpub\s+type\b[^=;]*=[^;]*\b{escaped}\b"
+    )
+
+
+_COMPAT_CRATES = (
+    "fret-app",
+    "fret-framework",
+    "fret-launch",
+    "fret-render-core",
+    "fret-platform-native",
+    "fret-platform-web",
+    "fret-runner-winit",
+    "fret-runner-web",
+    "fret-bootstrap",
+    "fret-ui-kit",
+)
 RULES: tuple[LegacyRule, ...] = (
-    LegacyRule("authoring.app-ui", r"\bAppUi\s*<"),
+    LegacyRule("authoring.app-ui", legacy_generic_type_pattern("AppUi")),
     LegacyRule("authoring.ui-child", r"\bUiChild\b"),
     LegacyRule("authoring.into-ui-element", r"\bIntoUiElement(?:InExt)?\b"),
     LegacyRule("authoring.ui-builder", r"\bUiBuilder\b"),
     LegacyRule("authoring.ui-patch-target", r"\bUiPatchTarget\b"),
     LegacyRule(
         "authoring.render-trait",
-        r"\b(?:pub\s+)?trait\s+Render\b|\bimpl(?:\s*<[^\n>]*>)?\s+Render(?:\s*<[^\n>]*>)?\s+for\b",
+        r"\b(?:pub\s+)?trait\s+Render\b|"
+        r"\bimpl(?:\s*<[^\n>]*>)?\s+Render(?:\s*<[^\n>]*>)?\s+for\b",
     ),
-    LegacyRule("state.model", r"\bModel\s*<"),
+    LegacyRule("state.model", legacy_generic_type_pattern("Model")),
     LegacyRule("state.weak-model", r"\bWeakModel\b"),
     LegacyRule("state.model-store", r"\bModelStore\b"),
     LegacyRule("state.local-state", r"\bLocalState\b"),
     LegacyRule(
         "state.global-type",
-        r"\b(?:Global|GlobalMut)\s*<|\b(?:pub\s+)?trait\s+Global\b|\bimpl(?:\s*<[^\n>]*>)?\s+Global\s+for\b",
+        r"\b(?:Global|GlobalMut)\b",
     ),
     LegacyRule(
         "state.global-api",
@@ -140,7 +158,8 @@ RULES: tuple[LegacyRule, ...] = (
     LegacyRule("extension.plugin-registrar", r"\bPluginRegistrar\b"),
     LegacyRule(
         "extension.plugin-trait",
-        r"\b(?:pub\s+)?trait\s+Plugin\b|\bimpl(?:\s*<[^\n>]*>)?\s+Plugin(?:\s*<[^\n>]*>)?\s+for\b",
+        r"\b(?:pub\s+)?trait\s+Plugin\b|"
+        r"\bimpl(?:\s*<[^\n>]*>)?\s+Plugin(?:\s*<[^\n>]*>)?\s+for\b",
     ),
     LegacyRule("extension.install-into-app", r"\bInstallIntoApp\b"),
     LegacyRule("host.ui-host", r"\bUiHost\b"),
@@ -148,28 +167,12 @@ RULES: tuple[LegacyRule, ...] = (
     LegacyRule("host.ui-app-driver", r"\bUiAppDriver\b"),
     LegacyRule("host.winit-app-driver", r"\bWinitAppDriver\b"),
     LegacyRule("host.fret-app", r"\bFretApp\b"),
-    LegacyRule("host.ui-tree-generic", r"\bUiTree\s*<"),
-    LegacyRule("host.element-context-generic", r"\bElementContext\s*<"),
-    LegacyRule("host.widget-generic", r"\bWidget\s*<"),
-    *tuple(
-        LegacyRule(f"compat.{name}", crate_name_pattern(name))
-        for name in (
-            "fret-app",
-            "fret-ui-app",
-            "fret-framework",
-            "fret-launch",
-            "fret-render-core",
-            "fret-platform-native",
-            "fret-platform-web",
-            "fret-runner-winit",
-            "fret-runner-web",
-            "fret-bootstrap",
-            "fret-ui-kit",
-        )
-    ),
+    LegacyRule("host.ui-tree-generic", r"\bUiTree\b"),
+    LegacyRule("host.element-context-generic", r"\bElementContext\b"),
+    LegacyRule("host.widget-generic", r"\bWidget\b"),
+    *(LegacyRule(f"compat.{name}", crate_name_pattern(name)) for name in _COMPAT_CRATES),
 )
-RULE_BY_NAME = {rule.rule: rule for rule in RULES}
-RULE_HINTS: dict[str, tuple[str, ...]] = {
+RULE_HINTS: Mapping[str, tuple[str, ...]] = {
     "authoring.app-ui": ("AppUi",),
     "authoring.ui-child": ("UiChild",),
     "authoring.into-ui-element": ("IntoUiElement",),
@@ -201,75 +204,122 @@ RULE_HINTS: dict[str, tuple[str, ...]] = {
     "host.widget-generic": ("Widget",),
     **{
         f"compat.{name}": (name, name.replace("-", "_"))
-        for name in (
-            "fret-app",
-            "fret-ui-app",
-            "fret-framework",
-            "fret-launch",
-            "fret-render-core",
-            "fret-platform-native",
-            "fret-platform-web",
-            "fret-runner-winit",
-            "fret-runner-web",
-            "fret-bootstrap",
-            "fret-ui-kit",
-        )
+        for name in _COMPAT_CRATES
     },
 }
-if set(RULE_HINTS) != set(RULE_BY_NAME):
+if set(RULE_HINTS) != {rule.name for rule in RULES}:
     raise RuntimeError("every legacy-surface rule must declare exact prefilter hints")
+_COMPILED_RULES = tuple(
+    (rule.name, rule.regex, RULE_HINTS[rule.name]) for rule in RULES
+)
 
 
-def scanner_contract_digest() -> str:
-    contract = {
-        "version": SCANNER_CONTRACT_VERSION,
-        "rules": [(rule.rule, rule.pattern) for rule in RULES],
-        "rule_hints": {name: list(hints) for name, hints in sorted(RULE_HINTS.items())},
-        "text_suffixes": sorted(TEXT_SUFFIXES),
-        "always_historical_doc_dirs": sorted(ALWAYS_HISTORICAL_DOC_DIRS),
-        "historical_workstream_statuses": sorted(HISTORICAL_WORKSTREAM_STATUSES),
-        "explicit_historical_doc_patterns": list(EXPLICIT_HISTORICAL_DOC_PATTERNS),
-        "excluded_tree_dirs": sorted(EXCLUDED_TREE_DIRS),
-        "excluded_tool_dirs": sorted(EXCLUDED_TOOL_DIRS),
-        "excluded_tool_files": sorted(EXCLUDED_TOOL_FILES),
-        "tool_file_prefix_exclusion": "test_",
-        "root_registry": "package-disposition-paths-plus-dot-github-docs-tools",
-        "root_ownership": "sorted-roots-first-file-owner-with-root-dot-limited-to-top-level-files",
-        "matching": "whole-text-line-bounded-regex-count-with-callsite-fingerprint-v1",
-        "callsite_fingerprint": "sha256(rule-nul-normalized-line-nul-normalized-match)",
-        "decode": "utf-8-errors-replace-splitlines",
-        "legacy_rule": inspect.getsource(LegacyRule),
-        "implementation": {
-            name: inspect.getsource(globals()[name])
-            for name in SCANNER_IMPLEMENTATION_FUNCTIONS
-        },
+def legacy_rule_contract_entries() -> dict[str, str]:
+    """Return the immutable digest for each active migration rule."""
+
+    return {
+        rule.name: hashlib.sha256(
+            "\0".join((rule.pattern, *RULE_HINTS[rule.name])).encode("utf-8")
+        ).hexdigest()
+        for rule in RULES
     }
-    payload = json.dumps(contract, sort_keys=True, separators=(",", ":")).encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
 
 
-def pattern_registry_digest() -> str:
-    """Compatibility name for callers written before the scanner-contract ledger."""
+def _scanner_implementation_digests() -> dict[str, str]:
+    digests = {}
+    for name in _SCANNER_BEHAVIOR_FUNCTIONS:
+        function = globals().get(name)
+        try:
+            syntax = ast.dump(
+                ast.parse(inspect.getsource(function)),
+                annotate_fields=True,
+                include_attributes=False,
+            )
+        except (OSError, TypeError):
+            syntax = f"unavailable:{type(function).__module__}.{type(function).__qualname__}"
+        digests[name] = hashlib.sha256(syntax.encode("utf-8")).hexdigest()
+    return digests
 
-    return scanner_contract_digest()
+
+def legacy_scanner_contract_digest() -> str:
+    """Bind the temporary gate to its path, masking, ownership, and count semantics."""
+
+    contract = {
+        "roots": {
+            "dynamic": "tools/vnext/package_disposition.toml:packages.*.path",
+            "fixed": sorted(FIXED_SCAN_ROOTS),
+            "ownership": ROOT_OWNERSHIP_SEMANTICS,
+        },
+        "paths": {
+            "suffixes": sorted(TEXT_SUFFIXES),
+            "excluded_tree_dirs": sorted(EXCLUDED_TREE_DIRS),
+            "excluded_prefixes": [list(prefix) for prefix in EXCLUDED_PATH_PREFIXES],
+            "excluded_tool_dirs": sorted(EXCLUDED_TOOL_DIRS),
+            "excluded_tool_files": sorted(EXCLUDED_TOOL_FILES),
+            "excluded_tool_file_prefix": "test_",
+            "symlinks": "excluded",
+            "inventory": "git-tracked-and-untracked;filesystem-fallback-for-fixtures",
+        },
+        "historical": {
+            "metadata_line_limit": HISTORICAL_METADATA_LINE_LIMIT,
+            "patterns": list(EXPLICIT_HISTORICAL_DOC_PATTERNS),
+        },
+        "rust_masking": {
+            "default": DEFAULT_RUST_MASKING,
+            "scaffold": SCAFFOLD_RUST_MASKING,
+            "scaffold_path": SCAFFOLD_TEMPLATE_PATH.as_posix(),
+        },
+        "counting": COUNTING_SEMANTICS,
+        "implementation": _scanner_implementation_digests(),
+        "semantic_probe": _scanner_semantic_probe(),
+    }
+    encoded = json.dumps(contract, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(encoded).hexdigest()
 
 
-def callsite_fingerprint(rule: str, source_line: str, matched_text: str) -> str:
-    normalized_line = " ".join(source_line.split())
-    normalized_match = " ".join(matched_text.split())
-    payload = f"{rule}\0{normalized_line}\0{normalized_match}".encode("utf-8")
-    return hashlib.sha256(payload).hexdigest()
+@dataclass(frozen=True)
+class LegacySurfaceContract:
+    scanner_digest: str
+    rules: dict[str, str]
+
+
+def _load_rule_contract(text: str, *, source: str) -> LegacySurfaceContract:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        raise ValueError(f"invalid legacy rule contract {source}: {error}") from error
+    if data.get("schema_version") != 1:
+        raise ValueError(f"legacy rule contract {source} must use schema_version = 1")
+    scanner = data.get("scanner")
+    scanner_digest = scanner.get("digest") if isinstance(scanner, dict) else None
+    if not isinstance(scanner_digest, str) or not _SHA256_RE.fullmatch(scanner_digest):
+        raise ValueError(
+            f"legacy rule contract {source} must declare scanner.digest as a lowercase SHA-256"
+        )
+    rules = data.get("rules")
+    if not isinstance(rules, dict) or not rules:
+        raise ValueError(f"legacy rule contract {source} must declare a non-empty rules table")
+    if not all(
+        isinstance(name, str)
+        and isinstance(digest, str)
+        and _SHA256_RE.fullmatch(digest)
+        for name, digest in rules.items()
+    ):
+        raise ValueError(
+            f"legacy rule contract {source} must map rule names to lowercase SHA-256 digests"
+        )
+    return LegacySurfaceContract(scanner_digest=scanner_digest, rules=dict(rules))
 
 
 def required_roots_from_disposition(repo_root: Path) -> set[str]:
     disposition_path = repo_root / "tools/vnext/package_disposition.toml"
-    data = tomllib.loads(disposition_path.read_text(encoding="utf-8"))
+    data = load_disposition(disposition_path)
     roots = {
         entry["path"]
         for entry in data.get("packages", {}).values()
         if isinstance(entry, dict) and isinstance(entry.get("path"), str)
     }
-    roots.update({".", ".github", "docs", "tools"})
+    roots.update(FIXED_SCAN_ROOTS)
     invalid = sorted(
         root
         for root in roots
@@ -283,1505 +333,656 @@ def required_roots_from_disposition(repo_root: Path) -> set[str]:
     return roots
 
 
-def _historical_workstream_slugs(repo_root: Path) -> frozenset[str]:
-    slugs: set[str] = set()
-    workstreams = repo_root / "docs/workstreams"
-    if not workstreams.is_dir():
-        return frozenset()
-    for manifest in workstreams.glob("*/WORKSTREAM.json"):
-        try:
-            data = json.loads(manifest.read_text(encoding="utf-8"))
-        except (OSError, UnicodeError, json.JSONDecodeError):
-            continue
-        status = data.get("status")
-        if isinstance(status, str) and status.lower() in HISTORICAL_WORKSTREAM_STATUSES:
-            slugs.add(manifest.parent.name)
-    return frozenset(slugs)
-
-
-def historical_workstream_slugs(repo_root: Path) -> frozenset[str]:
-    """Return the closed and historical workstream slugs for policy consumers."""
-
-    return _historical_workstream_slugs(repo_root)
-
-
-def _is_explicitly_historical_doc(
-    repo_root: Path,
-    path: Path,
-    *,
-    historical_workstreams: frozenset[str] | None = None,
-) -> bool:
-    relative = path.relative_to(repo_root)
-    if len(relative.parts) < 2 or relative.parts[0] != "docs":
-        return False
-    category = relative.parts[1]
-    if category in ALWAYS_HISTORICAL_DOC_DIRS:
+def _is_explicitly_historical_text(relative: Path, text: str) -> bool:
+    if relative.parts[:2] == ("docs", "archive"):
         return True
-    if category == "workstreams" and len(relative.parts) >= 3:
-        if historical_workstreams is None:
-            historical_workstreams = _historical_workstream_slugs(repo_root)
-        if relative.parts[2] in historical_workstreams:
-            return True
-    try:
-        text = path.read_text(encoding="utf-8", errors="replace")
-    except OSError:
+    if not relative.parts or relative.parts[0] != "docs":
         return False
-    metadata_prefix = "\n".join(text.splitlines()[:80])
+    metadata_prefix = "\n".join(text.splitlines()[:HISTORICAL_METADATA_LINE_LIMIT])
     return any(
         re.search(pattern, metadata_prefix) is not None
         for pattern in EXPLICIT_HISTORICAL_DOC_PATTERNS
     )
 
 
-def is_explicitly_historical_doc(
-    repo_root: Path,
-    path: Path,
-    *,
-    historical_workstreams: frozenset[str] | None = None,
-) -> bool:
-    """Classify a document using the shared historical-document policy."""
+def is_explicitly_historical_doc(repo_root: Path, path: Path) -> bool:
+    """Return whether a public document is explicitly retained as history."""
 
-    return _is_explicitly_historical_doc(
-        repo_root,
-        path,
-        historical_workstreams=historical_workstreams,
-    )
+    relative = path.relative_to(repo_root)
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+    return _is_explicitly_historical_text(relative, text)
 
 
-def _is_scannable_path_location(root_name: str, relative: Path) -> bool:
+def _owning_root(relative: Path, roots: set[str]) -> str | None:
+    parts = relative.parts
+    for end in range(len(parts), 0, -1):
+        candidate = "/".join(parts[:end])
+        if candidate in roots:
+            return candidate
+    if "." in roots and len(parts) == 1:
+        return "."
+    return None
+
+
+def _is_scannable_path(relative: Path, root_name: str) -> bool:
+    if relative.suffix not in TEXT_SUFFIXES:
+        return False
     if any(part in EXCLUDED_TREE_DIRS for part in relative.parts):
+        return False
+    if any(relative.parts[: len(prefix)] == prefix for prefix in EXCLUDED_PATH_PREFIXES):
         return False
     if root_name != "tools":
         return True
     if len(relative.parts) >= 2 and relative.parts[1] in EXCLUDED_TOOL_DIRS:
         return False
-    return relative.name not in EXCLUDED_TOOL_FILES and not relative.name.startswith("test_")
-
-
-def _is_scannable_file(
-    repo_root: Path,
-    root_name: str,
-    path: Path,
-    *,
-    historical_workstreams: frozenset[str] = frozenset(),
-) -> bool:
-    if not path.is_file() or path.suffix not in TEXT_SUFFIXES:
-        return False
-    relative = path.relative_to(repo_root)
-    if not _is_scannable_path_location(root_name, relative):
-        return False
-    if root_name == "docs" and _is_explicitly_historical_doc(
-        repo_root,
-        path,
-        historical_workstreams=historical_workstreams,
-    ):
-        return False
-    return True
-
-
-def _iter_tree_files(repo_root: Path, root_name: str, base: Path) -> Iterable[Path]:
-    for current, dirnames, filenames in os.walk(base):
-        current_path = Path(current)
-        try:
-            relative = current_path.relative_to(repo_root)
-        except ValueError:
-            continue
-        excluded = set(EXCLUDED_TREE_DIRS)
-        if root_name == "tools" and relative == Path("tools"):
-            excluded.update(EXCLUDED_TOOL_DIRS)
-        dirnames[:] = [name for name in dirnames if name not in excluded]
-        for filename in filenames:
-            yield current_path / filename
-
-
-def _iter_root_files(repo_root: Path, root_name: str) -> Iterable[Path]:
-    base = repo_root if root_name == "." else repo_root / root_name
-    if not base.exists():
-        return
-    candidates: Iterable[Path]
-    if root_name == ".":
-        candidates = (path for path in base.iterdir() if path.is_file())
-    elif base.is_file():
-        candidates = (base,)
-    else:
-        candidates = _iter_tree_files(repo_root, root_name, base)
-    historical_workstreams = (
-        _historical_workstream_slugs(repo_root) if root_name == "docs" else frozenset()
+    return relative.name not in EXCLUDED_TOOL_FILES and not relative.name.startswith(
+        "test_"
     )
-    for path in candidates:
-        if _is_scannable_file(
-            repo_root,
-            root_name,
-            path,
-            historical_workstreams=historical_workstreams,
-        ):
-            yield path
 
 
-def scan_observations(repo_root: Path, roots: set[str]) -> list[Observation]:
-    observations: list[Observation] = []
-    seen_files: set[Path] = set()
-    compiled = [(rule.rule, rule.regex, RULE_HINTS[rule.rule]) for rule in RULES]
-    for root_name in sorted(roots):
-        for path in _iter_root_files(repo_root, root_name):
-            resolved = path.resolve()
-            if resolved in seen_files:
-                continue
-            seen_files.add(resolved)
-            text = path.read_text(encoding="utf-8", errors="replace")
-            lines = text.splitlines()
-            line_starts: list[int] = []
-            offset = 0
-            for line in text.splitlines(keepends=True):
-                line_starts.append(offset)
-                offset += len(line)
-            for rule_name, regex, hints in compiled:
-                if not any(hint in text for hint in hints):
-                    continue
-                matches = list(regex.finditer(text))
-                if not matches:
-                    continue
-                fingerprints: list[str] = []
-                first_line_index = bisect_right(line_starts, matches[0].start()) - 1
-                for match in matches:
-                    line_index = bisect_right(line_starts, match.start()) - 1
-                    source_line = lines[line_index]
-                    fingerprints.append(
-                        callsite_fingerprint(rule_name, source_line, match.group(0))
-                    )
-                observations.append(
-                    Observation(
-                        root=root_name,
-                        path=path.relative_to(repo_root),
-                        rule=rule_name,
-                        count=len(matches),
-                        fingerprints=tuple(sorted(fingerprints)),
-                        line_no=first_line_index + 1,
-                        source=lines[first_line_index].strip(),
-                    )
+def _should_prune_directory(relative: Path) -> bool:
+    if relative.name in EXCLUDED_TREE_DIRS:
+        return True
+    if any(relative.parts[: len(prefix)] == prefix for prefix in EXCLUDED_PATH_PREFIXES):
+        return True
+    return len(relative.parts) == 2 and relative.parts[0] == "tools" and relative.parts[
+        1
+    ] in EXCLUDED_TOOL_DIRS
+
+
+def _iter_worktree_files(repo_root: Path, roots: set[str]) -> Iterable[tuple[str, Path]]:
+    listed = subprocess.run(
+        ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+        cwd=repo_root,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    if listed.returncode == 0:
+        relative_paths = sorted(
+            {
+                Path(raw_path.decode("utf-8", errors="surrogateescape"))
+                for raw_path in listed.stdout.split(b"\0")
+                if raw_path
+            },
+            key=Path.as_posix,
+        )
+        for relative in relative_paths:
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError("Git worktree contains an unsafe path")
+            path = repo_root / relative
+            root_name = _owning_root(relative, roots)
+            if (
+                root_name is not None
+                and path.is_file()
+                and not path.is_symlink()
+                and _is_scannable_path(relative, root_name)
+            ):
+                yield root_name, path
+        return
+
+    # Temporary checker fixtures are intentionally usable without initializing Git.
+    if "." in roots:
+        for path in sorted(repo_root.iterdir()):
+            relative = path.relative_to(repo_root)
+            if path.is_file() and _is_scannable_path(relative, "."):
+                yield ".", path
+
+    top_level_roots = sorted(
+        {Path(root).parts[0] for root in roots if root != "." and Path(root).parts}
+    )
+    for top_level in top_level_roots:
+        base = repo_root / top_level
+        if not base.is_dir():
+            continue
+        for current, dirnames, filenames in os.walk(base):
+            current_path = Path(current)
+            dirnames[:] = sorted(
+                name
+                for name in dirnames
+                if not _should_prune_directory(
+                    (current_path / name).relative_to(repo_root)
                 )
-    return observations
+            )
+            for filename in sorted(filenames):
+                path = current_path / filename
+                relative = path.relative_to(repo_root)
+                root_name = _owning_root(relative, roots)
+                if root_name is not None and _is_scannable_path(relative, root_name):
+                    yield root_name, path
 
 
-def _ledger_path(repo_root: Path) -> Path:
-    return repo_root / LEDGER_RELATIVE_PATH
+def _source_for_scan(relative: Path, text: str) -> str:
+    if relative.suffix != ".rs":
+        return text
+    if relative == SCAFFOLD_TEMPLATE_PATH:
+        if SCAFFOLD_RUST_MASKING != "cfg-test-items-only":
+            raise ValueError(f"unsupported scaffold Rust masking policy: {SCAFFOLD_RUST_MASKING}")
+        return mask_cfg_test_items(text)
+    if DEFAULT_RUST_MASKING != "comments-literals-and-cfg-test-items":
+        raise ValueError(f"unsupported default Rust masking policy: {DEFAULT_RUST_MASKING}")
+    return mask_comments_literals_and_cfg_test_items(text)
 
 
-def load_ledger(path: Path) -> dict[str, Any]:
-    return tomllib.loads(path.read_text(encoding="utf-8"))
+def _merge_text_counts(
+    counts: dict[tuple[str, str], SurfaceCount],
+    *,
+    root_name: str,
+    relative: Path,
+    text: str,
+) -> None:
+    if _is_explicitly_historical_text(relative, text):
+        return
+    candidates = [
+        (rule_name, regex, hints)
+        for rule_name, regex, hints in _COMPILED_RULES
+        if any(hint in text for hint in hints)
+    ]
+    if not candidates:
+        return
+    search_text = _source_for_scan(relative, text)
+    for rule_name, regex, hints in candidates:
+        if not any(hint in search_text for hint in hints):
+            continue
+        matches = list(regex.finditer(search_text))
+        if not matches:
+            continue
+        key = (root_name, rule_name)
+        existing = counts.get(key)
+        if existing is None:
+            offset = matches[0].start()
+            line_no = text.count("\n", 0, offset) + 1
+            line_start = text.rfind("\n", 0, offset) + 1
+            line_end = text.find("\n", offset)
+            if line_end < 0:
+                line_end = len(text)
+            counts[key] = SurfaceCount(
+                count=len(matches),
+                path=relative,
+                line_no=line_no,
+                source=text[line_start:line_end].strip(),
+            )
+        else:
+            counts[key] = SurfaceCount(
+                count=existing.count + len(matches),
+                path=existing.path,
+                line_no=existing.line_no,
+                source=existing.source,
+            )
+
+
+def _scanner_semantic_probe() -> dict[str, object]:
+    roots = {".", "crates/demo", "docs", "tools"}
+    path_cases = (
+        Path("README.md"),
+        Path("crates/demo/src/lib.rs"),
+        Path("docs/archive/legacy.md"),
+        Path("tools/test_generated.py"),
+        Path("tools/check.rs"),
+        Path("crates/demo/src/image.png"),
+    )
+    ownership_and_paths = [
+        {
+            "path": path.as_posix(),
+            "owner": owner,
+            "scannable": owner is not None and _is_scannable_path(path, owner),
+        }
+        for path in path_cases
+        for owner in [_owning_root(path, roots)]
+    ]
+
+    counts: dict[tuple[str, str], SurfaceCount] = {}
+    sources = (
+        (
+            "crates/demo",
+            Path("crates/demo/src/lib.rs"),
+            "// AppUi<'static, 'static>\n"
+            "const LABEL: &str = \"Model<u8>\";\n"
+            "#[cfg(test)] fn hidden(_: AppUi<'_, '_>) {}\n"
+            "fn visible(_: AppUi<'_, '_>) {}\n",
+        ),
+        (
+            "crates/demo",
+            SCAFFOLD_TEMPLATE_PATH,
+            "const TEMPLATE: &str = \"fn generated(_: Model<u8>) {}\";\n",
+        ),
+        (
+            "docs",
+            Path("docs/superseded.md"),
+            "Status: Superseded\n\nAppUi<'static, 'static>\n",
+        ),
+        (
+            "docs",
+            Path("docs/current.md"),
+            "AppUi<'static, 'static>\nAppUi<'static, 'static>\n",
+        ),
+    )
+    scan_error = None
+    for root_name, relative, text in sources:
+        try:
+            _merge_text_counts(
+                counts,
+                root_name=root_name,
+                relative=relative,
+                text=text,
+            )
+        except ValueError as error:
+            scan_error = str(error)
+            break
+    observed_counts = [
+        {
+            "root": root_name,
+            "rule": rule_name,
+            "count": count.count,
+            "path": count.path.as_posix(),
+            "line": count.line_no,
+        }
+        for (root_name, rule_name), count in sorted(counts.items())
+    ]
+    return {
+        "paths": ownership_and_paths,
+        "counts": observed_counts,
+        "error": scan_error,
+    }
+
+
+def scan_surface_counts(
+    repo_root: Path,
+    roots: set[str] | None = None,
+) -> dict[tuple[str, str], SurfaceCount]:
+    """Aggregate current legacy occurrences by owning root and rule."""
+
+    scan_roots = required_roots_from_disposition(repo_root) if roots is None else roots
+    counts: dict[tuple[str, str], SurfaceCount] = {}
+    for root_name, path in _iter_worktree_files(repo_root, scan_roots):
+        text = path.read_text(encoding="utf-8", errors="replace")
+        _merge_text_counts(
+            counts,
+            root_name=root_name,
+            relative=path.relative_to(repo_root),
+            text=text,
+        )
+    return counts
 
 
 def resolve_commit(repo_root: Path, git_ref: str) -> str:
-    resolved = subprocess.run(
-        ["git", "rev-parse", "--verify", f"{git_ref}^{{commit}}"],
-        cwd=repo_root,
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    commit = resolved.stdout.strip()
-    if resolved.returncode != 0 or re.fullmatch(r"[0-9a-f]{40}", commit) is None:
-        raise ValueError(f"Git ref does not resolve to a canonical commit: {git_ref}")
-    return commit
+    try:
+        return resolve_snapshot_commit(repo_root, git_ref)
+    except BaselineRefError as error:
+        raise ValueError(
+            f"Git ref does not resolve to a canonical commit: {git_ref}"
+        ) from error
 
 
-def load_ledger_at_ref(repo_root: Path, git_ref: str) -> dict[str, Any] | None:
-    commit = resolve_commit(repo_root, git_ref)
-    listed = subprocess.run(
-        ["git", "ls-tree", "--name-only", commit, "--", LEDGER_RELATIVE_PATH.as_posix()],
-        cwd=repo_root,
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    if listed.returncode != 0:
-        raise ValueError(f"could not inspect the compare-ref ledger: {git_ref}")
-    if not listed.stdout.strip():
-        return None
-    shown = subprocess.run(
-        ["git", "show", f"{commit}:{LEDGER_RELATIVE_PATH.as_posix()}"],
-        cwd=repo_root,
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    if shown.returncode != 0:
-        raise ValueError(f"could not read the compare-ref ledger: {git_ref}")
-    return tomllib.loads(shown.stdout)
+def _git_path_batches(
+    paths: Sequence[Path], *, max_argument_bytes: int = 64 * 1024
+) -> Iterable[list[Path]]:
+    batch: list[Path] = []
+    batch_bytes = 0
+    for path in paths:
+        argument_bytes = len(os.fsencode(path.as_posix())) + 1
+        if batch and batch_bytes + argument_bytes > max_argument_bytes:
+            yield batch
+            batch = []
+            batch_bytes = 0
+        batch.append(path)
+        batch_bytes += argument_bytes
+    if batch:
+        yield batch
 
 
-def _tree_blobs_at_commit(repo_root: Path, commit: str) -> list[tuple[str, str]]:
-    listed = subprocess.run(
-        ["git", "ls-tree", "-r", "-z", commit],
-        cwd=repo_root,
-        check=False,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
+def _tree_blobs_at_commit(
+    repo_root: Path,
+    commit: str,
+    paths: Sequence[Path] | None = None,
+) -> list[tuple[str, Path]]:
+    blobs: list[tuple[str, Path]] = []
+    batches: Iterable[Sequence[Path]] = (
+        ((),) if paths is None else _git_path_batches(paths)
     )
-    if listed.returncode != 0:
-        raise ValueError(f"could not enumerate baseline commit {commit}")
-    blobs: list[tuple[str, str]] = []
-    for record in listed.stdout.split(b"\0"):
-        if not record:
-            continue
-        metadata, separator, raw_path = record.partition(b"\t")
-        fields = metadata.split()
-        if not separator or len(fields) != 3:
-            raise ValueError(f"could not parse baseline tree entry in {commit}")
-        mode, object_type, object_id = fields
-        if mode == b"120000" or object_type != b"blob":
-            continue
-        path = raw_path.decode("utf-8", errors="surrogateescape")
-        blobs.append((object_id.decode("ascii"), path))
+    for batch in batches:
+        command = ["git", "--literal-pathspecs", "ls-tree", "-r", "-z", commit]
+        if paths is not None:
+            command.extend(["--", *(path.as_posix() for path in batch)])
+        listed = subprocess.run(
+            command,
+            cwd=repo_root,
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        if listed.returncode != 0:
+            raise ValueError(f"could not enumerate comparison commit {commit}")
+        for record in listed.stdout.split(b"\0"):
+            if not record:
+                continue
+            metadata, separator, raw_path = record.partition(b"\t")
+            fields = metadata.split()
+            if not separator or len(fields) != 3:
+                raise ValueError(f"could not parse comparison tree entry in {commit}")
+            mode, object_type, object_id = fields
+            if mode == b"120000" or object_type != b"blob":
+                continue
+            relative = Path(raw_path.decode("utf-8", errors="surrogateescape"))
+            if relative.is_absolute() or ".." in relative.parts:
+                raise ValueError("comparison tree contains an unsafe path")
+            blobs.append((object_id.decode("ascii"), relative))
     return blobs
 
 
-def _path_belongs_to_scan_root(path: str, root_name: str) -> bool:
-    candidate = Path(path)
-    if root_name == ".":
-        return len(candidate.parts) == 1
-    root = Path(root_name)
-    return candidate == root or root in candidate.parents
-
-
-def scan_observations_at_commit(
+def _read_git_blobs(
     repo_root: Path,
-    git_ref: str,
-    roots: set[str],
-) -> tuple[str, list[Observation]]:
-    commit = resolve_commit(repo_root, git_ref)
-    tree_blobs = _tree_blobs_at_commit(repo_root, commit)
-    selected = [
-        (object_id, path)
-        for object_id, path in tree_blobs
-        if Path(path).suffix in TEXT_SUFFIXES
-        and any(
-            _path_belongs_to_scan_root(path, root_name)
-            and _is_scannable_path_location(root_name, Path(path))
-            for root_name in roots
-        )
-    ]
-
-    with tempfile.TemporaryDirectory(prefix="fret-legacy-surface-") as tmp:
-        snapshot_root = Path(tmp) / "snapshot"
-        snapshot_root.mkdir()
-        if selected:
-            process = subprocess.Popen(
-                ["git", "cat-file", "--batch"],
-                cwd=repo_root,
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-            )
-            if process.stdin is None or process.stdout is None:
-                raise ValueError("could not open Git blob reader")
-            try:
-                for expected_id, path in selected:
-                    process.stdin.write(f"{expected_id}\n".encode("ascii"))
-                    process.stdin.flush()
-                    header = process.stdout.readline().decode("ascii", errors="replace").strip()
-                    fields = header.split()
-                    if len(fields) != 3 or fields[0] != expected_id or fields[1] != "blob":
-                        raise ValueError(f"could not read baseline blob {path}")
-                    size = int(fields[2])
-                    content = process.stdout.read(size)
-                    if len(content) != size or process.stdout.read(1) != b"\n":
-                        raise ValueError(f"baseline blob {path} was truncated")
-                    relative = Path(path)
-                    if relative.is_absolute() or ".." in relative.parts:
-                        raise ValueError("baseline tree contains an unsafe path")
-                    target = snapshot_root / relative
-                    target.parent.mkdir(parents=True, exist_ok=True)
-                    target.write_bytes(content)
-                process.stdin.close()
-                if process.wait() != 0:
-                    error = process.stderr.read().decode("utf-8", errors="replace").strip()
-                    raise ValueError(f"Git blob reader failed: {error}")
-            finally:
-                if not process.stdin.closed:
-                    process.stdin.close()
-                process.stdout.close()
-                if process.stderr is not None:
-                    process.stderr.close()
-                if process.poll() is None:
-                    process.kill()
-                    process.wait()
-        return commit, scan_observations(snapshot_root, roots)
-
-
-def ensure_baseline_lineage(
-    repo_root: Path,
-    *,
-    baseline_commit: str,
-    compare_commit: str,
-    initial_introduction: bool,
-) -> None:
-    head = resolve_commit(repo_root, "HEAD")
-
-    def is_ancestor(older: str, newer: str) -> bool:
-        checked = subprocess.run(
-            ["git", "merge-base", "--is-ancestor", older, newer],
-            cwd=repo_root,
-            check=False,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-        )
-        if checked.returncode not in {0, 1}:
-            raise ValueError(f"could not validate Git ancestry for {older} and {newer}")
-        return checked.returncode == 0
-
-    if not is_ancestor(compare_commit, head):
-        raise ValueError("comparison commit must be an ancestor of HEAD")
-    if not is_ancestor(baseline_commit, head):
-        raise ValueError("baseline_commit must be an ancestor of HEAD")
-    if initial_introduction:
-        if not is_ancestor(compare_commit, baseline_commit):
-            raise ValueError(
-                "initial ledger baseline_commit must descend from the comparison commit"
-            )
-    elif not is_ancestor(baseline_commit, compare_commit):
-        raise ValueError("baseline_commit must be an ancestor of the comparison commit")
-
-
-def _belongs_to_root(root_name: str, path: str) -> bool:
-    candidate = Path(path)
-    if candidate.is_absolute() or ".." in candidate.parts:
-        return False
-    if root_name == ".":
-        return len(candidate.parts) == 1
-    try:
-        candidate.relative_to(Path(root_name))
-        return True
-    except ValueError:
-        return False
-
-
-def _parse_ledger(
-    repo_root: Path,
-    ledger: Mapping[str, Any],
-    violations: list[LedgerViolation],
-) -> tuple[dict[str, str], dict[tuple[str, str, str], AllowanceRecord]]:
-    ledger_file = _ledger_path(repo_root)
-    expected_fields = {
-        "schema_version",
-        "scanner_contract_version",
-        "baseline_commit",
-        "scanner_contract_sha256",
-        "roots",
-        "allowances",
-    }
-    if set(ledger) != expected_fields:
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-schema",
-                f"ledger fields must be exactly {sorted(expected_fields)}",
-                ledger_file,
-            )
-        )
-    if ledger.get("schema_version") != SCHEMA_VERSION:
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-schema",
-                f"schema_version must be {SCHEMA_VERSION}",
-                ledger_file,
-            )
-        )
-    if ledger.get("scanner_contract_version") != SCANNER_CONTRACT_VERSION:
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-schema",
-                f"scanner_contract_version must be {SCANNER_CONTRACT_VERSION}",
-                ledger_file,
-            )
-        )
-    baseline_commit = ledger.get("baseline_commit")
-    if (
-        not isinstance(baseline_commit, str)
-        or re.fullmatch(r"[0-9a-f]{40}", baseline_commit) is None
-    ):
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-schema",
-                "baseline_commit must be a full lowercase Git object ID",
-                ledger_file,
-            )
-        )
-    if ledger.get("scanner_contract_sha256") != scanner_contract_digest():
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-scanner-contract",
-                "scanner contract digest drifted; coverage rules cannot change silently",
-                ledger_file,
-            )
-        )
-
-    root_states: dict[str, str] = {}
-    roots = ledger.get("roots")
-    if not isinstance(roots, list):
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-schema",
-                "roots must be an array of tables",
-                ledger_file,
-            )
-        )
-        roots = []
-    for entry in roots:
-        if not isinstance(entry, dict) or set(entry) != {"path", "state"}:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    "each root requires exactly path and state",
-                    ledger_file,
-                )
-            )
-            continue
-        path = entry.get("path")
-        state = entry.get("state")
-        if (
-            not isinstance(path, str)
-            or not path
-            or Path(path).is_absolute()
-            or ".." in Path(path).parts
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"invalid root path {path!r}",
-                    ledger_file,
-                )
-            )
-            continue
-        if state not in {"coexisting", "migrated"}:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"root {path!r} has invalid state {state!r}",
-                    ledger_file,
-                )
-            )
-            continue
-        if path in root_states:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"root {path!r} is duplicated",
-                    ledger_file,
-                )
-            )
-        root_states[path] = state
-
-    allowances: dict[tuple[str, str, str], AllowanceRecord] = {}
-    allowance_entries = ledger.get("allowances")
-    if not isinstance(allowance_entries, list):
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-schema",
-                "allowances must be an array of tables",
-                ledger_file,
-            )
-        )
-        allowance_entries = []
-    allowance_fields = {
-        "root",
-        "path",
-        "rule",
-        "baseline",
-        "allowance",
-        "baseline_fingerprints",
-        "allowance_fingerprints",
-    }
-    for entry in allowance_entries:
-        if not isinstance(entry, dict) or set(entry) != allowance_fields:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"each allowance requires exactly {sorted(allowance_fields)}",
-                    ledger_file,
-                )
-            )
-            continue
-        root_name = entry.get("root")
-        path = entry.get("path")
-        rule = entry.get("rule")
-        baseline = entry.get("baseline")
-        allowance = entry.get("allowance")
-        baseline_fingerprints = entry.get("baseline_fingerprints")
-        allowance_fingerprints = entry.get("allowance_fingerprints")
-        if not isinstance(root_name, str) or root_name not in root_states:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"allowance names unknown root {root_name!r}",
-                    ledger_file,
-                )
-            )
-            continue
-        if not isinstance(path, str) or not _belongs_to_root(root_name, path):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"allowance path {path!r} does not belong to root {root_name!r}",
-                    ledger_file,
-                )
-            )
-            continue
-        if not isinstance(rule, str) or rule not in RULE_BY_NAME:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"allowance names unknown rule {rule!r}",
-                    ledger_file,
-                )
-            )
-            continue
-        if (
-            not isinstance(baseline, int)
-            or isinstance(baseline, bool)
-            or baseline < 0
-            or not isinstance(allowance, int)
-            or isinstance(allowance, bool)
-            or allowance < 0
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"allowance counts for {path}:{rule} must be non-negative integers",
-                    ledger_file,
-                )
-            )
-            continue
-        fingerprints_valid = True
-        for name, values, expected_count in (
-            ("baseline_fingerprints", baseline_fingerprints, baseline),
-            ("allowance_fingerprints", allowance_fingerprints, allowance),
-        ):
-            if (
-                not isinstance(values, list)
-                or any(
-                    not isinstance(value, str)
-                    or re.fullmatch(r"[0-9a-f]{64}", value) is None
-                    for value in values
-                )
-            ):
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-schema",
-                        f"{name} for {path}:{rule} must contain lowercase SHA-256 values",
-                        ledger_file,
-                    )
-                )
-                fingerprints_valid = False
-                continue
-            if len(values) != expected_count:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-schema",
-                        f"{name} for {path}:{rule} must contain exactly {expected_count} values",
-                        ledger_file,
-                    )
-                )
-                fingerprints_valid = False
-            if values != sorted(values):
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-schema",
-                        f"{name} for {path}:{rule} must be sorted",
-                        ledger_file,
-                    )
-                )
-                fingerprints_valid = False
-
-        baseline_values = (
-            tuple(baseline_fingerprints) if isinstance(baseline_fingerprints, list) else ()
-        )
-        allowance_values = (
-            tuple(allowance_fingerprints) if isinstance(allowance_fingerprints, list) else ()
-        )
-        if fingerprints_valid and not (
-            Counter(allowance_values) <= Counter(baseline_values)
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-baseline-growth",
-                    f"allowance callsites for {path}:{rule} are not a subset of the baseline",
-                    ledger_file,
-                )
-            )
-
-        key = (root_name, path, rule)
-        if key in allowances:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-schema",
-                    f"allowance {key!r} is duplicated",
-                    ledger_file,
-                )
-            )
-        allowances[key] = AllowanceRecord(
-            baseline=baseline,
-            allowance=allowance,
-            baseline_fingerprints=baseline_values,
-            allowance_fingerprints=allowance_values,
-        )
-    return root_states, allowances
-
-
-def aggregate_allowance_budget(
-    allowances: Mapping[tuple[str, str, str], AllowanceRecord],
-) -> Counter[tuple[str, str]]:
-    budget: Counter[tuple[str, str]] = Counter()
-    for (root_name, _path, rule), record in allowances.items():
-        budget[(root_name, rule)] += record.allowance
-    return budget
-
-
-def committed_transition_allowance_budgets(
-    repo_root: Path,
-    *,
-    compare_commit: str,
-    transition_commit: str,
-    required_roots: set[str],
-) -> tuple[TransitionAllowanceBudgets, list[LedgerViolation]]:
-    """Validate the v2 trust root and monotonic ledger stored in a transition commit."""
-
-    ledger_file = _ledger_path(repo_root)
-    violations: list[LedgerViolation] = []
-    try:
-        compare_ledger = load_ledger_at_ref(repo_root, compare_commit)
-        transition_ledger = load_ledger_at_ref(repo_root, transition_commit)
-    except (OSError, ValueError):
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-active-compare-untrusted",
-                "transition commits contain an unreadable frozen v2 ledger",
-                ledger_file,
-            )
-        )
-        return TransitionAllowanceBudgets(Counter(), Counter()), violations
-    if compare_ledger is None or transition_ledger is None:
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-active-compare-untrusted",
-                "transition commits must both contain the frozen v2 ledger",
-                ledger_file,
-            )
-        )
-        return TransitionAllowanceBudgets(Counter(), Counter()), violations
-
-    compare_parse_violations: list[LedgerViolation] = []
-    compare_roots, compare_allowances = _parse_ledger(
-        repo_root, compare_ledger, compare_parse_violations
+    selected: Sequence[tuple[str, Path, str]],
+) -> Iterable[tuple[Path, str, str]]:
+    if not selected:
+        return
+    request = b"".join(f"{object_id}\n".encode("ascii") for object_id, _, _ in selected)
+    result = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=repo_root,
+        check=False,
+        input=request,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
     )
-    transition_parse_violations: list[LedgerViolation] = []
-    transition_roots, transition_allowances = _parse_ledger(
-        repo_root, transition_ledger, transition_parse_violations
-    )
-    if compare_parse_violations or transition_parse_violations:
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-active-compare-untrusted",
-                "transition v2 ledger is invalid under the frozen scanner contract",
-                ledger_file,
-            )
+    if result.returncode != 0:
+        error = result.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"Git blob reader failed: {error}")
+
+    output = result.stdout
+    cursor = 0
+    for expected_id, relative, root_name in selected:
+        header_end = output.find(b"\n", cursor)
+        if header_end < 0:
+            raise ValueError(f"comparison blob {relative.as_posix()} has no header")
+        fields = output[cursor:header_end].decode(
+            "ascii", errors="replace"
+        ).split()
+        if len(fields) != 3 or fields[:2] != [expected_id, "blob"]:
+            raise ValueError(f"could not read comparison blob {relative.as_posix()}")
+        size = int(fields[2])
+        content_start = header_end + 1
+        content_end = content_start + size
+        if content_end >= len(output) or output[content_end : content_end + 1] != b"\n":
+            raise ValueError(f"comparison blob {relative.as_posix()} was truncated")
+        yield (
+            relative,
+            root_name,
+            output[content_start:content_end].decode("utf-8", errors="replace"),
         )
-        return TransitionAllowanceBudgets(Counter(), Counter()), violations
-
-    _, compare_observations = scan_observations_at_commit(
-        repo_root,
-        compare_commit,
-        required_roots | set(compare_roots) | set(transition_roots),
-    )
-    observed = {
-        (item.root, item.path.as_posix(), item.rule): item
-        for item in compare_observations
-    }
-    for key in sorted(set(observed) | set(compare_allowances)):
-        item = observed.get(key)
-        record = compare_allowances.get(key, AllowanceRecord(0, 0, (), ()))
-        if (
-            (item.count if item is not None else 0) != record.allowance
-            or Counter(item.fingerprints if item is not None else ())
-            != Counter(record.allowance_fingerprints)
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-active-compare-untrusted",
-                    f"compare-ref v2 callsite {key!r} does not match its allowance",
-                    ledger_file,
-                )
-            )
-
-    if transition_ledger.get("baseline_commit") != compare_ledger.get("baseline_commit"):
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-baseline-edited",
-                "baseline_commit changed inside the U7 transition commit",
-                ledger_file,
-            )
-        )
-    for root_name, compare_state in compare_roots.items():
-        current_state = transition_roots.get(root_name)
-        if current_state is None:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-root-removed",
-                    f"root record {root_name!r} cannot be removed during transition",
-                    ledger_file,
-                )
-            )
-        elif compare_state == "migrated" and current_state != "migrated":
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-state-rollback",
-                    f"root {root_name!r} cannot leave migrated state during transition",
-                    ledger_file,
-                )
-            )
-    for root_name in set(transition_roots) - set(compare_roots):
-        has_nonzero = any(
-            root == root_name and (record.baseline > 0 or record.allowance > 0)
-            for (root, _path, _rule), record in transition_allowances.items()
-        )
-        if transition_roots[root_name] != "migrated" or has_nonzero:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-new-root-not-clean",
-                    f"new transition root {root_name!r} must enter migrated and zero",
-                    ledger_file,
-                )
-            )
-    for root_name in sorted(required_roots - set(transition_roots)):
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-root-coverage",
-                f"transition ledger is missing required root {root_name!r}",
-                ledger_file,
-            )
-        )
-    for key, compare_record in compare_allowances.items():
-        current = transition_allowances.get(key)
-        if current is None:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-baseline-entry-removed",
-                    f"baseline audit entry {key!r} must remain during transition",
-                    ledger_file,
-                )
-            )
-            continue
-        if (
-            current.baseline != compare_record.baseline
-            or Counter(current.baseline_fingerprints)
-            != Counter(compare_record.baseline_fingerprints)
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-baseline-edited",
-                    f"baseline row {key!r} changed during transition",
-                    ledger_file,
-                )
-            )
-        if (
-            current.allowance > compare_record.allowance
-            or not (
-                Counter(current.allowance_fingerprints)
-                <= Counter(compare_record.allowance_fingerprints)
-            )
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-allowance-growth",
-                    f"allowance row {key!r} grew during transition",
-                    ledger_file,
-                )
-            )
-    for key, record in transition_allowances.items():
-        if key not in compare_allowances and (
-            record.baseline != 0
-            or record.allowance != 0
-            or record.baseline_fingerprints
-            or record.allowance_fingerprints
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-new-allowance",
-                    f"new transition allowance {key!r} must enter at zero",
-                    ledger_file,
-                )
-            )
-    return (
-        TransitionAllowanceBudgets(
-            compare=aggregate_allowance_budget(compare_allowances),
-            current=aggregate_allowance_budget(transition_allowances),
-        ),
-        violations,
-    )
+        cursor = content_end + 1
+    if cursor != len(output):
+        raise ValueError("Git blob reader returned unexpected trailing data")
 
 
-def _resolve_trusted_checkpoint_binding_compare(
-    repo_root: Path,
-    requested_compare: str,
-    checkpoint_roots: set[str],
-    active_contract: Mapping[str, Any],
-) -> tuple[str, LedgerViolation | None]:
-    """Use the first full checkpoint binding when a PR base predates activation."""
-
-    from vnext import legacy_surface_v3
-
-    checkpoint_commit = active_contract.get("checkpoint_commit")
-    if not isinstance(checkpoint_commit, str):
-        return requested_compare, None
-    pending_contract = legacy_surface_v3.load_active_contract_at_ref(
-        sys.modules[__name__], repo_root, checkpoint_commit
-    )
-    if (
-        pending_contract is None
-        or pending_contract.get("mode")
-        != legacy_surface_v3.PENDING_TRANSITION_MODE
-    ):
-        return requested_compare, None
-    transition_compare = pending_contract.get("transition_compare_commit")
-    if (
-        not isinstance(transition_compare, str)
-        or not legacy_surface_v3._is_ancestor(
-            repo_root, requested_compare, transition_compare
-        )
-    ):
-        return requested_compare, None
-
-    history = subprocess.run(
-        ["git", "rev-list", "--reverse", f"{checkpoint_commit}..HEAD"],
+def _git_text_at_path(repo_root: Path, commit: str, relative: Path) -> str | None:
+    result = subprocess.run(
+        ["git", "cat-file", "-p", f"{commit}:{relative.as_posix()}"],
         cwd=repo_root,
         check=False,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
     )
-    ledger_path = repo_root / legacy_surface_v3.CHECKPOINT_LEDGER_RELATIVE_PATH
-    if history.returncode != 0:
-        return requested_compare, LedgerViolation(
-            "legacy-surface-v3-checkpoint-binding-untrusted",
-            "could not inspect checkpoint binding history",
-            ledger_path,
-        )
-
-    try:
-        _, baseline_observations = (
-            legacy_surface_v3.scan_checkpoint_observations_at_commit(
-                sys.modules[__name__],
-                repo_root,
-                checkpoint_commit,
-                checkpoint_roots,
-            )
-        )
-    except (OSError, ValueError):
-        return requested_compare, LedgerViolation(
-            "legacy-surface-v3-checkpoint-binding-untrusted",
-            "could not reconstruct checkpoint baseline observations",
-            ledger_path,
-        )
-    baseline = legacy_surface_v3._observation_map(baseline_observations)
-
-    for candidate in history.stdout.splitlines():
-        try:
-            candidate_contract = legacy_surface_v3.load_active_contract_at_ref(
-                sys.modules[__name__], repo_root, candidate
-            )
-        except (OSError, ValueError):
-            return requested_compare, LedgerViolation(
-                "legacy-surface-v3-checkpoint-binding-untrusted",
-                "could not read checkpoint binding history",
-                ledger_path,
-            )
-        if (
-            candidate_contract is None
-            or candidate_contract.get("mode") != legacy_surface_v3.CHECKPOINT_MODE
-            or candidate_contract.get("checkpoint_commit") != checkpoint_commit
-            or candidate_contract.get("checkpoint_ledger")
-            != legacy_surface_v3.CHECKPOINT_LEDGER_RELATIVE_PATH.as_posix()
-        ):
-            continue
-        if legacy_surface_v3._validate_active_contract_data(candidate_contract) is not None:
-            return requested_compare, LedgerViolation(
-                "legacy-surface-v3-checkpoint-binding-untrusted",
-                "the first checkpoint binding contract is invalid",
-                ledger_path,
-            )
-        try:
-            candidate_ledger = legacy_surface_v3.load_checkpoint_ledger_at_ref(
-                sys.modules[__name__], repo_root, candidate
-            )
-        except (OSError, ValueError):
-            return requested_compare, LedgerViolation(
-                "legacy-surface-v3-checkpoint-binding-untrusted",
-                "the first checkpoint binding ledger is unreadable",
-                ledger_path,
-            )
-        if candidate_ledger is None:
-            continue
-        records, schema_violations = legacy_surface_v3._parse_checkpoint_ledger(
-            sys.modules[__name__],
-            repo_root,
-            candidate_ledger,
-            expected_checkpoint=checkpoint_commit,
-            roots=checkpoint_roots,
-        )
-        if schema_violations:
-            return requested_compare, LedgerViolation(
-                "legacy-surface-v3-checkpoint-binding-untrusted",
-                "the first checkpoint binding ledger is invalid",
-                ledger_path,
-            )
-        try:
-            _, candidate_observations = (
-                legacy_surface_v3.scan_checkpoint_observations_at_commit(
-                    sys.modules[__name__],
-                    repo_root,
-                    candidate,
-                    checkpoint_roots,
-                )
-            )
-        except (OSError, ValueError):
-            return requested_compare, LedgerViolation(
-                "legacy-surface-v3-checkpoint-binding-untrusted",
-                "could not reconstruct the first checkpoint binding source tree",
-                ledger_path,
-            )
-        candidate_observed = legacy_surface_v3._observation_map(candidate_observations)
-        for key in sorted(set(baseline) | set(records) | set(candidate_observed)):
-            observation = baseline.get(key)
-            record = records.get(key)
-            candidate_observation = candidate_observed.get(key)
-            if (
-                observation is None
-                or record is None
-                or candidate_observation is None
-                or candidate_observation.count != observation.count
-                or Counter(candidate_observation.fingerprints)
-                != Counter(observation.fingerprints)
-                or record.baseline != observation.count
-                or record.allowance != observation.count
-                or Counter(record.baseline_fingerprints)
-                != Counter(observation.fingerprints)
-                or Counter(record.allowance_fingerprints)
-                != Counter(observation.fingerprints)
-            ):
-                return requested_compare, LedgerViolation(
-                    "legacy-surface-v3-checkpoint-binding-untrusted",
-                    "the first checkpoint binding must retain its complete baseline",
-                    ledger_path,
-                )
-        return candidate, None
-
-    return requested_compare, LedgerViolation(
-        "legacy-surface-v3-checkpoint-binding-untrusted",
-        "no committed checkpoint binding exists after the pending checkpoint",
-        ledger_path,
-    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.decode("utf-8", errors="replace")
 
 
-def check_ledger(
+def _rule_contract_violations(
     repo_root: Path,
-    ledger: Mapping[str, Any],
-    *,
-    required_roots: set[str],
-    compare_ledger: Mapping[str, Any] | None = None,
-    baseline_observations: Sequence[Observation] | None = None,
-    compare_commit: str | None = None,
-) -> list[LedgerViolation]:
-    violations: list[LedgerViolation] = []
-    root_states, allowances = _parse_ledger(repo_root, ledger, violations)
-    ledger_file = _ledger_path(repo_root)
-
-    missing_roots = sorted(required_roots - set(root_states))
-    if missing_roots:
-        violations.append(
-            LedgerViolation(
-                "legacy-surface-root-coverage",
-                f"root coverage drifted (missing={missing_roots})",
-                ledger_file,
+    compare_commit: str,
+) -> list[LegacySurfaceViolation]:
+    contract_path = repo_root / LEGACY_RULE_CONTRACT_PATH
+    if not contract_path.is_file():
+        return [
+            LegacySurfaceViolation(
+                rule="legacy-surface-rule-contract-missing",
+                message="the checked-in legacy rule contract is required",
+                path=contract_path,
             )
-        )
-
-    for root_name in sorted(set(root_states) - required_roots):
-        nonzero_allowances = [
-            key
-            for key, record in allowances.items()
-            if key[0] == root_name and record.allowance > 0
         ]
-        root_path = repo_root if root_name == "." else repo_root / root_name
-        if (
-            root_states[root_name] != "migrated"
-            or root_path.exists()
-            or nonzero_allowances
-        ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-root-tombstone",
-                    f"retired root {root_name!r} must be migrated, absent, "
-                    "and have zero allowances",
-                    ledger_file,
-                )
-            )
 
-    from vnext import legacy_surface_v3
-
-    active_contract_path = repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH
-    active_contract_committed = False
-    if compare_commit is not None and not active_contract_path.is_file():
-        active_contract_committed = legacy_surface_v3.active_contract_was_committed(
-            repo_root
+    current = _load_rule_contract(
+        contract_path.read_text(encoding="utf-8"),
+        source=LEGACY_RULE_CONTRACT_PATH.as_posix(),
+    )
+    expected_rules = legacy_rule_contract_entries()
+    expected_scanner = legacy_scanner_contract_digest()
+    if current.rules != expected_rules or current.scanner_digest != expected_scanner:
+        changed = []
+        if current.scanner_digest != expected_scanner:
+            changed.append("scanner")
+        changed.extend(sorted(set(current.rules) ^ set(expected_rules)))
+        changed.extend(
+            name
+            for name in sorted(set(current.rules) & set(expected_rules))
+            if current.rules[name] != expected_rules[name]
         )
-    active_transition = compare_commit is not None and (
-        active_contract_path.is_file() or active_contract_committed
+        return [
+            LegacySurfaceViolation(
+                rule="legacy-surface-rule-contract-mismatch",
+                message=(
+                    "the scanner rules and checked-in rule contract differ: "
+                    + ", ".join(dict.fromkeys(changed))
+                ),
+                path=contract_path,
+            )
+        ]
+
+    baseline_text = _git_text_at_path(
+        repo_root,
+        compare_commit,
+        LEGACY_RULE_CONTRACT_PATH,
     )
-    observations: list[Observation] = []
-    active_observed_roots: set[str] = set()
-    if active_transition:
-        contract_error = legacy_surface_v3.validate_contract(repo_root)
-        if contract_error is not None:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-active-scanner-contract",
-                    contract_error,
-                    repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
-                )
-            )
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-active-scan-skipped",
-                    "active v3 scan was skipped because its scanner contract is invalid",
-                    repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
-                )
-            )
-        else:
-            active_contract = legacy_surface_v3.load_active_contract(repo_root)
-            active_mode = active_contract["mode"]
-            if active_mode == legacy_surface_v3.PENDING_TRANSITION_MODE:
-                transition_compare = active_contract["transition_compare_commit"]
-                head = resolve_commit(repo_root, "HEAD")
-                if not legacy_surface_v3._is_ancestor(
-                    repo_root, compare_commit, transition_compare
-                ):
-                    violations.append(
-                        LedgerViolation(
-                            "legacy-surface-active-compare-lineage",
-                            "the caller comparison commit must be an ancestor of the pinned "
-                            "U7 transition base",
-                            repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
-                        )
-                    )
-                if not legacy_surface_v3._is_ancestor(
-                    repo_root, transition_compare, head
-                ):
-                    violations.append(
-                        LedgerViolation(
-                            "legacy-surface-active-transition-lineage",
-                            "the pinned U7 transition base must be an ancestor of HEAD",
-                            repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
-                        )
-                    )
+    if baseline_text is None:
+        # One bootstrap commit may introduce the contract. Every later comparison is locked.
+        return []
+    baseline = _load_rule_contract(
+        baseline_text,
+        source=f"{compare_commit[:12]}:{LEGACY_RULE_CONTRACT_PATH}",
+    )
+    regressed = []
+    if current.scanner_digest != baseline.scanner_digest:
+        regressed.append("scanner")
+    regressed.extend(
+        sorted(
+            name
+            for name, digest in baseline.rules.items()
+            if current.rules.get(name) != digest
+        )
+    )
+    if not regressed:
+        return []
+    return [
+        LegacySurfaceViolation(
+            rule="legacy-surface-rule-contract-regressed",
+            message=(
+                "existing migration rules may not be removed or changed: "
+                + ", ".join(regressed)
+            ),
+            path=contract_path,
+        )
+    ]
 
-                transition_ledger_error = False
-                try:
-                    transition_ledger = load_ledger_at_ref(
-                        repo_root, transition_compare
-                    )
-                except (OSError, ValueError):
-                    transition_ledger = None
-                    transition_ledger_error = True
-                transition_parse_violations: list[LedgerViolation] = []
-                if transition_ledger is None:
-                    transition_roots: dict[str, str] = {}
-                    violations.append(
-                        LedgerViolation(
-                            "legacy-surface-active-compare-untrusted",
-                            (
-                                "the pinned U7 transition-base v2 ledger is unreadable"
-                                if transition_ledger_error
-                                else "the pinned U7 transition base has no frozen v2 ledger"
-                            ),
-                            ledger_file,
-                        )
-                    )
-                else:
-                    transition_roots, _transition_allowances = _parse_ledger(
-                        repo_root,
-                        transition_ledger,
-                        transition_parse_violations,
-                    )
-                    if transition_parse_violations:
-                        violations.append(
-                            LedgerViolation(
-                                "legacy-surface-active-compare-untrusted",
-                                "the pinned U7 transition-base ledger is invalid under the "
-                                "frozen v2 scanner contract",
-                                ledger_file,
-                            )
-                        )
 
-                transition_budgets = TransitionAllowanceBudgets(
-                    Counter(), Counter()
-                )
-                trust_violations: list[LedgerViolation] = []
-                if transition_ledger is not None and not transition_parse_violations:
-                    transition_budgets, trust_violations = (
-                        committed_transition_allowance_budgets(
-                            repo_root,
-                            compare_commit=transition_compare,
-                            transition_commit=transition_compare,
-                            required_roots=set(transition_roots),
-                        )
-                    )
-                    violations.extend(trust_violations)
+def scan_surface_counts_at_commit(
+    repo_root: Path,
+    git_ref: str,
+    roots: set[str] | None = None,
+) -> tuple[str, dict[tuple[str, str], SurfaceCount]]:
+    """Run the current aggregate scanner against an immutable Git tree."""
 
-                active_files = legacy_surface_v3.scan_tree(
-                    sys.modules[__name__], repo_root, set(root_states)
-                )
-                active_observed_roots = {
-                    active_file.root for active_file in active_files.values()
-                }
-                if transition_ledger is not None and not (
-                    transition_parse_violations or trust_violations
-                ):
-                    violations.extend(
-                        legacy_surface_v3.check_transition(
-                            sys.modules[__name__],
-                            repo_root,
-                            transition_compare,
-                            set(root_states),
-                            current_files=active_files,
-                            allowance_budget=aggregate_allowance_budget(allowances),
-                            transition_allowance_budget=transition_budgets.compare,
-                        )
-                    )
-                else:
-                    violations.append(
-                        LedgerViolation(
-                            "legacy-surface-active-scan-skipped",
-                            "active v3 transition scan was skipped because its pinned v2 "
-                            "trust root is invalid",
-                            ledger_file,
-                        )
-                    )
+    scan_roots = required_roots_from_disposition(repo_root) if roots is None else roots
+    commit = resolve_commit(repo_root, git_ref)
+    selected: list[tuple[str, Path, str]] = []
+    for object_id, relative in _tree_blobs_at_commit(repo_root, commit):
+        root_name = _owning_root(relative, scan_roots)
+        if root_name is not None and _is_scannable_path(relative, root_name):
+            selected.append((object_id, relative, root_name))
+    selected.sort(key=lambda item: item[1].as_posix())
 
-                # Pending mode is intentionally non-green. This diagnostic is appended
-                # after the real transition scan so it can never hide growth.
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-active-checkpoint-required",
-                        "the validated U7 transition must be bound to an immutable v3 "
-                        "checkpoint before the surface gate can pass",
-                        repo_root / legacy_surface_v3.CONTRACT_RELATIVE_PATH,
-                    )
-                )
-            else:
-                active_files = legacy_surface_v3.scan_tree(
-                    sys.modules[__name__], repo_root, set(root_states)
-                )
-                checkpoint_roots = legacy_surface_v3.required_roots_at_commit(
-                    sys.modules[__name__],
-                    repo_root,
-                    active_contract["checkpoint_commit"],
-                )
-                checkpoint_compare, binding_violation = (
-                    _resolve_trusted_checkpoint_binding_compare(
-                        repo_root,
-                        compare_commit,
-                        checkpoint_roots,
-                        active_contract,
-                    )
-                )
-                if binding_violation is not None:
-                    violations.append(binding_violation)
-                violations.extend(
-                    legacy_surface_v3.check_checkpoint(
-                        sys.modules[__name__],
-                        repo_root,
-                        checkpoint_compare,
-                        checkpoint_roots,
-                        active_contract,
-                        current_files=active_files,
-                    )
-                )
-                active_observed_roots = {
-                    active_file.root for active_file in active_files.values()
-                }
-    else:
-        observations = scan_observations(repo_root, set(root_states))
-        observed = {
-            (item.root, item.path.as_posix(), item.rule): item for item in observations
-        }
-        for key in sorted(set(observed) | set(allowances)):
-            item = observed.get(key)
-            observed_count = item.count if item is not None else 0
-            record = allowances.get(key, AllowanceRecord(0, 0, (), ()))
-            path = repo_root / key[1]
-            line_no = item.line_no if item is not None else 1
-            source = item.source if item is not None else ""
-            if record.allowance > record.baseline:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-baseline-growth",
-                        f"{key[2]} allowance {record.allowance} exceeds frozen "
-                        f"baseline {record.baseline}",
-                        path,
-                        line_no,
-                        source,
-                    )
-                )
-            if observed_count != record.allowance:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-observed-count",
-                        f"{key[2]} observed {observed_count}, ledger allowance is {record.allowance}",
-                        path,
-                        line_no,
-                        source,
-                    )
-                )
-            observed_fingerprints = item.fingerprints if item is not None else ()
-            if Counter(observed_fingerprints) != Counter(record.allowance_fingerprints):
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-callsite-replaced",
-                        f"{key[2]} callsite fingerprints differ from the frozen allowance",
-                        path,
-                        line_no,
-                        source,
-                    )
-                )
+    counts: dict[tuple[str, str], SurfaceCount] = {}
+    for relative, root_name, text in _read_git_blobs(repo_root, selected):
+        _merge_text_counts(
+            counts,
+            root_name=root_name,
+            relative=relative,
+            text=text,
+        )
+    return commit, counts
 
-    positive_allowance_roots = {
-        root_name
-        for (root_name, _, _), record in allowances.items()
-        if record.allowance > 0
+
+def _changed_worktree_paths(repo_root: Path, commit: str) -> list[Path]:
+    changed = subprocess.run(
+        ["git", "diff", "--no-renames", "--name-only", "-z", commit, "--"],
+        cwd=repo_root,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if changed.returncode != 0:
+        error = changed.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"could not compare the worktree with {commit}: {error}")
+    untracked = subprocess.run(
+        ["git", "ls-files", "-z", "--others", "--exclude-standard"],
+        cwd=repo_root,
+        check=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    if untracked.returncode != 0:
+        error = untracked.stderr.decode("utf-8", errors="replace").strip()
+        raise ValueError(f"could not enumerate untracked files: {error}")
+    raw_paths = changed.stdout.split(b"\0") + untracked.stdout.split(b"\0")
+    paths = {
+        Path(raw_path.decode("utf-8", errors="surrogateescape"))
+        for raw_path in raw_paths
+        if raw_path
     }
-    observed_roots = (
-        active_observed_roots
-        if active_transition
-        else {item.root for item in observations}
-    )
-    for root_name, state in root_states.items():
-        if state == "migrated":
-            if root_name in observed_roots:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-migrated-root",
-                        f"migrated root {root_name!r} contains retired surface names",
-                        repo_root / root_name,
-                    )
-                )
-            if root_name in positive_allowance_roots:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-migrated-allowance",
-                        f"migrated root {root_name!r} retains a non-zero allowance",
-                        ledger_file,
-                    )
-                )
-        elif (
-            not active_transition
-            and root_name not in observed_roots
-            and root_name not in positive_allowance_roots
+    if any(path.is_absolute() or ".." in path.parts for path in paths):
+        raise ValueError("Git comparison contains an unsafe path")
+    return sorted(paths, key=Path.as_posix)
+
+
+def _changed_surface_deltas(
+    repo_root: Path,
+    commit: str,
+    roots: set[str],
+) -> tuple[
+    dict[tuple[str, str], int],
+    dict[tuple[str, str], SurfaceCount],
+]:
+    changed_paths = _changed_worktree_paths(repo_root, commit)
+    if not changed_paths:
+        return {}, {}
+    changed_set = set(changed_paths)
+    baseline_files = [
+        (object_id, relative, root_name)
+        for object_id, relative in _tree_blobs_at_commit(
+            repo_root, commit, changed_paths
+        )
+        if relative in changed_set
+        if (root_name := _owning_root(relative, roots)) is not None
+        if _is_scannable_path(relative, root_name)
+    ]
+    baseline_files.sort(key=lambda item: item[1].as_posix())
+
+    deltas: dict[tuple[str, str], int] = {}
+    for relative, root_name, text in _read_git_blobs(repo_root, baseline_files):
+        file_counts: dict[tuple[str, str], SurfaceCount] = {}
+        _merge_text_counts(
+            file_counts,
+            root_name=root_name,
+            relative=relative,
+            text=text,
+        )
+        for key, observation in file_counts.items():
+            deltas[key] = deltas.get(key, 0) - observation.count
+
+    current_samples: dict[tuple[str, str], SurfaceCount] = {}
+    for relative in changed_paths:
+        root_name = _owning_root(relative, roots)
+        path = repo_root / relative
+        if (
+            root_name is None
+            or not path.is_file()
+            or path.is_symlink()
+            or not _is_scannable_path(relative, root_name)
         ):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-empty-coexisting-root",
-                    f"coexisting root {root_name!r} is already clean and must be marked migrated",
-                    ledger_file,
-                )
-            )
+            continue
+        text = path.read_text(encoding="utf-8", errors="replace")
+        file_counts: dict[tuple[str, str], SurfaceCount] = {}
+        _merge_text_counts(
+            file_counts,
+            root_name=root_name,
+            relative=relative,
+            text=text,
+        )
+        for key, observation in file_counts.items():
+            deltas[key] = deltas.get(key, 0) + observation.count
+            current_samples.setdefault(key, observation)
+    return deltas, current_samples
 
-    if baseline_observations is not None:
-        frozen = {
-            (item.root, item.path.as_posix(), item.rule): item
-            for item in baseline_observations
-        }
-        positive_baselines = {
-            key: record for key, record in allowances.items() if record.baseline > 0
-        }
-        for key in sorted(set(frozen) | set(positive_baselines)):
-            item = frozen.get(key)
-            record = positive_baselines.get(key)
-            if (
-                item is None
-                or record is None
-                or item.count != record.baseline
-                or Counter(item.fingerprints) != Counter(record.baseline_fingerprints)
-            ):
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-baseline-content",
-                        f"frozen baseline row {key!r} does not match baseline_commit blobs",
-                        ledger_file,
-                    )
-                )
 
-    if compare_ledger is not None:
-        compare_violations: list[LedgerViolation] = []
-        base_roots, base_allowances = _parse_ledger(repo_root, compare_ledger, compare_violations)
-        if compare_violations:
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-compare-schema",
-                    "compare-ref ledger is invalid against the current rule registry",
-                    ledger_file,
-                )
+def _growth_violations(
+    repo_root: Path,
+    compare_commit: str,
+    baseline: Mapping[tuple[str, str], SurfaceCount],
+    current: Mapping[tuple[str, str], SurfaceCount],
+    changed_samples: Mapping[tuple[str, str], SurfaceCount],
+) -> list[LegacySurfaceViolation]:
+    violations: list[LegacySurfaceViolation] = []
+    for key in sorted(set(baseline) | set(current)):
+        baseline_count = baseline[key].count if key in baseline else 0
+        current_count = current[key].count if key in current else 0
+        if current_count <= baseline_count:
+            continue
+        root_name, legacy_rule = key
+        sample = changed_samples.get(key, current[key])
+        violations.append(
+            LegacySurfaceViolation(
+                rule="legacy-surface-growth",
+                message=(
+                    f"legacy surface {legacy_rule!r} in root {root_name!r} grew from "
+                    f"{baseline_count} at {compare_commit[:12]} to {current_count} "
+                    f"(+{current_count - baseline_count}); aggregate debt may only shrink"
+                ),
+                path=repo_root / sample.path,
+                line_no=sample.line_no,
+                source=sample.source,
             )
-        if ledger.get("baseline_commit") != compare_ledger.get("baseline_commit"):
-            violations.append(
-                LedgerViolation(
-                    "legacy-surface-baseline-edited",
-                    "baseline_commit changed relative to the compare ref",
-                    ledger_file,
-                )
-            )
-        for root_name, base_state in base_roots.items():
-            current_state = root_states.get(root_name)
-            if current_state is None:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-root-removed",
-                        f"root record {root_name!r} cannot be removed from the audit ledger",
-                        ledger_file,
-                    )
-                )
-            elif base_state == "migrated" and current_state != "migrated":
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-state-rollback",
-                        f"root {root_name!r} cannot move from migrated back to coexisting",
-                        ledger_file,
-                    )
-                )
-        for root_name in set(root_states) - set(base_roots):
-            has_nonzero = any(
-                root == root_name and (record.baseline > 0 or record.allowance > 0)
-                for (root, _, _), record in allowances.items()
-            )
-            if root_states[root_name] != "migrated" or has_nonzero:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-new-root-not-clean",
-                        f"new root {root_name!r} must enter migrated with zero "
-                        "baseline and allowance",
-                        ledger_file,
-                    )
-                )
-        for key, base_record in base_allowances.items():
-            current = allowances.get(key)
-            if current is None:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-baseline-entry-removed",
-                        f"baseline audit entry {key!r} must remain after its "
-                        "allowance reaches zero",
-                        ledger_file,
-                    )
-                )
-                continue
-            if (
-                current.baseline != base_record.baseline
-                or Counter(current.baseline_fingerprints)
-                != Counter(base_record.baseline_fingerprints)
-            ):
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-baseline-edited",
-                        f"baseline count or callsites for {key!r} changed",
-                        ledger_file,
-                    )
-                )
-            if current.allowance > base_record.allowance:
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-allowance-growth",
-                        f"allowance for {key!r} grew from {base_record.allowance} "
-                        f"to {current.allowance}",
-                        ledger_file,
-                    )
-                )
-            if not (
-                Counter(current.allowance_fingerprints)
-                <= Counter(base_record.allowance_fingerprints)
-            ):
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-allowance-fingerprint-growth",
-                        f"allowance callsites for {key!r} are not a subset of the compare ref",
-                        ledger_file,
-                    )
-                )
-        for key, record in allowances.items():
-            if key not in base_allowances and (
-                record.baseline != 0
-                or record.allowance != 0
-                or record.baseline_fingerprints
-                or record.allowance_fingerprints
-            ):
-                violations.append(
-                    LedgerViolation(
-                        "legacy-surface-new-allowance",
-                        f"new allowance entry {key!r} must start at zero",
-                        ledger_file,
-                    )
-                )
-
+        )
     return violations
 
 
-def render_initial_ledger(repo_root: Path, baseline_commit: str) -> str:
-    required_roots = required_roots_from_disposition(repo_root)
-    canonical_commit, observations = scan_observations_at_commit(
-        repo_root,
-        baseline_commit,
-        required_roots,
+def compare_surface_counts(
+    repo_root: Path,
+    compare_ref: str,
+) -> list[LegacySurfaceViolation]:
+    """Reject growth in any ``(package/root, legacy rule)`` aggregate."""
+
+    compare_commit = resolve_commit(repo_root, compare_ref)
+    contract_violations = _rule_contract_violations(repo_root, compare_commit)
+    if contract_violations:
+        return contract_violations
+    roots = required_roots_from_disposition(repo_root)
+    deltas, changed_samples = _changed_surface_deltas(repo_root, compare_commit, roots)
+    if not any(delta > 0 for delta in deltas.values()):
+        return []
+
+    # The diff proves whether growth occurred. Full counts are computed only for a
+    # failing diagnostic, keeping the normal gate proportional to the changed tree.
+    compare_commit, baseline = scan_surface_counts_at_commit(
+        repo_root, compare_commit, roots
     )
-    roots_with_observations = {item.root for item in observations}
-    lines = [
-        f"schema_version = {SCHEMA_VERSION}",
-        f"scanner_contract_version = {SCANNER_CONTRACT_VERSION}",
-        f"baseline_commit = {json.dumps(canonical_commit)}",
-        f"scanner_contract_sha256 = {json.dumps(scanner_contract_digest())}",
-        "",
-        "# Generated once by tools/generate_legacy_surface_baseline.py. During migration, only",
-        "# `allowance`, `allowance_fingerprints`, and root `state` may shrink. Baseline rows",
-        "# and baseline fingerprints remain immutable audit evidence tied to baseline_commit.",
-    ]
-    for root_name in sorted(required_roots):
-        state = "coexisting" if root_name in roots_with_observations else "migrated"
-        lines.extend(
-            [
-                "",
-                "[[roots]]",
-                f"path = {json.dumps(root_name)}",
-                f"state = {json.dumps(state)}",
-            ]
-        )
-    for item in sorted(
-        observations,
-        key=lambda value: (value.root, value.path.as_posix(), value.rule),
-    ):
-        lines.extend(
-            [
-                "",
-                "[[allowances]]",
-                f"root = {json.dumps(item.root)}",
-                f"path = {json.dumps(item.path.as_posix())}",
-                f"rule = {json.dumps(item.rule)}",
-                f"baseline = {item.count}",
-                f"allowance = {item.count}",
-                "baseline_fingerprints = [",
-                *(f"  {json.dumps(value)}," for value in item.fingerprints),
-                "]",
-                "allowance_fingerprints = [",
-                *(f"  {json.dumps(value)}," for value in item.fingerprints),
-                "]",
-            ]
-        )
-    return "\n".join(lines) + "\n"
+    current = scan_surface_counts(repo_root, roots)
+    return _growth_violations(
+        repo_root,
+        compare_commit,
+        baseline,
+        current,
+        changed_samples,
+    )

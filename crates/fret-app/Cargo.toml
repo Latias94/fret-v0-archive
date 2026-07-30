@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-description = "App-level model, command, and effect surfaces for Fret applications."
+description = "Frozen legacy application container being merged into fret-runtime."
 publish = false
 
 [dependencies]

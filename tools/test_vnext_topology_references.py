@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import unittest
@@ -43,24 +42,21 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             cached_target = root / "tools/cache/target/generated.toml"
             checker_implementation = root / "tools/vnext_topology/ledger.py"
             ui_boundary_checker = root / "tools/vnext/ui_boundary.py"
-            frozen_surface_ledger = root / "tools/vnext/legacy_surface_allowance.toml"
-            versioned_surface_ledger = (
-                root / "tools/vnext/legacy_surface_v3_allowance.toml"
-            )
             frozen_surface_scanner = root / "tools/_legacy_surface_policy.py"
+            workstream = root / "docs/workstreams/old/FINAL_STATUS.md"
             write(active, "active = true\n")
             write(fixture, "ignored = true\n")
             write(cached_target, "ignored = true\n")
             write(checker_implementation, "ignored = true\n")
             write(ui_boundary_checker, "ignored = true\n")
-            write(frozen_surface_ledger, "ignored = true\n")
-            write(versioned_surface_ledger, "ignored = true\n")
             write(frozen_surface_scanner, "ignored = true\n")
+            write(workstream, "ignored = true\n")
 
             blocked = {
                 fixture.parent.parent.parent.resolve(),
                 cached_target.parent.resolve(),
                 checker_implementation.parent.resolve(),
+                workstream.parent.parent.resolve(),
             }
             entered: list[Path] = []
             original_scandir = os.scandir
@@ -82,9 +78,8 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             self.assertNotIn(cached_target, observed)
             self.assertNotIn(checker_implementation, observed)
             self.assertNotIn(ui_boundary_checker, observed)
-            self.assertNotIn(frozen_surface_ledger, observed)
-            self.assertNotIn(versioned_surface_ledger, observed)
             self.assertNotIn(frozen_surface_scanner, observed)
+            self.assertNotIn(workstream, observed)
             self.assertEqual([], entered)
 
     def test_active_reference_scan_uses_public_historical_policy_api(self) -> None:
@@ -92,29 +87,16 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             root = Path(tmp)
             historical = root / "docs/history.md"
             write(historical, "Historical `fret-platform-native` evidence.\n")
-            historical_workstreams = frozenset({"closed-lane"})
 
-            with (
-                patch.object(
-                    references.legacy_surface,
-                    "historical_workstream_slugs",
-                    return_value=historical_workstreams,
-                ) as workstream_slugs,
-                patch.object(
-                    references.legacy_surface,
-                    "is_explicitly_historical_doc",
-                    return_value=True,
-                ) as is_historical,
-            ):
+            with patch.object(
+                references.legacy_surface,
+                "is_explicitly_historical_doc",
+                return_value=True,
+            ) as is_historical:
                 violations = check_references(removed_config(), root)
 
             self.assertEqual([], violations)
-            workstream_slugs.assert_called_once_with(root)
-            is_historical.assert_called_once_with(
-                root,
-                historical,
-                historical_workstreams=historical_workstreams,
-            )
+            is_historical.assert_called_once_with(root, historical)
 
     def test_removed_package_reference_categories_fail(self) -> None:
         fixtures = {
@@ -232,12 +214,10 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             self.assertIn("PermissionError", read_errors[0].message)
             self.assertNotIn("fixture-specific detail", read_errors[0].message)
 
-    def test_active_adr_plan_and_workstream_references_fail(self) -> None:
+    def test_active_adr_and_plan_references_fail(self) -> None:
         active_paths = (
             "docs/adr/0001-current.md",
             "docs/plans/2026-01-01-current-plan.md",
-            "docs/workstreams/closed/FINAL_STATUS.md",
-            "docs/workstreams/current/FINAL_STATUS.md",
         )
         for relative_path in active_paths:
             with self.subTest(path=relative_path), tempfile.TemporaryDirectory() as tmp:
@@ -265,36 +245,27 @@ class VnextTopologyReferenceTests(unittest.TestCase):
 
                 self.assertEqual([], check_references(removed_config(), root))
 
-    def test_closed_or_historical_workstream_may_name_removed_packages(self) -> None:
-        for status in ("closed", "historical"):
-            with self.subTest(status=status), tempfile.TemporaryDirectory() as tmp:
+    def test_workstream_memory_never_counts_as_an_active_reference(self) -> None:
+        manifests = {
+            "active": '{"status":"active"}',
+            "closed": '{"status":"closed"}',
+            "malformed": '{"status":"closed",',
+            "manifestless": None,
+        }
+        for lane, manifest in manifests.items():
+            with self.subTest(lane=lane), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
+                if manifest is not None:
+                    write(
+                        root / f"docs/workstreams/{lane}/WORKSTREAM.json",
+                        manifest,
+                    )
                 write(
-                    root / "docs/workstreams/lane/WORKSTREAM.json",
-                    json.dumps({"status": status}),
-                )
-                write(
-                    root / "docs/workstreams/lane/FINAL_STATUS.md",
+                    root / f"docs/workstreams/{lane}/FINAL_STATUS.md",
                     "Historical `fret-platform-native` evidence.",
                 )
 
                 self.assertEqual([], check_references(removed_config(), root))
-
-    def test_malformed_workstream_manifest_keeps_lane_active(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            write(
-                root / "docs/workstreams/lane/WORKSTREAM.json",
-                '{"status": "closed",',
-            )
-            write(
-                root / "docs/workstreams/lane/FINAL_STATUS.md",
-                "Current `fret-platform-native` instruction.",
-            )
-
-            violations = check_references(removed_config(), root)
-
-            self.assertIn("removed-package-reference", rules(violations))
 
 
 if __name__ == "__main__":

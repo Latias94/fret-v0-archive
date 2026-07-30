@@ -3602,21 +3602,21 @@ mod tests {
             "product workflow suite: tools/diag-scripts/suites/perf-docking-arbitration-steady/suite.json"
         ));
         assert!(text.contains(
-            "product workflow docs: docs/workstreams/imui-editor-grade-product-closure-v1/EVIDENCE_AND_GATES.md"
+            "product workflow docs: docs/workstreams/imui-editor-grade-product-closure-v1/GOAL_COMPLETION_AUDIT_2026-05-25.md"
         ));
         assert!(text.contains(
             "product workflow artifacts: perf-docking/regression.summary.json, perf-docking/check.perf_thresholds.json, perf-docking/*/trace.chrome.json"
         ));
         assert!(text.contains("route: demo-metrics-debug"));
         assert!(text.contains(
-            "route owner: docs/workstreams/imui-demo-metrics-debug-devtools-v1/WORKSTREAM.json"
+            "route owner: docs/workstreams/imui-demo-metrics-debug-devtools-v1/CLOSEOUT_AUDIT_2026-05-25.md"
         ));
         assert!(text.contains(
-            "action metadata owner: docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/WORKSTREAM.json"
+            "action metadata owner: docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/CLOSEOUT_AUDIT_2026-05-30.md"
         ));
-        assert!(text.contains(
-            "docking owner: docs/workstreams/docking-multiwindow-imgui-parity/WORKSTREAM.json"
-        ));
+        assert!(
+            text.contains("docking owner: docs/adr/0072-docking-interaction-arbitration-matrix.md")
+        );
         assert!(text.contains(
             "wayland acceptance: docs/workstreams/docking-multiwindow-imgui-parity/M5_WAYLAND_COMPOSITOR_ACCEPTANCE_RUNBOOK_2026-04-21.md"
         ));

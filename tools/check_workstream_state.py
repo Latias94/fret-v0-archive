@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""
-Validate optional workstream state files under docs/workstreams/*/WORKSTREAM.json.
-"""
+"""Validate current workstream state under docs/workstreams/*/WORKSTREAM.json."""
 
 from __future__ import annotations
 
@@ -11,8 +9,8 @@ from datetime import date
 from pathlib import Path
 
 
-VALID_STATUSES = {"active", "maintenance", "closed", "historical"}
-VALID_SCOPE_KINDS = {"execution", "closeout", "audit", "reference"}
+VALID_STATUSES = {"active", "maintenance"}
+VALID_SCOPE_KINDS = {"execution"}
 VALID_DOC_ROLES = {
     "positioning",
     "design",
@@ -23,7 +21,7 @@ VALID_DOC_ROLES = {
     "closeout",
     "reference",
 }
-VALID_CONTINUE_ACTIONS = {"continue", "start_follow_on", "stay_closed"}
+VALID_CONTINUE_ACTIONS = {"continue"}
 
 
 def repo_root() -> Path:
@@ -31,7 +29,11 @@ def repo_root() -> Path:
 
 
 def ensure_repo_relative_path(
-    repo: Path, source_file: Path, value: object, field_name: str, errors: list[str]
+    repo: Path,
+    source_file: Path,
+    value: object,
+    field_name: str,
+    errors: list[str],
 ) -> str | None:
     if not isinstance(value, str) or not value.strip():
         errors.append(f"{source_file}: {field_name} must be a non-empty repo-relative path")
@@ -120,7 +122,13 @@ def validate_gates(source_file: Path, value: object, errors: list[str]) -> None:
 
 
 def validate_path_list(
-    repo: Path, source_file: Path, value: object, field_name: str, errors: list[str], *, allow_empty: bool
+    repo: Path,
+    source_file: Path,
+    value: object,
+    field_name: str,
+    errors: list[str],
+    *,
+    allow_empty: bool,
 ) -> None:
     if not isinstance(value, list):
         errors.append(f"{source_file}: {field_name} must be a list")
@@ -129,7 +137,13 @@ def validate_path_list(
         errors.append(f"{source_file}: {field_name} must not be empty")
         return
     for index, item in enumerate(value):
-        ensure_repo_relative_path(repo, source_file, item, f"{field_name}[{index}]", errors)
+        ensure_repo_relative_path(
+            repo,
+            source_file,
+            item,
+            f"{field_name}[{index}]",
+            errors,
+        )
 
 
 def validate_continue_policy(source_file: Path, value: object, errors: list[str]) -> str | None:
@@ -187,7 +201,14 @@ def validate_workstream_file(repo: Path, path: Path) -> list[str]:
     roles = validate_authoritative_docs(repo, path, data.get("authoritative_docs"), errors)
     validate_repro(path, data.get("repro"), errors)
     validate_gates(path, data.get("gates"), errors)
-    validate_path_list(repo, path, data.get("evidence"), "evidence", errors, allow_empty=False)
+    validate_path_list(
+        repo,
+        path,
+        data.get("evidence"),
+        "evidence",
+        errors,
+        allow_empty=False,
+    )
     validate_path_list(repo, path, data.get("adr_refs"), "adr_refs", errors, allow_empty=True)
     continue_action = validate_continue_policy(path, data.get("continue_policy"), errors)
 
@@ -199,21 +220,12 @@ def validate_workstream_file(repo: Path, path: Path) -> list[str]:
         errors.append(
             f"{path}: authoritative_docs must include at least one 'positioning' or 'design' role"
         )
-    if "execution" not in roles:
+    if status is not None and "execution" not in roles:
         errors.append(f"{path}: authoritative_docs must include at least one 'execution' role")
-    if status in {"closed", "historical"} and "closeout" not in roles:
-        errors.append(
-            f"{path}: closed or historical lanes must include a 'closeout' authoritative doc"
-        )
 
-    if status in {"active", "maintenance"} and continue_action not in {"continue"}:
+    if status is not None and continue_action != "continue":
         errors.append(
             f"{path}: active or maintenance lanes must use continue_policy.default_action='continue'"
-        )
-    if status in {"closed", "historical"} and continue_action not in {"start_follow_on", "stay_closed"}:
-        errors.append(
-            f"{path}: closed or historical lanes must use continue_policy.default_action "
-            f"'start_follow_on' or 'stay_closed'"
         )
 
     return errors
@@ -225,8 +237,8 @@ def main() -> int:
     files = sorted(root.rglob("WORKSTREAM.json"))
 
     if not files:
-        print("No WORKSTREAM.json files found. Skipping.")
-        return 0
+        print("No current WORKSTREAM.json files found.", file=sys.stderr)
+        return 1
 
     errors: list[str] = []
     for path in files:

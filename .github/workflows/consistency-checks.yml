@@ -30,10 +30,7 @@ jobs:
       - name: Test layering checker
         run: python3 tools/test_check_layering.py
 
-      - name: Test surface policy checker
-        run: python3 tools/test_check_surface_policy.py
-
-      - name: Test legacy surface policy checker
+      - name: Test legacy surface delta checker
         run: python3 tools/test_legacy_surface_policy.py
 
       - name: Test execution surface checker

@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-description = "Component authoring toolkit for Fret with declarative policies and reusable building blocks."
+description = "Frozen pre-vNext UI policy aggregate retained only for migration."
 
 [dependencies]
 fret-core = { version = "0.1.0", path = "../../crates/fret-core" }

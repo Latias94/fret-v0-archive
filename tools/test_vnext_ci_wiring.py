@@ -123,7 +123,7 @@ class VnextCiWiringTests(unittest.TestCase):
         self.assertIn("fetch-depth: 0", workflow)
         self.assertIn("python3 tools/test_check_adr_supersession.py", workflow)
         self.assertIn("python3 tools/check_adr_supersession.py", workflow)
-        self.assertIn("python3 tools/test_check_surface_policy.py", workflow)
+        self.assertNotIn("python3 tools/test_check_surface_policy.py", workflow)
         self.assertIn("python3 tools/test_legacy_surface_policy.py", workflow)
         self.assertIn("python3 tools/test_check_execution_surface.py", workflow)
         self.assertIn("python3 tools/test_check_layering.py", workflow)
@@ -404,12 +404,8 @@ class VnextCiWiringTests(unittest.TestCase):
             by_name["ADR supersession graph"],
         )
         self.assertEqual(
-            [py, str(ROOT / "tools/test_check_surface_policy.py")],
-            by_name["Surface policy checker tests"],
-        )
-        self.assertEqual(
             [py, str(ROOT / "tools/test_legacy_surface_policy.py")],
-            by_name["Legacy surface policy checker tests"],
+            by_name["Legacy surface delta checker tests"],
         )
         self.assertEqual(
             [py, str(ROOT / "tools/test_check_execution_surface.py")],
@@ -554,7 +550,7 @@ class VnextCiWiringTests(unittest.TestCase):
                 "--compare-ref",
                 "a" * 40,
             ],
-            by_name["Surface responsibility policy"],
+            by_name["Legacy surface delta policy"],
         )
         self.assertEqual(
             ["cargo", "nextest", "run", "--workspace", "--no-fail-fast"],

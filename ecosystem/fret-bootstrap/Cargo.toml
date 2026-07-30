@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-description = "Golden-path bootstrap utilities and app defaults for the Fret UI framework."
+description = "Frozen 0.1 bootstrap aggregate retained only for migration."
 
 [[example]]
 name = "fn_driver_escape_hatch"

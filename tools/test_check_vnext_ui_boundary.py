@@ -141,7 +141,9 @@ class UiSourceBoundaryTests(unittest.TestCase):
                 r'''
 // UiHost and UiTree<LegacyHost> are historical words, not code.
 /* GlobalsHost ElementContext<'_, LegacyHost> Widget<LegacyHost> */
+// pub use dialog::Dialog;
 const NOTE: &str = "CommandsHost and EffectSink";
+const POLICY_NOTE: &str = "pub type OnDismissRequest = ();";
 const RAW: &str = r#"TimeHost DragHost UiTree<H>"#;
 const QUOTE: char = '"';
 
@@ -151,6 +153,8 @@ pub struct ElementContext<'a> { marker: &'a () }
 mod tests {
     use fret_runtime::UiHost;
     pub trait UiActionHost {}
+    pub use dialog::Dialog;
+    pub type OnDismissRequest = ();
     type Legacy<H> = UiTree<H>;
 }
 
@@ -165,6 +169,91 @@ use fret_runtime::ModelsHost;
             )
 
             self.assertEqual([], CHECKER.scan_ui_source(root))
+
+    def test_policy_coded_root_exports_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_source(
+                root,
+                """
+pub use dialog::Dialog;
+pub use resizable_panel_group::ResizablePanelGroupStyle;
+pub use element::RovingFocusProps;
+pub use action::RovingTypeaheadCx;
+pub struct Popover;
+pub mod tooltip {}
+pub mod menu;
+pub mod resizable_panel_group;
+pub(crate) use dialog::Dialog as InternalDialog;
+""",
+            )
+
+            violations = CHECKER.scan_ui_source(root)
+
+        policy_violations = [
+            violation
+            for violation in violations
+            if violation.rule == "policy-coded-ui-root-export"
+        ]
+        self.assertEqual(7, len(policy_violations))
+        for term in (
+            "Dialog",
+            "Menu",
+            "Popover",
+            "ResizablePanelGroup",
+            "RovingFocus",
+            "Tooltip",
+            "Typeahead",
+        ):
+            self.assertTrue(
+                any(term in violation.message for violation in policy_violations),
+                term,
+            )
+
+    def test_policy_coded_public_members_are_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            seed_source(
+                root,
+                """
+pub fn set_layer_scroll_dismiss_elements() {}
+pub enum DismissReason { Escape }
+pub type OnDismissRequest = ();
+pub type OnDismissiblePointerMove = ();
+pub fn dismissible_has_pointer_move_handler() {}
+pub struct AutoFocusRequestCx;
+pub type OnOpenAutoFocus = ();
+pub type OnCloseAutoFocus = ();
+""",
+                "layers.rs",
+            )
+
+            violations = CHECKER.scan_ui_source(root)
+
+        policy_violations = [
+            violation
+            for violation in violations
+            if violation.rule.startswith("policy-coded-ui-public-member:")
+        ]
+        self.assertEqual(8, len(policy_violations))
+        self.assertEqual(
+            1,
+            sum(
+                violation.rule
+                == "policy-coded-ui-public-member:dismiss-action-hook"
+                and violation.line_no == 5
+                for violation in policy_violations
+            ),
+        )
+        self.assertEqual(
+            {
+                "policy-coded-ui-public-member:auto-focus-action-hook",
+                "policy-coded-ui-public-member:dismiss-action-hook",
+                "policy-coded-ui-public-member:dismissible-public-member",
+                "policy-coded-ui-public-member:scroll-dismiss",
+            },
+            {violation.rule for violation in policy_violations},
+        )
 
     def test_forbidden_service_symbols_and_ui_host_reexport_are_rejected(self) -> None:
         forbidden = (

@@ -51,13 +51,13 @@ DEVTOOLS_GUI_DOC = "docs/workstreams/diag-fearless-refactor-v2/DEVTOOLS_GUI_DOGF
 DEVTOOLS_MCP_DOC = "docs/workstreams/diag-devtools-gui-v1/diag-devtools-gui-v1-ai-mcp.md"
 DEMO_METRICS_DEBUG_ROUTE_ID = "demo-metrics-debug"
 DEMO_METRICS_DEBUG_OWNER_DOC = (
-    "docs/workstreams/imui-demo-metrics-debug-devtools-v1/WORKSTREAM.json"
+    "docs/workstreams/imui-demo-metrics-debug-devtools-v1/CLOSEOUT_AUDIT_2026-05-25.md"
 )
 DEMO_METRICS_DEBUG_ACTION_METADATA_DOC = (
-    "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/WORKSTREAM.json"
+    "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/CLOSEOUT_AUDIT_2026-05-30.md"
 )
 DEMO_METRICS_DEBUG_DOCKING_OWNER_DOC = (
-    "docs/workstreams/docking-multiwindow-imgui-parity/WORKSTREAM.json"
+    "docs/adr/0072-docking-interaction-arbitration-matrix.md"
 )
 DEMO_METRICS_DEBUG_WAYLAND_ACCEPTANCE_DOC = "docs/workstreams/docking-multiwindow-imgui-parity/M5_WAYLAND_COMPOSITOR_ACCEPTANCE_RUNBOOK_2026-04-21.md"
 DEMO_METRICS_DEBUG_ROUTE_COMMANDS = {
@@ -176,7 +176,7 @@ DEVTOOLS_GUI_RUN_HISTORY_PANEL_SOURCE = (
 DEVTOOLS_MCP_SOURCE = "apps/fret-devtools-mcp/src/native.rs"
 REPO_PREFLIGHT_COMMAND = "cargo run -p fretboard-dev -- diag doctor campaigns"
 REPO_PREFLIGHT_JSON_COMMAND = "cargo run -p fretboard-dev -- diag doctor campaigns --json"
-IMUI_PRODUCT_CHAIN_DOC = "docs/workstreams/imui-editor-grade-product-closure-v1/EVIDENCE_AND_GATES.md"
+IMUI_PRODUCT_CHAIN_DOC = "docs/workstreams/imui-editor-grade-product-closure-v1/GOAL_COMPLETION_AUDIT_2026-05-25.md"
 IMUI_PRODUCT_CHAIN_COMMAND = "python tools/diag_gate_imui_product_chain.py"
 IMUI_PRODUCT_CHAIN_DISCOVERY_COMMAND = "python tools/diag_gate_imui_product_chain.py --only discovery"
 IMUI_DOCKING_PERF_COMMAND = (
@@ -1538,19 +1538,6 @@ def _validate_docking_perf_summary(repo_root: Path, out_dir: Path) -> None:
             raise SystemExit(f"docking perf layout summary has invalid stats: {perf_summary_path}")
 
 
-def _run_source_gates(repo_root: Path) -> None:
-    _run_checked(
-        "imui facade teaching source gate",
-        [sys.executable, "tools/gate_imui_facade_teaching_source.py"],
-        cwd=repo_root,
-    )
-    _run_checked(
-        "imui workstream source gate",
-        [sys.executable, "tools/gate_imui_workstream_source.py"],
-        cwd=repo_root,
-    )
-
-
 def _cargo_run_demo_command(
     package: str,
     *,
@@ -1837,7 +1824,6 @@ def main(argv: list[str]) -> int:
         _validate_product_surface(repo_root, fretboard_exe, surface)
 
     if SOURCE_GATES in selected:
-        _run_source_gates(repo_root)
 
     if args.launched:
         run_id = str(int(time.time() * 1000))

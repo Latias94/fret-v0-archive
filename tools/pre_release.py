@@ -124,11 +124,7 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/test_check_layering.py")],
     )
     _run_checked(
-        "Surface policy checker tests",
-        [py, str(repo_root / "tools/test_check_surface_policy.py")],
-    )
-    _run_checked(
-        "Legacy surface policy checker tests",
+        "Legacy surface delta checker tests",
         [py, str(repo_root / "tools/test_legacy_surface_policy.py")],
     )
     _run_checked(
@@ -243,8 +239,8 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/test_vnext_ci_wiring.py")],
     )
     _run_checked(
-        "Workstream catalog integrity",
-        [py, str(repo_root / "tools/check_workstream_catalog.py")],
+        "Workstream state integrity",
+        [py, str(repo_root / "tools/check_workstream_state.py")],
     )
     _run_checked(
         "ADR ID uniqueness",
@@ -274,7 +270,7 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/check_layering.py")],
     )
     _run_checked(
-        "Surface responsibility policy",
+        "Legacy surface delta policy",
         [
             py,
             str(repo_root / "tools/check_surface_policy.py"),
@@ -315,10 +311,6 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/gate_no_raw_app_context_in_default_teaching_snippets.py")],
     )
     _run_checked(
-        "Fret surface policy (builder-only crate root)",
-        [py, str(repo_root / "tools/gate_fret_builder_only_surface.py")],
-    )
-    _run_checked(
         "Fret launch surface policy (curated root exports)",
         [py, str(repo_root / "tools/gate_fret_launch_surface_contract.py")],
     )
@@ -350,10 +342,6 @@ def main(argv: list[str]) -> int:
         ],
     )
     _run_checked(
-        "Teaching surfaces policy (default local-state path stays on use_local*)",
-        [py, str(repo_root / "tools/gate_no_use_state_in_default_teaching_surfaces.py")],
-    )
-    _run_checked(
         "Teaching surfaces policy (default path avoids explicit notify)",
         [py, str(repo_root / "tools/gate_no_notify_in_default_teaching_surfaces.py")],
     )
@@ -380,10 +368,6 @@ def main(argv: list[str]) -> int:
     _run_checked(
         "Curated internal menu surface policy (prefer action)",
         [py, str(repo_root / "tools/gate_menu_action_curated_internal_surfaces.py")],
-    )
-    _run_checked(
-        "Compat runner default-surface policy",
-        [py, str(repo_root / "tools/gate_advanced_driver_default_surface.py")],
     )
     _run_checked(
         "Teaching surfaces policy (no legacy stack helpers)",

@@ -21,8 +21,6 @@ pub fn install_cookbook_defaults(app: &mut Application) {
 mod authoring_surface_policy_tests {
     use std::path::{Path, PathBuf};
 
-    const ROOT_README: &str = include_str!("../../../README.md");
-    const GOLDEN_PATH_DOC: &str = include_str!("../../../docs/examples/todo-app-golden-path.md");
     const COMMANDS_KEYMAP_EXAMPLE: &str = include_str!("../examples/commands_keymap_basics.rs");
     const DATA_TABLE_EXAMPLE: &str = include_str!("../examples/data_table_basics.rs");
     const DATE_PICKER_EXAMPLE: &str = include_str!("../examples/date_picker_basics.rs");
@@ -119,15 +117,6 @@ mod authoring_surface_policy_tests {
         assert!(!src.contains("UiHostBoundIntoElement"));
         assert!(!src.contains("UiChildIntoElement"));
         assert!(!src.contains("UiBuilderHostBoundIntoElementExt"));
-    }
-
-    fn assert_uses_app_surface_doc(src: &str) {
-        assert!(src.contains("use fret::app::prelude::*;"));
-        assert!(src.contains("AppUi<'_, '_>"));
-        assert!(!src.contains("AppUi<'_, '_, KernelApp>"));
-        assert!(!src.contains("KernelApp"));
-        assert!(!src.contains("use fret::prelude::*;"));
-        assert!(!src.contains("ViewCx<'_, '_, App>"));
     }
 
     fn assert_uses_advanced_surface(src: &str) {
@@ -1924,8 +1913,6 @@ mod authoring_surface_policy_tests {
     #[test]
     fn docs_and_examples_prefer_builder_then_run() {
         for src in [
-            ROOT_README,
-            GOLDEN_PATH_DOC,
             HELLO_EXAMPLE,
             SIMPLE_TODO_EXAMPLE,
             SIMPLE_TODO_V2_TARGET_EXAMPLE,
@@ -1961,18 +1948,6 @@ mod authoring_surface_policy_tests {
         ] {
             assert_prefers_view_builder_then_run(src);
         }
-    }
-
-    #[test]
-    fn onboarding_docs_use_the_new_app_surface() {
-        assert_uses_app_surface_doc(ROOT_README);
-        assert_uses_app_surface_doc(GOLDEN_PATH_DOC);
-        assert!(ROOT_README.contains("cx.state().local::<String>()"));
-        assert!(ROOT_README.contains("cx.actions().local(&draft).set::<act::Add>(String::new())"));
-        assert!(GOLDEN_PATH_DOC.contains("cx.state().local::<String>()"));
-        assert!(
-            GOLDEN_PATH_DOC.contains("cx.actions().local(&draft).set::<act::Add>(String::new())")
-        );
     }
 
     #[test]

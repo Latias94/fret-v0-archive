@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/fret-framework"
-description = "Fret framework facade crate: opt-in re-exports for advanced/manual assembly."
+description = "Frozen pre-vNext aggregate retained only for migration."
 publish = false
 
 [dependencies]

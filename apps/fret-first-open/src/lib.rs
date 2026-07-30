@@ -14,7 +14,7 @@ pub mod product_workflow {
     pub const ID: &str = "imui-product-chain";
     pub const PURPOSE: &str = "IMUI editor-grade product-chain gate with docking perf evidence";
     pub const DOC: &str =
-        "docs/workstreams/imui-editor-grade-product-closure-v1/EVIDENCE_AND_GATES.md";
+        "docs/workstreams/imui-editor-grade-product-closure-v1/GOAL_COMPLETION_AUDIT_2026-05-25.md";
     pub const COMMAND: &str = "python tools/diag_gate_imui_product_chain.py";
     pub const FOCUSED_COMMAND: &str =
         "python tools/diag_gate_imui_product_chain.py --only discovery";
@@ -70,11 +70,10 @@ pub mod demo_metrics_debug {
     pub const ROUTE_ID: &str = "demo-metrics-debug";
     pub const ROUTE_DOC: &str = "docs/diagnostics-first-open.md";
     pub const OWNER_DOC: &str =
-        "docs/workstreams/imui-demo-metrics-debug-devtools-v1/WORKSTREAM.json";
+        "docs/workstreams/imui-demo-metrics-debug-devtools-v1/CLOSEOUT_AUDIT_2026-05-25.md";
     pub const ACTION_METADATA_DOC: &str =
-        "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/WORKSTREAM.json";
-    pub const DOCKING_OWNER_DOC: &str =
-        "docs/workstreams/docking-multiwindow-imgui-parity/WORKSTREAM.json";
+        "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/CLOSEOUT_AUDIT_2026-05-30.md";
+    pub const DOCKING_OWNER_DOC: &str = "docs/adr/0072-docking-interaction-arbitration-matrix.md";
     pub const WAYLAND_ACCEPTANCE_DOC: &str = "docs/workstreams/docking-multiwindow-imgui-parity/M5_WAYLAND_COMPOSITOR_ACCEPTANCE_RUNBOOK_2026-04-21.md";
     pub const PURPOSE: &str = "Dear ImGui-style demo, metrics, and debug first-open route";
 

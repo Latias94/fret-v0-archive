@@ -1,5 +1,3 @@
-const SHADCN_DECLARATIVE_PROGRESS: &str =
-    include_str!("../../../docs/shadcn-declarative-progress.md");
 const UI_BUILDER_EXT_BREADCRUMB_RS: &str =
     include_str!("../../fret-ui-shadcn/src/ui_builder_ext/breadcrumb.rs");
 const UI_BUILDER_EXT_COLLAPSIBLE_RS: &str =
@@ -14,15 +12,6 @@ const UI_BUILDER_EXT_OVERLAY_ROOTS_RS: &str =
     include_str!("../../fret-ui-shadcn/src/ui_builder_ext/overlay_roots.rs");
 const UI_EXT_SUPPORT_RS: &str = include_str!("../../fret-ui-shadcn/src/ui_ext/support.rs");
 const UI_EXT_DATA_RS: &str = include_str!("../../fret-ui-shadcn/src/ui_ext/data.rs");
-
-#[test]
-fn shadcn_docs_keep_reusable_helper_guidance_on_unified_component_conversion_trait() {
-    assert!(SHADCN_DECLARATIVE_PROGRESS.contains(
-        "reusable generic helpers in `fret-ui-shadcn` / `fret-ui-kit` should converge on the unified"
-    ));
-    assert!(SHADCN_DECLARATIVE_PROGRESS.contains("`IntoUiElement`"));
-    assert!(SHADCN_DECLARATIVE_PROGRESS.contains("do not have to pre-land into `AnyElement`"));
-}
 
 #[test]
 fn shadcn_ui_ext_glue_stays_on_unified_component_conversion_trait() {

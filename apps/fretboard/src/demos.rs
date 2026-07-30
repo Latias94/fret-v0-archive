@@ -634,11 +634,11 @@ mod tests {
             route.id == "demo-metrics-debug"
                 && route.docs == "docs/diagnostics-first-open.md"
                 && route.owner_doc
-                    == "docs/workstreams/imui-demo-metrics-debug-devtools-v1/WORKSTREAM.json"
+                    == "docs/workstreams/imui-demo-metrics-debug-devtools-v1/CLOSEOUT_AUDIT_2026-05-25.md"
                 && route.action_metadata_doc
-                    == "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/WORKSTREAM.json"
+                    == "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/CLOSEOUT_AUDIT_2026-05-30.md"
                 && route.docking_owner_doc
-                    == "docs/workstreams/docking-multiwindow-imgui-parity/WORKSTREAM.json"
+                    == "docs/adr/0072-docking-interaction-arbitration-matrix.md"
                 && route.wayland_acceptance_doc
                     == "docs/workstreams/docking-multiwindow-imgui-parity/M5_WAYLAND_COMPOSITOR_ACCEPTANCE_RUNBOOK_2026-04-21.md"
                 && route.demo_commands.iter().any(|command| {
@@ -744,7 +744,7 @@ mod tests {
                 && workflow["launched_command"]
                     == "python tools/diag_gate_imui_product_chain.py --reuse-built --launched --only perf-docking --release"
                 && workflow["docs"]
-                    == "docs/workstreams/imui-editor-grade-product-closure-v1/EVIDENCE_AND_GATES.md"
+                    == "docs/workstreams/imui-editor-grade-product-closure-v1/GOAL_COMPLETION_AUDIT_2026-05-25.md"
                 && workflow["suite"]
                     == "tools/diag-scripts/suites/perf-docking-arbitration-steady/suite.json"
                 && artifacts
@@ -777,11 +777,11 @@ mod tests {
             route["id"] == "demo-metrics-debug"
                 && route["docs"] == "docs/diagnostics-first-open.md"
                 && route["owner_doc"]
-                    == "docs/workstreams/imui-demo-metrics-debug-devtools-v1/WORKSTREAM.json"
+                    == "docs/workstreams/imui-demo-metrics-debug-devtools-v1/CLOSEOUT_AUDIT_2026-05-25.md"
                 && route["action_metadata_doc"]
-                    == "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/WORKSTREAM.json"
+                    == "docs/workstreams/imui-demo-metrics-debug-action-metadata-v1/CLOSEOUT_AUDIT_2026-05-30.md"
                 && route["docking_owner_doc"]
-                    == "docs/workstreams/docking-multiwindow-imgui-parity/WORKSTREAM.json"
+                    == "docs/adr/0072-docking-interaction-arbitration-matrix.md"
                 && route["wayland_acceptance_doc"]
                     == "docs/workstreams/docking-multiwindow-imgui-parity/M5_WAYLAND_COMPOSITOR_ACCEPTANCE_RUNBOOK_2026-04-21.md"
                 && demos.iter().any(|command| {

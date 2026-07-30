@@ -47,14 +47,14 @@ class EditorPaintContractCloseoutTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            ["perf-baseline-matrix-audit", "workstream-json-valid", "workstream-catalog", "git-diff-check"],
+            ["perf-baseline-matrix-audit", "workstream-json-valid", "workstream-state", "git-diff-check"],
             [step["name"] for step in plan],
         )
 
         joined = "\n".join(" ".join(step["cmd"]) for step in plan)
         self.assertIn("audit_perf_baselines.py", joined)
         self.assertIn("json.tool", joined)
-        self.assertIn("check_workstream_catalog.py", joined)
+        self.assertIn("check_workstream_state.py", joined)
         self.assertEqual(["git", "diff", "--check"], plan[-1]["cmd"])
 
     def test_closeout_plan_can_skip_diff_check(self) -> None:
@@ -66,7 +66,7 @@ class EditorPaintContractCloseoutTests(unittest.TestCase):
         )
 
         self.assertEqual(
-            ["perf-baseline-matrix-audit", "workstream-json-valid", "workstream-catalog"],
+            ["perf-baseline-matrix-audit", "workstream-json-valid", "workstream-state"],
             [step["name"] for step in plan],
         )
 

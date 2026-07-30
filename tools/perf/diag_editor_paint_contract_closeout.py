@@ -79,10 +79,10 @@ def build_plan(
             ],
         },
         {
-            "name": "workstream-catalog",
+            "name": "workstream-state",
             "cmd": [
                 python_bin,
-                "tools/check_workstream_catalog.py",
+                "tools/check_workstream_state.py",
             ],
         },
     ]

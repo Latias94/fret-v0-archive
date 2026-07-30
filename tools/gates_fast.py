@@ -37,8 +37,8 @@ def main(argv: list[str]) -> int:
             [py, str(repo_root / "tools/check_layering.py")],
         )
         _run_checked(
-            "Workstream catalog integrity",
-            [py, str(repo_root / "tools/check_workstream_catalog.py")],
+            "Workstream state integrity",
+            [py, str(repo_root / "tools/check_workstream_state.py")],
         )
 
     if not args.skip_fmt:
