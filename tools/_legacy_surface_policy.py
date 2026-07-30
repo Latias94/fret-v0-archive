@@ -81,11 +81,17 @@ _SCANNER_BEHAVIOR_FUNCTIONS = (
 class LegacyRule:
     name: str
     pattern: str
+    rust_pattern: str | None = None
 
     @property
-    def regex(self) -> re.Pattern[str]:
+    def text_regex(self) -> re.Pattern[str]:
         # Legacy names may contain spaces, but never cross a source line.
         return re.compile(self.pattern.replace(r"\s", r"[^\S\r\n]"))
+
+    @property
+    def rust_regex(self) -> re.Pattern[str]:
+        pattern = self.pattern if self.rust_pattern is None else self.rust_pattern
+        return re.compile(pattern.replace(r"\s", r"[^\S\r\n]"))
 
 
 @dataclass(frozen=True)
@@ -110,14 +116,41 @@ def crate_name_pattern(name: str) -> str:
     return rf"(?<![A-Za-z0-9_-])(?:{'|'.join(sorted(variants))})(?![A-Za-z0-9_-])"
 
 
-def legacy_generic_type_pattern(name: str) -> str:
-    escaped = re.escape(name)
+def legacy_app_ui_rust_pattern() -> str:
+    generic = r"\bAppUi\s*(?:::)?\s*<"
     return (
-        rf"(?:->|[:=,(<\[&|]|\b(?:as|for|impl)\b)\s*\b{escaped}\s*<|"
-        rf"\bpub\s+use\b[^;]*\b{escaped}\b|"
-        rf"\bpub\s+type\s+{escaped}\b[^=;]*=|"
-        rf"\bpub\s+type\b[^=;]*=[^;]*\b{escaped}\b"
+        rf"(?:->|[:=,(<\[&|]|\b(?:as|for|impl)\b)\s*{generic}|"
+        r"\bAppUi\s*::\s*<|"
+        r"\bpub\s+use\b[^;]*\bAppUi\b|"
+        r"\bpub\s+type\s+AppUi\b[^=;]*=|"
+        r"\bpub\s+type\b[^=;]*=[^;]*\bAppUi\b"
     )
+
+
+def legacy_app_ui_text_pattern() -> str:
+    generic = r"AppUi\s*(?:::)?\s*<"
+    return (
+        rf"\b(?:fret|fret_app)(?:::[A-Za-z_][A-Za-z0-9_]*)*::{generic}|"
+        rf"`\s*{generic}|"
+        rf"(?m:^\s*{generic})|"
+        r"\b(?:pub\s+)?use\b[^;]*\bAppUi\b|"
+        r"\bpub\s+type\s+AppUi\b[^=;]*=|"
+        r"\bpub\s+type\b[^=;]*=[^;]*\bAppUi\b"
+    )
+
+
+def legacy_model_pattern(*, rust: bool) -> str:
+    qualified = (
+        r"\b(?:fret|fret_app|fret_runtime)"
+        r"(?:::[A-Za-z_][A-Za-z0-9_]*)*::Model\s*(?:::)?\s*<"
+    )
+    explicit = (
+        r"\b(?:pub\s+)?use\s+(?:fret|fret_app|fret_runtime)(?:::[^;]*)?\bModel\b|"
+        r"\bpub\s+use\b[^;]*\bModel\b|"
+        r"\bpub\s+type\s+Model\b[^=;]*="
+    )
+    turbofish = r"|\bModel\s*::\s*<" if rust else ""
+    return qualified + "|" + explicit + turbofish
 
 
 _COMPAT_CRATES = (
@@ -133,7 +166,11 @@ _COMPAT_CRATES = (
     "fret-ui-kit",
 )
 RULES: tuple[LegacyRule, ...] = (
-    LegacyRule("authoring.app-ui", legacy_generic_type_pattern("AppUi")),
+    LegacyRule(
+        "authoring.app-ui",
+        legacy_app_ui_text_pattern(),
+        rust_pattern=legacy_app_ui_rust_pattern(),
+    ),
     LegacyRule("authoring.ui-child", r"\bUiChild\b"),
     LegacyRule("authoring.into-ui-element", r"\bIntoUiElement(?:InExt)?\b"),
     LegacyRule("authoring.ui-builder", r"\bUiBuilder\b"),
@@ -143,7 +180,11 @@ RULES: tuple[LegacyRule, ...] = (
         r"\b(?:pub\s+)?trait\s+Render\b|"
         r"\bimpl(?:\s*<[^\n>]*>)?\s+Render(?:\s*<[^\n>]*>)?\s+for\b",
     ),
-    LegacyRule("state.model", legacy_generic_type_pattern("Model")),
+    LegacyRule(
+        "state.model",
+        legacy_model_pattern(rust=False),
+        rust_pattern=legacy_model_pattern(rust=True),
+    ),
     LegacyRule("state.weak-model", r"\bWeakModel\b"),
     LegacyRule("state.model-store", r"\bModelStore\b"),
     LegacyRule("state.local-state", r"\bLocalState\b"),
@@ -210,7 +251,8 @@ RULE_HINTS: Mapping[str, tuple[str, ...]] = {
 if set(RULE_HINTS) != {rule.name for rule in RULES}:
     raise RuntimeError("every legacy-surface rule must declare exact prefilter hints")
 _COMPILED_RULES = tuple(
-    (rule.name, rule.regex, RULE_HINTS[rule.name]) for rule in RULES
+    (rule.name, rule.text_regex, rule.rust_regex, RULE_HINTS[rule.name])
+    for rule in RULES
 )
 
 
@@ -219,7 +261,13 @@ def legacy_rule_contract_entries() -> dict[str, str]:
 
     return {
         rule.name: hashlib.sha256(
-            "\0".join((rule.pattern, *RULE_HINTS[rule.name])).encode("utf-8")
+            "\0".join(
+                (
+                    (rule.pattern, *RULE_HINTS[rule.name])
+                    if rule.rust_pattern is None
+                    else (rule.pattern, rule.rust_pattern, *RULE_HINTS[rule.name])
+                )
+            ).encode("utf-8")
         ).hexdigest()
         for rule in RULES
     }
@@ -476,9 +524,10 @@ def _merge_text_counts(
 ) -> None:
     if _is_explicitly_historical_text(relative, text):
         return
+    rust_source = relative.suffix == ".rs"
     candidates = [
-        (rule_name, regex, hints)
-        for rule_name, regex, hints in _COMPILED_RULES
+        (rule_name, rust_regex if rust_source else text_regex, hints)
+        for rule_name, text_regex, rust_regex, hints in _COMPILED_RULES
         if any(hint in text for hint in hints)
     ]
     if not candidates:

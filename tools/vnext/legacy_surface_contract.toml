@@ -2,12 +2,12 @@ schema_version = 1
 
 # Existing entries are immutable until this temporary migration gate is retired. New rules may be
 # appended. The scanner digest binds path selection, root ownership, historical filtering, Rust
-# masking, and count semantics; rule digests bind each pattern and its prefilter hints.
+# masking, and count semantics; rule digests bind source-specific patterns and prefilter hints.
 [scanner]
-digest = "68b4d94362b56e10d3dc19b5d43284a6579e83de1a15ccbf954235e42b66dc63"
+digest = "86e3cc0480e98efdcec18952e68a2bb0e15054fd7ba5288c3386db5e79aa1a35"
 
 [rules]
-"authoring.app-ui" = "b2856a84dccce02e1c5394b7a0b94339acf89382c7bc1b3c7ade4ef6ac3d847a"
+"authoring.app-ui" = "24f5675fb9c58e5ee0b4a28e7280b555d83ac308a5e3220d8e71f6de9b005e09"
 "authoring.into-ui-element" = "c05ef94b4a198e72e296a2d09c7aad131c8093e58fd6569333903a11db4c31c2"
 "authoring.render-trait" = "6411fef69efdebb354b9767295d83dcc418f0a093878674ed1cc44f09ca5ae08"
 "authoring.ui-builder" = "96b1db746a4c571efccaddeeb4f92e3ba4227e8801d7f76df4433a50f0738127"
@@ -37,6 +37,6 @@ digest = "68b4d94362b56e10d3dc19b5d43284a6579e83de1a15ccbf954235e42b66dc63"
 "state.global-api" = "5ffe43fb21909262c32c5a89b9d752e3334cc4bdf4d8dcc7cf863561c9b43e76"
 "state.global-type" = "968e1a6b19ca46018f2cb7d03477b79eb7e23b87cf2f0fbae3869904ba1e8f89"
 "state.local-state" = "0a24c753e1fd99439a48ed31f777de42fd277e5dbd7afd7da27ff25aab3cc2f7"
-"state.model" = "30b32651cdb48ca6459de566df1c49c635ba617fbbe2999a9e8cb91fdbe136c7"
+"state.model" = "094647f57611ea4268818043f35c55a9a9b8ef443077d57971ac17fdee763555"
 "state.model-store" = "a0004116bdff766966179696f174f2a20498dd30b73263a4649c494ea34e6f99"
 "state.weak-model" = "dd16f5fbdfcbe4caf7d6be5fc615386b4540ec205de9106696a4b91dfdd079c2"

@@ -256,25 +256,51 @@ class LegacySurfaceAggregateTests(unittest.TestCase):
                 },
             )
 
-    def test_multiline_reexports_and_legacy_alias_names_are_counted(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            baseline = initialize_repository(root, {"demo": "crates/demo"})
-            write(
-                root / "crates/demo/src/lib.rs",
-                "pub use crate::legacy::{\n    AppUi,\n    Model,\n};\n"
-                "pub type Model = crate::state::EntityModel;\n",
-            )
-
-            violations = policy.compare_surface_counts(root, baseline)
-
-            self.assertEqual(
-                {"authoring.app-ui", "state.model"},
-                {
-                    violation.message.split("legacy surface '", 1)[1].split("'", 1)[0]
-                    for violation in violations
-                },
-            )
+    def test_source_specific_legacy_syntax_is_counted(self) -> None:
+        app_ui = {"authoring.app-ui"}
+        model = {"state.model"}
+        scenarios = (
+            (
+                "grouped re-export",
+                Path("crates/demo/src/lib.rs"),
+                "pub use crate::legacy::{\n    AppUi,\n    Model,\n};\n",
+                app_ui | model,
+            ),
+            ("public alias", Path("lib.rs"), "pub type Model = EntityModel;\n", model),
+            ("Rust turbofish", Path("lib.rs"), "let _ = Model::<T>::new();\n", model),
+            (
+                "qualified Rust path",
+                Path("lib.rs"),
+                "type RuntimeModel<T> = fret_runtime::Model::<T>;\n",
+                model,
+            ),
+            ("backticked documentation", Path("api.md"), "`AppUi<'_, '_>`\n", app_ui),
+            (
+                "line-start documentation",
+                Path("api.md"),
+                "AppUi<'_, '_> is the old context.\n",
+                app_ui,
+            ),
+            (
+                "qualified documentation path",
+                Path("api.md"),
+                "`fret_runtime::Model::<T>`\n",
+                model,
+            ),
+        )
+        for label, relative, source, expected in scenarios:
+            with self.subTest(label=label):
+                counts: dict[tuple[str, str], policy.SurfaceCount] = {}
+                policy._merge_text_counts(
+                    counts,
+                    root_name="crates/demo",
+                    relative=relative,
+                    text=source,
+                )
+                self.assertEqual(
+                    expected,
+                    {rule_name for _, rule_name in counts},
+                )
 
     def test_unrelated_bare_model_and_app_ui_names_are_not_legacy_debt(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -282,11 +308,14 @@ class LegacySurfaceAggregateTests(unittest.TestCase):
             baseline = initialize_repository(root, {"demo": "crates/demo"})
             write(
                 root / "crates/demo/src/lib.rs",
-                "pub struct Model<T>(T);\npub struct AppUi<T>(T);\n",
+                "pub struct Model<T>(T);\npub struct AppUi<T>(T);\n"
+                "pub struct Domain<T> { model: Model<T> }\n",
             )
             write(
                 root / "docs/domain.md",
-                "The domain uses Model<T> and AppUi<T> as local vocabulary.\n",
+                "The domain uses Model<T> and AppUi<T> as local vocabulary.\n"
+                "Domain type: Model<T>\n"
+                "(Model<T>)\n",
             )
 
             self.assertEqual([], policy.compare_surface_counts(root, baseline))
