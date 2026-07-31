@@ -336,7 +336,7 @@ targets = ["wasm-bindgen-futures"]
 remove_by = "U21"
 
 [[temporary_external_dependency_groups]]
-sources = ["fret-render-wgpu"]
+sources = ["fret-render-text", "fret-render-wgpu"]
 targets = ["wasm-bindgen-test"]
 remove_by = "U12"
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, field
 from itertools import chain
 
 
@@ -18,6 +19,24 @@ _LEXICAL_TOKEN_RE = re.compile(
 )
 _BLOCK_COMMENT_DELIMITER_RE = re.compile(r"/\*|\*/")
 _NON_NEWLINE_RE = re.compile(r"[^\n]")
+_MULTI_PUNCTUATION = tuple(
+    sorted(
+        {
+            "..=", "...", "::", "->", "=>", "==", "!=", "<=", ">=", "&&",
+            "||", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<", ">>",
+            "..",
+        },
+        key=len,
+        reverse=True,
+    )
+)
+
+
+@dataclass(frozen=True)
+class RustToken:
+    kind: str
+    text: str
+    start: int = field(default=0, compare=False, repr=False)
 
 
 def _blank(chars: list[str], start: int, end: int) -> None:
@@ -172,3 +191,129 @@ def mask_comments_literals_and_cfg_test_items(source: str) -> str:
 
     lexical_source = mask_comments_and_literals(source)
     return _mask_cfg_test_items(lexical_source, lexical_source)
+
+
+def _quoted_literal_end(source: str, start: int, quote: str) -> int:
+    index = start + 1
+    escaped = False
+    while index < len(source):
+        char = source[index]
+        if escaped:
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == quote:
+            return index + 1
+        index += 1
+    raise ValueError(f"unterminated Rust {quote} literal")
+
+
+def _looks_like_char_literal(source: str, start: int) -> bool:
+    if start + 1 >= len(source):
+        return False
+    if source[start + 1] == "\\":
+        return True
+    if source[start + 1].isalpha() or source[start + 1] == "_":
+        index = start + 2
+        while index < len(source) and (
+            source[index].isalnum() or source[index] == "_"
+        ):
+            index += 1
+        return index < len(source) and source[index] == "'"
+    return start + 2 < len(source) and source[start + 2] == "'"
+
+
+def _token_raw_string_end(source: str, start: int) -> int | None:
+    index = start
+    if source.startswith(("br", "rb"), index):
+        index += 2
+    elif source.startswith("r", index):
+        index += 1
+    else:
+        return None
+    hash_start = index
+    while index < len(source) and source[index] == "#":
+        index += 1
+    if index >= len(source) or source[index] != '"':
+        return None
+    terminator = '"' + source[hash_start:index]
+    end = source.find(terminator, index + 1)
+    if end < 0:
+        raise ValueError("unterminated Rust raw string literal")
+    return end + len(terminator)
+
+
+def _token_block_comment_end(source: str, start: int) -> int:
+    depth = 1
+    index = start + 2
+    while index < len(source) and depth:
+        if source.startswith("/*", index):
+            depth += 1
+            index += 2
+        elif source.startswith("*/", index):
+            depth -= 1
+            index += 2
+        else:
+            index += 1
+    if depth:
+        raise ValueError("unterminated Rust block comment")
+    return index
+
+
+def lex_rust(source: str) -> list[RustToken]:
+    """Tokenize Rust sufficiently for repository source-policy checks."""
+
+    tokens: list[RustToken] = []
+    index = 0
+    while index < len(source):
+        char = source[index]
+        if char.isspace():
+            index += 1
+            continue
+        if source.startswith("//", index):
+            newline = source.find("\n", index + 2)
+            index = len(source) if newline < 0 else newline + 1
+            continue
+        if source.startswith("/*", index):
+            index = _token_block_comment_end(source, index)
+            continue
+
+        raw_end = _token_raw_string_end(source, index)
+        if raw_end is not None:
+            tokens.append(RustToken("literal", source[index:raw_end], index))
+            index = raw_end
+            continue
+        string_start = index
+        if char in {"b", "c"} and index + 1 < len(source) and source[index + 1] == '"':
+            string_start = index + 1
+        if source[string_start] == '"':
+            end = _quoted_literal_end(source, string_start, '"')
+            tokens.append(RustToken("literal", source[index:end], index))
+            index = end
+            continue
+        if char == "'" and _looks_like_char_literal(source, index):
+            end = _quoted_literal_end(source, index, "'")
+            tokens.append(RustToken("literal", source[index:end], index))
+            index = end
+            continue
+        if char == "_" or char.isalpha():
+            end = index + 1
+            while end < len(source) and (source[end] == "_" or source[end].isalnum()):
+                end += 1
+            tokens.append(RustToken("ident", source[index:end], index))
+            index = end
+            continue
+        if char.isdigit():
+            end = index + 1
+            while end < len(source) and (source[end].isalnum() or source[end] in {"_", "."}):
+                end += 1
+            tokens.append(RustToken("literal", source[index:end], index))
+            index = end
+            continue
+        punctuation = next(
+            (item for item in _MULTI_PUNCTUATION if source.startswith(item, index)),
+            char,
+        )
+        tokens.append(RustToken("punct", punctuation, index))
+        index += len(punctuation)
+    return tokens

@@ -73,7 +73,7 @@ from vnext_code_retention.rust_syntax import (
     parse_rust,
     retained_owner_inventory_sha256,
 )
-from vnext_mechanism_baseline.manifest_contract import (
+from vnext.repo_path import (
     canonical_repo_relative_posix_path,
     resolve_repo_relative_path,
 )

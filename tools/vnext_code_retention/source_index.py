@@ -9,7 +9,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Callable, Generic, Mapping, Sequence, TypeVar
 
-from vnext_mechanism_baseline.manifest_contract import resolve_repo_relative_path
+from vnext.repo_path import resolve_repo_relative_path
 
 
 RecordT = TypeVar("RecordT")

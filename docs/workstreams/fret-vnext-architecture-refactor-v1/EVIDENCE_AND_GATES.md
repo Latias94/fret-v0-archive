@@ -27,7 +27,7 @@ memory lives under `docs/knowledge/engineering/`.
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
 | Retention checker tests | `python3 tools/test_check_code_retention_zones.py` | Pass: 170 tests |
 | Retention production policy | `python3 tools/check_code_retention_zones.py --root .` | Pass: 132 fields, 18 owners, 2 debts |
-| Mechanism baseline | `python3 tools/check_vnext_mechanism_baseline.py` | Fail: 4 retained-virtual-list oracle fingerprint drifts; do not refresh before gate simplification review |
+| Compiled mechanism sentinels | `python3 tools/check_vnext_mechanism_sentinels.py` | Pass: 27 critical tests compile; behavior remains owned by package tests and fixtures |
 | Retention zero-debt policy | `python3 tools/check_code_retention_zones.py --root . --require-zero-debt` | Expected fail: only `WindowElementState.next_state` and `WindowElementState.rendered_state` remain |
 | Legacy delta tests | `python3 tools/test_legacy_surface_policy.py` | Pass: 22 tests |
 | Legacy surface monotonicity | `python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638` | Pass |

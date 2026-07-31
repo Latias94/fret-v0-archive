@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Mapping
 
-from vnext_mechanism_baseline.manifest_contract import (
+from vnext.repo_path import (
     canonical_repo_relative_posix_path,
     resolve_repo_relative_path,
 )

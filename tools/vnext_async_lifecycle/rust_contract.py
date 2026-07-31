@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from vnext_mechanism_baseline.rust_tests import RustToken, lex_rust
+from vnext.rust_source import RustToken, lex_rust
 
 
 OPEN_TO_CLOSE = {"(": ")", "[": "]", "{": "}"}

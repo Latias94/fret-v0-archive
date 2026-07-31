@@ -284,6 +284,7 @@ FROZEN_TEMPORARY_EXTERNAL_DEPENDENCIES: dict[
             }
         ),
     ),
+    "fret-render-text": ("U12", frozenset({"wasm-bindgen-test"})),
     "fret-render-wgpu": ("U12", frozenset({"wasm-bindgen-test"})),
     "fret-router": (
         "U21",

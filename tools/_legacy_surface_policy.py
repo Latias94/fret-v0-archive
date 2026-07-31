@@ -18,10 +18,7 @@ from vnext.rust_source import (
     mask_cfg_test_items,
     mask_comments_literals_and_cfg_test_items,
 )
-from vnext_mechanism_baseline.snapshots import (
-    BaselineRefError,
-    resolve_commit as resolve_snapshot_commit,
-)
+from vnext.git_ref import BaselineRefError, resolve_commit as resolve_snapshot_commit
 from vnext_topology.ledger import load_disposition
 
 

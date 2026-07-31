@@ -2757,6 +2757,7 @@ dependencies = [
  "serde_json",
  "unicode-script",
  "unicode-segmentation",
+ "wasm-bindgen-test",
 ]
 
 [[package]]

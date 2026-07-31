@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Sequence
 
 from vnext_async_lifecycle import Violation, check_repository, load_policy
-from vnext_mechanism_baseline.manifest_contract import resolve_repo_relative_path
+from vnext.repo_path import resolve_repo_relative_path
 from vnext_topology.workspace import cargo_metadata
 
 

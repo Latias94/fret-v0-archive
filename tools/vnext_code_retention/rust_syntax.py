@@ -8,8 +8,7 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping, Sequence
 
-from vnext.rust_source import mask_comments_literals_and_cfg_test_items
-from vnext_mechanism_baseline.rust_tests import lex_rust
+from vnext.rust_source import lex_rust, mask_comments_literals_and_cfg_test_items
 
 
 _IDENTIFIER_RE = re.compile(r"(?:r#)?[A-Za-z_][A-Za-z0-9_]*\Z")

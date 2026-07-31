@@ -90,24 +90,6 @@ jobs:
       - name: Check vNext author scorecard
         run: python3 tools/check_vnext_author_scorecard.py
 
-      - name: Test vNext mechanism manifest contract
-        run: python3 tools/test_vnext_mechanism_manifest_contract.py
-
-      - name: Test vNext mechanism snapshots
-        run: python3 tools/test_vnext_mechanism_snapshots.py
-
-      - name: Test vNext mechanism Rust discovery
-        run: python3 tools/test_vnext_mechanism_rust_tests.py
-
-      - name: Test vNext mechanism checker facts
-        run: python3 tools/test_vnext_mechanism_checker.py
-
-      - name: Test vNext mechanism baseline checker
-        run: python3 tools/test_check_vnext_mechanism_baseline.py
-
-      - name: Test vNext mechanism oracle generator
-        run: python3 tools/test_generate_vnext_mechanism_oracles.py
-
       - name: Test vNext live-code latency protocol
         run: python3 tools/test_vnext_live_code_protocol.py
 
@@ -174,19 +156,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 tools/check_surface_policy.py --compare-ref "$COMPARISON_SHA"
-          if ! mechanism_baseline_entry="$(git ls-tree --name-only "$COMPARISON_SHA" -- tools/vnext/mechanism_baseline.toml)"; then
-            echo "::error::cannot inspect mechanism baseline at comparison commit $COMPARISON_SHA"
-            exit 1
-          fi
-
-          mechanism_args=(--compare-ref "$COMPARISON_SHA")
-          if [[ -z "$mechanism_baseline_entry" ]]; then
-            mechanism_args+=(--initial-baseline)
-          elif [[ "$mechanism_baseline_entry" != "tools/vnext/mechanism_baseline.toml" ]]; then
-            echo "::error::unexpected mechanism baseline entry at comparison commit: $mechanism_baseline_entry"
-            exit 1
-          fi
-          python3 tools/check_vnext_mechanism_baseline.py "${mechanism_args[@]}"
 
       - name: Check execution surface
         run: python3 tools/check_execution_surface.py

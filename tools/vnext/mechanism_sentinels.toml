@@ -1,0 +1,34 @@
+schema_version = 1
+kind = "fret-vnext-mechanism-sentinels"
+
+# These IDs prove that the critical mechanism suites still compile. Their behavior is
+# owned by the Rust tests and fixtures in the package that implements each mechanism.
+tests = [
+  "fret-docking::dock::manager::tests::workspace_panel_catalog_survives_graph_close_and_reopen",
+  "fret-docking::dock::tests::dock_space::viewport::public_declarative_dock_space_entry_point_syncs_viewport_layouts",
+  "fret-docking::facade::tests::dock_surface_flushes_runtime_commands_to_host_effects",
+  "fret-render-text::geometry::tests::caret_stops_for_slice_use_grapheme_boundaries_for_combining_marks_and_emoji_sequences",
+  "fret-render-text::wrapper::tests::text_wrap_conformance_v1_fixtures",
+  "fret-render-text::wrapper::tests::word_wrap_produces_multiple_lines_and_full_coverage",
+  "fret-render-text::wrapper::tests::wrap_measure_only_matches_line_ranges_and_sizes_for_word_wrap",
+  "fret-render-wgpu::affine_clip_conformance::gpu_affine_clip_conformance",
+  "fret-render-wgpu::host_provided_gpu_topology_smoke::renderer_accepts_host_provided_gpu_topology",
+  "fret-render-wgpu::renderer::tests::source_selection_flat_compat_keeps_manifest_as_assembly_sidecar",
+  "fret-render-wgpu::text_measure_matches_prepare::text_measure_matches_prepare_across_fractional_scale_factors",
+  "fret-render-wgpu::text_paint_conformance::gpu_text_linear_gradient_paint_varies_across_x",
+  "fret-ui::declarative::frame::frame_element_record_store::tests::resolves_one_candidate_in_ten_thousand_records",
+  "fret-ui::declarative::tests::anchored_layout_invalidation_harness::mechanism_harness_anchored_layout_invalidation_matches_oracles",
+  "fret-ui::declarative::tests::identity::keyed_list_reorder_preserves_element_identity_for_state",
+  "fret-ui::declarative::tests::layout::hit_test_mechanism_harness::mechanism_harness_hit_test_routing_matches_oracles",
+  "fret-ui::declarative::tests::layout::mechanism_harness::mechanism_harness_layout_primitives_match_oracles",
+  "fret-ui::declarative::tests::pressable_key_activation_harness::mechanism_harness_pressable_key_activation_matches_oracles",
+  "fret-ui::declarative::tests::roving_focus_interaction_harness::mechanism_harness_roving_focus_interaction_matches_oracles",
+  "fret-ui::declarative::tests::semantics_relations_harness::mechanism_harness_semantics_relations_match_oracles",
+  "fret-ui::declarative::tests::view_cache_lifecycle_harness::mechanism_harness_view_cache_lifecycle_matches_oracles",
+  "fret-ui::tree::prepaint::tests::prepaint_virtual_list_window_update_harness::mechanism_harness_prepaint_virtual_list_window_update_matches_oracles",
+  "fret-ui::tree::tests::dispatch_snapshot_cache::dispatch_snapshot_cache_reuses_forest_across_frames_until_structure_changes",
+  "fret-ui::tree::tests::focus_barrier_routing_harness::mechanism_harness_focus_barrier_routing_matches_oracles",
+  "fret-ui::tree::tests::layout_dirty_invalidation_harness::mechanism_harness_layout_dirty_invalidation_matches_oracles",
+  "fret-ui::tree::tests::pointer_occlusion_routing_harness::mechanism_harness_pointer_occlusion_routing_matches_oracles",
+  "fret-ui::tree::tests::scroll_handle_invalidation_harness::mechanism_harness_scroll_handle_invalidation_matches_oracles",
+]
