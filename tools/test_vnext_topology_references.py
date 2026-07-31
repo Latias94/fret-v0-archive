@@ -41,14 +41,14 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             fixture = root / "tools/fixtures/corpus/target/generated.toml"
             cached_target = root / "tools/cache/target/generated.toml"
             checker_implementation = root / "tools/vnext_topology/ledger.py"
-            ui_boundary_checker = root / "tools/vnext/ui_boundary.py"
+            vnext_policy = root / "tools/vnext/package_disposition.toml"
             frozen_surface_scanner = root / "tools/_legacy_surface_policy.py"
             workstream = root / "docs/workstreams/old/FINAL_STATUS.md"
             write(active, "active = true\n")
             write(fixture, "ignored = true\n")
             write(cached_target, "ignored = true\n")
             write(checker_implementation, "ignored = true\n")
-            write(ui_boundary_checker, "ignored = true\n")
+            write(vnext_policy, "ignored = true\n")
             write(frozen_surface_scanner, "ignored = true\n")
             write(workstream, "ignored = true\n")
 
@@ -77,7 +77,7 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             self.assertNotIn(fixture, observed)
             self.assertNotIn(cached_target, observed)
             self.assertNotIn(checker_implementation, observed)
-            self.assertNotIn(ui_boundary_checker, observed)
+            self.assertNotIn(vnext_policy, observed)
             self.assertNotIn(frozen_surface_scanner, observed)
             self.assertNotIn(workstream, observed)
             self.assertEqual([], entered)

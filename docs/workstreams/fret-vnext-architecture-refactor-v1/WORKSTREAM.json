@@ -25,7 +25,7 @@
     "commands": [
       "python3 tools/check_workstream_state.py",
       "python3 tools/check_adr_supersession.py",
-      "python3 tools/check_code_retention_zones.py --root .",
+      "python3 tools/check_u9_retained_state_debt.py",
       "python3 tools/check_layering.py"
     ]
   },
@@ -55,8 +55,8 @@
       "command": "python3 tools/test_vnext_authoring.py"
     },
     {
-      "name": "code-free-retention",
-      "command": "python3 tools/check_code_retention_zones.py --root ."
+      "name": "known-u9-retained-state-debt",
+      "command": "python3 tools/check_u9_retained_state_debt.py"
     },
     {
       "name": "legacy-surface-shrink",

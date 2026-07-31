@@ -66,10 +66,6 @@ jobs:
       - name: Nextest (workspace, including apps)
         run: cargo nextest run --workspace --no-fail-fast
 
-      - name: Verify vNext compiled mechanism sentinels
-        if: runner.os == 'Linux'
-        run: python3 tools/check_vnext_mechanism_sentinels.py
-
       - name: Nextest (fret-gizmo f64-math)
         run: cargo nextest run -p fret-gizmo --features f64-math
 

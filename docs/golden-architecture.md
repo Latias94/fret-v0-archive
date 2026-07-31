@@ -14,13 +14,13 @@ implementation, behavior evidence, observability, and dependency boundary agree.
 | --- | --- | --- | --- | --- |
 | Public authoring and lowering | `fret-runtime`, `fret-ui`, `fret` | [0334](./adr/0334-public-authoring-and-element-lowering-v2.md) | `crates/fret-runtime/src/entity.rs`, `crates/fret-ui/src/view.rs`, `ecosystem/fret/src/lib.rs` | `tools/test_vnext_authoring.py`, `tools/test_vnext_facade_authoring.py` |
 | Resources and Extensions | `fret-runtime` | [0335](./adr/0335-scoped-resources-and-transactional-extensions.md) | `crates/fret-runtime/src/resource/`, `crates/fret-runtime/src/extension/` | `crates/fret-runtime/tests/resource_scopes.rs`, `crates/fret-runtime/tests/extension_transactions.rs` |
-| Owner/epoch lifecycle and retention | `fret-runtime`, `fret-ui` | [0336](./adr/0336-owned-runtime-code-and-code-free-retention.md) | `crates/fret-runtime/src/owner.rs`, `crates/fret-runtime/src/code_epoch.rs`, `crates/fret-ui/src/elements/runtime/kernel_state.rs` | `crates/fret-runtime/tests/code_epoch_ownership.rs`, `tools/check_code_retention_zones.py` |
+| Owner/epoch lifecycle and retention | `fret-runtime`, `fret-ui` | [0336](./adr/0336-owned-runtime-code-and-code-free-retention.md) | `crates/fret-runtime/src/owner.rs`, `crates/fret-runtime/src/code_epoch.rs`, `crates/fret-ui/src/elements/runtime/kernel_state.rs` | `crates/fret-runtime/tests/code_epoch_ownership.rs`, `crates/fret-runtime/tests/task_lifecycle.rs` |
 | Native live-code transaction | `fret-runtime`, `fretboard`, injected adapter | [0337](./adr/0337-transactional-live-code-patching.md) | `crates/fret-runtime/src/code_epoch.rs`, `tools/vnext_live_code_latency/` | `tools/test_vnext_live_code_protocol.py`, `tools/test_vnext_live_code_runner.py` |
 | Package, renderer, host, and facade topology | owning crates selected by `fret` | [0338](./adr/0338-vnext-crate-topology-and-host-boundaries.md) | `crates/fret-render/src/lib.rs`, `crates/fret-render-wgpu/src/lib.rs`, `crates/fret-host-winit/src/lib.rs`, `crates/fret-host-web/src/lib.rs` | `tools/check_vnext_topology.py`, `tools/check_layering.py` |
 | Query ownership and cache lifecycle | Resource-scoped Query service plus Entity entries | [0339](./adr/0339-query-resource-ownership-and-cache-lifecycles.md) | `ecosystem/fret-query/src/lib.rs` | Legacy behavior evidence only: `cargo nextest run -p fret-query`; vNext is not implemented |
 | Accessibility action ingress | `fret-core`, `fret-ui`, host adapters | [0340](./adr/0340-host-neutral-accessibility-action-ingress.md) | `crates/fret-core/src/semantics/action_ingress.rs`, `crates/fret-ui/src/tree/ui_tree_accessibility.rs` | `crates/fret-ui/tests/accessibility_action_convergence.rs` |
 | Capability-scoped UI handlers | `fret-runtime` registry plus `fret-ui` contexts | [0341](./adr/0341-capability-scoped-ui-handler-contexts.md) | `crates/fret-runtime/src/handler.rs`, `crates/fret-ui/src/action.rs` | `crates/fret-ui/tests/view_listener_publication.rs`, `crates/fret-runtime/tests/window_handler_publication.rs` |
-| Frame-local advanced Elements | `fret-ui` frame and sealed kernel state | [0342](./adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md) | `crates/fret-ui/src/elements/runtime.rs`, `crates/fret-ui/src/tree/view_boundary.rs` | `crates/fret-ui/src/tree/tests/view_cache.rs`, `tools/test_check_code_retention_zones.py` |
+| Frame-local advanced Elements | `fret-ui` frame and sealed kernel state | [0342](./adr/0342-frame-local-advanced-elements-and-sealed-node-dispatch.md) | `crates/fret-ui/src/elements/runtime.rs`, `crates/fret-ui/src/tree/view_boundary.rs` | `crates/fret-ui/src/tree/tests/view_cache.rs`, `crates/fret-ui/src/declarative/tests/element_state_lifecycle.rs` |
 | Virtual-list windowing | View placement plus code-free virtualizer state | [0343](./adr/0343-placement-owned-virtual-list-windowing.md) | `crates/fret-ui/src/virtual_list/`, `crates/fret-ui/src/tree/prepaint/virtual_list.rs` | `crates/fret-ui/src/declarative/tests/virtual_list/` |
 | Atomic Window publication | `fret-runtime` head plus `fret-ui` products | [0344](./adr/0344-view-placements-and-atomic-window-publication.md) | `crates/fret-runtime/src/window_publication/`, `crates/fret-ui/src/publication.rs` | `crates/fret-runtime/tests/view_publication.rs`, `crates/fret-ui/tests/window_ui_publication.rs` |
 
@@ -52,8 +52,16 @@ Run focused tests for the row you changed, then enforce cross-crate ownership wi
 ```bash
 python3 tools/check_layering.py
 python3 tools/check_vnext_topology.py
-python3 tools/check_vnext_ui_boundary.py
+python3 tools/test_vnext_authoring.py
 ```
+
+Rust semantics belong to rustc and Rust tests. Repository scripts may validate Cargo metadata,
+deterministic artifacts, document structure, or an exact temporary migration inventory; they must
+not reconstruct Rust name resolution, receiver types, call graphs, Drop behavior, ABI provenance,
+or safety from source text. A green script reports only the fact it directly observed.
+Comparative scorecards and live-code measurement-tool tests are research evidence, so they run in
+the manual, scheduled, or research-path-scoped `vnext-research-evidence.yml` workflow rather than
+ordinary PR or release gates.
 
 Use [the UI closure map](./ui-closure-map.md) when a change crosses multiple UI mechanisms. Use
 [the ADR index](./adr/README.md) to amend a hard contract rather than adding a second owner.

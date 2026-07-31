@@ -15,6 +15,13 @@ FIXTURE_ROOT = REPO_ROOT / "tools" / "fixtures" / "vnext-authoring"
 POSITIVE_MANIFEST = FIXTURE_ROOT / "Cargo.toml"
 REAL_FRET_UI_MANIFEST = (REPO_ROOT / "crates" / "fret-ui" / "Cargo.toml").resolve()
 NEGATIVE_CASES = (
+    ("action_context_app_mut", "case-action-context-app-mut", "E0599", "app_mut"),
+    (
+        "action_context_deref",
+        "case-action-context-deref",
+        "E0614",
+        "ActionCx",
+    ),
     (
         "application_raw_subscription_registration",
         "case-application-raw-subscription-registration",
@@ -26,6 +33,12 @@ NEGATIVE_CASES = (
         "case-application-execution-late-install",
         "E0599",
         "install_execution_ports",
+    ),
+    (
+        "application_execution_ports",
+        "case-application-execution-ports",
+        "E0624",
+        "execution_ports",
     ),
     (
         "selectable_text_state_private",
@@ -56,6 +69,12 @@ NEGATIVE_CASES = (
         "case-element-context-with-state-for-removed",
         "E0599",
         "with_state_for",
+    ),
+    (
+        "local_driver_construction",
+        "case-local-driver-construction",
+        "E0624",
+        "LocalDriver::new",
     ),
     ("overlap", "case-overlap", "E0119", "ConflictingElement"),
     ("multiple_roots", "case-multiple-roots", "E0277", "IntoElement"),
@@ -162,7 +181,17 @@ NEGATIVE_CASES = (
         "E0624",
         "SourceDescriptor::new",
     ),
+    (
+        "send_driver_construction",
+        "case-send-driver-construction",
+        "E0624",
+        "SendDriver::new",
+    ),
+    ("subscription_detach", "case-subscription-detach", "E0599", "detach"),
     ("task_generic", "case-task-generic", "E0107", "expected 0 generic arguments"),
+    ("task_detach", "case-task-detach", "E0599", "detach"),
+    ("ui_action_host", "case-ui-action-host", "E0432", "UiActionHost"),
+    ("ui_host", "case-ui-host", "E0432", "UiHost"),
     ("view_app_mut", "case-view-app-mut", "E0599", "app_mut"),
     ("view_as_mut", "case-view-as-mut", "E0599", "as_mut"),
     ("view_deref", "case-view-deref", "E0614", "ViewCx"),

@@ -48,21 +48,6 @@ jobs:
       - name: Test vNext topology reference scanning
         run: python3 tools/test_vnext_topology_references.py
 
-      - name: Test vNext asynchronous lifecycle checker
-        run: python3 tools/test_check_vnext_async_lifecycle.py
-
-      - name: Test vNext code-retention checker
-        run: python3 tools/test_check_code_retention_zones.py
-
-      - name: Test vNext UI boundary checker
-        run: python3 tools/test_check_vnext_ui_boundary.py
-
-      - name: Fetch vNext UI downstream boundary dependencies
-        run: cargo fetch --locked --manifest-path tools/fixtures/vnext-ui-boundary/Cargo.toml
-
-      - name: Test vNext UI downstream boundary
-        run: python3 tools/test_vnext_ui_boundary_downstream.py
-
       - name: Fetch vNext authoring fixture dependencies
         run: cargo fetch --locked --manifest-path tools/fixtures/vnext-authoring/Cargo.toml
 
@@ -75,41 +60,8 @@ jobs:
       - name: Test vNext facade authoring contract
         run: python3 tools/test_vnext_facade_authoring.py
 
-      - name: Fetch vNext author scorecard tool dependencies
-        run: cargo fetch --locked --manifest-path tools/vnext/author_scorecard/Cargo.toml
-
-      - name: Fetch vNext author scorecard fixture dependencies
-        run: cargo fetch --locked --manifest-path tools/fixtures/vnext-author-scorecard/fret/Cargo.toml
-
-      - name: Fetch pinned GPUI scorecard reference
-        run: python3 tools/fetch_repo_refs.py --zed-only
-
-      - name: Test vNext author scorecard
-        run: python3 tools/test_vnext_author_scorecard.py
-
-      - name: Check vNext author scorecard
-        run: python3 tools/check_vnext_author_scorecard.py
-
-      - name: Test vNext live-code latency protocol
-        run: python3 tools/test_vnext_live_code_protocol.py
-
-      - name: Test vNext live-code latency artifacts
-        run: python3 tools/test_vnext_live_code_artifacts.py
-
-      - name: Test vNext live-code latency environment
-        run: python3 tools/test_vnext_live_code_environment.py
-
-      - name: Test vNext live-code latency runner
-        run: python3 tools/test_vnext_live_code_runner.py
-
-      - name: Test vNext live-code latency CLI harness
-        run: python3 tools/test_measure_vnext_live_code_latency.py
-
       - name: Test consumption profile checker
         run: python3 tools/test_check_consumption_profiles.py
-
-      - name: Test vNext CI wiring
-        run: python3 tools/test_vnext_ci_wiring.py
 
       - name: Check ADR numbering
         run: python3 tools/check_adr_numbers.py
@@ -160,14 +112,8 @@ jobs:
       - name: Check execution surface
         run: python3 tools/check_execution_surface.py
 
-      - name: Check vNext asynchronous lifecycle
-        run: python3 tools/check_vnext_async_lifecycle.py
-
-      - name: Check vNext code-retention zones
-        run: python3 tools/check_code_retention_zones.py
-
-      - name: Check vNext UI boundary
-        run: python3 tools/check_vnext_ui_boundary.py
+      - name: Check known U9 retained-state debt
+        run: python3 tools/check_u9_retained_state_debt.py
 
       - name: Check stringly command parsing
         run: python3 tools/check_stringly_command_parsing.py

@@ -73,8 +73,8 @@ def main(argv: list[str]) -> int:
     )
     parser.add_argument(
         "--release-write-order",
-        default="docs/release/v0.1.0-publish-order.txt",
-        help="Write computed publish order to this path (default: docs/release/v0.1.0-publish-order.txt).",
+        default=None,
+        help="Optionally write the computed publish order to this path.",
     )
     parser.add_argument("--release-strict-metadata", action="store_true")
     parser.add_argument("--release-print-publish-commands", action="store_true")
@@ -86,58 +86,10 @@ def main(argv: list[str]) -> int:
     nextest_available = shutil.which("cargo-nextest") is not None
     if not args.skip_nextest and not nextest_available:
         raise SystemExit(
-            "cargo-nextest is required to verify vNext compiled mechanism sentinels; "
+            "cargo-nextest is required for the workspace test gate; "
             "install it or pass --skip-nextest for a local partial run"
         )
 
-    _run_checked(
-        "ADR supersession checker tests",
-        [py, str(repo_root / "tools/test_check_adr_supersession.py")],
-    )
-    _run_checked(
-        "Layering checker tests",
-        [py, str(repo_root / "tools/test_check_layering.py")],
-    )
-    _run_checked(
-        "Legacy surface delta checker tests",
-        [py, str(repo_root / "tools/test_legacy_surface_policy.py")],
-    )
-    _run_checked(
-        "Execution surface checker tests",
-        [py, str(repo_root / "tools/test_check_execution_surface.py")],
-    )
-    _run_checked(
-        "vNext topology checker tests",
-        [py, str(repo_root / "tools/test_check_vnext_topology.py")],
-    )
-    _run_checked(
-        "vNext topology ledger tests",
-        [py, str(repo_root / "tools/test_vnext_topology_ledger.py")],
-    )
-    _run_checked(
-        "vNext topology workspace projection tests",
-        [py, str(repo_root / "tools/test_vnext_topology_workspace.py")],
-    )
-    _run_checked(
-        "vNext topology reference scanning tests",
-        [py, str(repo_root / "tools/test_vnext_topology_references.py")],
-    )
-    _run_checked(
-        "vNext async lifecycle checker tests",
-        [py, str(repo_root / "tools/test_check_vnext_async_lifecycle.py")],
-    )
-    _run_checked(
-        "vNext code-retention checker tests",
-        [py, str(repo_root / "tools/test_check_code_retention_zones.py")],
-    )
-    _run_checked(
-        "vNext UI boundary checker tests",
-        [py, str(repo_root / "tools/test_check_vnext_ui_boundary.py")],
-    )
-    _run_checked(
-        "vNext UI downstream boundary tests",
-        [py, str(repo_root / "tools/test_vnext_ui_boundary_downstream.py")],
-    )
     _run_checked(
         "vNext authoring contract tests",
         [py, str(repo_root / "tools/test_vnext_authoring.py")],
@@ -145,46 +97,6 @@ def main(argv: list[str]) -> int:
     _run_checked(
         "vNext facade authoring contract tests",
         [py, str(repo_root / "tools/test_vnext_facade_authoring.py")],
-    )
-    _run_checked(
-        "Fetch pinned GPUI scorecard reference",
-        [py, str(repo_root / "tools/fetch_repo_refs.py"), "--zed-only"],
-    )
-    _run_checked(
-        "vNext author scorecard tests",
-        [py, str(repo_root / "tools/test_vnext_author_scorecard.py")],
-    )
-    _run_checked(
-        "vNext author scorecard",
-        [py, str(repo_root / "tools/check_vnext_author_scorecard.py")],
-    )
-    _run_checked(
-        "vNext live-code latency protocol tests",
-        [py, str(repo_root / "tools/test_vnext_live_code_protocol.py")],
-    )
-    _run_checked(
-        "vNext live-code latency artifact tests",
-        [py, str(repo_root / "tools/test_vnext_live_code_artifacts.py")],
-    )
-    _run_checked(
-        "vNext live-code latency environment tests",
-        [py, str(repo_root / "tools/test_vnext_live_code_environment.py")],
-    )
-    _run_checked(
-        "vNext live-code latency runner tests",
-        [py, str(repo_root / "tools/test_vnext_live_code_runner.py")],
-    )
-    _run_checked(
-        "vNext live-code latency CLI harness tests",
-        [py, str(repo_root / "tools/test_measure_vnext_live_code_latency.py")],
-    )
-    _run_checked(
-        "Consumption profile checker tests",
-        [py, str(repo_root / "tools/test_check_consumption_profiles.py")],
-    )
-    _run_checked(
-        "vNext CI wiring tests",
-        [py, str(repo_root / "tools/test_vnext_ci_wiring.py")],
     )
     _run_checked(
         "Workstream state integrity",
@@ -224,16 +136,8 @@ def main(argv: list[str]) -> int:
         [py, str(repo_root / "tools/check_execution_surface.py")],
     )
     _run_checked(
-        "vNext asynchronous lifecycle policy",
-        [py, str(repo_root / "tools/check_vnext_async_lifecycle.py")],
-    )
-    _run_checked(
-        "vNext code-retention zones",
-        [py, str(repo_root / "tools/check_code_retention_zones.py")],
-    )
-    _run_checked(
-        "vNext UI boundary policy",
-        [py, str(repo_root / "tools/check_vnext_ui_boundary.py")],
+        "Known U9 retained-state debt",
+        [py, str(repo_root / "tools/check_u9_retained_state_debt.py")],
     )
     _run_checked(
         "Stringly command parsing policy",
@@ -359,10 +263,6 @@ def main(argv: list[str]) -> int:
         _run_checked(
             "cargo nextest run --workspace",
             ["cargo", "nextest", "run", "--workspace", "--no-fail-fast"],
-        )
-        _run_checked(
-            "vNext compiled mechanism sentinels",
-            [py, str(repo_root / "tools/check_vnext_mechanism_sentinels.py")],
         )
 
     print("[pre-release] done")

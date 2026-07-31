@@ -26,10 +26,14 @@ inputs, not supported authoring APIs. Do not widen or document them as a second 
 
 ## Evidence
 
+These commands cover runtime behavior, lint, and named vNext authoring capabilities. They do not
+infer the complete mechanism-versus-policy surface; crate ownership, architecture review, and
+release-time rustdoc/public-API review own that boundary.
+
 ```bash
 cargo nextest run -p fret-ui
 cargo clippy -p fret-ui --lib --features diagnostics -- -D warnings
-python3 tools/check_vnext_ui_boundary.py
+python3 tools/test_vnext_authoring.py
 ```
 
 The normative contracts are [ADR 0334](../../docs/adr/0334-public-authoring-and-element-lowering-v2.md),

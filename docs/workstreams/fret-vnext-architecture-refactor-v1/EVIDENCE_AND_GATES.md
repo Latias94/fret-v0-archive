@@ -25,10 +25,7 @@ memory lives under `docs/knowledge/engineering/`.
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
-| Retention checker tests | `python3 tools/test_check_code_retention_zones.py` | Pass: 170 tests |
-| Retention production policy | `python3 tools/check_code_retention_zones.py --root .` | Pass: 132 fields, 18 owners, 2 debts |
-| Compiled mechanism sentinels | `python3 tools/check_vnext_mechanism_sentinels.py` | Pass: 27 critical tests compile; behavior remains owned by package tests and fixtures |
-| Retention zero-debt policy | `python3 tools/check_code_retention_zones.py --root . --require-zero-debt` | Expected fail: only `WindowElementState.next_state` and `WindowElementState.rendered_state` remain |
+| Known U9 retained-state debt | `python3 tools/check_u9_retained_state_debt.py` | Pass: `LegacyTypedValue` remains at or below its current occurrence budget in `runtime.rs` and is absent from other `fret-ui` source files; this proves neither ownership nor safety |
 | Legacy delta tests | `python3 tools/test_legacy_surface_policy.py` | Pass: 22 tests |
 | Legacy surface monotonicity | `python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638` | Pass |
 | Package layering | `python3 tools/check_layering.py` | Pass: all declared edges for 104 package roles |
@@ -74,11 +71,11 @@ the legacy callback path. Both remain open U9 authority/deletion items.
   before its callback hooks can be deleted.
 - Required Resource absence still needs dependency-aware retry semantics without replacing the
   current Window head on a failed candidate.
-- The retention checker and legacy-surface gate are migration inventories, not permanent
-  correctness proofs. The old fingerprint ledgers and replay generators are deleted; the remaining
-  aggregate delta gate excludes all historical workstreams and may only shrink. The final U9
-  type-closure slice deletes the retention checker; U23 deletes the legacy-surface gate after its
-  corresponding contracts are closed in Rust types and compile fixtures.
+- The custom retention parser, type graph, policy ledger, mechanism-name sentinels, and synthetic
+  Rust-language tests are deleted. The remaining U9 script reports only the exact two known
+  `LegacyTypedValue` occurrence budget and must be deleted with the legacy type; it recognizes no
+  Rust syntax and does not establish ownership, code-free status, or safety. The aggregate
+  legacy-surface gate remains a shrinking migration inventory until U23.
 - Public documentation now refuses to teach the frozen 0.1 generation, and both legacy `new`
   implementations plus their embedded templates are absent. U22 must create one compile-checked
   facade, scaffold, rustdoc, and onboarding path atomically; no compatibility layer or placeholder
@@ -106,7 +103,7 @@ python3 tools/check_vnext_topology.py
 python3 tools/test_vnext_authoring.py
 python3 tools/gate_default_teaching_surfaces.py
 python3 tools/test_legacy_surface_policy.py
-python3 tools/check_code_retention_zones.py --root .
+python3 tools/check_u9_retained_state_debt.py
 python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638
 git diff --check
 ```

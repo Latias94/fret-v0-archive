@@ -63,7 +63,7 @@ sibling bridge that exposes `Application` inside `fret-ui`; replace it with seal
 ports before claiming the final capability boundary. This is not the final callback-state deletion
 slice.
 
-The normal retention gate passes. The zero-debt gate still rejects exactly:
+The current code contains exactly these two known debts:
 
 - `crates/fret-ui/src/elements/runtime.rs:WindowElementState.next_state`
 - `crates/fret-ui/src/elements/runtime.rs:WindowElementState.rendered_state`
@@ -76,10 +76,11 @@ state. Split those responsibilities into their final owners before deleting the 
 - advanced element values and phase carriers are frame-local;
 - code-free framework state belongs to sealed concrete stores.
 
-The retention checker and its generic/universal inventories are bounded migration gates. Do not add
-more token-window hashes or parser features. Delete the checker, policy, and synthetic parser tests
-atomically in the final U9 type-closure slice after the two remaining fields and legacy consumers
-reach zero; do not carry this temporary Rust front end to U23.
+The former retention parser, generic/universal inventories, policy ledger, and synthetic parser
+tests are deleted. `tools/check_u9_retained_state_debt.py` only enforces a shrinking
+`LegacyTypedValue` occurrence budget in `runtime.rs` and absence from other `fret-ui` source files;
+it recognizes no fields or enclosing owner and proves no Rust semantics or safety. Delete it
+atomically when the type and its legacy consumers reach zero.
 
 Registry publication is frozen. The transitional 0.1 package graph has no automated release or
 release-PR workflow, and CI receives no registry credential. `release-plz.toml` remains a migration

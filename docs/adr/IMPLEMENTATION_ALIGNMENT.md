@@ -25,7 +25,7 @@ and advances only with production code plus behavior-level tests.
 | --- | --- | --- | --- |
 | [0334](0334-public-authoring-and-element-lowering-v2.md) | Partially aligned | `Entity`, `View`, `RenderOnce`, `IntoElement`, capability contexts, placements, and author-owned work exist. The legacy authoring surface, scaffold, and final facade still block one coherent public model. | [`entity.rs`](../../crates/fret-runtime/src/entity.rs), [`view.rs`](../../crates/fret-ui/src/view.rs), [`view_publication.rs`](../../crates/fret-runtime/tests/view_publication.rs) |
 | [0335](0335-scoped-resources-and-transactional-extensions.md) | Partially aligned | Scoped Resources, transactional Extensions, and owner-bound work exist. Required-missing interest/retry, a single-use runtime-private Resource batch, and production Subscription activation remain incomplete; legacy consumers and target-host composition also remain. | [`resource`](../../crates/fret-runtime/src/resource), [`activation.rs`](../../crates/fret-runtime/src/extension/activation.rs), [`component_resource_observation.rs`](../../crates/fret-ui/tests/component_resource_observation.rs) |
-| [0336](0336-owned-runtime-code-and-code-free-retention.md) | Partially aligned | Owner/epoch fencing, counted frame carriers, and several sealed retained products exist. Legacy provider values now remain lexical and unregister only after successful destruction. Two Window-retained typed-`Any` fields, callback-bearing carriers, and final old-epoch-zero coordination remain; the source checker stays frozen until the final U9 type closure. | [`application.rs`](../../crates/fret-runtime/src/application.rs), [`cx.rs`](../../crates/fret-ui/src/elements/cx.rs), [`code_retention_zones.toml`](../../tools/vnext/code_retention_zones.toml) |
+| [0336](0336-owned-runtime-code-and-code-free-retention.md) | Partially aligned | Owner/epoch fencing, counted frame carriers, and several sealed retained products exist. Legacy provider values now remain lexical and unregister only after successful destruction. Two Window-retained typed-`Any` fields, callback-bearing carriers, and final old-epoch-zero coordination remain; no source parser is treated as a safety proof. | [`application.rs`](../../crates/fret-runtime/src/application.rs), [`runtime.rs`](../../crates/fret-ui/src/elements/runtime.rs), [`code_epoch_ownership.rs`](../../crates/fret-runtime/tests/code_epoch_ownership.rs) |
 | [0337](0337-transactional-live-code-patching.md) | Not implemented | The legacy Subsecond trigger is not the target transaction. Artifact authenticity, supervised coordination, safe-point proof, rollback boundary, and restart policy are still absent as one system. | [vNext plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md) |
 | [0338](0338-vnext-crate-topology-and-host-boundaries.md) | Not implemented | Narrow native/web source adapters exist, but complete hosts, target-surface ownership, backend-neutral composition, final package deletion, and release waves do not. Automated publication is intentionally absent until U17 can introduce one validated wave. | [`fret-host-winit`](../../crates/fret-host-winit), [`fret-host-web`](../../crates/fret-host-web), [`package_disposition.toml`](../../tools/vnext/package_disposition.toml) |
 | [0339](0339-query-resource-ownership-and-cache-lifecycles.md) | Not implemented | The current Query crate is a frozen legacy implementation. Resource-scoped service ownership, Entity entries, explicit observers, and owner-bound fetch execution remain. | [`fret-query`](../../ecosystem/fret-query), [vNext plan](../plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md) |
@@ -40,13 +40,9 @@ and advances only with production code plus behavior-level tests.
 1. Keep one row per active contract owner, with at most one current gap and three evidence anchors.
 2. Put execution detail in the active workstream or an immutable wiki evidence shard, never in this
    table or an ADR implementation appendix.
-3. Do not copy volatile counts into prose. Read machine state from the gate that owns it, for
-   example:
-
-   ```bash
-   python3 tools/check_code_retention_zones.py --root .
-   ```
-
+3. Do not copy volatile counts into prose. Use Rust tests for behavior, compile fixtures for Rust
+   surface facts, and Cargo metadata gates for dependency facts. Temporary inventories may report
+   only a named, monotonically shrinking migration budget and must not claim semantic safety.
 4. Update ADR metadata and this page in the same change when an alignment status advances.
 5. Superseded ADRs remain decision history. They are not active implementation owners and do not get
    rows here.

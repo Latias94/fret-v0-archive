@@ -1,6 +1,15 @@
+#[cfg(feature = "case-action-context-app-mut")]
+#[path = "../cases/action_context_app_mut/src/lib.rs"]
+mod action_context_app_mut;
+#[cfg(feature = "case-action-context-deref")]
+#[path = "../cases/action_context_deref/src/lib.rs"]
+mod action_context_deref;
 #[cfg(feature = "case-application-execution-late-install")]
 #[path = "../cases/application_execution_late_install/src/lib.rs"]
 mod application_execution_late_install;
+#[cfg(feature = "case-application-execution-ports")]
+#[path = "../cases/application_execution_ports/src/lib.rs"]
+mod application_execution_ports;
 #[cfg(feature = "case-application-raw-subscription-registration")]
 #[path = "../cases/application_raw_subscription_registration/src/lib.rs"]
 mod application_raw_subscription_registration;
@@ -58,9 +67,18 @@ mod component_task;
 #[cfg(feature = "case-component-imperative-subscription")]
 #[path = "../cases/component_imperative_subscription/src/lib.rs"]
 mod component_imperative_subscription;
+#[cfg(feature = "case-local-driver-construction")]
+#[path = "../cases/local_driver_construction/src/lib.rs"]
+mod local_driver_construction;
 #[cfg(feature = "case-source-descriptor-construction")]
 #[path = "../cases/source_descriptor_construction/src/lib.rs"]
 mod source_descriptor_construction;
+#[cfg(feature = "case-send-driver-construction")]
+#[path = "../cases/send_driver_construction/src/lib.rs"]
+mod send_driver_construction;
+#[cfg(feature = "case-subscription-detach")]
+#[path = "../cases/subscription_detach/src/lib.rs"]
+mod subscription_detach;
 #[cfg(feature = "case-multiple-roots")]
 #[path = "../cases/multiple_roots/src/lib.rs"]
 mod multiple_roots;
@@ -148,6 +166,15 @@ mod update_task;
 #[cfg(feature = "case-task-generic")]
 #[path = "../cases/task_generic/src/lib.rs"]
 mod task_generic;
+#[cfg(feature = "case-task-detach")]
+#[path = "../cases/task_detach/src/lib.rs"]
+mod task_detach;
+#[cfg(feature = "case-ui-action-host")]
+#[path = "../cases/ui_action_host/src/lib.rs"]
+mod ui_action_host;
+#[cfg(feature = "case-ui-host")]
+#[path = "../cases/ui_host/src/lib.rs"]
+mod ui_host;
 #[cfg(feature = "case-update-subscribe")]
 mod entity_source_adapter;
 #[cfg(feature = "case-update-subscribe")]
