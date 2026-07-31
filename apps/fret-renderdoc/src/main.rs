@@ -350,7 +350,6 @@ fn parse_args() -> Result<ParsedArgs, anyhow::Error> {
         .map(PathBuf::from)
         .map(|p| if p.is_absolute() { p } else { repo.join(p) })
         .unwrap_or_else(|| default_out_dir(&repo).join(now_suffix()));
-    create_output_dir(&out_dir_path)?;
 
     let basename = basename.unwrap_or_else(|| "fret_dump".to_string());
 
@@ -391,6 +390,7 @@ fn main() -> Result<(), anyhow::Error> {
     };
 
     let run_dir = PathBuf::from(&req.output_dir);
+    create_output_dir(&run_dir)?;
     let req_path = run_dir.join(SCRIPT_REQ_NAME);
     let resp_path = run_dir.join(SCRIPT_RESP_NAME);
     std::fs::write(&req_path, serde_json::to_vec_pretty(&req)?)?;
