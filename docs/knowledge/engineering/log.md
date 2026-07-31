@@ -4,6 +4,9 @@
 
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
+## 2026-07-31
+* **Verification Evidence**: [Legacy scaffold teaching paths removed](verification/2026-07/2026-07-31T092350Z-legacy-scaffold-teaching-paths-removed-aa5325987ef741c28ae5934ff392b82a.md) - Records the verified removal of the 0.1 scaffolds and their default teaching paths.
+
 ## 2026-07-30
 * **Verification Evidence**: [vNext publication freeze checkpoint](verification/2026-07/2026-07-30T195550Z-vnext-publication-freeze-checkpoint-e5e7897b8efe468a8cb37c91ec5cd8a5.md) - Verifies that transitional release automation and registry credentials remain absent until U17 introduces a coherent vNext wave.
 * **Verification Evidence**: [vNext U9 frame-local provider checkpoint](verification/2026-07/2026-07-30T184226Z-vnext-u9-frame-local-provider-checkpoint-51644ef5c36d4220bd47385efd732afe.md) - Verifies the bounded migration of legacy provider values from retained Window state to counted lexical frame carriers without closing U9.
