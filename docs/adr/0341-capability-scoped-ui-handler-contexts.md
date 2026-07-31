@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "not-implemented",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [
     "ui-handler-contexts"
   ],
@@ -22,7 +22,7 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Not implemented
+Alignment: Partially aligned
 
 Date: 2026-07-15
 

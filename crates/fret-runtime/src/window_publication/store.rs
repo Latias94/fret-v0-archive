@@ -10,7 +10,7 @@ use crate::resource::{ResourceDependency, ScopeId};
 
 use super::attempt::SealedViewRenderAttempt;
 use super::contract::{ViewPlacementSlot, WindowPublicationSlot};
-use super::handler_binding::PublishedWindowHandler;
+use super::handler_binding::{PublishedWindowHandler, WindowHandlerMembership};
 use super::subscription_binding::{
     PublishedWindowSubscription, WindowSubscriptionIdentity, WindowSubscriptionSourceId,
 };
@@ -495,11 +495,12 @@ impl WindowPublicationStore {
                 )
             })
             .collect();
-        debug_assert!(
-            handlers
-                .iter()
-                .all(|handler| record.placements.contains_key(&handler.placement))
-        );
+        debug_assert!(handlers.iter().all(|handler| match handler.membership {
+            WindowHandlerMembership::WindowRoot => true,
+            WindowHandlerMembership::Placement(placement) => {
+                record.placements.contains_key(&placement)
+            }
+        }));
         record.handlers = handlers;
         debug_assert!(subscription_index.products.values().all(|subscription| {
             record
@@ -561,7 +562,13 @@ impl WindowPublicationStore {
         let Some(product) = record.handlers.get(binding.slot as usize) else {
             return Err(WindowPublicationError::StaleHandlerBinding { binding });
         };
-        if product.binding != binding || !record.placements.contains_key(&product.placement) {
+        let current_member = match product.membership {
+            WindowHandlerMembership::WindowRoot => true,
+            WindowHandlerMembership::Placement(placement) => {
+                record.placements.contains_key(&placement)
+            }
+        };
+        if product.binding != binding || !current_member {
             return Err(WindowPublicationError::StaleHandlerBinding { binding });
         }
         if binding.kind != expected_kind {

@@ -53,6 +53,16 @@ left retained element state: they now exist only for the lexical callback extent
 blocker plus supervised-restart request if destruction panics. Framework erasure in that active
 frame is permitted by ADR 0336; it is not another retained state store.
 
+Stateful and stateless authoring now share publication-owned handler reachability. Runtime
+membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
+install inactive, become reachable only with the current Window head, and retire through the same
+census and panic-isolated cleanup as Entity listeners. Typed Pressable activation exercises this
+path through `ComponentCx::listener`. The legacy `UiTree` event dispatcher and its
+callback hooks have not migrated yet. `ActionCx` construction also still crosses a doc-hidden
+sibling bridge that exposes `Application` inside `fret-ui`; replace it with sealed runtime action
+ports before claiming the final capability boundary. This is not the final callback-state deletion
+slice.
+
 The normal retention gate passes. The zero-debt gate still rejects exactly:
 
 - `crates/fret-ui/src/elements/runtime.rs:WindowElementState.next_state`
@@ -78,14 +88,16 @@ ledger, and registry-only consumer proof.
 
 ## Next actions
 
-1. Complete the U9 ownership split for the two generic state maps. Move callbacks through the
-   publication-owned handler path, preserve two-frame expiry and cache membership semantics for
-   state, and retain panic, stale-generation, and Window shutdown coverage.
-2. Add dependency-aware retry interest for missing required Resources without replacing a valid
-   Window head on a failed candidate.
-3. Finish the remaining U8 publication and external authoring evidence required by the plan.
-4. Continue in dependency order through U25 and U10; do not begin broad ecosystem migration before
-   the kernel and authoring contracts are closed.
+1. Complete U9 by moving real pointer dispatch to current-publication handlers, deleting legacy
+   callback hooks and both generic state maps, and replacing the retained virtual-list callback/
+   mini-reconcile path with placement-owned rendering. Do not wrap the old containers in leases.
+2. Close the remaining owner/state gaps in the same wave: placement-owned provider carriers,
+   symmetric sealed cache membership, host-owned keep-alive membership, and a code-free interaction
+   snapshot applied only during atomic candidate commit.
+3. Add required-missing Resource interest/retry, a single-use runtime-private Resource batch, and
+   production Extension Subscription activation without replacing a valid Window head on failure.
+4. Finish the remaining U8 publication and external authoring evidence required by the plan, then
+   continue through U25/U10 without beginning broad ecosystem migration early.
 5. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path unless a
    core owner migration requires a minimal compile fix.
 

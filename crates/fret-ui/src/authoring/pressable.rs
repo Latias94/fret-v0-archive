@@ -21,7 +21,7 @@ pub fn pressable(props: PressableProps) -> Pressable {
 }
 
 impl<C> Pressable<C> {
-    /// Bind activation to an owner-scoped listener created by the enclosing View.
+    /// Bind activation to a listener from the enclosing View or stateless component.
     pub fn on_activate(mut self, listener: Listener<ActivateReason, ()>) -> Self {
         self.on_activate = Some(listener);
         self

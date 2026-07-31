@@ -65,11 +65,28 @@ impl WindowHandlerSiteId {
 pub struct PreparedWindowHandlerBinding {
     site: WindowHandlerSiteId,
     binding: WindowHandlerBinding,
+    invocation: PreparedWindowHandlerInvocation,
+}
+
+/// Payload form required to invoke one prepared Window handler.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PreparedWindowHandlerInvocation {
+    Entity,
+    WindowRoot,
 }
 
 impl PreparedWindowHandlerBinding {
-    pub(super) const fn new(site: WindowHandlerSiteId, binding: WindowHandlerBinding) -> Self {
-        Self { site, binding }
+    pub(super) const fn new(
+        site: WindowHandlerSiteId,
+        binding: WindowHandlerBinding,
+        invocation: PreparedWindowHandlerInvocation,
+    ) -> Self {
+        Self {
+            site,
+            binding,
+            invocation,
+        }
     }
 
     pub const fn site_id(self) -> WindowHandlerSiteId {
@@ -78,6 +95,10 @@ impl PreparedWindowHandlerBinding {
 
     pub const fn binding(self) -> WindowHandlerBinding {
         self.binding
+    }
+
+    pub const fn invocation(self) -> PreparedWindowHandlerInvocation {
+        self.invocation
     }
 }
 
@@ -203,6 +224,10 @@ pub enum WindowPublicationError {
     PendingHandlerPublicationMismatch { attempt: RenderAttemptId },
     #[error("pending handler for attempt {attempt:?} does not match its rendered Entity owner")]
     PendingHandlerOwnerMismatch { attempt: RenderAttemptId },
+    #[error("pending Window-root handler belongs to a different publication")]
+    PendingWindowRootHandlerPublicationMismatch { publication: WindowPublicationId },
+    #[error("pending Window-root handler does not belong to its publication Window owner")]
+    PendingWindowRootHandlerOwnerMismatch { publication: WindowPublicationId },
     #[error(
         "pending Window Subscription for attempt {attempt:?} belongs to a different publication"
     )]

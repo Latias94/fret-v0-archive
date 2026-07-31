@@ -347,8 +347,14 @@ impl Application {
             .map(PendingWindowHandler::site_id)
             .collect();
         let mut handler_sites = HashSet::with_capacity(pending_handlers.len());
+        let publication_window = preparation.window();
         for handler in &pending_handlers {
-            handler.validate_for(&runtime, preparation.id(), &attempt_owners)?;
+            handler.validate_for(
+                &runtime,
+                preparation.id(),
+                publication_window,
+                &attempt_owners,
+            )?;
             if !handler_sites.insert(handler.site_id()) {
                 return Err(WindowPublicationError::DuplicatePendingHandlerSite {
                     site: handler.site_id(),
@@ -367,7 +373,12 @@ impl Application {
                     key: parts.key,
                 });
             }
-            handler.validate_for(&runtime, preparation.id(), &attempt_owners)?;
+            handler.validate_for(
+                &runtime,
+                preparation.id(),
+                publication_window,
+                &attempt_owners,
+            )?;
             if !handler_sites.insert(handler.site_id()) {
                 return Err(WindowPublicationError::DuplicatePendingHandlerSite {
                     site: handler.site_id(),
@@ -387,30 +398,48 @@ impl Application {
             preparation.id(),
             pending_handlers,
         )?;
-        let mut bindings_by_site = handler_batch.bindings_by_site();
+        let mut products_by_site = handler_batch.products_by_site();
         let installed_handler_bindings = direct_handler_sites
             .into_iter()
             .map(|site| {
-                let binding = bindings_by_site.remove(&site).ok_or(
+                let product = products_by_site.remove(&site).ok_or(
                     WindowPublicationError::HandlerSiteAssociation {
                         publication: preparation.id(),
                     },
                 )?;
-                Ok(PreparedWindowHandlerBinding::new(site, binding))
+                Ok(PreparedWindowHandlerBinding::new(
+                    site,
+                    product.binding,
+                    match product.membership {
+                        super::handler_binding::WindowHandlerMembership::WindowRoot => {
+                            super::PreparedWindowHandlerInvocation::WindowRoot
+                        }
+                        super::handler_binding::WindowHandlerMembership::Placement(_) => {
+                            super::PreparedWindowHandlerInvocation::Entity
+                        }
+                    },
+                ))
             })
             .collect::<Result<Vec<_>, WindowPublicationError>>()?;
         let subscription_bindings = subscription_parts
             .into_iter()
             .map(|declaration| {
-                let callback = bindings_by_site.remove(&declaration.callback_site).ok_or(
+                let callback = products_by_site.remove(&declaration.callback_site).ok_or(
                     WindowPublicationError::HandlerSiteAssociation {
                         publication: preparation.id(),
                     },
                 )?;
-                Ok(PendingWindowSubscriptionBinding::new(declaration, callback))
+                debug_assert!(matches!(
+                    callback.membership,
+                    super::handler_binding::WindowHandlerMembership::Placement(_)
+                ));
+                Ok(PendingWindowSubscriptionBinding::new(
+                    declaration,
+                    callback.binding,
+                ))
             })
             .collect::<Result<Vec<_>, WindowPublicationError>>()?;
-        if !bindings_by_site.is_empty() {
+        if !products_by_site.is_empty() {
             return Err(WindowPublicationError::HandlerSiteAssociation {
                 publication: preparation.id(),
             });

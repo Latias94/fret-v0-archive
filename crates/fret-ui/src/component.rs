@@ -2,23 +2,34 @@ use std::marker::PhantomData;
 use std::rc::Rc;
 
 use fret_runtime::resource::Resource;
+use fret_runtime::window_publication::WindowPublicationDraft;
 
-use crate::authoring::{AuthoringError, Element, ElementLoweringCx, ElementOutput, IntoElement};
+use crate::action::ActionCx;
+use crate::authoring::{
+    AuthoringError, Element, ElementLoweringCx, ElementOutput, IntoElement, Listener,
+    StatelessActionInvocation,
+};
 use crate::view::ViewRenderCore;
 
 /// Capability-scoped context for identity-free stateless components.
 ///
 /// Resource reads aggregate into the enclosing View placement attempt. A component outside a View
-/// may still compose elements, but it cannot manufacture an observation identity.
+/// may still compose elements and Window-root listeners, but it cannot manufacture an observation
+/// identity or persistent component state.
 pub struct ComponentCx<'a> {
     core: Option<&'a mut ViewRenderCore>,
+    draft: &'a WindowPublicationDraft,
     _main_thread: PhantomData<Rc<()>>,
 }
 
 impl<'a> ComponentCx<'a> {
-    pub(crate) fn new(core: Option<&'a mut ViewRenderCore>) -> Self {
+    pub(crate) fn new(
+        core: Option<&'a mut ViewRenderCore>,
+        draft: &'a WindowPublicationDraft,
+    ) -> Self {
         Self {
             core,
+            draft,
             _main_thread: PhantomData,
         }
     }
@@ -50,6 +61,25 @@ impl<'a> ComponentCx<'a> {
         read: impl FnOnce(&T) -> R,
     ) -> Result<Option<R>, AuthoringError> {
         self.core()?.read_optional_resource(resource, read)
+    }
+
+    /// Create a stateless listener owned by the current Window publication.
+    ///
+    /// The callback receives event-scoped [`ActionCx`] authority and no persistent component
+    /// state. Capture an [`fret_runtime::Entity`] when independently owned mutable state is needed.
+    pub fn listener<P: 'static, R: 'static>(
+        &mut self,
+        mut listener: impl for<'cx> FnMut(P, &mut ActionCx<'cx>) -> R + 'static,
+    ) -> Listener<P, R> {
+        Listener::window_root(self.draft.stateless_handler(
+            move |handler_cx, invocation: StatelessActionInvocation<P>| {
+                let (payload, window, target) = invocation.into_parts();
+                fret_runtime::ui_integration::with_handler_application(handler_cx, |app| {
+                    let mut action_cx = ActionCx::new(app, window, target, None, None, None);
+                    listener(payload, &mut action_cx)
+                })
+            },
+        ))
     }
 }
 

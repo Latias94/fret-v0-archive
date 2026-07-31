@@ -37,6 +37,23 @@ impl Drop for Badge {
 
 struct AdvancedLabel(&'static str);
 
+struct StatelessButton {
+    activations: Rc<Cell<u32>>,
+}
+
+impl RenderOnce for StatelessButton {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        let activations = self.activations;
+        pressable(PressableProps::default())
+            .on_activate(cx.listener(move |reason, action_cx| {
+                assert_eq!(reason, ActivateReason::Pointer);
+                assert_eq!(action_cx.window(), AppWindowId::default());
+                activations.set(activations.get() + 1);
+            }))
+            .child(TextProps::new("stateless"))
+    }
+}
+
 #[derive(Default)]
 struct InteractiveView {
     activations: u64,
@@ -81,10 +98,14 @@ fn main() {
         renders: counters[index].0.clone(),
         drops: counters[index].1.clone(),
     };
+    let stateless_activations = Rc::new(Cell::new(0));
     let authored = Fragment::new()
         .child(badge(0, "direct"))
         .children([badge(1, "first"), badge(2, "second")])
-        .child(AdvancedLabel("advanced"));
+        .child(AdvancedLabel("advanced"))
+        .child(StatelessButton {
+            activations: stateless_activations.clone(),
+        });
     for (renders, drops) in &counters {
         assert_eq!(renders.get(), 0);
         assert_eq!(drops.get(), 0);
@@ -116,8 +137,14 @@ fn main() {
         .current_snapshot(&app, window)
         .expect("the publication lookup must remain valid")
         .expect("publish must install one current product");
-    assert_eq!(current.children().len(), 5);
-    let interactive_element = current.child_elements()[4]
+    assert_eq!(current.children().len(), 6);
+    let stateless_element = current.child_elements()[4]
+        .expect("the stateless component must lower one addressable Pressable");
+    windows
+        .invoke_activate(&mut app, window, stateless_element, ActivateReason::Pointer)
+        .expect("the stateless listener binding must invoke");
+    assert_eq!(stateless_activations.get(), 1);
+    let interactive_element = current.child_elements()[5]
         .expect("the interactive View must lower one addressable Pressable");
     windows
         .invoke_activate(

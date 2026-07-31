@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-30
+Last updated: 2026-07-31
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -32,7 +32,9 @@ retained products cannot retain patch-domain code, public tooling emits trustwor
 manifests, and the runtime coordinator proves pre-`Closing` rejection/reversible staging plus
 post-`Closing` irreversible commit and supervised-restart behavior. The two generic
 `WindowElementState` maps and incomplete external authoring evidence currently block exit;
-provider values have already moved to counted lexical frame carriers.
+provider values have moved to counted lexical frame carriers, and stateful/stateless listeners now
+share current-publication handler membership. Legacy pointer callbacks and interaction state still
+block retained-product closure.
 
 ## M3 - Renderers, hosts, and live adapter (pending)
 

@@ -1576,6 +1576,11 @@ impl RuntimeInner {
         self.self_weak.clone()
     }
 
+    pub(crate) fn root_origin(&self) -> CodeOrigin {
+        self.owner_origin(self.root_owner)
+            .expect("the runtime root owner must remain live")
+    }
+
     pub(crate) fn validate_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
         self.owners
             .borrow()

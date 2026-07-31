@@ -4,7 +4,7 @@
 {
   "schema_version": 1,
   "status": "accepted-vnext-contract-freeze",
-  "alignment": "aligned-with-known-gaps",
+  "alignment": "partially-aligned",
   "vnext_contract_domains": [
     "accessibility-action-ingress"
   ],
@@ -18,7 +18,7 @@
 
 Status: Accepted (vNext contract freeze)
 
-Alignment: Aligned (with known gaps)
+Alignment: Partially aligned
 
 Date: 2026-07-15
 

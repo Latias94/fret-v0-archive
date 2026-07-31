@@ -67,6 +67,232 @@ fn route(entity: fret_runtime::entity::EntityId) -> HandlerRoute {
 }
 
 #[test]
+fn window_root_handler_publishes_without_forging_a_view_placement() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app, 13);
+    app.provide_resource(window, COUNTER, 10).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let pending = draft
+        .stateless_handler::<u64, u64>(|cx, increment| {
+            cx.read_resource(COUNTER, |value| *value).unwrap() + increment
+        })
+        .bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL);
+
+    let prepared = app
+        .prepare_window_publication_with_handlers(&authority, draft, Vec::new(), vec![pending])
+        .unwrap();
+    let binding = prepared.handler_bindings()[0].binding();
+    drop(prepared.publish());
+
+    assert_eq!(
+        app.invoke_window_typed_handler::<u64, u64>(binding, ACTIVATE, 4)
+            .unwrap(),
+        14
+    );
+    app.close_ui_managed_window_scope(&authority, window)
+        .unwrap();
+}
+
+#[test]
+fn window_root_handler_from_another_publication_is_rejected() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let source_window = window(&mut app, 17);
+    let target_window = window(&mut app, 18);
+    let source_draft = app
+        .begin_window_publication(&authority, source_window)
+        .unwrap();
+    let source_publication = source_draft.id();
+    let pending = source_draft.stateless_handler::<(), ()>(|_, ()| {}).bind(
+        ACTIVATE,
+        HandlerCategory::Event,
+        ACTIVATE_PROTOCOL,
+    );
+    let target_draft = app
+        .begin_window_publication(&authority, target_window)
+        .unwrap();
+
+    assert!(matches!(
+        app.prepare_window_publication_with_handlers(
+            &authority,
+            target_draft,
+            Vec::new(),
+            vec![pending],
+        ),
+        Err(WindowPublicationError::PendingWindowRootHandlerPublicationMismatch {
+            publication,
+        }) if publication == source_publication
+    ));
+}
+
+#[test]
+fn failed_candidate_preserves_the_current_window_root_binding() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app, 14);
+    app.provide_resource(window, COUNTER, 10).unwrap();
+    let calls = Rc::new(Cell::new(0));
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let first_calls = calls.clone();
+    let first_pending = first_draft
+        .stateless_handler::<(), u32>(move |_, ()| {
+            first_calls.set(first_calls.get() + 1);
+            first_calls.get()
+        })
+        .bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL);
+    let first_prepared = app
+        .prepare_window_publication_with_handlers(
+            &authority,
+            first_draft,
+            Vec::new(),
+            vec![first_pending],
+        )
+        .unwrap();
+    let first_binding = first_prepared.handler_bindings()[0].binding();
+    drop(first_prepared.publish());
+    assert_eq!(
+        app.invoke_window_typed_handler::<(), u32>(first_binding, ACTIVATE, ())
+            .unwrap(),
+        1
+    );
+
+    let candidate_drops = Rc::new(Cell::new(0));
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
+    let entity = app.new_entity(ViewState::default()).unwrap();
+    let placement = app
+        .create_view_placement(&second_draft, entity.id())
+        .unwrap();
+    let mut attempt = app.begin_view_render(&second_draft, placement).unwrap();
+    assert_eq!(attempt.read_resource(COUNTER, |value| *value).unwrap(), 10);
+    let candidate_capture = DropCapture(candidate_drops.clone());
+    let second_pending = second_draft
+        .stateless_handler::<(), ()>(move |_, ()| {
+            let _ = &candidate_capture;
+        })
+        .bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL);
+    app.update_resource(window, COUNTER, |value, _| *value += 1)
+        .unwrap();
+
+    assert!(matches!(
+        app.prepare_window_publication_with_handlers(
+            &authority,
+            second_draft,
+            vec![attempt.seal()],
+            vec![second_pending],
+        ),
+        Err(WindowPublicationError::ResourceDependencyChanged { .. })
+    ));
+    assert_eq!(candidate_drops.get(), 1);
+    assert_eq!(
+        app.invoke_window_typed_handler::<(), u32>(first_binding, ACTIVATE, ())
+            .unwrap(),
+        2
+    );
+}
+
+#[test]
+fn replacing_a_window_root_handler_makes_the_old_binding_stale() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app, 15);
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let first = first_draft
+        .stateless_handler::<u64, u64>(|_, value| value + 1)
+        .bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL);
+    let first_prepared = app
+        .prepare_window_publication_with_handlers(&authority, first_draft, Vec::new(), vec![first])
+        .unwrap();
+    let first_binding = first_prepared.handler_bindings()[0].binding();
+    drop(first_prepared.publish());
+
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
+    let second = second_draft
+        .stateless_handler::<u64, u64>(|_, value| value + 10)
+        .bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL);
+    let second_prepared = app
+        .prepare_window_publication_with_handlers(
+            &authority,
+            second_draft,
+            Vec::new(),
+            vec![second],
+        )
+        .unwrap();
+    let second_binding = second_prepared.handler_bindings()[0].binding();
+    drop(second_prepared.publish());
+
+    assert!(matches!(
+        app.invoke_window_typed_handler::<u64, u64>(first_binding, ACTIVATE, 1),
+        Err(WindowPublicationError::StalePublication { .. })
+            | Err(WindowPublicationError::StaleHandlerBinding { .. })
+    ));
+    assert_eq!(
+        app.invoke_window_typed_handler::<u64, u64>(second_binding, ACTIVATE, 1)
+            .unwrap(),
+        11
+    );
+}
+
+#[test]
+fn window_root_and_entity_handlers_join_exact_sites_after_reverse_install_order() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app, 16);
+    let entity = app.new_entity(ViewState::default()).unwrap();
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let root = draft.stateless_handler::<u64, u64>(|_, value| 1_000 + value);
+    let root_site = root.site_id();
+    let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+    let attempt = app.begin_view_render(&draft, placement).unwrap();
+    let entity_handler = attempt.listener::<ViewState, u64, u64>(|view, value, _| {
+        view.total = 2_000 + value;
+        view.total
+    });
+    let entity_site = entity_handler.site_id();
+    assert_ne!(root_site, entity_site);
+
+    let prepared = app
+        .prepare_window_publication_with_handlers(
+            &authority,
+            draft,
+            vec![attempt.seal()],
+            vec![
+                entity_handler.bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL),
+                root.bind(ACTIVATE, HandlerCategory::Event, ACTIVATE_PROTOCOL),
+            ],
+        )
+        .unwrap();
+    let root_binding = prepared
+        .handler_bindings()
+        .iter()
+        .copied()
+        .find(|binding| binding.site_id() == root_site)
+        .unwrap()
+        .binding();
+    let entity_binding = prepared
+        .handler_bindings()
+        .iter()
+        .copied()
+        .find(|binding| binding.site_id() == entity_site)
+        .unwrap()
+        .binding();
+    drop(prepared.publish());
+
+    assert_eq!(
+        app.invoke_window_typed_handler::<u64, u64>(root_binding, ACTIVATE, 7)
+            .unwrap(),
+        1_007
+    );
+    assert_eq!(
+        app.invoke_window_typed_handler::<u64, u64>(entity_binding, ACTIVATE, 9)
+            .unwrap(),
+        2_009
+    );
+}
+
+#[test]
 fn published_handler_uses_window_scope_and_merges_entity_and_resource_invalidation() {
     let mut app = Application::new();
     let authority = app.acquire_window_ui_authority().unwrap();

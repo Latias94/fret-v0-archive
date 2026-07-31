@@ -21,7 +21,10 @@ mod handler;
 mod pressable;
 
 pub use handler::Listener;
-pub(crate) use handler::{ACTIVATE_HANDLER_KIND, UiHandlerAdvertisement, UiHandlerKind};
+pub(crate) use handler::{
+    ACTIVATE_HANDLER_KIND, StatelessActionInvocation, UiHandlerAdvertisement, UiHandlerBinding,
+    UiHandlerKind,
+};
 pub use pressable::{Pressable, pressable};
 
 /// Failure while building or resolving one detached Window UI publication.
@@ -263,25 +266,34 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         &mut self,
         listener: Listener<crate::action::ActivateReason, ()>,
     ) -> bool {
-        let Some(attempt) = self
-            .build
-            .active_cores
-            .last()
-            .map(ViewRenderCore::attempt_id)
-        else {
-            self.build.fail(AuthoringError::ListenerOutsideView);
-            return false;
-        };
-        if listener.attempt_id() != attempt {
-            self.build.fail(AuthoringError::ListenerAttemptMismatch);
-            return false;
+        self.bind_listener(listener, UiHandlerKind::Activate, |listener| {
+            listener.bind_activate()
+        })
+    }
+
+    fn bind_listener<P: 'static, R: 'static>(
+        &mut self,
+        listener: Listener<P, R>,
+        kind: UiHandlerKind,
+        bind: impl FnOnce(Listener<P, R>) -> PendingWindowHandler,
+    ) -> bool {
+        if let Some(listener_attempt) = listener.attempt_id() {
+            let Some(attempt) = self
+                .build
+                .active_cores
+                .last()
+                .map(ViewRenderCore::attempt_id)
+            else {
+                self.build.fail(AuthoringError::ListenerOutsideView);
+                return false;
+            };
+            if listener_attempt != attempt {
+                self.build.fail(AuthoringError::ListenerAttemptMismatch);
+                return false;
+            }
         }
         let element = self.current_id();
-        if !self
-            .build
-            .handler_keys
-            .insert((element, UiHandlerKind::Activate))
-        {
+        if !self.build.handler_keys.insert((element, kind)) {
             self.build
                 .fail(AuthoringError::DuplicateHandlerBinding { element });
             return false;
@@ -291,12 +303,13 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             return false;
         }
         let site = listener.site_id();
-        self.build.pending_handlers.push(listener.bind_activate());
+        let pending = bind(listener);
+        self.build.pending_handlers.push(pending);
         self.build
             .handler_advertisements
             .push(UiHandlerAdvertisement {
                 element,
-                kind: UiHandlerKind::Activate,
+                kind,
                 site,
             });
         true
@@ -375,8 +388,9 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             return;
         }
         let rendered = {
+            let draft = self.build.draft;
             let core = self.build.active_cores.last_mut();
-            let mut cx = crate::ComponentCx::new(core);
+            let mut cx = crate::ComponentCx::new(core, draft);
             component.render_once(&mut cx)
         };
         self.lower_forward(rendered, output);

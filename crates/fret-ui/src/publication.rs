@@ -5,14 +5,15 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use fret_core::{AppWindowId, NodeId, Rect};
 use fret_runtime::Application;
 use fret_runtime::window_publication::{
-    PreparedWindowHandlerBinding, WindowHandlerBinding, WindowPublicationError,
+    PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation, WindowPublicationError,
     WindowPublicationId, WindowSubscriptionActivationOutcome, WindowUiAuthority,
 };
 
 use crate::action::ActivateReason;
 use crate::authoring::{
-    ACTIVATE_HANDLER_KIND, AuthoringError, IntoElement, UiHandlerAdvertisement, UiHandlerKind,
-    ViewPlacementBinding, WindowLoweringProduct, lower_window_root_at,
+    ACTIVATE_HANDLER_KIND, AuthoringError, IntoElement, StatelessActionInvocation,
+    UiHandlerAdvertisement, UiHandlerBinding, UiHandlerKind, ViewPlacementBinding,
+    WindowLoweringProduct, lower_window_root_at,
 };
 #[cfg(feature = "diagnostics")]
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
@@ -27,7 +28,7 @@ struct WindowUiPublication {
     tree: UiTree,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
-    handlers: HashMap<(crate::GlobalElementId, UiHandlerKind), WindowHandlerBinding>,
+    handlers: HashMap<(crate::GlobalElementId, UiHandlerKind), UiHandlerBinding>,
     _frame: WindowFrame,
     _element_state: WindowElementState,
     _scroll_bindings: Vec<ScrollHandleBinding>,
@@ -331,30 +332,38 @@ impl WindowUiRuntime {
         element: crate::GlobalElementId,
         reason: ActivateReason,
     ) -> Result<(), AuthoringError> {
-        let authority = self
-            .authority
-            .as_ref()
-            .ok_or(AuthoringError::UiRuntimeShutdown)?;
-        authority.validate(app)?;
-        let window_scope = app.window_scope_for_platform_window(window)?;
-        let publication = app
-            .window_publication_head(window_scope)?
-            .ok_or(AuthoringError::MissingActivationHandler { element })?;
+        self.invoke_handler(app, window, element, UiHandlerKind::Activate, reason)
+    }
+
+    fn invoke_handler<P: 'static, R: 'static>(
+        &self,
+        app: &mut Application,
+        window: AppWindowId,
+        element: crate::GlobalElementId,
+        kind: UiHandlerKind,
+        payload: P,
+    ) -> Result<R, AuthoringError> {
         let product = self
-            .publications
-            .get(&publication)
-            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+            .current_product(app, window)?
+            .ok_or_else(|| missing_handler_error(kind, element))?;
         let binding = product
             .handlers
-            .get(&(element, UiHandlerKind::Activate))
+            .get(&(element, kind))
             .copied()
-            .ok_or(AuthoringError::MissingActivationHandler { element })?;
-        app.invoke_window_typed_handler::<ActivateReason, ()>(
-            binding,
-            ACTIVATE_HANDLER_KIND,
-            reason,
-        )?;
-        Ok(())
+            .ok_or_else(|| missing_handler_error(kind, element))?;
+        let runtime_kind = runtime_handler_kind(kind);
+        match binding.invocation {
+            PreparedWindowHandlerInvocation::Entity => app
+                .invoke_window_typed_handler::<P, R>(binding.runtime, runtime_kind, payload)
+                .map_err(Into::into),
+            PreparedWindowHandlerInvocation::WindowRoot => app
+                .invoke_window_typed_handler::<StatelessActionInvocation<P>, R>(
+                    binding.runtime,
+                    runtime_kind,
+                    StatelessActionInvocation::new(payload, window, element),
+                )
+                .map_err(Into::into),
+        }
     }
 
     pub fn current_snapshot(
@@ -564,7 +573,7 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
 }
 
 fn seal_handler_bindings(
-    output: &mut HashMap<(crate::GlobalElementId, UiHandlerKind), WindowHandlerBinding>,
+    output: &mut HashMap<(crate::GlobalElementId, UiHandlerKind), UiHandlerBinding>,
     advertisements: Vec<UiHandlerAdvertisement>,
     bindings: &[PreparedWindowHandlerBinding],
 ) -> Result<(), AuthoringError> {
@@ -574,23 +583,28 @@ fn seal_handler_bindings(
     let mut bindings_by_site = HashMap::with_capacity(bindings.len());
     for prepared in bindings.iter().copied() {
         if bindings_by_site
-            .insert(prepared.site_id(), prepared.binding())
+            .insert(prepared.site_id(), prepared)
             .is_some()
         {
             return Err(AuthoringError::HandlerBindingMismatch);
         }
     }
     for advertisement in advertisements {
-        let Some(binding) = bindings_by_site.remove(&advertisement.site) else {
+        let Some(prepared) = bindings_by_site.remove(&advertisement.site) else {
             return Err(AuthoringError::HandlerBindingMismatch);
         };
-        let expected_kind = match advertisement.kind {
-            UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
-        };
+        let binding = prepared.binding();
+        let expected_kind = runtime_handler_kind(advertisement.kind);
         if binding.kind() != expected_kind {
             return Err(AuthoringError::HandlerBindingMismatch);
         }
-        let replaced = output.insert((advertisement.element, advertisement.kind), binding);
+        let replaced = output.insert(
+            (advertisement.element, advertisement.kind),
+            UiHandlerBinding {
+                runtime: binding,
+                invocation: prepared.invocation(),
+            },
+        );
         if replaced.is_some() {
             return Err(AuthoringError::HandlerBindingMismatch);
         }
@@ -599,6 +613,20 @@ fn seal_handler_bindings(
         return Err(AuthoringError::HandlerBindingMismatch);
     }
     Ok(())
+}
+
+fn runtime_handler_kind(
+    kind: UiHandlerKind,
+) -> fret_runtime::window_publication::WindowHandlerKindId {
+    match kind {
+        UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
+    }
+}
+
+fn missing_handler_error(kind: UiHandlerKind, element: crate::GlobalElementId) -> AuthoringError {
+    match kind {
+        UiHandlerKind::Activate => AuthoringError::MissingActivationHandler { element },
+    }
 }
 
 fn drop_ui_publication_field<T>(value: T, panicked: &mut bool) {
@@ -781,7 +809,7 @@ mod tests {
         drop(prepared.publish());
 
         app.invoke_window_typed_handler::<ActivateReason, ()>(
-            handlers[&(first_element, UiHandlerKind::Activate)],
+            handlers[&(first_element, UiHandlerKind::Activate)].runtime,
             ACTIVATE_HANDLER_KIND,
             ActivateReason::Pointer,
         )

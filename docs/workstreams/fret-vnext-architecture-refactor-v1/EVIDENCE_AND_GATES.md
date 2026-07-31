@@ -14,7 +14,9 @@ memory lives under `docs/knowledge/engineering/`.
 | --- | --- | --- |
 | Format | `cargo fmt --all --check` | Pass |
 | Runtime View publication | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 38 tests |
+| Runtime handler publication | `cargo nextest run -p fret-runtime --test window_handler_publication --no-fail-fast` | Pass: 16 tests |
 | Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 23 tests |
+| Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 5 tests |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
 | Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/)' --no-fail-fast` | Pass: 5 tests |
@@ -25,6 +27,7 @@ memory lives under `docs/knowledge/engineering/`.
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
 | Retention checker tests | `python3 tools/test_check_code_retention_zones.py` | Pass: 170 tests |
 | Retention production policy | `python3 tools/check_code_retention_zones.py --root .` | Pass: 132 fields, 18 owners, 2 debts |
+| Mechanism baseline | `python3 tools/check_vnext_mechanism_baseline.py` | Fail: 4 retained-virtual-list oracle fingerprint drifts; do not refresh before gate simplification review |
 | Retention zero-debt policy | `python3 tools/check_code_retention_zones.py --root . --require-zero-debt` | Expected fail: only `WindowElementState.next_state` and `WindowElementState.rendered_state` remain |
 | Legacy delta tests | `python3 tools/test_legacy_surface_policy.py` | Pass: 22 tests |
 | Legacy surface monotonicity | `python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638` | Pass |
@@ -49,6 +52,14 @@ blocker rather than producing false zero. The runtime completion hook is a `#[do
 sibling-crate bridge, never an `Application` or `fret` facade API; a cleanup/reaper fault is
 isolated before the original callback panic is resumed.
 
+`ComponentCx::listener` now produces a publication-owned stateless handler rather than a retained
+callback. Runtime membership is exhaustively `WindowRoot | Placement`; both variants share exact
+candidate-local site joining, inactive preparation, current-head reachability, stale-binding
+rejection, census accounting, and panic-isolated retirement. Typed activation invocation is proven
+for root and View-nested `RenderOnce` components. The doc-hidden sibling bridge used to
+construct `ActionCx` still exposes `Application` inside `fret-ui`; real pointer dispatch still uses
+the legacy callback path. Both remain open U9 authority/deletion items.
+
 ## Open contract gaps
 
 - U8 is partial. The sole View/RenderOnce/IntoElement path exists, but final consumer migration,
@@ -58,7 +69,8 @@ isolated before the original callback panic is resumed.
   arbitrary typed values. They must be replaced by Entity-owned state, publication-scoped handler
   bindings, active-frame carriers, or sealed concrete kernel stores. Erasure is allowed only inside
   a counted active frame and must not cross publication; another retained erased container is not
-  an acceptable replacement.
+  an acceptable replacement. Legacy pointer dispatch must also move to the current publication
+  before its callback hooks can be deleted.
 - Required Resource absence still needs dependency-aware retry semantics without replacing the
   current Window head on a failed candidate.
 - The retention checker and legacy-surface gate are migration inventories, not permanent
