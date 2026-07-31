@@ -32,8 +32,12 @@ memory lives under `docs/knowledge/engineering/`.
 | vNext topology | `python3 tools/check_vnext_topology.py` | Pass: 105 classified packages and 22 explicit app-only CI profiles |
 | Workstream metadata | `python3 tools/check_workstream_state.py` | Pass |
 | ADR ownership graph | `python3 tools/check_adr_supersession.py` | Pass |
-| vNext authoring fixtures | `python3 tools/test_vnext_authoring.py` | Pass: 8 compile scenarios |
-| Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass |
+| vNext authoring fixtures | `python3 tools/test_vnext_authoring.py` | Pass: package identity, downstream `.child`/`.children` runtime publication with exactly-once `RenderOnce` lowering, 3 positive capability cases, and 29 representative rustc compile-fail contracts |
+| Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass: sole direct `fret` dependency with defaults disabled, including stateless, stateful-child, Resource, and owned-work authoring |
+| Headless threshold failure semantics | `python3 tools/perf/test_headless_stress_thresholds.py` | Pass: missing metrics and invalid threshold types fail closed for quad-material and SVG-atlas gates |
+| Skills release version semantics | `python3 tools/test_skills_release_version.py` | Pass: first release, no-op, increase, decrease, malformed version, and safe GitHub output behavior |
+| RenderDoc response propagation | `cargo nextest run -p fret-renderdoc && cargo clippy -p fret-renderdoc --all-targets -- -D warnings` | Pass: explicit script failure is fatal without summary output, the fresh error envelope wins over runner failure, and output directories are exclusive per invocation |
+| Changed workflow syntax | `actionlint .github/workflows/skills-auto-release.yml .github/workflows/consistency-checks.yml .github/workflows/vnext-research-evidence.yml` | Pass |
 | Skill anchors and symbols | `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills |
 | Default teaching surfaces | `python3 tools/gate_default_teaching_surfaces.py` | Pass: no removed scaffold or frozen authoring API is taught |
 | Whitespace | `git diff --check` | Pass |
@@ -58,6 +62,13 @@ for root and View-nested `RenderOnce` components. The doc-hidden sibling bridge 
 construct `ActionCx` still exposes `Application` inside `fret-ui`; real pointer dispatch still uses
 the legacy callback path. Both remain open U9 authority/deletion items.
 
+Tooling evidence now follows the same boundary. The authoring harness delegates language semantics
+to rustc and keeps one representative compile-fail case per hard capability/lifetime category;
+source-string pseudo-proofs and the automated GPUI ceremony parser are deleted. The facade fixture
+owns the real downstream Fret journeys, while GPUI/cold-author comparison remains an open U24
+human and external-consumer evaluation. Obsolete examples/IMUI source snapshots and unowned
+one-shot gates are also deleted rather than preserved as historical release policy.
+
 ## Open contract gaps
 
 - U8 is partial. The sole View/RenderOnce/IntoElement path exists, but final consumer migration,
@@ -71,6 +82,9 @@ the legacy callback path. Both remain open U9 authority/deletion items.
   before its callback hooks can be deleted.
 - Required Resource absence still needs dependency-aware retry semantics without replacing the
   current Window head on a failed candidate.
+- Automated source analysis no longer claims authoring safety or ergonomics. U24 still must run the
+  packaged cold-author and GPUI comparison with public artifacts and human/external evaluation;
+  the current facade fixture proves compilation only.
 - The custom retention parser, type graph, policy ledger, mechanism-name sentinels, and synthetic
   Rust-language tests are deleted. The remaining U9 script reports only the exact two known
   `LegacyTypedValue` occurrence budget and must be deleted with the legacy type; it recognizes no

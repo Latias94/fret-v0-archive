@@ -82,6 +82,13 @@ tests are deleted. `tools/check_u9_retained_state_debt.py` only enforces a shrin
 it recognizes no fields or enclosing owner and proves no Rust semantics or safety. Delete it
 atomically when the type and its legacy consumers reach zero.
 
+Authoring evidence is also compiler-owned now. `tools/test_vnext_authoring.py` keeps a compact
+rustc compile matrix for independent capability and lifetime categories, while the facade-only
+fixture compiles the real stateless, stateful-child, Resource, and owned-work journeys. The former
+source-string pseudo-proofs, automated GPUI ceremony parser, examples/IMUI source snapshots, and
+unowned one-shot gates are deleted. U24 must obtain cold-author and GPUI ergonomics evidence from
+packaged public artifacts and human/external evaluation rather than another source analyzer.
+
 Registry publication is frozen. The transitional 0.1 package graph has no automated release or
 release-PR workflow, and CI receives no registry credential. `release-plz.toml` remains a migration
 inventory until U17 atomically replaces it with the final package disposition, exact wave, registry

@@ -58,10 +58,11 @@ python3 tools/test_vnext_authoring.py
 Rust semantics belong to rustc and Rust tests. Repository scripts may validate Cargo metadata,
 deterministic artifacts, document structure, or an exact temporary migration inventory; they must
 not reconstruct Rust name resolution, receiver types, call graphs, Drop behavior, ABI provenance,
-or safety from source text. A green script reports only the fact it directly observed.
-Comparative scorecards and live-code measurement-tool tests are research evidence, so they run in
-the manual, scheduled, or research-path-scoped `vnext-research-evidence.yml` workflow rather than
-ordinary PR or release gates.
+or safety from source text. A green script reports only the fact it directly observed. Cold-author
+and GPUI comparisons are human/external evaluation inputs, not automated source-analysis gates;
+the repository keeps only real downstream compiler/runtime fixtures. Live-code measurement-tool tests remain
+research evidence in the manual, scheduled, or research-path-scoped
+`vnext-research-evidence.yml` workflow rather than ordinary PR or release gates.
 
 Use [the UI closure map](./ui-closure-map.md) when a change crosses multiple UI mechanisms. Use
 [the ADR index](./adr/README.md) to amend a hard contract rather than adding a second owner.

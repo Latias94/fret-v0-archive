@@ -524,7 +524,7 @@ stateDiagram-v2
 - **Dependencies:** U5, U7.
 - **Files:** vNext `ecosystem/fret/src/` facade and composition modules; facade/source-policy tests;
   `crates/fret-ui/src/` lowering/context owners; `tools/check_surface_policy.py`;
-  `tools/gate_examples_source_tree_policy.py`; current authoring docs; ADRs 0334-0344;
+  `tools/test_vnext_authoring.py`; `tools/test_vnext_facade_authoring.py`; current authoring docs; ADRs 0334-0344;
   `docs/adr/IMPLEMENTATION_ALIGNMENT.md`; `docs/validation/external-workbench/CRATE_DECISIONS.md`.
 - **Approach:** Fix reproduced friction in the owner named by ADRs 0334-0344 while preserving one
   Entity/View, RenderOnce, and IntoElement teaching path. Time-box a no-new-API fixture that compares
@@ -603,7 +603,8 @@ python3 -m unittest tools.test_check_vnext_topology tools.test_check_registry_sc
 python3 tools/check_layering.py
 python3 tools/check_consumption_profiles.py
 python3 tools/check_surface_policy.py
-python3 tools/gate_examples_source_tree_policy.py
+python3 tools/test_vnext_authoring.py
+python3 tools/test_vnext_facade_authoring.py
 python3 tools/check_diag_scripts_registry.py
 cargo nextest run -p fret-core -p fret-platform -p fret-runtime -p fret-render -p fret-ui -p fret-render-wgpu -p fret-host-winit -p fret-host-web -p fret-live-subsecond -p fret-ui-headless -p fret-ui-primitives -p fret-ui-shadcn -p fret-diag-runtime -p fretboard -p fret --no-fail-fast
 cargo clippy --workspace --all-targets -- -D warnings

@@ -1,4 +1,4 @@
-name: vNext Research Evidence
+name: vNext Live-Code Research Evidence
 
 on:
   workflow_dispatch:
@@ -8,17 +8,10 @@ on:
     paths:
       - .github/workflows/vnext-research-evidence.yml
       - crates/fretboard/src/dev/live_code_latency.rs
-      - docs/repo-ref.md
-      - tools/check_vnext_author_scorecard.py
-      - tools/fetch_repo_refs.py
-      - tools/fixtures/vnext-author-scorecard/**
       - tools/fixtures/vnext-live-code-latency/**
       - tools/measure_vnext_live_code_latency.py
       - tools/test_measure_vnext_live_code_latency.py
-      - tools/test_vnext_author_scorecard.py
       - tools/test_vnext_live_code_*.py
-      - tools/vnext/author_scorecard.toml
-      - tools/vnext/author_scorecard/**
       - tools/vnext/live_code_*.toml
       - tools/vnext_live_code_latency/**
 
@@ -41,21 +34,6 @@ jobs:
 
       - name: Cache dependencies
         uses: Swatinem/rust-cache@v2
-
-      - name: Fetch author scorecard dependencies
-        run: cargo fetch --locked --manifest-path tools/vnext/author_scorecard/Cargo.toml
-
-      - name: Fetch author scorecard fixture dependencies
-        run: cargo fetch --locked --manifest-path tools/fixtures/vnext-author-scorecard/fret/Cargo.toml
-
-      - name: Fetch pinned GPUI reference
-        run: python3 tools/fetch_repo_refs.py --zed-only
-
-      - name: Test author scorecard
-        run: python3 tools/test_vnext_author_scorecard.py
-
-      - name: Measure author scorecard
-        run: python3 tools/check_vnext_author_scorecard.py
 
       - name: Test live-code measurement tools
         run: |
