@@ -51,7 +51,16 @@ longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider
 left retained element state: they now exist only for the lexical callback extent as counted
 `FrameLocal` carriers, unregister after successful destruction, and leave a poisoned census
 blocker plus supervised-restart request if destruction panics. Framework erasure in that active
-frame is permitted by ADR 0336; it is not another retained state store.
+frame is permitted by ADR 0336; it is not another retained state store. One
+`FrameCodeCarrier<T>` owns the provider value and lease, so sibling UI code cannot substitute a
+payload or finish through an unrelated `Application`. It intentionally avoids strongly retaining
+the full runtime, which would permit retained cycles and relocate shutdown into carrier drop.
+Live-runtime destructor, unregister, and owner-reaper failures are isolated and preserve first-fault
+restart arbitration; terminal completion after runtime teardown stays bound to the original ledger.
+The broader `RuntimeInner::drop_carrier_value` helper still lets an `ActiveExecution` lease run the
+owner reaper while a captured value-destructor panic is live. The provider/frame path no longer
+uses that helper, but U9 must give Entity, Resource, handler, and other carrier teardown the same
+explicit no-reap unregister and first-fault arbitration before final epoch-zero closure.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -106,8 +115,9 @@ into the U14 owners.
 ## Next actions
 
 1. Complete U9 by moving real pointer dispatch to current-publication handlers, deleting legacy
-   callback hooks and both generic state maps, and replacing the retained virtual-list callback/
-   mini-reconcile path with placement-owned rendering. Do not wrap the old containers in leases.
+   callback hooks and both generic state maps, replacing the retained virtual-list callback/
+   mini-reconcile path with placement-owned rendering, and unifying general carrier teardown on
+   no-reap unregister plus first-fault panic arbitration. Do not wrap the old containers in leases.
 2. Close the remaining owner/state gaps in the same wave: placement-owned provider carriers,
    symmetric sealed cache membership, host-owned keep-alive membership, and a code-free interaction
    snapshot applied only during atomic candidate commit.

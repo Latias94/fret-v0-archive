@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-28
+Last amended: 2026-07-31
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -152,6 +152,16 @@ Advanced Elements, `RenderOnce` carriers, render attempts, associated phase stat
 patch-domain frame values hold owner/epoch `CodeLease`s. An attempt also pins every Entity it reads
 until commit or discard. Before a safe point, the runtime finishes or aborts complete Window/frame
 work, drops every frame carrier, clears arenas, and proves the frame-local count is zero.
+
+Runtime integration pairs each value and lease in one `FrameCodeCarrier<T>`, consumed atomically;
+sibling UI code cannot substitute another payload or `Application`, or unregister a coincident
+generational slot in another runtime. The carrier deliberately does not strongly retain the whole
+`RuntimeInner`: a public `'static` carrier could otherwise form a retained runtime cycle and move
+full runtime shutdown into an arbitrary carrier drop. While the runtime is live, value destruction,
+carrier unregister, and owner reaping are separate panic-isolated phases with supervised restart.
+After the runtime has terminated, completion is a terminal fallback: it isolates value destruction
+and unregisters only the original standalone ledger after successful destruction. A
+value-destructor panic keeps that carrier registered rather than claiming false zero.
 
 ADR 0342 defines the Element arena and sealed-node shape. A cache cannot hide or extend a frame
 lease; if replay needs user code, the owning placement renders again.

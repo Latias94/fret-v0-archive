@@ -5,14 +5,14 @@
 //! frame carriers and construct transitional handler contexts without widening the ordinary
 //! authoring surface.
 
-use crate::application::Application;
-use crate::census::CodeLease;
+use crate::Application;
+use crate::census::FrameCodeCarrier;
 use crate::handler::HandlerCx;
 
 /// Destroys a sibling-UI frame carrier under runtime accounting.
 #[doc(hidden)]
-pub fn finish_frame_carrier<T>(app: &Application, lease: CodeLease, value: T) {
-    let _ = app.finish_frame_carrier(lease, value);
+pub fn finish_frame_carrier<T>(carrier: FrameCodeCarrier<T>) {
+    let _ = carrier.finish();
 }
 
 /// Runs sibling-UI context construction inside an already validated handler invocation.

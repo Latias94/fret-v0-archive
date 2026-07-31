@@ -14,7 +14,7 @@ use fret_core::window::{ColorScheme, ContrastPreference, ForcedColorsMode};
 use fret_core::{
     AppWindowId, Color, Edges, EffectChain, EffectMode, EffectQuality, NodeId, Px, Rect,
 };
-use fret_runtime::census::CodeLease;
+use fret_runtime::census::FrameCodeCarrier;
 use fret_runtime::ui_integration::finish_frame_carrier;
 use fret_runtime::{
     Application, CommandId, Effect, FrameId, Model, ModelId, ModelUpdateError, TimerToken,
@@ -126,8 +126,13 @@ fn next_render_pass_id() -> u64 {
 
 struct FrameProvider {
     owner: GlobalElementId,
-    value: Box<dyn Any>,
-    lease: CodeLease,
+    carrier: FrameCodeCarrier<Box<dyn Any>>,
+}
+
+impl FrameProvider {
+    fn finish(self) {
+        finish_frame_carrier(self.carrier);
+    }
 }
 
 struct LocalModelSlot<T> {
@@ -349,10 +354,6 @@ impl<'a> ElementContext<'a> {
         *self.stack.last().expect("root exists")
     }
 
-    fn finish_frame_provider(&self, provider: FrameProvider) {
-        finish_frame_carrier(self.app, provider.lease, provider.value);
-    }
-
     fn observation_owner(&self) -> GlobalElementId {
         self.window_state
             .current_view_cache_root()
@@ -482,7 +483,8 @@ impl<'a> ElementContext<'a> {
                 return None;
             }
             provider
-                .value
+                .carrier
+                .value()
                 .downcast_ref::<S>()
                 .filter(|value| predicate(value))
         })
@@ -1036,21 +1038,24 @@ impl<'a> ElementContext<'a> {
         // This legacy erased API has no placement-owned vNext provider surface yet. Keep its
         // carrier on the Application owner rather than inventing a false Entity or placement
         // attribution during migration.
-        let lease = self
+        let carrier = self
             .app
-            .begin_frame(self.app.origin(), "ElementContext provider")
+            .bind_frame_carrier(
+                self.app.origin(),
+                "ElementContext provider",
+                Box::new(value) as Box<dyn Any>,
+            )
             .expect("provider construction requires an open frame");
         self.frame_providers.push(FrameProvider {
             owner: self.root_id(),
-            value: Box::new(value),
-            lease,
+            carrier,
         });
         let result = catch_unwind(AssertUnwindSafe(|| f(self)));
         let provider = self
             .frame_providers
             .pop()
             .expect("a provider scope retains its frame carrier until exit");
-        self.finish_frame_provider(provider);
+        provider.finish();
         match result {
             Ok(output) => output,
             Err(panic) => resume_unwind(panic),

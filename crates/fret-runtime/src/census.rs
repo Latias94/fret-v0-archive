@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
@@ -8,6 +9,7 @@ use slotmap::SlotMap;
 use crate::application::RuntimeInner;
 use crate::code_epoch::CodeEpoch;
 use crate::owner::{CodeOrigin, OwnerId};
+use crate::task::dispose_panic_payload;
 
 slotmap::new_key_type! {
     pub(crate) struct CarrierId;
@@ -24,6 +26,17 @@ pub enum CodeCarrierKind {
     ExternalRegistration,
     OriginQueue,
     RuntimePermanentKernel,
+}
+
+/// Outcome of destroying one frame-local code carrier.
+///
+/// Panic outcomes are isolated after the runtime records their poison and restart state. Callers
+/// may therefore preserve an earlier user-code panic without risking a double unwind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FrameCarrierFinish {
+    Dropped,
+    DropPanicked,
+    AccountingFault,
 }
 
 struct CarrierRecord {
@@ -327,12 +340,115 @@ impl CodeLease {
         }
     }
 
-    pub(crate) fn into_registered_carrier(mut self) -> (CodeOrigin, CarrierId) {
+    pub(crate) fn unregister_without_reap(mut self) -> bool {
+        let carrier = self
+            .carrier
+            .take()
+            .expect("a live code lease owns one registered carrier");
+        self.ledger.borrow_mut().unregister(carrier).is_ok()
+    }
+
+    fn finish_frame_value<T>(mut self, value: T) -> FrameCarrierFinish {
+        let carrier = self
+            .carrier
+            .take()
+            .expect("a live code lease owns one registered carrier");
+        // Do not let a public `'static` carrier strongly retain the whole runtime: it could be
+        // inserted into that runtime's own retained state and form a shutdown-preventing cycle.
+        // Once the runtime is gone, only terminal value destruction and the original standalone
+        // ledger remain meaningful; there is no live owner arena or restart gate to update.
+        let Some(runtime) = self.runtime.upgrade() else {
+            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+                let _ = dispose_panic_payload(panic);
+                return FrameCarrierFinish::DropPanicked;
+            }
+            return match catch_unwind(AssertUnwindSafe(|| {
+                self.ledger.borrow_mut().unregister(carrier)
+            })) {
+                Ok(Ok(())) => FrameCarrierFinish::Dropped,
+                Ok(Err(_)) => FrameCarrierFinish::AccountingFault,
+                Err(panic) => {
+                    let _ = dispose_panic_payload(panic);
+                    FrameCarrierFinish::AccountingFault
+                }
+            };
+        };
+        runtime.finish_frame_carrier_value(self.origin, carrier, value)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_registered_carrier_for_test(mut self) -> (CodeOrigin, CarrierId) {
         let carrier = self
             .carrier
             .take()
             .expect("a live code lease owns one registered carrier");
         (self.origin, carrier)
+    }
+}
+
+/// A frame-local value paired atomically with the runtime carrier that accounts for it.
+///
+/// The carrier deliberately keeps only the lease's weak runtime identity. Strongly retaining the
+/// complete runtime would let a `'static` carrier stored in that runtime form a reference cycle
+/// and move full runtime shutdown into an arbitrary carrier drop.
+#[doc(hidden)]
+#[must_use = "dropping a frame code carrier destroys its value under runtime accounting"]
+pub struct FrameCodeCarrier<T> {
+    lease: Option<CodeLease>,
+    value: Option<T>,
+}
+
+impl<T> FrameCodeCarrier<T> {
+    pub(crate) fn new(lease: CodeLease, value: T) -> Self {
+        Self {
+            lease: Some(lease),
+            value: Some(value),
+        }
+    }
+
+    /// Borrows the value while its frame carrier remains registered.
+    #[doc(hidden)]
+    pub fn value(&self) -> &T {
+        self.value
+            .as_ref()
+            .expect("a live frame code carrier owns one value")
+    }
+
+    /// Destroys the value through the runtime that registered its carrier.
+    ///
+    /// The value and completion authority cannot be separated, so sibling UI code cannot finish a
+    /// carrier with an unrelated payload or unregister it through another runtime.
+    pub(crate) fn finish(mut self) -> FrameCarrierFinish {
+        self.finish_inner()
+    }
+
+    fn finish_inner(&mut self) -> FrameCarrierFinish {
+        let lease = self
+            .lease
+            .take()
+            .expect("a live frame code carrier owns one lease");
+        let value = self
+            .value
+            .take()
+            .expect("a live frame code carrier owns one value");
+        lease.finish_frame_value(value)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn carrier_for_test(&self) -> CarrierId {
+        self.lease
+            .as_ref()
+            .expect("a live frame code carrier owns one lease")
+            .carrier
+            .expect("a live code lease owns one registered carrier")
+    }
+}
+
+impl<T> Drop for FrameCodeCarrier<T> {
+    fn drop(&mut self) {
+        if self.lease.is_some() || self.value.is_some() {
+            let _ = self.finish_inner();
+        }
     }
 }
 

@@ -19,9 +19,9 @@ memory lives under `docs/knowledge/engineering/`.
 | Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 5 tests |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
-| Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/)' --no-fail-fast` | Pass: 5 tests |
-| Runtime library | `cargo nextest run -p fret-runtime --lib --no-fail-fast` | Pass: 276 tests |
-| UI all targets | `cargo nextest run -p fret-ui --all-targets --no-fail-fast` | Pass: 1,391 tests |
+| Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/) or test(/frame_value/)' --no-fail-fast` | Pass: 10 tests |
+| Runtime library | `cargo nextest run -p fret-runtime --lib --no-fail-fast` | Pass: 283 tests |
+| UI all targets | `cargo nextest run -p fret-ui --all-targets --no-fail-fast` | Pass: 1,393 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -51,8 +51,14 @@ scrolling, and prepaint behavior.
 Provider values are lexical `FrameLocal` carriers: normal and callback-panic exits destroy them
 before census unregister, while a destructor panic is isolated and leaves a restart-visible
 blocker rather than producing false zero. The runtime completion hook is a `#[doc(hidden)]`
-sibling-crate bridge, never an `Application` or `fret` facade API; a cleanup/reaper fault is
-isolated before the original callback panic is resumed.
+sibling-crate bridge and never a `fret` facade API. One `FrameCodeCarrier<T>` owns the value and
+lease, so completion cannot substitute another payload or `Application`. It does not strongly own
+the full runtime, avoiding retained cycles and shutdown from an arbitrary carrier drop. Live-runtime
+value destruction, carrier unregister, and owner reaping are separately isolated; a
+value-destructor panic keeps the carrier registered, while accounting faults request supervised
+restart instead of reporting successful cleanup. Runtime-terminated completion uses only the
+original ledger and never claims cleanup after a destructor panic. The original callback panic
+remains primary when provider cleanup also fails.
 
 `ComponentCx::listener` now produces a publication-owned stateless handler rather than a retained
 callback. Runtime membership is exhaustively `WindowRoot | Placement`; both variants share exact
@@ -79,7 +85,9 @@ one-shot gates are also deleted rather than preserved as historical release poli
   bindings, active-frame carriers, or sealed concrete kernel stores. Erasure is allowed only inside
   a counted active frame and must not cross publication; another retained erased container is not
   an acceptable replacement. Legacy pointer dispatch must also move to the current publication
-  before its callback hooks can be deleted.
+  before its callback hooks can be deleted. General Entity/Resource/handler carrier teardown still
+  needs the frame path's no-reap unregister and first-fault panic arbitration; the current provider
+  path is closed, but the older shared helper is not.
 - Required Resource absence still needs dependency-aware retry semantics without replacing the
   current Window head on a failed candidate.
 - Automated source analysis no longer claims authoring safety or ergonomics. U24 still must run the
