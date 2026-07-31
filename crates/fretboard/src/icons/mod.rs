@@ -11,7 +11,7 @@ use fret_icons_generator::{
     load_presentation_defaults_json_file, load_semantic_aliases_json_file,
 };
 
-use crate::scaffold::fs::{sanitize_package_name, workspace_prefix_from_out_dir};
+use crate::project::{sanitize_package_name, workspace_prefix_from_out_dir};
 
 pub mod contracts;
 

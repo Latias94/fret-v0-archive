@@ -4,7 +4,6 @@ use crate::assets::contracts::AssetsCommandArgs;
 use crate::config::contracts::ConfigCommandArgs;
 use crate::dev::contracts::DevCommandArgs;
 use crate::icons::contracts::IconsCommandArgs;
-use crate::scaffold::contracts::NewCommandArgs;
 
 #[derive(Debug, Parser)]
 #[command(
@@ -30,8 +29,6 @@ pub enum FretboardCommandContract {
     Dev(DevCommandArgs),
     /// Generate icon-pack crates from local icon sources.
     Icons(IconsCommandArgs),
-    /// Create a new app from a starter template.
-    New(NewCommandArgs),
 }
 
 #[derive(Debug, Clone, clap::Args, PartialEq, Eq)]
@@ -82,6 +79,8 @@ fn full_bin_name(path: &[&str]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use clap::error::ErrorKind;
+
     use crate::dev::contracts::DevTargetContract;
 
     use super::{FretboardCommandContract, render_command_help_path, try_parse_contract};
@@ -355,19 +354,9 @@ mod tests {
     }
 
     #[test]
-    fn new_help_lists_scaffold_templates() {
-        let help = render_command_help_path(&["new"]).expect("new help should render");
-        assert!(help.contains("hello"));
-        assert!(help.contains("simple-todo"));
-        assert!(help.contains("todo"));
-        assert!(help.contains("workbench-lite"));
-        assert!(help.contains("mutation-workbench"));
-    }
-
-    #[test]
-    fn root_contract_parses_new_subcommand() {
-        let cli = try_parse_contract(["fretboard", "new", "hello", "--name", "hello-world"])
-            .expect("new command should parse");
-        assert!(matches!(cli.command, FretboardCommandContract::New(_)));
+    fn legacy_new_command_is_rejected() {
+        let error = try_parse_contract(["fretboard", "new", "hello", "--name", "hello-world"])
+            .expect_err("legacy new command should be unavailable before the vNext scaffold ships");
+        assert_eq!(error.kind(), ErrorKind::InvalidSubcommand);
     }
 }

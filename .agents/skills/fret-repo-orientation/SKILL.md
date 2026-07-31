@@ -31,11 +31,15 @@ Ask these before you start searching (saves hours of wrong-layer edits):
 Defaults if unclear:
 
 - Pick the smallest runnable demo target and start from architecture/ADR contracts first.
-- If the question is “how should users author this?”, start from `docs/crate-usage-guide.md`, `docs/shadcn-declarative-progress.md`, and UI Gallery snippets before jumping into crate internals.
+- Before U22, treat current app examples and gallery snippets as frozen behavior evidence rather than
+  public authoring guidance. The supported startup-to-root corpus does not exist yet.
 
-## Smallest starting point (one command)
+## Smallest maintainer probe (one command)
 
-- `cargo run -p fretboard -- dev native --bin todo_demo`
+- `cargo run -p fretboard-dev -- dev native --bin todo_demo`
+
+This is an in-repo migration probe, not a public startup command. U22 must replace it with the one
+supported facade-to-root path before this skill can teach external application startup.
 
 ## Quick start
 
@@ -47,13 +51,14 @@ Defaults if unclear:
 2. Decide the public authoring surface first:
    - app-facing guidance ⇒ `docs/crate-usage-guide.md`
    - shadcn direct-crate guidance ⇒ `docs/shadcn-declarative-progress.md`
-   - first-party examples ⇒ `apps/fret-ui-gallery/src/ui/snippets/`
+   - frozen behavior examples ⇒ `apps/fret-ui-gallery/src/ui/snippets/`
 3. Decide the layer:
    - mechanisms/contracts ⇒ `crates/`
-   - interaction policy primitives (roving/typeahead/overlays) ⇒ `ecosystem/fret-ui-kit/`
+   - pure interaction state ⇒ `ecosystem/fret-ui-headless/`
+   - design-system-neutral interaction composition ⇒ `ecosystem/fret-ui-primitives/`
    - shadcn-aligned composition + styling recipes ⇒ `ecosystem/fret-ui-shadcn/`
 4. Pick the smallest runnable target:
-   - `cargo run -p fretboard -- dev native --bin todo_demo`
+   - `cargo run -p fretboard-dev -- dev native --bin todo_demo`
 
 ## Workflow
 
@@ -62,10 +67,14 @@ Defaults if unclear:
 Use this mental model:
 
 - `crates/fret-ui`: **mechanism/contract surface**, not a component library.
-- `ecosystem/fret-ui-kit`: **headless policy + reusable infra** (roving, typeahead, overlay policy).
+- `ecosystem/fret-ui-headless`: **pure interaction state machines** without UI, renderer, or host dependencies.
+- `ecosystem/fret-ui-primitives`: **design-system-neutral interaction composition** such as overlay and focus scopes.
 - `ecosystem/fret-ui-shadcn`: **shadcn v4 taxonomy + recipes** (composition + tokens + test_id conventions).
 - `ecosystem/fret`: **batteries-included app-facing facade**.
-- `apps/fret-ui-gallery`: **first-party exemplar/teaching surface** for snippet-backed examples, docs composition, and diagnostics-friendly `test_id` seams.
+- `apps/fret-ui-gallery`: **frozen migration evidence** until U22 replaces its authoring surface.
+
+The old component aggregate is extraction input only: do not add APIs, dependencies, or consumers
+to it. ADR 0338 and U14 define its final owners and deletion path.
 
 If the change is about:
 
@@ -84,8 +93,9 @@ In the mono-repo:
 - UI Gallery geometry/test-id helpers: `apps/fret-ui-gallery/src/driver/render_flow.rs`
 - vNext authoring contracts: `crates/fret-ui/src/{view.rs,render_once.rs,into_element.rs}`
 - frozen 0.1 lowering substrate: `crates/fret-ui/src/elements/cx.rs`
+- pure interaction state: `ecosystem/fret-ui-headless/src/`
+- design-system-neutral primitives: `ecosystem/fret-ui-primitives/src/`
 - shadcn recipes: `ecosystem/fret-ui-shadcn/src/`
-- kit primitives: `ecosystem/fret-ui-kit/src/primitives/`
 - fretboard root/help surface: `apps/fretboard/src/main.rs`, `apps/fretboard/src/cli/help.rs`, `apps/fretboard/src/diag.rs`
 - diag protocol types: `crates/fret-diag-protocol`
 

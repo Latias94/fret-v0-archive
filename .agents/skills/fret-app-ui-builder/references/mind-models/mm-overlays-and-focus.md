@@ -28,6 +28,5 @@ When behavior is unclear:
 
 ## See also
 
-- `references/recipes/INDEX.md` (recipe inventory + backlog)
 - `fret-shadcn-source-alignment` (upstream parity workflow)
 - `fret-diag-workflow` (scripted repro + packaging)

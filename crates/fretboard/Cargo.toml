@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 homepage.workspace = true
 documentation.workspace = true
-description = "Public CLI for Fret app scaffolds, project dev loops, assets, and config workflows."
+description = "Public CLI for Fret project dev loops, diagnostics, assets, icons, and config workflows."
 
 [dependencies]
 blake3.workspace = true

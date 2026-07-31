@@ -4,6 +4,6 @@ pub mod config;
 pub mod dev;
 pub mod diag;
 pub mod icons;
-pub mod scaffold;
+mod project;
 
 pub use cli::main;

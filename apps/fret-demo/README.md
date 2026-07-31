@@ -2,11 +2,8 @@
 
 Native demo harness shell for the Fret workspace.
 
-This crate is intentionally **not** the primary onboarding path. If you are new to the repo, prefer:
-
-- Templates ladder: [docs/examples/README.md](../../docs/examples/README.md)
-- Cookbook lessons: `cargo run -p fret-cookbook --example hello`
-- UI gallery app: `cargo run -p fret-ui-gallery`
+This crate is a maintainer behavior and integration harness, not a supported application tutorial.
+See [example status](../../docs/examples/README.md) before treating any demo as API guidance.
 
 This crate serves two maintainer-oriented purposes:
 
@@ -36,7 +33,7 @@ cargo run -p fret-demo --bin todo_demo
 cargo run -p fret-demo --bin components_gallery
 ```
 
-Recommended: use `fretboard` so the runner flags and profiles are consistent:
+Use `fretboard-dev` when runner flags and profiles must stay consistent:
 
 ```bash
 cargo run -p fretboard-dev -- dev native --bin todo_demo

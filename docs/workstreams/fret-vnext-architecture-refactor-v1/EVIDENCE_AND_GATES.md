@@ -38,6 +38,7 @@ memory lives under `docs/knowledge/engineering/`.
 | vNext authoring fixtures | `python3 tools/test_vnext_authoring.py` | Pass: 8 compile scenarios |
 | Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass |
 | Skill anchors and symbols | `python3 .agents/skills/fret_skills.py validate --strict --check-anchors --check-symbols` | Pass: 19 skills |
+| Default teaching surfaces | `python3 tools/gate_default_teaching_surfaces.py` | Pass: no removed scaffold or frozen authoring API is taught |
 | Whitespace | `git diff --check` | Pass |
 
 The retained virtual-list slice moves `RetainedVirtualListHostState` from generic `Any` storage to
@@ -78,9 +79,13 @@ the legacy callback path. Both remain open U9 authority/deletion items.
   aggregate delta gate excludes all historical workstreams and may only shrink. The final U9
   type-closure slice deletes the retention checker; U23 deletes the legacy-surface gate after its
   corresponding contracts are closed in Rust types and compile fixtures.
-- Public documentation now refuses to teach the frozen 0.1 generation. U22 must create one
-  compile-checked facade, scaffold, rustdoc, and onboarding path atomically; no compatibility layer
-  may be added in the meantime.
+- Public documentation now refuses to teach the frozen 0.1 generation, and both legacy `new`
+  implementations plus their embedded templates are absent. U22 must create one compile-checked
+  facade, scaffold, rustdoc, and onboarding path atomically; no compatibility layer or placeholder
+  command may be added in the meantime.
+- Default skills now refuse the removed scaffold and frozen authoring generation. The app-builder
+  corpus retains only API-independent design and verification guidance; owner-specific alignment
+  skills may read legacy components solely as extraction evidence for U14 migration.
 - Public documentation has one vNext-oriented entry graph. Superseded plans, redundant audits,
   hand-maintained parity ledgers, temporary root plans, and narrative test journals were deleted;
   immutable engineering memory and Git preserve history without placing it in default navigation.
@@ -99,6 +104,7 @@ python3 tools/check_adr_supersession.py
 python3 tools/check_layering.py
 python3 tools/check_vnext_topology.py
 python3 tools/test_vnext_authoring.py
+python3 tools/gate_default_teaching_surfaces.py
 python3 tools/test_legacy_surface_policy.py
 python3 tools/check_code_retention_zones.py --root .
 python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638

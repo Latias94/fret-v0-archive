@@ -85,7 +85,7 @@ Intent:
 
 Notes:
 
-- Use `fret-ui-kit` glass recipe tokens (see `docs/effects-authoring.md`).
+- Keep glass effects in the eventual recipe owner (see `docs/effects-authoring.md`).
 - Prefer scoped usage (`EffectLayer` / glass recipe wrappers), not “glass everywhere”.
 
 Minimal overrides (example):

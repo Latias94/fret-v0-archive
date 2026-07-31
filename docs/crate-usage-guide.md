@@ -12,7 +12,7 @@ target topology; the implementation alignment page records what is usable today.
 
 | Consumer | Target dependency | Boundary |
 | --- | --- | --- |
-| Ordinary application | `fret` | The sole taught facade, default Extensions, host selection, and the twelve-name control plane. This path is not complete until U22. |
+| Ordinary application | `fret` | Future sole taught facade for default Extensions, host selection, and the twelve-name control plane. This path is not consumable until U22. |
 | Reusable component recipe | `fret-ui-shadcn` or another recipe crate | Visual and product policy. Do not depend on a legacy aggregate merely for convenience. |
 | Design-system-neutral interaction | `fret-ui-primitives` | Overlay, focus-scope, dialog, menu, select, and popover composition. |
 | Headless state machine | `fret-ui-headless` | Portable interaction state without rendering policy. |
@@ -49,7 +49,7 @@ They must not become a second application control plane.
 | `fret-host-web` | Browser scheduling, Canvas lifetime, DOM accessibility, web services, and full-reload signalling | Native APIs or concrete GPU policy |
 | `fret-live-subsecond` | Optional Subsecond adapter behind the runtime patch protocol | Safe-point policy, host ownership, or baseline restart guarantees |
 | `fret` | Small public facade, default Extensions, and target composition | Duplicate runtime/UI doctrine or manual driver assembly |
-| `fretboard` | Scaffolds, manifests, diagnostics workflows, and restart supervision | Framework runtime behavior |
+| `fretboard` | Build manifests, project utilities, diagnostics workflows, and restart supervision; U22 owns a new vNext scaffold | Framework runtime behavior |
 
 `fret-host-winit`, `fret-host-web`, `fret-live-subsecond`, and the final `fret` composition are target
 owners, not evidence that the current implementations are complete.

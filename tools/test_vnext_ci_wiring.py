@@ -423,6 +423,10 @@ class VnextCiWiringTests(unittest.TestCase):
             by_name["vNext facade authoring contract tests"],
         )
         self.assertEqual(
+            [py, str(ROOT / "tools/gate_default_teaching_surfaces.py")],
+            by_name["Default teaching surfaces policy"],
+        )
+        self.assertEqual(
             [py, str(ROOT / "tools/fetch_repo_refs.py"), "--zed-only"],
             by_name["Fetch pinned GPUI scorecard reference"],
         )

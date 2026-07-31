@@ -15,7 +15,7 @@
 
 **Fix:**
 
-- Layer: `fret-ui` / `fret-ui-kit` / `fret-ui-shadcn` / app
+- Layer: `fret-ui` / `fret-ui-headless` / `fret-ui-primitives` / focused recipe crate / app
 - Change: <what to change, succinctly>
 
 **Regression protection:**

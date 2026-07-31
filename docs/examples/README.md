@@ -16,7 +16,7 @@ APIs describe owners scheduled for deletion.
 | Integrated behavior | `apps/fret-examples/` | Cross-subsystem application workflows |
 | Component evidence | `apps/fret-ui-gallery/` | Recipe, accessibility, layout, and diagnostics coverage |
 | Host shells | `apps/fret-demo*` | Native and web composition evidence |
-| Tooling | `apps/fretboard*` | Scaffolding, diagnostics, and maintainer workflows |
+| Tooling | `apps/fretboard*` | Diagnostics and maintainer workflows |
 
 Use the owning test or diagnostics command named by the active workstream when validating a probe.
 Do not infer public API stability from an application compiling in this workspace.

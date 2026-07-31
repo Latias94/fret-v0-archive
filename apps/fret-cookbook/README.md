@@ -11,7 +11,7 @@ new code. U22 owns either migrating an example to the sole vNext authoring model
 Maintainers can discover the current runnable probes without a hand-maintained catalog:
 
 ```bash
-cargo run -p fretboard -- list native-demos --all
+cargo run -p fretboard-dev -- list cookbook-examples --all
 ```
 
 Use focused `cargo nextest` suites or diagnostic scripts when a probe is named by an active ADR or

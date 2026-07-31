@@ -26,21 +26,25 @@ Typical next move:
 
 Typical symptom:
 
-- generated code runs, but the first real customization immediately falls off the golden path
+- before U22, no supported scaffold can prove the final startup-to-root path
 
 Capture:
 
-- generated file or command
-- the first non-trivial edit that became awkward
-- what extra concepts the user had to learn unexpectedly
+- the missing startup, root-publication, or host capability
+- the smallest external consumer scenario that exposes the gap
+- whether the final facade contract or only its teaching artifact is missing
 
 Likely owner:
 
-- `fretboard new ...`, templates, first-party examples
+- U13/U19 for native/web host closure
+- U15 for the facade and startup-to-root composition
+- U24 for packaged external-consumer preflight
+- U22 for the scaffold, apps, gallery, examples, and current docs
 
 Typical next move:
 
-- template update, example patch, or builder recipe
+- route the missing contract to its owning unit; create the scaffold in U22 only after its
+  U15/U19/U24 prerequisites are proven
 
 ## 3) Teaching-surface drift
 

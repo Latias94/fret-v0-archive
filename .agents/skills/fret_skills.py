@@ -50,7 +50,10 @@ SYMBOL_CHECKS: dict[str, list[tuple[str, str]]] = {
     # skill_name: [(relative_file_path, regex_pattern)]
     "fret-app-ui-builder": [
         (".agents/skills/fret-app-ui-builder/scripts/stylegen.py", r""),
-        (".agents/skills/fret-app-ui-builder/references/recipes/INDEX.md", r""),
+        (
+            ".agents/skills/fret-app-ui-builder/references/polish/polish-pass.md",
+            r"",
+        ),
     ],
     "fret-diag-workflow": [
         ("crates/fretboard/src/cli/help.rs", r"\bfretboard\s+diag\s+run\b"),
@@ -350,22 +353,29 @@ def _validate_skill_dir(skill_dir: Path, strict_headings: bool) -> list[Validati
 
 def _validate_anchors(skill_dir: Path, repo_root: Path, strict: bool) -> list[ValidationProblem]:
     skill_name = skill_dir.name
-    skill_file = skill_dir / SKILL_FILE_NAME
     problems: list[ValidationProblem] = []
 
-    text = _read_text(skill_file)
-    for span in _iter_code_spans(text):
-        if not _looks_like_repo_path(span):
-            continue
+    for source_file in sorted(skill_dir.rglob("*.md")):
+        text = _read_text(source_file)
+        for span in _iter_code_spans(text):
+            if span.startswith(("references/", "scripts/")):
+                anchor = skill_dir / span
+            elif _looks_like_repo_path(span):
+                if span.startswith("repo-ref/"):
+                    problems.append(
+                        ValidationProblem("error", skill_name, f"Disallowed anchor path (repo-ref): `{span}`")
+                    )
+                    continue
+                anchor = repo_root / span
+            else:
+                continue
 
-        if span.startswith("repo-ref/"):
-            problems.append(ValidationProblem("error", skill_name, f"Disallowed anchor path (repo-ref): `{span}`"))
-            continue
-
-        p = repo_root / span
-        if not p.exists():
-            kind = "error" if strict else "warning"
-            problems.append(ValidationProblem(kind, skill_name, f"Anchor path missing: `{span}`"))
+            if not anchor.exists():
+                kind = "error" if strict else "warning"
+                source = source_file.relative_to(skill_dir)
+                problems.append(
+                    ValidationProblem(kind, skill_name, f"{source}: anchor path missing: `{span}`")
+                )
 
     return problems
 
@@ -766,7 +776,7 @@ def main(argv: list[str]) -> int:
     p_validate.add_argument(
         "--check-anchors",
         action="store_true",
-        help="Validate repo-relative anchor paths referenced in SKILL.md backticks (maintainer mode)",
+        help="Validate repo-relative anchor paths referenced in skill Markdown backticks (maintainer mode)",
     )
     p_validate.add_argument(
         "--check-symbols",

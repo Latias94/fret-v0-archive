@@ -23,8 +23,6 @@ mod diag;
 #[cfg(not(target_arch = "wasm32"))]
 mod hotpatch;
 #[cfg(not(target_arch = "wasm32"))]
-mod scaffold;
-#[cfg(not(target_arch = "wasm32"))]
 mod theme;
 
 #[cfg(not(target_arch = "wasm32"))]

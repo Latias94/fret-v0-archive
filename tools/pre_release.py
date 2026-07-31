@@ -279,8 +279,8 @@ def main(argv: list[str]) -> int:
         ],
     )
     _run_checked(
-        "Teaching surfaces policy (default path avoids explicit notify)",
-        [py, str(repo_root / "tools/gate_no_notify_in_default_teaching_surfaces.py")],
+        "Default teaching surfaces policy",
+        [py, str(repo_root / "tools/gate_default_teaching_surfaces.py")],
     )
     _run_checked(
         "Material3 snackbar default surface policy (prefer action_id)",

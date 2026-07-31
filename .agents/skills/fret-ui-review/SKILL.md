@@ -88,7 +88,8 @@ Also verify the intended surface against:
 
 3) Run a “token drift” scan:
 
-- Prefer tokens (`Space`/`Radius`/`MetricRef`/`ColorRef`) and `UiBuilder` patches.
+- Prefer tokens (`Space`/`Radius`/`MetricRef`/`ColorRef`) through the target's existing style surface;
+  do not introduce a legacy patch helper to hide missing vNext authoring capability.
 - Flag large or repeated `Px(...)` usage unless justified.
 
 4) Check focus-visible and overflow:
@@ -134,7 +135,7 @@ Minimum deliverables (3-pack): Repro (smallest surface), Gate (script/test/perf)
 - Goal-backward verification note: `.agents/skills/fret-skills-playbook/references/goal-backward-verification.md`
 - Crate/layer selection: `docs/crate-usage-guide.md`
 - Shadcn authoring golden path: `docs/shadcn-declarative-progress.md`
-- Build playbook (tokens + recipes): `.agents/skills/fret-app-ui-builder/SKILL.md`, `.agents/skills/fret-app-ui-builder/references/`
+- App composition status and design workflow: `.agents/skills/fret-app-ui-builder/SKILL.md`
 - Polish pass rules: `.agents/skills/fret-app-ui-builder/references/polish/polish-pass.md`
 - Contracts/ADRs: `docs/architecture.md`, `docs/ui-closure-map.md`, `docs/adr/`
 - Diag gates: `.agents/skills/fret-diag-workflow/SKILL.md`

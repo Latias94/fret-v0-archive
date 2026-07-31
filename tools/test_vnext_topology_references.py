@@ -103,8 +103,8 @@ class VnextTopologyReferenceTests(unittest.TestCase):
             "Cargo.toml": 'fret-platform-native = { path = "crates/fret-platform-native" }',
             "Cargo.lock": 'name = "fret-platform-native"',
             ".github/workflows/ci.yml": "run: cargo check -p fret-platform-native",
-            "crates/fretboard/src/scaffold/templates.rs": (
-                'const DEP: &str = "fret-platform-native";'
+            "crates/fretboard/src/cli/help.rs": (
+                'const HELP: &str = "Use fret-platform-native.";'
             ),
             "docs/first-hour.md": "Install `fret-platform-native`.",
             "release-plz.toml": 'name = "fret-platform-native"',

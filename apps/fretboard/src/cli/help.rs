@@ -3,13 +3,6 @@ const ROOT_EXAMPLES: &str = r#"  fretboard-dev assets manifest write --dir asset
     # `--surface fret` modules expose both `register(app)` and `mount(builder)`
   fretboard-dev assets rust write --dir assets --out src/generated_assets.rs --app-bundle my-todo --surface framework
     # `--surface framework` modules expose `register(host)` for direct runtime mounting
-  fretboard-dev new hello --name hello-world
-  fretboard-dev new simple-todo --name my-simple-todo
-  fretboard-dev new todo --name my-todo
-    # onboarding ladder: hello -> simple-todo (recommended starter) -> todo (selector/query follow-up)
-  fretboard-dev new hello --name hello-world --command-palette
-  fretboard-dev new todo --name my-todo --icons none
-  fretboard-dev new empty --name my-app
   fretboard-dev config menubar --path .
   fretboard-dev dev native --bin components_gallery
   fretboard-dev dev native --bin todo_demo
@@ -85,9 +78,9 @@ mod tests {
     }
 
     #[test]
-    fn root_help_does_not_list_deleted_init_alias() {
+    fn root_help_does_not_list_legacy_scaffold_commands() {
         let help = render_root_help().expect("root help should render");
         assert!(!help.contains("fretboard-dev init"));
-        assert!(help.contains("fretboard-dev new todo --name my-todo"));
+        assert!(!help.contains("fretboard-dev new"));
     }
 }

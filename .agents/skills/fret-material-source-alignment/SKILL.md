@@ -5,6 +5,14 @@ description: "This skill should be used when the user asks to \"align Material 3
 
 # Material 3 (Expressive) source alignment
 
+## vNext migration boundary
+
+The legacy component aggregate is frozen extraction input, not a destination. You may read it to
+preserve proven behavior, but do not add APIs, dependencies, or consumers to it. New pure state
+belongs in `fret-ui-headless`, design-system-neutral interaction composition belongs in
+`fret-ui-primitives`, and Material-specific foundation and recipe policy stay in
+`fret-ui-material3`. U14 and ADR 0338 own this migration.
+
 ## When to use
 
 - A Material-ish component does not match expected Material 3 behavior (states, focus, dismiss, keyboard nav, motion, density, or field choreography).
@@ -65,9 +73,12 @@ Defaults if unclear:
 - Treat policy/state machines as `ecosystem/*` unless it is a true mechanism/contract.
 - Add at least one gate (test or diag script) for any interaction/motion change.
 
-## Smallest starting point (one command)
+## Smallest maintainer probe (one command)
 
-- `cargo run -p fretboard -- dev native --bin components_gallery`
+- `cargo run -p fretboard-dev -- dev native --bin components_gallery`
+
+Before U22, gallery and direct-crate examples are frozen migration probes. Do not publish them as
+the app-facing startup or starter corpus.
 
 
 ## Default-style ownership sanity check
@@ -153,7 +164,9 @@ as proof by itself. Material parity only counts when the relevant truth is wired
 ### 2) Map the work to the right Fret layer (non-negotiable)
 
 - `crates/fret-ui` (and other `crates/*`): mechanisms/contracts (focus primitives, semantics routing, overlay roots, layout and hit-testing primitives, renderer-facing scene contracts).
-- `ecosystem/fret-ui-kit`: design-system-agnostic headless policy + reusable infra (state machines, roving/typeahead, overlay dismiss/focus restore rules, motion helpers) when multiple design systems should share the behavior.
+- `ecosystem/fret-ui-headless`: pure state machines shared across design systems.
+- `ecosystem/fret-ui-primitives`: design-system-neutral interaction composition (roving/typeahead,
+  overlay dismissal, focus restore, and reusable motion composition).
 - `ecosystem/fret-ui-material3/src/foundation`: Material-wide infrastructure that must stay consistent across many components.
   - `foundation::token_resolver` / `tokens/*`
   - `foundation::motion_scheme`
@@ -291,7 +304,7 @@ Prefer bounded, fast gates that catch regressions without compiling the entire w
   - `ecosystem/fret-ui-material3/src/navigation_drawer.rs`
 - Mature Fret-side parity exemplar:
   - `ecosystem/fret-ui-shadcn/src/select.rs`
-  - `ecosystem/fret-ui-kit/src/primitives/select.rs`
+  - legacy extraction evidence: `ecosystem/fret-ui-kit/src/primitives/select.rs`
 - Diagnostics + scripts: `tools/diag-scripts/ui-gallery/material3/`, `docs/ui-diagnostics-and-scripted-tests.md`
 - Gallery harness/pages:
   - `apps/fret-ui-gallery/src/ui/pages/material3/`

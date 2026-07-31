@@ -30,12 +30,13 @@ High-signal invariants include:
 Start points:
 
 - `crates/fret-core/src/semantics.rs`
-- `ecosystem/fret-ui-kit/src/primitives/trigger_a11y.rs`
+- Legacy extraction anchor: `ecosystem/fret-ui-kit/src/primitives/trigger_a11y.rs`
 - `docs/a11y-acceptance-checklist.md`
 
 ## 3) Responsive / breakpoint parity
 
-When upstream uses responsive classes or container queries, prefer the in-tree helpers:
+When upstream uses responsive classes or container queries, inspect these legacy helpers for
+behavior while migrating the capability to its U14 owner:
 
 - container queries: `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`
 - viewport/device queries: `ecosystem/fret-ui-kit/src/declarative/viewport_queries.rs`
@@ -47,7 +48,7 @@ Always decide whether the truth is viewport-driven or container-driven before co
 Prefer token- and vocabulary-level alignment over per-component literals:
 
 - theme ingestion/conversion: `ecosystem/fret-ui-shadcn/src/shadcn_themes.rs`
-- style vocabulary: `ecosystem/fret-ui-kit/src/style/`
+- legacy style-vocabulary extraction anchor: `ecosystem/fret-ui-kit/src/style/`
 - focus-visible + rings: `docs/adr/0061-focus-rings-and-focus-visible.md`
 - pixel snapping: `crates/fret-ui/src/pixel_snap.rs`
 

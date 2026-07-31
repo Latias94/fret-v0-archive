@@ -32,7 +32,8 @@ Rules of thumb:
 Rule of thumb:
 
 - recipe/style choice → `ecosystem/fret-ui-shadcn`
-- reusable style vocabulary or shaping behavior → `ecosystem/fret-ui-kit`
+- reusable style vocabulary or shaping behavior → final `fret-ui`/`fret-ui-primitives` owner;
+  inspect the legacy aggregate only as extraction evidence
 - new draw primitive or cross-backend correctness → scene contract + renderer(s), then expose via `crates/fret-ui`
 
 Common CSS → Fret translations:

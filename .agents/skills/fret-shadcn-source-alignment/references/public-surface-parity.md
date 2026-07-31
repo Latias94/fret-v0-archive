@@ -1,11 +1,11 @@
-# Public surface parity (prop-driven upstream vs model-centered Fret ports)
+# Public surface parity (prop-driven upstream vs legacy model-centered Fret ports)
 
 Use this note when a shadcn/Radix-aligned component technically works, but app authors are pushed
-into avoidable `Model<T>` boilerplate that does not exist in upstream composition.
+into avoidable retained model handles that do not exist in upstream composition.
 
 Typical symptom set:
 
-- small local collections fall back to per-row `Model<bool>` / `Model<Vec<_>>`
+- small local collections fall back to per-row legacy model handles
 - a widget can only be authored via model handles even when upstream is prop-driven (`checked`,
   `value`, `open`, `default*`, callback)
 - app code replaces the intended widget with a surrogate `Button` just to stay action-first
@@ -73,9 +73,10 @@ Examples: `Popover`, `Dialog`, `Collapsible`
 
 Examples: data-heavy selects, complex form fields, widgets with shared app state
 
-- Explicit `Model<T>` may still be the correct public boundary.
-- The goal is not to remove all model-backed APIs.
-- The goal is to stop forcing them onto simple local-authoring scenarios.
+- In vNext, durable independently observed state belongs in `Entity<View>`; ambient or shared state
+  belongs in an exact `Resource`.
+- Existing model-backed widgets are migration evidence only, not an accepted public boundary.
+- Do not add a replacement wrapper while migrating a complex selection widget.
 
 ## A11y / label parity checklist
 

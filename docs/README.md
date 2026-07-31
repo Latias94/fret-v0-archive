@@ -49,14 +49,9 @@ For the active refactor:
 
 ## Authority
 
-When documents disagree, use this order:
-
-1. Active ADRs 0334-0344 and any explicit accepted amendments.
-2. Production code plus behavior-level tests.
-3. [Implementation alignment](./adr/IMPLEMENTATION_ALIGNMENT.md).
-4. The active vNext plan and workstream for execution order.
-5. Public guides describing the current release.
-6. Historical workstreams, audits, archived plans, and wiki shards as context only.
+The [ADR authority rules](./adr/README.md#authority) own contract conflict resolution. Public guides
+describe only the current consumable surface; the active plan and workstream own delivery order;
+historical workstreams, audits, plans, and wiki shards are context only.
 
 The characterized layout, input, focus, text, semantics, paint, rendering, docking, and diagnostics
 mechanisms remain valuable unless a current ADR changes their observable contract.
@@ -107,6 +102,6 @@ rg -n "search terms" docs
 ## Command Conventions
 
 Run commands from the repository root. Prefer `cargo nextest run` for Rust tests and `cargo fmt` for
-formatting. Public project tooling is exposed through `fretboard`; repository-only demos,
-diagnostics catalogs, and maintenance flows use `fretboard-dev` until U22 replaces the legacy
-scaffold and launch surface.
+formatting. `fretboard` currently exposes project utilities, while repository-only demos,
+diagnostics catalogs, and maintenance flows use `fretboard-dev`. Application scaffolding is
+intentionally unavailable until U22 ships one compile-checked vNext path.

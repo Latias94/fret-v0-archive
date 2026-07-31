@@ -61,9 +61,6 @@ fn run() -> Result<(), CliError> {
         contracts::FretboardCommandContract::Icons(args) => {
             crate::icons::run_public_icons_contract(args).map_err(CliError::Message)
         }
-        contracts::FretboardCommandContract::New(args) => {
-            crate::scaffold::run_public_new_contract(args).map_err(CliError::Message)
-        }
     }
 }
 

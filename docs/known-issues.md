@@ -8,10 +8,10 @@ Use [implementation alignment](./adr/IMPLEMENTATION_ALIGNMENT.md) for contract/c
 
 ### No supported application-authoring path
 
-The twelve-noun facade is only partially implemented. The checked-in 0.1 demos, compatibility
-packages, and scaffold remain migration and behavior evidence; they are not onboarding material.
-U22 must replace the facade, host composition, scaffold, public examples, and independent consumer
-atomically before the branch can be presented as an application framework.
+The twelve-noun facade is only partially implemented. The checked-in 0.1 demos and compatibility
+packages remain migration and behavior evidence; they are not onboarding material. The legacy
+scaffolds are deleted. U22 must replace the facade, host composition, public examples, and
+independent consumer atomically before the branch can be presented as an application framework.
 
 ### Native and web hosts are incomplete
 

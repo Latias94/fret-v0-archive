@@ -17,8 +17,8 @@ needing to expand golden coverage.
 
 Start points:
 
-- Tokens/themes: `crates/fret-ui/src/theme.rs`, `ecosystem/fret-ui-shadcn/src/shadcn_themes.rs`
-- Style vocabulary: `ecosystem/fret-ui-kit/src/style/`
+- Tokens/themes: `crates/fret-ui/src/theme/mod.rs`, `ecosystem/fret-ui-shadcn/src/shadcn_themes.rs`
+- Legacy style-vocabulary extraction anchor: `ecosystem/fret-ui-kit/src/style/`
 
 ## 2) Border vs ring vs focus-visible (most common “looks off”)
 
@@ -98,7 +98,7 @@ Checklist:
 
 Start points:
 
-- Pointer capability helpers: `ecosystem/fret-ui-kit/src/declarative/pointer_queries.rs`
+- Legacy pointer-capability extraction anchor: `ecosystem/fret-ui-kit/src/declarative/pointer_queries.rs`
 - A11y checklist: `docs/a11y-acceptance-checklist.md`
 
 ## 7) Responsive styling rules (when upstream is silent)
@@ -118,7 +118,7 @@ Start points:
 
 - Container queries ADR: `docs/adr/0231-container-queries-and-frame-lagged-layout-queries-v1.md`
 - Environment/viewport ADR: `docs/adr/0232-environment-queries-and-viewport-snapshots-v1.md`
-- Helpers: `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`,
+- Legacy helper extraction anchors: `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`,
   `ecosystem/fret-ui-kit/src/declarative/viewport_queries.rs`
 
 ## 8) What to gate (preferred)

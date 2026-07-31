@@ -39,7 +39,7 @@ Use when:
 Start from:
 
 - the compile-checked vNext scaffold selected by U22
-- app recipes under `.agents/skills/fret-app-ui-builder/references/recipes/`
+- the public examples and recipe owners selected by U22
 
 Recommended tasks:
 
@@ -114,7 +114,7 @@ Start from:
 
 - a supported vNext scaffold after U22, or a clearly labelled internal migration probe before it
 - `docs/adr/0334-public-authoring-and-element-lowering-v2.md`
-- `.agents/skills/fret-app-ui-builder/references/recipes/`
+- the current example status and the actual component/recipe owner for the selected flow
 
 Recommended tasks:
 

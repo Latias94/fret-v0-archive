@@ -78,8 +78,10 @@ the team cares about most.
 
 Defaults if unclear:
 
-- Start with one small consumer task on the default ladder: `hello` -> `simple-todo` -> `todo`.
-- Then escalate to at least one real application probe from `references/application-probes.md`; do not close the audit on `todo` alone.
+- Before U22, start with the facade-only compile fixture and treat the missing startup-to-root path
+  as a first-class audit result.
+- After U22, start with the compile-checked generated application, then escalate to one real probe
+  from `references/application-probes.md`; do not close the audit on a toy task alone.
 - Prefer the public/product path first; treat maintainer-only shortcuts as friction evidence unless the audit explicitly targets maintainers.
 - If the audit makes any visual/parity claim, leave diagnostics evidence instead of prose only:
   - `capture_screenshot` for visible chrome and style drift,
@@ -88,7 +90,10 @@ Defaults if unclear:
 
 ## Smallest starting point (one command)
 
-- `cargo run -p fretboard -- new simple-todo --name audit-simple-todo`
+- `python3 tools/test_vnext_facade_authoring.py`
+
+This fixture does not prove startup, Window publication, or a usable host. Before U22, those missing
+steps are the audit result; do not replace them with a legacy template.
 
 If the audit must happen in an external app repo, start with `fret-external-app-mode` first.
 
@@ -142,13 +147,13 @@ Do not start from advanced or maintainer-heavy surfaces unless the consumer stor
 
 Phrase the task like a framework user would:
 
-- “Generate a simple todo app and add filters.”
+- “Start a Window from the public facade and publish a stateful root.”
 - “Build a settings form with dialogs and keyboard-first actions.”
 - “Use Fret from an external app repo and keep diagnostics evidence reviewable.”
 
 For each task, write down:
 
-- starting doc/example/template,
+- starting public contract or, after U22, generated application,
 - exact command or file the user would touch first,
 - chosen real application probe,
 - success truth,
@@ -244,7 +249,8 @@ Minimum deliverables (3-pack): Repro + Gate + Evidence.
 
 Good audit outputs:
 
-- a generated or edited smallest app/example that demonstrates the friction,
+- before U22, a compile fixture or named internal probe that demonstrates the blocker;
+- after U22, a generated or edited smallest application that demonstrates the friction;
 - one docs/example/template patch,
 - one diag script or test for the highest-risk issue,
 - one screenshot/layout-sidecar/bundle evidence set for the highest-risk visual or interaction claim,
@@ -267,7 +273,7 @@ Good audit outputs:
 - Ergonomics comparison: `docs/audits/gpui-ergonomics-boundary-audit-2026-07.md`
 - Crate/layer usage map: `docs/crate-usage-guide.md`
 - External consumer repo workflow: `.agents/skills/fret-external-app-mode/SKILL.md`
-- UI building golden path: `.agents/skills/fret-app-ui-builder/SKILL.md`
+- App composition status and design workflow: `.agents/skills/fret-app-ui-builder/SKILL.md`
 - UI audit lens: `.agents/skills/fret-ui-review/SKILL.md`
 - Diagnostics workflow: `.agents/skills/fret-diag-workflow/SKILL.md`
 - Shared conventions: `.agents/skills/fret-skills-playbook/SKILL.md`

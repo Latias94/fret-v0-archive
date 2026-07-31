@@ -15,13 +15,11 @@ not implemented yet.
 
 Status: Accepted
 
-Status note (2026-04-09): the CLI product surface described here is partially superseded by
-`docs/workstreams/fretboard-public-app-author-surface-v1/FINAL_STATUS.md`. Current shipped public
-`fretboard` owns `new` + `assets` + `config` + project-facing `dev` + project-facing `diag`.
-Repo-only `fretboard-dev` owns maintainer-only `diag` taxonomy (`suite`, `campaign`, `registry`,
-promoted catalogs), `hotpatch`, `list`, `theme`, and richer repo-local `dev` shortcuts.
-References below to broader `fretboard` dev-tool ambitions should be read as historical intent or
-future follow-on targets rather than current shipped public behavior.
+Status note (2026-07-31): this ADR records the 0.1 CLI and bootstrap decision. ADR 0338 governs the
+vNext topology. The legacy public and maintainer `new` implementations have been deleted because
+they generated the frozen 0.1 API; no application scaffold is supported until U22 ships one against
+the final facade and hosts. References below to `new`, bootstrap, or broader dev-tool ambitions are
+historical 0.1 evidence and do not override the vNext contract or implementation alignment.
 
 ## Context
 
@@ -139,11 +137,11 @@ is still pre-OSS and has no external users yet, we remove it entirely and keep t
 We define a developer tool entry point as a separate crate/binary:
 
 - Product name: `fretboard` (CLI), distributed on crates.io as a binary tool.
-- Current implementation split:
+- Historical 0.1 implementation split:
   - publishable public package: `crates/fretboard`
   - repo-only maintainer package: `apps/fretboard` (`fretboard-dev`)
-- Responsibilities:
-  - shipped public `fretboard`:
+- Historical 0.1 responsibilities:
+  - public `fretboard` included:
     - `new`
     - `assets`
     - `config`
@@ -159,29 +157,29 @@ We define a developer tool entry point as a separate crate/binary:
   - The CLI is not a runtime contract; framework crates must not depend on it.
   - The CLI does not define new UI behaviors; it orchestrates build/run workflows.
 
-Implementation status (in this workspace):
+Current package split:
 
-- `crates/fretboard` provides the current publishable public CLI surface.
+- `crates/fretboard` retains the public CLI package; registry publication remains frozen.
 - `apps/fretboard` provides the repo-only `fretboard-dev` maintainer CLI.
 
-### 4b) Implementation Status (Current)
+### 4b) Historical 0.1 Implementation Record
 
 Implemented:
 
 - `ecosystem/fret-ui-assets` exists as the preferred UI render-asset surface (images/SVG caches and upload helpers).
 - `ecosystem/fret-bootstrap` exists as the ecosystem "golden path" startup layer (wrapper over `fret-launch`).
-- `crates/fretboard` exists as the current public CLI for starter templates, asset helpers, and
-  project-local config helpers, plus project-facing native/web `dev` and project-facing `diag`.
+- `crates/fretboard` delivered starter templates, asset helpers, project-local config helpers,
+  project-facing native/web `dev`, and project-facing `diag` in the 0.1 generation.
 - `apps/fretboard` exists as the repo-only dev-tools binary for demos, diagnostics, hotpatch, and
   other workspace flows.
-- Public template entry points are taught as `fretboard new ...`; `fretboard-dev new ...` remains
-  the repo-local maintainer variant.
+- The 0.1 generation taught `fretboard new ...` and a repo-local `fretboard-dev new ...` variant;
+  both implementations are now removed from the active branch.
 
 In progress / next:
 
 - Migrate remaining demos to the bootstrap "golden path" (optional but recommended).
 - Keep `fret-bootstrap` and `fret-ui-assets` small and composable; avoid re-introducing a mixed "app kit" crate.
-- Keep the shipped project-facing public `dev` surface aligned with docs and land the reduced
+- Keep the retained project-facing public `dev` surface aligned with docs and land the reduced
   public `diag` surface without widening the public CLI back to mono-repo assumptions.
 
 ### 5) Layering rules (hard)
@@ -259,8 +257,7 @@ breaking stable contracts.
 2) Introduce `fret-ui-assets` as a re-export wrapper around `fret-asset-cache` (or rename directly if early enough).
 3) Add `fretboard` CLI once the bootstrap patterns stabilize.
 4) Add a starter template command on the public CLI once the crate boundaries prove stable.
-   (Implemented: `fretboard new hello|simple-todo|todo`; repo-local maintainer equivalent remains
-   `fretboard-dev new ...`.)
+   The 0.1 implementation was delivered and later removed; U22 owns a fresh vNext implementation.
 
 ## References
 

@@ -26,7 +26,7 @@ Start points:
   `docs/adr/0069-outside-press-and-dismissable-non-modal-overlays.md`
 - Mechanism entrypoints: `crates/fret-ui/src/tree/ui_tree_outside_press.rs`,
   `crates/fret-ui/src/tree/dispatch/window.rs`
-- Policy wiring: `ecosystem/fret-ui-kit/src/window_overlays/`
+- Legacy policy-wiring extraction anchor: `ecosystem/fret-ui-kit/src/window_overlays/`
 
 ### Focus trap / restore / auto-focus hooks
 
@@ -37,7 +37,7 @@ Start points:
 Start points:
 
 - Contract baseline: `docs/adr/0068-focus-traversal-and-focus-scopes.md`
-- Policy primitives: `ecosystem/fret-ui-kit/src/primitives/focus_scope.rs`,
+- Legacy primitive extraction anchors: `ecosystem/fret-ui-kit/src/primitives/focus_scope.rs`,
   `ecosystem/fret-ui-kit/src/primitives/dismissable_layer.rs`
 - Runtime hooks substrate: `crates/fret-ui/src/action.rs`
 
@@ -60,11 +60,12 @@ Start points:
 ### Safe-hover corridors (menus, nested submenus)
 
 - Pointer grace areas prevent accidental dismissal while moving into submenus.
-- Ensure this is policy-level (kit primitives), not runtime knobs.
+- Keep pure state in `fret-ui-headless` and reusable interaction composition in
+  `fret-ui-primitives`, not in runtime knobs or the frozen legacy aggregate.
 
 Start points:
 
-- Policy: `ecosystem/fret-ui-kit/src/primitives/safe_hover.rs`,
+- Legacy policy extraction anchors: `ecosystem/fret-ui-kit/src/primitives/safe_hover.rs`,
   `ecosystem/fret-ui-kit/src/primitives/pointer_grace_area.rs`
 
 ## 2) Hit-testing, transforms, clipping (GPU-first gotchas)
@@ -93,9 +94,9 @@ Most expensive refactors happen when responsiveness is driven by the wrong “tr
 
 - **Viewport / device shell** decision ⇒ environment query (ADR 0232)
   - Example: “drawer vs popover on small screens”
-  - Use `ecosystem/fret-ui-kit/src/declarative/viewport_queries.rs`
+  - Inspect legacy behavior at `ecosystem/fret-ui-kit/src/declarative/viewport_queries.rs`
 - **Panel width** decision (docking splits, resizable panes) ⇒ container query (ADR 0231)
-  - Use `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`
+  - Inspect legacy behavior at `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`
 
 Do not mix drivers inside the same subtree implicitly.
 If both are needed, expose an explicit recipe-level knob and gate both modes.
@@ -109,7 +110,7 @@ Start points:
 
 - Container queries contract: `docs/adr/0231-container-queries-and-frame-lagged-layout-queries-v1.md`
 - Environment/viewport snapshots: `docs/adr/0232-environment-queries-and-viewport-snapshots-v1.md`
-- Helpers: `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`,
+- Legacy helper extraction anchors: `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`,
   `ecosystem/fret-ui-kit/src/declarative/viewport_queries.rs`
 
 ### If upstream has no responsive rule
@@ -135,7 +136,7 @@ High-risk areas:
 
 Start points:
 
-- Pointer queries helpers: `ecosystem/fret-ui-kit/src/declarative/pointer_queries.rs`
+- Legacy pointer-query extraction anchor: `ecosystem/fret-ui-kit/src/declarative/pointer_queries.rs`
 - Environment queries ADR: `docs/adr/0232-environment-queries-and-viewport-snapshots-v1.md`
 
 ## 5) Accessibility parity (outcomes, not DOM attributes)
@@ -150,7 +151,7 @@ Gate semantics snapshot outcomes for:
 Start points:
 
 - Schema: `crates/fret-core/src/semantics.rs`
-- Helpers: `ecosystem/fret-ui-kit/src/primitives/trigger_a11y.rs`
+- Legacy helper extraction anchor: `ecosystem/fret-ui-kit/src/primitives/trigger_a11y.rs`
 - Acceptance checklist: `docs/a11y-acceptance-checklist.md`
 
 ## 6) Regression gates (prefer mechanism gates over visual goldens)
@@ -166,4 +167,3 @@ Existing high-signal in-tree harnesses (examples):
 - Overlay placement/chrome: `ecosystem/fret-ui-shadcn/tests/web_vs_fret_overlay_placement.rs`,
   `ecosystem/fret-ui-shadcn/tests/web_vs_fret_overlay_chrome.rs`
 - Radix timeline/state: `ecosystem/fret-ui-shadcn/tests/radix_web_primitives_state.rs`
-

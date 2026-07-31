@@ -24,14 +24,23 @@ Upstream sources:
 See `docs/repo-ref.md` for the optional local snapshot policy and pinned SHAs.
 Status: Accepted
 
-Status note (2026-04-09): the CLI product split described here has been refined by
+Historical 0.1 status note (2026-04-09): the CLI product split described here was refined by
 `docs/workstreams/fretboard-public-app-author-surface-v1/README.md` and its target-state
-companions, and the implementation lane now lives in
-`docs/workstreams/fretboard-public-dev-implementation-v1/README.md`. The current shipped public
-`fretboard` surface is `new` + `assets` + `config` + project-facing `dev` + project-facing `diag`.
-Repo-only `fretboard-dev` currently owns maintainer-only `diag` taxonomy (`suite`, `campaign`,
+companions, and the implementation lane lived in
+`docs/workstreams/fretboard-public-dev-implementation-v1/README.md`. The 0.1 public `fretboard`
+surface was `new` + `assets` + `config` + project-facing `dev` + project-facing `diag`.
+Repo-only `fretboard-dev` owned maintainer-only `diag` taxonomy (`suite`, `campaign`,
 `registry`, promoted catalogs), `hotpatch`, `list`, `theme`, and richer repo-local `dev`
 shortcuts.
+
+vNext implementation status (2026-07-31): both legacy scaffold commands and their embedded 0.1
+templates are deleted. U22 owns a new scaffold only after the final facade, hosts, and packaged
+external consumer agree on one startup-to-root contract. Until then, no scaffold command is a
+supported public surface.
+
+The remaining decision, user-story, and migration text records the accepted 0.1 generation. ADRs
+0334 and 0338 now own public authoring and package topology; none of the old startup or tooling
+examples below is current onboarding guidance.
 
 ## Context
 
@@ -116,8 +125,8 @@ This allows us to give users a practical “resource system” for UI without dr
 
 We adopt the Dioxus lesson: dev UX matters, but it must be kept out of core libraries.
 
-- `fretboard` is the canonical “one command” entry point for:
-  - shipped today:
+- In the 0.1 generation, `fretboard` was the canonical “one command” entry point for:
+  - 0.1 surface:
     - `new`
     - `assets`
     - `config`
@@ -125,7 +134,7 @@ We adopt the Dioxus lesson: dev UX matters, but it must be kept out of core libr
     - project-facing `dev web`
     - reduced project-facing `diag` core (`run`, `perf`, `latest`, `resolve`, `meta`, `pack`,
       `screenshots`, `windows`, `ai-packet`, `query`, `slice`, `stats`, `compare`)
-- repo-only `fretboard-dev` currently owns:
+- repo-only `fretboard-dev` owned:
   - mono-repo demo/cookbook launchers and richer repo-only `dev` shortcuts
   - diagnostics maintainer tooling (`suite`, `campaign`, `registry`, promoted script inventory)
   - hotpatch helpers and advanced transport flags
@@ -141,7 +150,7 @@ To keep layering clear and keep portable dependencies explicit, the **kernel** s
 
 We provide an **ecosystem-level meta crate** (`fret`) for desktop-first quick starts.
 
-## Recommended “User Story” (What we want people to do)
+## Historical 0.1 User Story
 
 ### A) Native app
 
@@ -188,7 +197,7 @@ It conflicts with ADR 0026’s explicit scope separation and would pull non-UI c
 
 - Documentation must be kept current as crates move between “recommended” and “advanced” buckets.
 
-## Migration Plan
+## Historical 0.1 Migration Plan
 
 1. Ensure all examples/demos use `fret` as the default startup path.
 2. Update docs to present:

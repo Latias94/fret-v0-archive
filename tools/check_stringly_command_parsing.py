@@ -36,7 +36,6 @@ def main(argv: list[str]) -> int:
     repo_root = _repo_root()
     roots = (
         "apps/fret-examples/src",
-        "apps/fretboard/src/scaffold",
         "apps/fret-ui-gallery/src",
     )
 
@@ -89,4 +88,3 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
-

@@ -108,7 +108,10 @@ Before implementing a Material fix, inspect at least one mature in-tree exemplar
 ### Highest-value exemplar for overlay/listbox families
 
 - shadcn recipe: `ecosystem/fret-ui-shadcn/src/select.rs`
-- shared primitive/policy surface: `ecosystem/fret-ui-kit/src/primitives/select.rs`
+- legacy primitive/policy extraction evidence: `ecosystem/fret-ui-kit/src/primitives/select.rs`
+
+Read the legacy anchor to recover behavior only. New shared state and interaction composition land
+in `fret-ui-headless` or `fret-ui-primitives` under U14; do not extend the old aggregate.
 
 What this exemplar teaches well:
 

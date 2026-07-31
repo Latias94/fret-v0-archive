@@ -5,10 +5,19 @@ description: "Align shadcn/ui v4 + Radix behavior and composition to Fret. Defau
 
 # Shadcn / Radix source alignment
 
+## vNext migration boundary
+
+The legacy component aggregate is frozen extraction input, not a destination. You may read it to
+preserve proven behavior, but do not add APIs, dependencies, or consumers to it. New pure state
+belongs in `fret-ui-headless`, design-system-neutral interaction composition belongs in
+`fret-ui-primitives`, and shadcn-specific composition and visual policy stay in
+`fret-ui-shadcn`. U14 and ADR 0338 own this migration.
+
 ## When to use
 
 - A shadcn/Radix-inspired component doesn’t behave like upstream.
-- You need to decide whether a fix belongs in `crates/fret-ui` vs `ecosystem/fret-ui-kit` vs `ecosystem/fret-ui-shadcn`.
+- You need to decide whether a fix belongs in `crates/fret-ui`, `ecosystem/fret-ui-headless`,
+  `ecosystem/fret-ui-primitives`, or `ecosystem/fret-ui-shadcn`.
 - You fixed a mismatch once and want to lock it with tests and/or `fretboard diag` scripted repros.
 
 ## Choose this vs adjacent skills
@@ -83,9 +92,12 @@ Default-style ownership check before changing a recipe:
 - If upstream puts the class on the *component source* itself (for example card radius/border/shadow/slot padding), it is a recipe default.
 - Do not bake layout-negotiation defaults into the recipe root just because one gallery page needs them; fix the page/grid/flex container first.
 
-## Smallest starting point (one command)
+## Smallest maintainer probe (one command)
 
-- `cargo run -p fretboard -- dev native --bin components_gallery`
+- `cargo run -p fretboard-dev -- dev native --bin components_gallery`
+
+Before U22, gallery and direct-crate examples are frozen migration probes. Do not publish them as
+the app-facing startup or starter corpus.
 
 ## Quick start
 
@@ -94,7 +106,8 @@ Default-style ownership check before changing a recipe:
 3. Compare against upstream docs/source (shadcn for composition + sizing; Radix for semantics).
    - Audit both the component source and the exact docs-path example file.
    - Check for example-local props/classes before concluding the recipe default is wrong.
-4. If app code is paying for per-row `Model<T>` or surrogate buttons just to keep the intended widget, run `references/public-surface-parity.md` before widening helpers.
+4. If app code is paying for per-row legacy model handles or surrogate buttons just to keep the
+   intended widget, run `references/public-surface-parity.md` before widening helpers.
 5. Write a compact parity proof note:
    - `Truth`
    - `Artifacts`
@@ -185,9 +198,10 @@ dismissal/focus, hit-testing, breakpoints), not styling. Before adding/adjusting
 ### 1) Map the mismatch to the right layer
 
 - `crates/fret-ui`: mechanisms/contracts
-- `ecosystem/fret-ui-kit`: headless policy + reusable infra
+- `ecosystem/fret-ui-headless`: pure interaction state machines
+- `ecosystem/fret-ui-primitives`: design-system-neutral interaction composition
 - `ecosystem/fret-ui-shadcn`: shadcn v4 taxonomy + recipes
-- `apps/fret-ui-gallery`: first-party exemplar + diagnostics-friendly teaching surface
+- `apps/fret-ui-gallery`: frozen parity evidence until U22 replaces its authoring surface
 
 If the mismatch is interaction policy (dismiss rules, focus restore, hover intent, menu navigation), it almost never belongs in `crates/fret-ui`.
 If the upstream slot depends on non-uniform grid tracks (`grid-cols-[1fr_auto]`, fixed+`fr`,
@@ -330,13 +344,14 @@ Prefer bounded, fast gates:
   - Environment/viewport snapshots: `docs/adr/0232-environment-queries-and-viewport-snapshots-v1.md`
 - A11y acceptance checklist: `docs/a11y-acceptance-checklist.md`
 - Local shadcn component implementations: `ecosystem/fret-ui-shadcn/src/`
-- Policy primitives (roving/typeahead/overlays): `ecosystem/fret-ui-kit/src/primitives/`
+- Final policy owners: `ecosystem/fret-ui-headless/src/`, `ecosystem/fret-ui-primitives/src/`
+- Legacy extraction evidence only: `ecosystem/fret-ui-kit/src/primitives/`
 - UI Gallery authoring policy tests: `apps/fret-ui-gallery/src/lib.rs`
 - UI Gallery snippet exemplars: `apps/fret-ui-gallery/src/ui/snippets/`
 - UI Gallery geometry/test-id helpers: `apps/fret-ui-gallery/src/driver/render_flow.rs`
 - Diag script corpus: `tools/diag-scripts/ui-gallery/`
 - Layout sidecar writer: `ecosystem/fret-bootstrap/src/ui_diagnostics/script_steps.rs`
-- Responsive helpers:
+- Legacy responsive helpers awaiting owner migration:
   - `ecosystem/fret-ui-kit/src/declarative/container_queries.rs`
   - `ecosystem/fret-ui-kit/src/declarative/viewport_queries.rs`
 - Existing web-vs-fret harness (optional, for already-covered surfaces): `ecosystem/fret-ui-shadcn/tests/`
@@ -363,7 +378,8 @@ Prefer bounded, fast gates:
 - Missing stable `test_id` targets, causing scripts to rot during refactors.
 - Mixing “parity work” and “new design work” without leaving any regression protection behind.
 - Treating Base UI as a 1:1 “implementation port”: use it as a headless reference, then translate to Fret’s GPU-first renderer (semantics/hit-testing/focus routing).
-- Porting a prop-driven upstream widget as model-only in Fret, then normalizing the resulting per-row `Model<T>` or surrogate-button boilerplate in app code.
+- Porting a prop-driven upstream widget onto the legacy model API, then normalizing the resulting
+  per-row handles or surrogate-button boilerplate in app code.
 - Renaming authoring seams repo-wide before proving that the real problem is taxonomy drift instead of one narrow eager-value cliff.
 - Deriving `Clone` on types that store `AnyElement` (move-only by contract); prefer move-only builders or store inputs (models/ids) rather than elements.
 

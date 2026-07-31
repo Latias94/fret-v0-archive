@@ -65,8 +65,9 @@ Ask: does this slot use `flex`, `grid`, `gap-*`, or is it just padding/typograph
 - If the issue is specifically item self-alignment (`self-start`, `self-stretch`, `justify-self-*`)
   and the recipe currently mutates `props.layout.*` after style resolution, prefer landing or
   using a shared declarative surface first (`LayoutRefinement::self_*`,
-  `LayoutRefinement::justify_self_*`, and the matching `UiBuilder` helpers). Do not keep cloning
-  raw prop patches across recipes once the common surface exists.
+  `LayoutRefinement::justify_self_*`, and matching final vNext style helpers). Treat any equivalent
+  helper in the legacy aggregate as extraction evidence; do not clone raw prop patches or extend
+  that helper surface.
 
 ## Default-style ownership (recipe vs call site)
 

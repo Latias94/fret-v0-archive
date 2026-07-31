@@ -9,9 +9,9 @@ their alternatives live in [ADRs](./adr/README.md); implementation status lives 
 [implementation alignment](./adr/IMPLEMENTATION_ALIGNMENT.md); delivery order lives in the active
 plan and workstream. Do not copy progress, repository inventories, or gate output into this page.
 
-## Scope
+## Target Scope
 
-Fret provides:
+The vNext architecture will provide:
 
 - a portable runtime for state, scoped services, extensions, commands, and owned work;
 - a declarative UI authoring path over retained layout, input, focus, text, semantics, and paint;

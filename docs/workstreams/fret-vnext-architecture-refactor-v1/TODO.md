@@ -86,6 +86,15 @@ release-PR workflow, and CI receives no registry credential. `release-plz.toml` 
 inventory until U17 atomically replaces it with the final package disposition, exact wave, registry
 ledger, and registry-only consumer proof.
 
+The legacy public and maintainer `new` commands and their embedded 0.1 templates are deleted. U22
+must create the scaffold from the final startup-to-root contract and external compile fixture; it
+must not restore the deleted template corpus or expose a placeholder command.
+
+Default docs and skills are also closed against the removed scaffold and frozen authoring APIs.
+The old app-builder recipes and architecture notes were deleted rather than maintained as a second
+doctrine; specialized component-alignment skills may inspect legacy code only to extract behavior
+into the U14 owners.
+
 ## Next actions
 
 1. Complete U9 by moving real pointer dispatch to current-publication handlers, deleting legacy
