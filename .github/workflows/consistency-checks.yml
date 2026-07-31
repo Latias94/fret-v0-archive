@@ -60,6 +60,12 @@ jobs:
       - name: Test vNext facade authoring contract
         run: python3 tools/test_vnext_facade_authoring.py
 
+      - name: Test headless stress threshold contracts
+        run: python3 tools/perf/test_headless_stress_thresholds.py
+
+      - name: Test skills release version contract
+        run: python3 tools/test_skills_release_version.py
+
       - name: Test consumption profile checker
         run: python3 tools/test_check_consumption_profiles.py
 

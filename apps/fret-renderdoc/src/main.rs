@@ -1,7 +1,13 @@
-use std::path::{Path, PathBuf};
+use std::{
+    fs::File,
+    io::{BufReader, Read},
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context as _, anyhow};
-use renderdog_automation::{QRenderDocPythonRequest, RenderDocInstallation};
+use renderdog_automation::{
+    QRenderDocPythonError, QRenderDocPythonRequest, QRenderDocPythonResult, RenderDocInstallation,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SummaryFormat {
@@ -112,21 +118,64 @@ fn script_path(root: &Path) -> PathBuf {
         .join("fret_dump_pass_state_json.py")
 }
 
-fn print_summary(resp_path: &Path, format: SummaryFormat, top: usize) -> Result<(), anyhow::Error> {
-    let bytes =
-        std::fs::read(resp_path).with_context(|| format!("read {}", resp_path.display()))?;
-    let resp: ScriptResponse = serde_json::from_slice(&bytes).context("parse response json")?;
-    if !resp.ok {
+fn parse_script_response(reader: impl Read) -> Result<ScriptResult, anyhow::Error> {
+    let response: ScriptResponse =
+        serde_json::from_reader(reader).context("parse response json")?;
+    if !response.ok {
         return Err(anyhow!(
             "renderdoc script failed: {}",
-            resp.error.unwrap_or_default()
+            response.error.unwrap_or_default()
         ));
     }
 
-    let Some(result) = resp.result else {
-        return Err(anyhow!("missing result in response json"));
+    response
+        .result
+        .ok_or_else(|| anyhow!("missing result in response json"))
+}
+
+fn read_script_result(resp_path: &Path) -> Result<ScriptResult, anyhow::Error> {
+    let file = File::open(resp_path).with_context(|| format!("read {}", resp_path.display()))?;
+    parse_script_response(BufReader::new(file))
+}
+
+fn create_output_dir(path: &Path) -> Result<(), anyhow::Error> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)
+            .with_context(|| format!("create output parent: {}", parent.display()))?;
+    }
+    std::fs::create_dir(path).with_context(|| {
+        format!(
+            "create exclusive output dir: {} (choose a path that does not exist)",
+            path.display()
+        )
+    })
+}
+
+fn finish_script_run(
+    run_result: Result<QRenderDocPythonResult, QRenderDocPythonError>,
+    resp_path: &Path,
+) -> Result<(QRenderDocPythonResult, ScriptResult), anyhow::Error> {
+    let script_result = if resp_path.is_file() {
+        match read_script_result(resp_path) {
+            Ok(result) => Some(result),
+            Err(error) => return Err(error),
+        }
+    } else {
+        None
     };
-    let Some(summary) = result.summary else {
+
+    let output = run_result.context("run qrenderdoc --python")?;
+    let script_result = script_result
+        .ok_or_else(|| anyhow!("missing RenderDoc script response: {}", resp_path.display()))?;
+    Ok((output, script_result))
+}
+
+fn print_summary(
+    result: &ScriptResult,
+    format: SummaryFormat,
+    top: usize,
+) -> Result<(), anyhow::Error> {
+    let Some(summary) = result.summary.as_ref() else {
         return Err(anyhow!("missing summary in response json"));
     };
 
@@ -136,7 +185,7 @@ fn print_summary(resp_path: &Path, format: SummaryFormat, top: usize) -> Result<
                 "summary: matches={} fret_like={} unique_paths={}",
                 summary.matches_count, summary.fret_like_matches_count, summary.unique_marker_paths
             );
-            if let Some(tree) = result.action_tree {
+            if let Some(tree) = result.action_tree.as_ref() {
                 eprintln!(
                     "action_tree: actions={} children={} depth={} drawcalls={} dispatch={} push_marker={} pop_marker={}",
                     tree.total_actions,
@@ -275,7 +324,7 @@ fn parse_args() -> Result<ParsedArgs, anyhow::Error> {
             }
             "-h" | "--help" => {
                 return Err(anyhow!(
-                    "Usage:\n  fret-renderdoc dump --capture <path.rdc> --marker <substring> [options]\n\nOptions:\n  --renderdoc-dir <dir>   RenderDoc install root (contains qrenderdoc + renderdoccmd)\n  --only-drawcalls        Filter matches to draw/dispatch actions only (default: false)\n  --selection <first|last|all> (default: last)\n  --max-results <n>       (default: 200)\n  --out <dir>             Output dir (default: .fret/renderdoc-inspect/<ts>)\n  --basename <name>       Output basename (default: fret_dump)\n  --no-uniform-bytes      Do not dump constant buffer bytes\n  --clip-entries <n>      Dump N ClipRRectUniform entries (default: 64)\n  --no-outputs-png        Do not save pipeline output PNGs\n  --print-summary <md|csv> [top] Print a top-N marker_path breakdown to stdout\n\nNotes:\n  - If auto-detection fails, set RENDERDOG_RENDERDOC_DIR=<RenderDoc install root> or pass --renderdoc-dir.\n  - Run from the repo root so tools/renderdoc/*.py can be found.\n"
+                    "Usage:\n  fret-renderdoc dump --capture <path.rdc> --marker <substring> [options]\n\nOptions:\n  --renderdoc-dir <dir>   RenderDoc install root (contains qrenderdoc + renderdoccmd)\n  --only-drawcalls        Filter matches to draw/dispatch actions only (default: false)\n  --selection <first|last|all> (default: last)\n  --max-results <n>       (default: 200)\n  --out <dir>             New output dir; must not exist (default: .fret/renderdoc-inspect/<ts>)\n  --basename <name>       Output basename (default: fret_dump)\n  --no-uniform-bytes      Do not dump constant buffer bytes\n  --clip-entries <n>      Dump N ClipRRectUniform entries (default: 64)\n  --no-outputs-png        Do not save pipeline output PNGs\n  --print-summary <md|csv> [top] Print a top-N marker_path breakdown to stdout\n\nNotes:\n  - If auto-detection fails, set RENDERDOG_RENDERDOC_DIR=<RenderDoc install root> or pass --renderdoc-dir.\n  - Run from the repo root so tools/renderdoc/*.py can be found.\n"
                 ));
             }
             other => return Err(anyhow!("unknown arg: {other}")),
@@ -301,8 +350,7 @@ fn parse_args() -> Result<ParsedArgs, anyhow::Error> {
         .map(PathBuf::from)
         .map(|p| if p.is_absolute() { p } else { repo.join(p) })
         .unwrap_or_else(|| default_out_dir(&repo).join(now_suffix()));
-    std::fs::create_dir_all(&out_dir_path)
-        .with_context(|| format!("create output dir: {}", out_dir_path.display()))?;
+    create_output_dir(&out_dir_path)?;
 
     let basename = basename.unwrap_or_else(|| "fret_dump".to_string());
 
@@ -347,13 +395,12 @@ fn main() -> Result<(), anyhow::Error> {
     let resp_path = run_dir.join(SCRIPT_RESP_NAME);
     std::fs::write(&req_path, serde_json::to_vec_pretty(&req)?)?;
 
-    let result = install
-        .run_qrenderdoc_python(&QRenderDocPythonRequest {
-            script_path: script,
-            args: Vec::new(),
-            working_dir: Some(run_dir),
-        })
-        .context("run qrenderdoc --python")?;
+    let run_result = install.run_qrenderdoc_python(&QRenderDocPythonRequest {
+        script_path: script,
+        args: Vec::new(),
+        working_dir: Some(run_dir),
+    });
+    let (result, script_result) = finish_script_run(run_result, &resp_path)?;
 
     // `qrenderdoc --python` output is primarily useful for diagnosing environment issues.
     if !result.stdout.trim().is_empty() {
@@ -364,9 +411,78 @@ fn main() -> Result<(), anyhow::Error> {
     }
 
     if let Some((fmt, top)) = print_summary_cfg {
-        print_summary(&resp_path, fmt, top)?;
+        print_summary(&script_result, fmt, top)?;
     }
 
     println!("{}", resp_path.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        path::PathBuf,
+        time::{SystemTime, UNIX_EPOCH},
+    };
+
+    use renderdog_automation::{CommandError, QRenderDocPythonError};
+
+    use super::{create_output_dir, finish_script_run, parse_script_response};
+
+    fn temporary_response_path() -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "fret-renderdoc-response-{}-{nonce}.json",
+            std::process::id()
+        ))
+    }
+
+    #[test]
+    fn script_error_response_fails_even_without_summary_output() {
+        let error = parse_script_response(&br#"{"ok":false,"result":null,"error":"boom"}"#[..])
+            .expect_err("an explicit script failure must fail the CLI");
+
+        assert!(error.to_string().contains("boom"));
+    }
+
+    #[test]
+    fn fresh_script_error_wins_over_nonzero_runner_status() {
+        let response_path = temporary_response_path();
+        std::fs::write(
+            &response_path,
+            br#"{"ok":false,"result":null,"error":"script boom"}"#,
+        )
+        .expect("write fresh error response");
+        let error = finish_script_run(
+            Err(QRenderDocPythonError::Command(Box::new(
+                CommandError::NonZeroExit {
+                    program: "qrenderdoc".to_string(),
+                    args: vec!["--python".to_string()],
+                    cwd: None,
+                    status: 1,
+                    stdout: String::new(),
+                    stderr: "runner failed".to_string(),
+                },
+            ))),
+            &response_path,
+        )
+        .expect_err("the fresh script envelope must be authoritative");
+
+        let _ = std::fs::remove_file(&response_path);
+        assert!(error.to_string().contains("script boom"));
+    }
+
+    #[test]
+    fn output_directory_must_be_new_for_each_run() {
+        let output_dir = temporary_response_path().with_extension("run");
+        create_output_dir(&output_dir).expect("create the first exclusive run directory");
+        let error = create_output_dir(&output_dir)
+            .expect_err("a second run must not share request and response files");
+
+        let _ = std::fs::remove_dir(&output_dir);
+        assert!(error.to_string().contains("does not exist"));
+    }
 }

@@ -1147,4 +1147,4 @@ if __name__ == "__main__":
         main()
     except Exception:
         write_response(RESP_PATH, {"ok": False, "error": traceback.format_exc()})
-    raise SystemExit(0)
+        raise SystemExit(1)

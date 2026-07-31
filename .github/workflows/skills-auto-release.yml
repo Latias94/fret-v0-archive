@@ -25,38 +25,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-
-          before="${{ github.event.before }}"
-
-          new_version="$(python3 - <<'PY'
-          import json
-          with open(".agents/skills/metadata.json", "r", encoding="utf-8") as f:
-              print(json.load(f).get("version", ""))
-          PY
-          )"
-
-          old_version=""
-          if git cat-file -e "${before}:.agents/skills/metadata.json" 2>/dev/null; then
-            old_version="$(git show "${before}:.agents/skills/metadata.json" | python3 - <<'PY'
-          import json, sys
-          try:
-              print(json.load(sys.stdin).get("version", ""))
-          except Exception:
-              print("")
-          PY
-            )"
-          fi
-
-          echo "old_version=${old_version}" >> "${GITHUB_OUTPUT}"
-          echo "new_version=${new_version}" >> "${GITHUB_OUTPUT}"
-
-          if [[ -n "${new_version}" && "${new_version}" != "${old_version}" ]]; then
-            echo "bumped=true" >> "${GITHUB_OUTPUT}"
-          else
-            echo "bumped=false" >> "${GITHUB_OUTPUT}"
-          fi
-
-          echo "tag=fret-skills-v${new_version}" >> "${GITHUB_OUTPUT}"
+          python3 tools/skills_release_version.py \
+            "${{ github.event.before }}" \
+            "${GITHUB_OUTPUT}"
 
       - name: Skip (no bump)
         if: ${{ steps.v.outputs.bumped != 'true' }}

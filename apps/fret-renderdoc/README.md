@@ -33,7 +33,8 @@ Useful options:
 
 - `--renderdoc-dir <dir>`: RenderDoc install root (contains `qrenderdoc`).
 - `--selection <first|last|all>`: choose which matching event(s) to dump (default: `last`).
-- `--out <dir>`: output dir (default: `.fret/renderdoc-inspect/<timestamp>`).
+- `--out <dir>`: new output dir; the path must not already exist (default:
+  `.fret/renderdoc-inspect/<timestamp>`). Each invocation owns its request and response files.
 - `--basename <name>`: output file basename (default: `fret_dump`).
 
 ## Output
@@ -48,4 +49,3 @@ The output directory contains:
 
 Note: single-channel mask targets (e.g. `R8Unorm`) may appear as "solid red" in the exported PNG.
 That's expected: RenderDoc maps the single channel to RGB for visualization.
-

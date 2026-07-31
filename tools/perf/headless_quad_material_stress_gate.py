@@ -239,14 +239,13 @@ def main() -> int:
 
         extra_headroom = max(0, int(args.headroom_pct))
         for k, v in thresholds.items():
-            if not isinstance(k, str):
-                continue
             if k not in merged:
+                failures.append(f"threshold:{k}:missing_metric")
                 continue
-            try:
-                max_allowed = int(v)
-            except Exception:
+            if isinstance(v, bool) or not isinstance(v, int):
+                failures.append(f"threshold:{k}:invalid_type:{type(v).__name__}")
                 continue
+            max_allowed = v
             if extra_headroom != 0:
                 max_allowed = int((max_allowed * (100 + extra_headroom)) / 100)
             if int(merged[k]) > max_allowed:

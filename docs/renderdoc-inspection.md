@@ -26,6 +26,8 @@ cargo run -p fret-renderdoc -- dump --capture .fret/renderdoc-autocap/fret_captu
 ```
 
 The command prints the path to `fret_dump_pass_state_json.response.json`.
+Each invocation uses a new output directory. If you pass `--out`, choose a path that does not
+already exist; the CLI rejects reuse so concurrent runs cannot consume each other's response.
 
 ## Frame health summary (pass breakdown)
 
