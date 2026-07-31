@@ -1,11 +1,13 @@
 ---
 name: fret-release-check-and-publish
-description: 'This skill should be used when the user asks to "prepare a release", "publish crates", "debug release-plz failures", or "validate release-plz config/workflows". Provides a release readiness and publish workflow for Fret using `release-plz` + crates.io (scope selection, dry runs, CI troubleshooting).'
+description: 'This skill should be used when the user asks to "prepare a release", "publish crates", "debug release-plz failures", or "validate release-plz config/workflows". Enforces the vNext publication freeze first, then provides U17 release-wave preflight and publishing guidance.'
 ---
 
 # Fret release check and publish
 
-Use this skill when the task is about preparing, validating, or troubleshooting a Fret release wave.
+Use this skill when the task is about preparing, validating, or troubleshooting a Fret release
+wave. Registry publication is frozen while U17 is open; the skill must not recreate a publish
+workflow or advise an actual publish before the active vNext plan closes that gate.
 
 ## When to use
 
@@ -13,6 +15,7 @@ Use this skill when the task is about preparing, validating, or troubleshooting 
 - `release-plz` is failing in CI and you need to find the blocking issue.
 - You need to check which crates should be in scope for publishing.
 - You need to validate `release-plz.toml`, version groups, or release workflow permissions.
+- You need to determine whether publishing is currently allowed at all.
 
 ## Inputs to collect (ask the user)
 
@@ -24,18 +27,21 @@ Use this skill when the task is about preparing, validating, or troubleshooting 
 
 Defaults if unclear:
 
-- Start with a dry-run/preflight and make release scope explicit before touching config.
+- Read the active vNext workstream first.
+- While U17 is open, treat `release-plz.toml` and closure output as migration inventories and keep
+  registry publication unavailable.
+- After U17 explicitly opens publishing, start with a dry-run/preflight and make scope explicit.
 
 ## Smallest starting point (one command)
 
-- `python3 tools/release_closure_check.py --config release-plz.toml --print-publish-commands`
+- `python3 tools/check_workstream_state.py`
 
 ## Quick start
 
-1. Read the relevant reference note first.
-2. Make release scope explicit (`release-plz.toml`, publish whitelist, wave members).
-3. Run local preflight and closure/order checks before blaming CI.
-4. Capture planning output and workflow evidence so the failure is reproducible.
+1. Read the active vNext release state and the relevant reference note.
+2. If U17 is open, preserve the publication freeze and report closure debt only.
+3. If U17 authorizes publishing, make the exact wave explicit and run local preflight.
+4. Capture closure/order and workflow evidence so the result is reproducible.
 
 ## Workflow
 
@@ -45,10 +51,26 @@ Use these notes to keep the main skill lean:
 
 - Preflight commands, CI flow, and SemVer check boundaries:
   - `.agents/skills/fret-release-check-and-publish/references/release-preflight-checklist.md`
-- Version-group strategy, v0.1 practice notes, and release-task outputs:
-  - `.agents/skills/fret-release-check-and-publish/references/versioning-and-v0-1-notes.md`
+- vNext wave rules and release-task outputs:
+  - `.agents/skills/fret-release-check-and-publish/references/vnext-release-wave.md`
 
-### 1) Define release scope explicitly
+Also read the U17 unit and current release gap in:
+
+- `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md`
+
+### 1) Enforce the publication disposition
+
+If U17 is not complete:
+
+- do not publish, create a release PR, add registry credentials, or recreate an automated publish
+  workflow;
+- treat closure failures and the current `release-plz.toml` contents as migration debt;
+- return the blockers and the owning future unit instead of weakening the gate.
+
+Only continue with the remaining steps when the active plan explicitly permits U17 execution.
+
+### 2) Define release scope explicitly
 
 Before changing config or rerunning CI:
 
@@ -56,7 +78,7 @@ Before changing config or rerunning CI:
 - confirm whether they should publish together,
 - keep apps/demos/tooling out of the publish wave unless intentionally required.
 
-### 2) Run local preflight before CI
+### 3) Run local preflight before CI
 
 At minimum, validate:
 
@@ -65,7 +87,7 @@ At minimum, validate:
 - closure/order of the release wave,
 - `release-plz` planning output.
 
-### 3) Treat CI as execution, not discovery
+### 4) Treat CI as execution, not discovery
 
 By the time CI runs, you should already know:
 
@@ -74,7 +96,7 @@ By the time CI runs, you should already know:
 - the version-group policy,
 - the likely failure surface if credentials or permissions are wrong.
 
-### 4) Leave bounded release evidence
+### 5) Leave bounded release evidence
 
 Keep the release task reviewable by leaving:
 
@@ -85,11 +107,12 @@ Keep the release task reviewable by leaving:
 
 ## Definition of done (what to leave behind)
 
-- Minimum deliverables (3-pack): Repro (closure/order), Gate (CI-ready config), Evidence (planning output). See `fret-skills-playbook`.
-- `release-plz.toml` scope is explicit and version-group intent is documented.
-- A closure/order artifact exists for the wave.
-- CI workflow expectations are validated against the canonical release workflows.
-- If publishing: the release PR is merged and the publish job completes.
+- Before U17: publication remains unavailable, current closure debt is named, and no registry
+  credential or publish workflow is introduced.
+- During U17: the 3-pack is closure/order repro, CI-ready gate, and planning evidence.
+- The final package disposition, exact wave, closure order, credentials, and canonical workflow are
+  validated together before any irreversible publish.
+- If publishing is authorized: the release PR is merged and the publish job completes.
 
 ## Examples
 
@@ -101,6 +124,7 @@ Keep the release task reviewable by leaving:
 ## Common pitfalls
 
 - Treating CI as the first place to discover release scope.
+- Recreating a deleted publish workflow while U17 is still open.
 - Publishing crates with path-only internal dependencies and no crates.io version requirement.
 - Letting version groups drift without writing the intended policy down.
 - Mixing demos/apps/tooling into the publish whitelist by accident.
@@ -115,14 +139,13 @@ Keep the release task reviewable by leaving:
 ## Evidence anchors
 
 - `release-plz.toml`
-- `.github/workflows/release-plz.yml`
 - `.github/workflows/release-guards.yml`
-- `docs/release/release-plz-adoption-analysis.md`
-- `docs/release/v0.1.0-release-checklist.md`
+- `STRATEGY.md`
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md`
 - `tools/release_closure_check.py`
 - This skill’s references:
   - `.agents/skills/fret-release-check-and-publish/references/release-preflight-checklist.md`
-  - `.agents/skills/fret-release-check-and-publish/references/versioning-and-v0-1-notes.md`
+  - `.agents/skills/fret-release-check-and-publish/references/vnext-release-wave.md`
 
 ## Related skills
 

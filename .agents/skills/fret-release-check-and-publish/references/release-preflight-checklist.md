@@ -1,19 +1,27 @@
 # Release preflight checklist
 
-Use this note before changing release config or rerunning `release-plz` CI.
+Use this note before changing release config or running release CI.
 
 ## 1) Repository anchors
 
 Check these first:
 
+- `STRATEGY.md`
+- `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md` (U17 only)
+- `docs/workstreams/fret-vnext-architecture-refactor-v1/EVIDENCE_AND_GATES.md`
 - `release-plz.toml`
-- `.github/workflows/release-plz.yml`
 - `.github/workflows/release-guards.yml`
-- `docs/release/release-plz-adoption-analysis.md`
-- `docs/release/v0.1.0-release-checklist.md`
 - `tools/release_closure_check.py`
 
-## 2) Define release scope
+## 2) Check the publication disposition
+
+While U17 is open, the absence of an automated registry-publish workflow is intentional. Do not
+publish, add credentials, create a release PR, or restore the deleted transitional workflow.
+`release-plz.toml` and closure-check failures are migration inventories, not release authority.
+
+Only continue below after the active plan authorizes U17 publishing.
+
+## 3) Define release scope
 
 Before any dry-run:
 
@@ -22,7 +30,7 @@ Before any dry-run:
 3. If several crates ship together, group them intentionally.
 4. Keep app/demo/tooling crates out of the publish whitelist unless explicitly required.
 
-## 3) Preflight checks (must pass before CI release)
+## 4) Preflight checks (must pass before CI release)
 
 1. Verify each release crate is publishable:
    - no private/path-only dependency without a valid crates.io version requirement
@@ -36,7 +44,7 @@ Before any dry-run:
 4. For first-wave multi-crate publishes, prefer a closure/order check over isolated dry-runs:
    - `python3 tools/release_closure_check.py --config release-plz.toml --print-publish-commands`
 
-## 4) SemVer break detection (API-level)
+## 5) SemVer break detection (API-level)
 
 `release-plz` can run an API SemVer break check via `cargo-semver-checks` (controlled by `semver_check` in `release-plz.toml`).
 
@@ -46,13 +54,14 @@ Important limitations:
 - it typically reflects the default feature set; feature-gated APIs may not be fully covered
 - it needs a published baseline version to compare against; first publish has limited signal
 
-## 5) CI publish flow
+## 6) CI publish flow
 
-1. Ensure secrets and permissions are ready:
+1. Introduce one canonical workflow only after disposition and closure gates pass.
+2. Ensure secrets and permissions are ready:
    - `GITHUB_TOKEN` with PR/content permissions
    - `CARGO_REGISTRY_TOKEN` or trusted publishing with `id-token: write`
-2. Keep checkout full history in CI (`fetch-depth: 0`).
-3. Execute the release lifecycle:
+3. Keep checkout full history in CI (`fetch-depth: 0`).
+4. Execute the release lifecycle:
    - `release-pr` job opens/updates the release PR
    - review versions/changelog/release scope
    - merge the release PR to the default branch
