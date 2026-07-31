@@ -42,8 +42,10 @@ scenario and Verification Contract gate in the plan has an observed result in
 
 U8 has the production Entity/View/RenderOnce/IntoElement path, scoped authoring contexts, atomic
 Window publication, exact placement identity, owner-bound work, and production-backed compile
-fixtures. It remains open for the plan's complete publication, external authoring, host, consumer,
-and deletion gates. Do not close U8 by adding a second prelude, feature-gated vNext facade, or
+fixtures. It remains open for its own required-missing Resource recovery, complete publication
+products, and compiler-backed authoring/lowering gates. Packaged cold-author judgment belongs to
+U24; complete hosts, consumer migration, and old-facade deletion belong to their later units and do
+not block U8 closure. Do not close U8 by adding a second prelude, feature-gated vNext facade, or
 old-to-new forwarding layer.
 
 U9 has sealed concrete stores for framework kernel state, and the retained virtual-list host no
@@ -123,8 +125,9 @@ into the U14 owners.
    snapshot applied only during atomic candidate commit.
 3. Add required-missing Resource interest/retry, a single-use runtime-private Resource batch, and
    production Extension Subscription activation without replacing a valid Window head on failure.
-4. Finish the remaining U8 publication and external authoring evidence required by the plan, then
-   continue through U25/U10 without beginning broad ecosystem migration early.
+4. Finish the remaining U8 publication and compiler-backed authoring evidence, then continue
+   through U25/U10 without beginning broad ecosystem migration early. Keep packaged cold-author and
+   GPUI ceremony judgment in U24 after U15 freezes the complete startup/facade corpus.
 5. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path unless a
    core owner migration requires a minimal compile fix.
 

@@ -77,9 +77,10 @@ one-shot gates are also deleted rather than preserved as historical release poli
 
 ## Open contract gaps
 
-- U8 is partial. The sole View/RenderOnce/IntoElement path exists, but final consumer migration,
-  complete publication products, the external authoring workbench, and old facade deletion belong
-  to later units.
+- U8 is partial. The sole View/RenderOnce/IntoElement path exists; required-missing Resource
+  recovery, complete publication products, and its compiler-backed authoring gates remain. Final
+  consumer migration, the packaged cold-author workbench and AE14 judgment, and old-facade deletion
+  belong to later units and do not block U8 closure.
 - U9 is partial. `WindowElementState.next_state` and `WindowElementState.rendered_state` still retain
   arbitrary typed values. They must be replaced by Entity-owned state, publication-scoped handler
   bindings, active-frame carriers, or sealed concrete kernel stores. Erasure is allowed only inside
