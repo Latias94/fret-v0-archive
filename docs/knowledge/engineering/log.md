@@ -5,6 +5,7 @@
 This file is a derived view of immutable shards. It is refreshed only during integration.
 
 ## 2026-07-31
+* **Memory Event**: [Verification: Commit b4f7e4a486 retired source-level Rust proof engines and 358 synthetic chec](logs/2026-07/2026-07-31T112110Z-verification-commit-b4f7e4a486-retired-source-level-rust-proof-engines-and-358-synthetic-chec-cb7700c6f61d466bb1c07760a9d367ec.md) - Commit b4f7e4a486 retired source-level Rust proof engines and 358 synthetic checker tests; rustc authoring fixtures, 65 runtime/executor lif
 * **Verification Evidence**: [Legacy scaffold teaching paths removed](verification/2026-07/2026-07-31T092350Z-legacy-scaffold-teaching-paths-removed-aa5325987ef741c28ae5934ff392b82a.md) - Records the verified removal of the 0.1 scaffolds and their default teaching paths.
 
 ## 2026-07-30
