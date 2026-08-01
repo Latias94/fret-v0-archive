@@ -17,6 +17,7 @@ impl UiTree {
     pub(in crate::tree) fn bind_accessibility_actions(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         nodes: &mut [SemanticsNode],
     ) -> HashMap<AccessibilityBindingKey, AccessibilityBinding> {
@@ -41,6 +42,7 @@ impl UiTree {
             let owner = StableNodeHandle::new(target, node.element_binding_generation);
             let element = node.element;
             let bounds = node.bounds;
+            let activation_handler = self.activation_handler_for_node(target);
             let Some(widget) = node.kernel.as_ref() else {
                 semantics_node.actions = Default::default();
                 continue;
@@ -48,9 +50,11 @@ impl UiTree {
             let mut query = AccessibilityActionQueryCx {
                 app,
                 node: target,
+                phase: phase.reborrow(),
                 window,
                 element,
                 bounds,
+                activation_handler,
             };
             let capabilities = widget.accessibility_action_capabilities(&mut query);
             capabilities.retain_advertised(&mut semantics_node.actions);
@@ -62,7 +66,13 @@ impl UiTree {
                 if !semantics_node_advertises(semantics_node, action) {
                     continue;
                 }
-                let Some(operation) = capabilities.operation_for(action) else {
+                let operation = match (action, activation_handler) {
+                    (AccessibilityActionKind::Invoke, Some(handler)) => {
+                        Some(AccessibilityActionOperation::TypedActivate(handler))
+                    }
+                    _ => capabilities.operation_for(action),
+                };
+                let Some(operation) = operation else {
                     continue;
                 };
                 bindings.insert(
@@ -87,6 +97,16 @@ impl UiTree {
     pub fn dispatch_accessibility_action(
         &mut self,
         app: &mut fret_runtime::Application,
+        request: SemanticsActionRequest,
+    ) -> SemanticsActionOutcome {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.dispatch_accessibility_action_in_phase(app, &mut phase, request)
+    }
+
+    pub(crate) fn dispatch_accessibility_action_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         request: SemanticsActionRequest,
     ) -> SemanticsActionOutcome {
         let reject = |reason| SemanticsActionOutcome::Rejected(reason);
@@ -187,6 +207,21 @@ impl UiTree {
                 }
                 self.mark_invalidation(request.target, Invalidation::Paint);
             }
+            AccessibilityActionOperation::TypedActivate(handler) => {
+                let Some(element) = self.nodes.get(request.target).and_then(|node| node.element)
+                else {
+                    return reject(SemanticsActionRejectReason::StaleHandler);
+                };
+                if let Err(error) = handler.invoke_activate(
+                    app,
+                    window,
+                    element,
+                    crate::action::ActivateReason::Keyboard,
+                ) {
+                    phase.reject_dispatch(error);
+                    return reject(SemanticsActionRejectReason::StaleHandler);
+                }
+            }
             _ => {
                 let Some((element, bounds)) = self
                     .nodes
@@ -196,8 +231,14 @@ impl UiTree {
                     return reject(SemanticsActionRejectReason::StaleHandler);
                 };
                 let effects = self.with_node_kernel_mut(request.target, |widget, _tree| {
-                    let mut cx =
-                        AccessibilityActionCx::new(app, request.target, window, element, bounds);
+                    let mut cx = AccessibilityActionCx::new_in_phase(
+                        app,
+                        phase.reborrow(),
+                        request.target,
+                        window,
+                        element,
+                        bounds,
+                    );
                     widget.accessibility_action(&mut cx, &request.action);
                     cx.finish()
                 });
@@ -206,13 +247,13 @@ impl UiTree {
                 {
                     return reject(SemanticsActionRejectReason::UnsupportedAction);
                 }
-                self.apply_accessibility_action_effects(app, request.target, effects);
+                self.apply_accessibility_action_effects(app, phase, request.target, effects);
             }
         }
 
         self.mark_semantics_dirty_for_node(request.target);
         self.request_redraw_coalesced(app);
-        self.publish_window_runtime_snapshots(app);
+        self.publish_window_runtime_snapshots_in_phase(app, phase);
         self.accessibility
             .admit_dirty_actions(app.tick_id(), request.tree, request.revision);
         SemanticsActionOutcome::Handled
@@ -221,6 +262,7 @@ impl UiTree {
     fn apply_accessibility_action_effects(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         target: NodeId,
         effects: crate::accessibility::AccessibilityActionEffects,
     ) {
@@ -240,8 +282,12 @@ impl UiTree {
             );
         }
         if let Some(element) = effects.requested_focus_target
-            && let Some(node) =
-                self.resolve_live_attached_node_for_element(app, self.window, element)
+            && let Some(node) = self.resolve_live_attached_node_for_element_in_phase(
+                app,
+                phase,
+                self.window,
+                element,
+            )
         {
             let previous = self.focus;
             self.set_focus(Some(node));

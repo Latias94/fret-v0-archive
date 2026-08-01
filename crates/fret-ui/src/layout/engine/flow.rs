@@ -1,8 +1,4 @@
-use crate::declarative::frame::{
-    ElementInstance, frame_element_record_for_node, inherited_text_style_for_node,
-    layout_direction_for_node, layout_style_for_node, ordered_flex_children,
-    with_frame_element_record_for_node,
-};
+use crate::declarative::frame::ElementInstance;
 use crate::layout_constraints::{AvailableSpace, LayoutSize};
 use crate::layout_engine::TaffyLayoutEngine;
 use crate::tree::UiTree;
@@ -190,6 +186,7 @@ fn apply_container_insets(style: &mut Style, props: &crate::element::ContainerPr
 pub(crate) fn build_flow_subtree(
     engine: &mut TaffyLayoutEngine,
     app: &mut Application,
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
@@ -199,6 +196,7 @@ pub(crate) fn build_flow_subtree(
     build_flow_subtree_impl(
         engine,
         app,
+        phase,
         tree,
         window,
         scale_factor,
@@ -211,6 +209,7 @@ pub(crate) fn build_flow_subtree(
 pub(crate) fn build_viewport_flow_subtree(
     engine: &mut TaffyLayoutEngine,
     app: &mut Application,
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
@@ -220,6 +219,7 @@ pub(crate) fn build_viewport_flow_subtree(
     build_flow_subtree_impl(
         engine,
         app,
+        phase,
         tree,
         window,
         scale_factor,
@@ -232,6 +232,7 @@ pub(crate) fn build_viewport_flow_subtree(
 pub(crate) fn build_viewport_flow_subtree_for_available(
     engine: &mut TaffyLayoutEngine,
     app: &mut Application,
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
@@ -242,6 +243,7 @@ pub(crate) fn build_viewport_flow_subtree_for_available(
     build_flow_subtree_impl(
         engine,
         app,
+        phase,
         tree,
         window,
         scale_factor,
@@ -279,6 +281,7 @@ fn set_measured_and_dirty_if_layout_invalidated(
 fn build_flow_subtree_impl(
     engine: &mut TaffyLayoutEngine,
     app: &mut Application,
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     tree: &UiTree,
     window: AppWindowId,
     scale_factor: f32,
@@ -288,9 +291,12 @@ fn build_flow_subtree_impl(
 ) {
     let sf = sanitize_scale_factor(scale_factor);
     let _ = engine.request_layout_node(node);
-    if let Some((child, child_parent_kind)) = passthrough_wrapper_child(app, tree, window, node) {
+    if let Some((child, child_parent_kind)) =
+        passthrough_wrapper_child(app, phase, tree, window, node)
+    {
         let mut style = style_for_item_in_parent(
             app,
+            phase,
             window,
             sf,
             parent_kind,
@@ -309,7 +315,7 @@ fn build_flow_subtree_impl(
         // We therefore default to `auto` tracks (shrink-wrap), and only opt into a `fr(1)` track
         // when the wrapper is expected to act as a definite containing block (e.g. when the child
         // is `Fill` in that axis).
-        let wrapper_style = layout_style_for_node(app, window, node);
+        let wrapper_style = phase.layout_style_for_node(app, window, node);
 
         // Percent sizing needs a definite containing block. For nested wrapper chains like:
         // `Semantics -> FocusScope -> ... -> Fill`, we must promote the entire chain so the leaf
@@ -320,7 +326,7 @@ fn build_flow_subtree_impl(
         let mut scan_height = matches!(wrapper_style.size.height, crate::element::Length::Auto);
         let mut probe = child;
         for _ in 0..32 {
-            let probe_style = layout_style_for_node(app, window, probe);
+            let probe_style = phase.layout_style_for_node(app, window, probe);
 
             if scan_width {
                 match probe_style.size.width {
@@ -359,7 +365,7 @@ fn build_flow_subtree_impl(
                 break;
             }
 
-            let Some((next, _)) = passthrough_wrapper_child(app, tree, window, probe) else {
+            let Some((next, _)) = passthrough_wrapper_child(app, phase, tree, window, probe) else {
                 break;
             };
             probe = next;
@@ -398,8 +404,8 @@ fn build_flow_subtree_impl(
         } else {
             taffy::style_helpers::auto()
         })];
-        let child_is_layout_container =
-            with_frame_element_record_for_node(app, window, child, |r| {
+        let child_is_layout_container = phase
+            .with_frame_record(app, window, child, |r| {
                 matches!(
                     &r.instance,
                     ElementInstance::Flex(_)
@@ -438,7 +444,7 @@ fn build_flow_subtree_impl(
             style.size.height = Dimension::percent(1.0);
         }
 
-        let _ = with_frame_element_record_for_node(app, window, node, |r| {
+        let _ = phase.with_frame_record(app, window, node, |r| {
             if let ElementInstance::Container(p) = &r.instance {
                 apply_container_insets(&mut style, p, sf);
             }
@@ -447,15 +453,27 @@ fn build_flow_subtree_impl(
         engine.set_style(node, style);
         engine.set_children(node, &[child]);
         set_measured_and_dirty_if_layout_invalidated(engine, tree, node, false);
-        build_flow_subtree(engine, app, tree, window, sf, child_parent_kind, child);
+        build_flow_subtree(
+            engine,
+            app,
+            phase,
+            tree,
+            window,
+            sf,
+            child_parent_kind,
+            child,
+        );
         return;
     }
 
-    let instance = frame_element_record_for_node(app, window, node).map(|r| r.instance);
+    let instance = phase
+        .frame_record_for_node(app, window, node)
+        .map(|r| r.instance);
     match instance {
         Some(ElementInstance::InteractivityGate(props)) if !props.present => {
             let style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -496,6 +514,7 @@ fn build_flow_subtree_impl(
         ) if tree.children_ref(node).is_empty() => {
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -515,6 +534,7 @@ fn build_flow_subtree_impl(
         Some(ElementInstance::Flex(props)) => {
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -524,7 +544,7 @@ fn build_flow_subtree_impl(
             );
             style.flex_direction = crate::declarative::taffy_layout::taffy_flex_direction(
                 props.direction,
-                layout_direction_for_node(app, window, node),
+                phase.layout_direction_for_node(app, window, node),
             );
             style.flex_wrap = if props.wrap {
                 FlexWrap::Wrap
@@ -544,7 +564,7 @@ fn build_flow_subtree_impl(
                 bottom: taffy_lp_from_spacing(sf, props.padding.bottom),
             };
 
-            let children = ordered_flex_children(app, window, tree.children_ref(node));
+            let children = phase.ordered_flex_children(app, window, tree.children_ref(node));
             engine.set_style(node, style);
             engine.set_children(node, children.as_ref());
             set_measured_and_dirty_if_layout_invalidated(engine, tree, node, false);
@@ -559,6 +579,7 @@ fn build_flow_subtree_impl(
                 build_flow_subtree(
                     engine,
                     app,
+                    phase,
                     tree,
                     window,
                     sf,
@@ -571,6 +592,7 @@ fn build_flow_subtree_impl(
             let props = props.flex;
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -580,7 +602,7 @@ fn build_flow_subtree_impl(
             );
             style.flex_direction = crate::declarative::taffy_layout::taffy_flex_direction(
                 props.direction,
-                layout_direction_for_node(app, window, node),
+                phase.layout_direction_for_node(app, window, node),
             );
             style.flex_wrap = if props.wrap {
                 FlexWrap::Wrap
@@ -600,7 +622,7 @@ fn build_flow_subtree_impl(
                 bottom: taffy_lp_from_spacing(sf, props.padding.bottom),
             };
 
-            let children = ordered_flex_children(app, window, tree.children_ref(node));
+            let children = phase.ordered_flex_children(app, window, tree.children_ref(node));
             engine.set_style(node, style);
             engine.set_children(node, children.as_ref());
             set_measured_and_dirty_if_layout_invalidated(engine, tree, node, false);
@@ -615,6 +637,7 @@ fn build_flow_subtree_impl(
                 build_flow_subtree(
                     engine,
                     app,
+                    phase,
                     tree,
                     window,
                     sf,
@@ -627,6 +650,7 @@ fn build_flow_subtree_impl(
             let props = props.flex;
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -636,7 +660,7 @@ fn build_flow_subtree_impl(
             );
             style.flex_direction = crate::declarative::taffy_layout::taffy_flex_direction(
                 props.direction,
-                layout_direction_for_node(app, window, node),
+                phase.layout_direction_for_node(app, window, node),
             );
             style.flex_wrap = if props.wrap {
                 FlexWrap::Wrap
@@ -656,7 +680,7 @@ fn build_flow_subtree_impl(
                 bottom: taffy_lp_from_spacing(sf, props.padding.bottom),
             };
 
-            let children = ordered_flex_children(app, window, tree.children_ref(node));
+            let children = phase.ordered_flex_children(app, window, tree.children_ref(node));
             engine.set_style(node, style);
             engine.set_children(node, children.as_ref());
             set_measured_and_dirty_if_layout_invalidated(engine, tree, node, false);
@@ -671,6 +695,7 @@ fn build_flow_subtree_impl(
                 build_flow_subtree(
                     engine,
                     app,
+                    phase,
                     tree,
                     window,
                     sf,
@@ -682,6 +707,7 @@ fn build_flow_subtree_impl(
         Some(ElementInstance::Grid(props)) => {
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -716,7 +742,16 @@ fn build_flow_subtree_impl(
             engine.set_children(node, children);
             set_measured_and_dirty_if_layout_invalidated(engine, tree, node, false);
             for &child in children {
-                build_flow_subtree(engine, app, tree, window, sf, ParentLayoutKind::Grid, child);
+                build_flow_subtree(
+                    engine,
+                    app,
+                    phase,
+                    tree,
+                    window,
+                    sf,
+                    ParentLayoutKind::Grid,
+                    child,
+                );
             }
         }
         Some(
@@ -746,10 +781,11 @@ fn build_flow_subtree_impl(
             | ElementInstance::Stack(_)),
         ) if !tree.children_ref(node).is_empty()
             && (!matches!(&instance, ElementInstance::HoverRegion(_))
-                || !hover_region_has_absolute_child(app, tree, window, node)) =>
+                || !hover_region_has_absolute_child(app, phase, tree, window, node)) =>
         {
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -757,14 +793,14 @@ fn build_flow_subtree_impl(
                 Display::Grid,
                 root_override_size,
             );
-            let wrapper_style = layout_style_for_node(app, window, node);
+            let wrapper_style = phase.layout_style_for_node(app, window, node);
 
             let children = tree.children_ref(node);
             let mut has_flow_child_fill_w = false;
             let mut has_flow_child_fill_h = false;
             let mut has_absolute_child = false;
             for &child in children {
-                let child_style = layout_style_for_node(app, window, child);
+                let child_style = phase.layout_style_for_node(app, window, child);
                 if child_style.position == crate::element::PositionStyle::Absolute {
                     has_absolute_child = true;
                     continue;
@@ -824,7 +860,7 @@ fn build_flow_subtree_impl(
             style.justify_items = Some(AlignItems::FlexStart);
             style.justify_content = Some(JustifyContent::FlexStart);
 
-            let _ = with_frame_element_record_for_node(app, window, node, |r| {
+            let _ = phase.with_frame_record(app, window, node, |r| {
                 if let ElementInstance::Container(p) = &r.instance {
                     apply_container_insets(&mut style, p, sf);
                 }
@@ -861,6 +897,7 @@ fn build_flow_subtree_impl(
                 build_flow_subtree(
                     engine,
                     app,
+                    phase,
                     tree,
                     window,
                     sf,
@@ -872,6 +909,7 @@ fn build_flow_subtree_impl(
         Some(ElementInstance::Text(props)) => {
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -895,7 +933,7 @@ fn build_flow_subtree_impl(
                 && cached_size != Size::default()
             {
                 let theme = crate::Theme::global(&*app).snapshot();
-                let inherited_text_style = inherited_text_style_for_node(app, window, node);
+                let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
                 let resolved_style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
                 let font_stack_key = app
@@ -940,6 +978,7 @@ fn build_flow_subtree_impl(
         Some(ElementInstance::StyledText(props)) => {
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -963,7 +1002,7 @@ fn build_flow_subtree_impl(
                 && cached_size != Size::default()
             {
                 let theme = crate::Theme::global(&*app).snapshot();
-                let inherited_text_style = inherited_text_style_for_node(app, window, node);
+                let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
                 let resolved_style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
                 let font_stack_key = app
@@ -1008,6 +1047,7 @@ fn build_flow_subtree_impl(
         Some(ElementInstance::SelectableText(props)) => {
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -1031,7 +1071,7 @@ fn build_flow_subtree_impl(
                 && cached_size != Size::default()
             {
                 let theme = crate::Theme::global(&*app).snapshot();
-                let inherited_text_style = inherited_text_style_for_node(app, window, node);
+                let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
                 let resolved_style =
                     props.resolved_text_style_with_inherited(theme, inherited_text_style.as_ref());
                 let font_stack_key = app
@@ -1074,9 +1114,10 @@ fn build_flow_subtree_impl(
             engine.set_measure_min_content_width_as_max(node, min_content_width_as_max);
         }
         Some(ElementInstance::Scroll(_)) => {
-            let layout_style = layout_style_for_node(app, window, node);
+            let layout_style = phase.layout_style_for_node(app, window, node);
             let mut style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -1131,6 +1172,7 @@ fn build_flow_subtree_impl(
                     build_flow_subtree(
                         engine,
                         app,
+                        phase,
                         tree,
                         window,
                         sf,
@@ -1143,6 +1185,7 @@ fn build_flow_subtree_impl(
         Some(ElementInstance::VirtualList(_) | ElementInstance::ResizablePanelGroup(_)) => {
             let style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -1168,6 +1211,7 @@ fn build_flow_subtree_impl(
                     build_flow_subtree(
                         engine,
                         app,
+                        phase,
                         tree,
                         window,
                         sf,
@@ -1180,6 +1224,7 @@ fn build_flow_subtree_impl(
         _ => {
             let style = style_for_item_in_parent(
                 app,
+                phase,
                 window,
                 sf,
                 parent_kind,
@@ -1197,18 +1242,20 @@ fn build_flow_subtree_impl(
 
 fn hover_region_has_absolute_child(
     app: &mut Application,
+    phase: &crate::window_phase::WindowUiPhase<'_>,
     tree: &UiTree,
     window: AppWindowId,
     node: NodeId,
 ) -> bool {
     tree.children_ref(node).iter().copied().any(|child| {
-        layout_style_for_node(app, window, child).position
+        phase.layout_style_for_node(app, window, child).position
             == crate::element::PositionStyle::Absolute
     })
 }
 
 fn style_for_item_in_parent(
     app: &mut Application,
+    phase: &crate::window_phase::WindowUiPhase<'_>,
     window: AppWindowId,
     scale_factor: f32,
     parent_kind: ParentLayoutKind,
@@ -1217,7 +1264,7 @@ fn style_for_item_in_parent(
     root_override_size: ViewportRootOverride,
 ) -> Style {
     let sf = sanitize_scale_factor(scale_factor);
-    let layout_style = layout_style_for_node(app, window, node);
+    let layout_style = phase.layout_style_for_node(app, window, node);
 
     let mut min_w = layout_style.size.min_width.and_then(|l| match l {
         crate::element::Length::Px(px) => Some(px.0),
@@ -1228,14 +1275,15 @@ fn style_for_item_in_parent(
         _ => None,
     });
     if let ParentLayoutKind::Flex { direction, .. } = parent_kind {
-        let spacer_min = with_frame_element_record_for_node(app, window, node, |r| {
-            if let ElementInstance::Spacer(p) = &r.instance {
-                Some(p.min)
-            } else {
-                None
-            }
-        })
-        .flatten();
+        let spacer_min = phase
+            .with_frame_record(app, window, node, |r| {
+                if let ElementInstance::Spacer(p) = &r.instance {
+                    Some(p.min)
+                } else {
+                    None
+                }
+            })
+            .flatten();
         if let Some(min) = spacer_min {
             let min = min.0.max(0.0);
             match direction {
@@ -1378,11 +1426,12 @@ fn container_is_layout_transparent(props: &crate::element::ContainerProps) -> bo
 
 fn passthrough_wrapper_child(
     app: &mut Application,
+    phase: &crate::window_phase::WindowUiPhase<'_>,
     tree: &UiTree,
     window: AppWindowId,
     node: NodeId,
 ) -> Option<(NodeId, ParentLayoutKind)> {
-    let layout_style = layout_style_for_node(app, window, node);
+    let layout_style = phase.layout_style_for_node(app, window, node);
     if layout_style.position != crate::element::PositionStyle::Static {
         return None;
     }
@@ -1399,47 +1448,48 @@ fn passthrough_wrapper_child(
         return None;
     }
     let child = children[0];
-    let child_style = layout_style_for_node(app, window, child);
+    let child_style = phase.layout_style_for_node(app, window, child);
     if child_style.position != crate::element::PositionStyle::Static {
         return None;
     }
 
-    with_frame_element_record_for_node(app, window, node, |r| match &r.instance {
-        ElementInstance::InteractivityGate(gate) if gate.present => {
-            Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
-        }
-        ElementInstance::HitTestGate(_) => {
-            Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
-        }
-        ElementInstance::FocusTraversalGate(_) => {
-            Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
-        }
-        ElementInstance::Container(props) if container_is_layout_transparent(props) => {
-            Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
-        }
-        ElementInstance::Pressable(_)
-        | ElementInstance::ForegroundScope(_)
-        | ElementInstance::PointerRegion(_)
-        | ElementInstance::HoverRegion(_)
-        | ElementInstance::WheelRegion(_)
-        | ElementInstance::Opacity(_)
-        | ElementInstance::EffectLayer(_)
-        | ElementInstance::BackdropSourceGroup(_)
-        | ElementInstance::MaskLayer(_)
-        | ElementInstance::CompositeGroup(_)
-        | ElementInstance::VisualTransform(_)
-        | ElementInstance::RenderTransform(_)
-        | ElementInstance::FractionalRenderTransform(_)
-        | ElementInstance::ScrollContentTransform(_)
-        | ElementInstance::Semantics(_)
-        | ElementInstance::LayoutQueryRegion(_)
-        | ElementInstance::ViewCache(_)
-        | ElementInstance::FocusScope(_) => {
-            Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
-        }
-        _ => None,
-    })
-    .flatten()
+    phase
+        .with_frame_record(app, window, node, |r| match &r.instance {
+            ElementInstance::InteractivityGate(gate) if gate.present => {
+                Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
+            }
+            ElementInstance::HitTestGate(_) => {
+                Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
+            }
+            ElementInstance::FocusTraversalGate(_) => {
+                Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
+            }
+            ElementInstance::Container(props) if container_is_layout_transparent(props) => {
+                Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
+            }
+            ElementInstance::Pressable(_)
+            | ElementInstance::ForegroundScope(_)
+            | ElementInstance::PointerRegion(_)
+            | ElementInstance::HoverRegion(_)
+            | ElementInstance::WheelRegion(_)
+            | ElementInstance::Opacity(_)
+            | ElementInstance::EffectLayer(_)
+            | ElementInstance::BackdropSourceGroup(_)
+            | ElementInstance::MaskLayer(_)
+            | ElementInstance::CompositeGroup(_)
+            | ElementInstance::VisualTransform(_)
+            | ElementInstance::RenderTransform(_)
+            | ElementInstance::FractionalRenderTransform(_)
+            | ElementInstance::ScrollContentTransform(_)
+            | ElementInstance::Semantics(_)
+            | ElementInstance::LayoutQueryRegion(_)
+            | ElementInstance::ViewCache(_)
+            | ElementInstance::FocusScope(_) => {
+                Some((child, ParentLayoutKind::PassthroughOverlayNoStretch))
+            }
+            _ => None,
+        })
+        .flatten()
 }
 
 fn taffy_overflow(overflow: crate::element::Overflow) -> TaffyOverflow {

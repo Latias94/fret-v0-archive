@@ -7,13 +7,14 @@ impl UiTree {
         app: &mut fret_runtime::Application,
         window: Option<AppWindowId>,
         snapshot: &UiDispatchSnapshot,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
     ) -> Option<NodeId> {
         let window = window?;
         let mut node = self.focus?;
         snapshot.pre.get(node)?;
 
         loop {
-            if let Some(record) = declarative::frame_element_record_for_node(app, window, node)
+            if let Some(record) = phase.frame_record_for_node(app, window, node)
                 && matches!(
                     record.instance,
                     declarative::ElementInstance::FocusScope(p) if p.trap_focus
@@ -30,11 +31,12 @@ impl UiTree {
         &self,
         app: &mut fret_runtime::Application,
         window: Option<AppWindowId>,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
     ) -> Option<NodeId> {
         let window = window?;
         let mut node = self.focus?;
         loop {
-            if let Some(record) = declarative::frame_element_record_for_node(app, window, node)
+            if let Some(record) = phase.frame_record_for_node(app, window, node)
                 && matches!(
                     record.instance,
                     declarative::ElementInstance::FocusScope(p) if p.trap_focus
@@ -55,6 +57,26 @@ impl UiTree {
         requested_focus: NodeId,
         snapshot: Option<&UiDispatchSnapshot>,
     ) -> bool {
+        let phase = crate::window_phase::WindowUiPhase::legacy(window);
+        self.focus_request_is_allowed_in_phase(
+            app,
+            window,
+            active_roots,
+            requested_focus,
+            snapshot,
+            &phase,
+        )
+    }
+
+    pub(in crate::tree) fn focus_request_is_allowed_in_phase(
+        &self,
+        app: &mut fret_runtime::Application,
+        window: Option<AppWindowId>,
+        active_roots: &[NodeId],
+        requested_focus: NodeId,
+        snapshot: Option<&UiDispatchSnapshot>,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+    ) -> bool {
         if self.focus == Some(requested_focus) {
             return false;
         }
@@ -72,9 +94,9 @@ impl UiTree {
 
         let trap_root = if let Some(snapshot) = snapshot {
             // When a dispatch snapshot is available, avoid depending on retained parent pointers.
-            self.active_trapped_focus_scope_root_in_snapshot(app, window, snapshot)
+            self.active_trapped_focus_scope_root_in_snapshot(app, window, snapshot, phase)
         } else {
-            self.active_trapped_focus_scope_root(app, window)
+            self.active_trapped_focus_scope_root(app, window, phase)
         };
 
         let Some(trap_root) = trap_root else {
@@ -91,15 +113,21 @@ impl UiTree {
         self.is_reachable_from_root_via_children(trap_root, requested_focus)
     }
 
-    pub(in crate::tree) fn resolve_requested_focus(
+    pub(in crate::tree) fn resolve_requested_focus_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
         requested_focus: Option<NodeId>,
         requested_focus_target: Option<crate::GlobalElementId>,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) -> Option<NodeId> {
         requested_focus.or_else(|| {
             requested_focus_target.and_then(|target| {
-                self.resolve_live_attached_node_for_element(app, self.window, target)
+                self.resolve_live_attached_node_for_element_in_phase(
+                    app,
+                    phase,
+                    self.window,
+                    target,
+                )
             })
         })
     }

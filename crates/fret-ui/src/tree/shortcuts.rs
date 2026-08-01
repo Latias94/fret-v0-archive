@@ -73,21 +73,32 @@ impl UiTree {
         false
     }
 
-    fn key_context_for_node(
+    fn key_context_for_node_in_phase(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
     ) -> Option<Arc<str>> {
         let window = self.window?;
-        crate::declarative::frame::with_frame_element_record_for_node(app, window, node, |r| {
-            r.key_context.clone()
-        })
-        .flatten()
+        phase
+            .with_frame_record(app, window, node, |record| record.key_context.clone())
+            .flatten()
     }
 
+    #[cfg(test)]
     pub(super) fn shortcut_key_context_stack(
         &self,
         app: &mut fret_runtime::Application,
+        barrier_root: Option<NodeId>,
+    ) -> Vec<Arc<str>> {
+        let phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.shortcut_key_context_stack_in_phase(app, &phase, barrier_root)
+    }
+
+    pub(super) fn shortcut_key_context_stack_in_phase(
+        &self,
+        app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         barrier_root: Option<NodeId>,
     ) -> Vec<Arc<str>> {
         let base_root = self
@@ -109,7 +120,7 @@ impl UiTree {
 
         let mut out: Vec<Arc<str>> = Vec::new();
         loop {
-            if let Some(key_context) = self.key_context_for_node(app, node) {
+            if let Some(key_context) = self.key_context_for_node_in_phase(app, phase, node) {
                 out.push(key_context);
             }
 
@@ -129,6 +140,7 @@ impl UiTree {
     fn record_shortcut_routing_decision(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         params: &KeydownShortcutParams<'_>,
         outcome: fret_runtime::ShortcutRoutingOutcome,
         pending_sequence_len: u32,
@@ -143,7 +155,7 @@ impl UiTree {
         let key_contexts = if !self.pending_shortcut.keystrokes.is_empty() {
             self.pending_shortcut.key_contexts.clone()
         } else {
-            self.shortcut_key_context_stack(app, params.barrier_root)
+            self.shortcut_key_context_stack_in_phase(app, phase, params.barrier_root)
         };
         app.with_global_mut_untracked(
             fret_runtime::WindowShortcutRoutingDiagnosticsStore::default,
@@ -174,6 +186,7 @@ impl UiTree {
     fn command_is_enabled_for_shortcut_dispatch(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         fallback_input_ctx: &InputContext,
         command: &CommandId,
     ) -> bool {
@@ -184,7 +197,8 @@ impl UiTree {
         // shortcuts should not get stuck reporting `command_disabled` after an overlay closes.
         let scope = app.commands().get(command.clone()).map(|m| m.scope);
         if matches!(scope, Some(fret_runtime::CommandScope::FocusedNode)) {
-            return self.is_command_available(app, command);
+            return self.command_availability_in_phase(app, phase, command)
+                == crate::widget::CommandAvailability::Available;
         }
 
         let Some(window) = self.window else {
@@ -240,11 +254,12 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         command: CommandId,
     ) {
         #[cfg(feature = "diagnostics")]
         self.record_shortcut_command_dispatch_source(app, &command);
-        if self.window.is_some() && self.dispatch_command(app, services, &command) {
+        if self.window.is_some() && self.dispatch_command_in_phase(app, services, phase, &command) {
             self.request_redraw_coalesced(app);
         } else {
             // `dispatch_command` consumes the pending source even when no widget handles the
@@ -378,10 +393,22 @@ impl UiTree {
         )
     }
 
+    #[cfg(test)]
     pub(super) fn handle_keydown_shortcuts(
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        params: KeydownShortcutParams<'_>,
+    ) -> bool {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.handle_keydown_shortcuts_in_phase(app, services, &mut phase, params)
+    }
+
+    pub(super) fn handle_keydown_shortcuts_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         params: KeydownShortcutParams<'_>,
     ) -> bool {
         if self.replaying_pending_shortcut {
@@ -393,7 +420,7 @@ impl UiTree {
             .pending_shortcut
             .keystrokes
             .is_empty()
-            .then(|| self.shortcut_key_context_stack(app, params.barrier_root));
+            .then(|| self.shortcut_key_context_stack_in_phase(app, phase, params.barrier_root));
         let key_contexts: &[Arc<str>] = match computed_key_contexts.as_ref() {
             Some(key_contexts) => key_contexts.as_slice(),
             None => self.pending_shortcut.key_contexts.as_slice(),
@@ -416,6 +443,7 @@ impl UiTree {
                     #[cfg(feature = "diagnostics")]
                     self.record_shortcut_routing_decision(
                         app,
+                        phase,
                         &params,
                         fret_runtime::ShortcutRoutingOutcome::NoKeymap,
                         self.pending_shortcut
@@ -432,6 +460,7 @@ impl UiTree {
                     #[cfg(feature = "diagnostics")]
                     self.record_shortcut_routing_decision(
                         app,
+                        phase,
                         &params,
                         fret_runtime::ShortcutRoutingOutcome::KeymapResourceError,
                         self.pending_shortcut
@@ -450,10 +479,16 @@ impl UiTree {
                     .get(command.clone())
                     .is_some_and(|metadata| metadata.repeatable)
             {
-                if self.command_is_enabled_for_shortcut_dispatch(app, params.input_ctx, &command) {
+                if self.command_is_enabled_for_shortcut_dispatch(
+                    app,
+                    phase,
+                    params.input_ctx,
+                    &command,
+                ) {
                     #[cfg(feature = "diagnostics")]
                     self.record_shortcut_routing_decision(
                         app,
+                        phase,
                         &params,
                         fret_runtime::ShortcutRoutingOutcome::CommandDispatched,
                         self.pending_shortcut
@@ -464,13 +499,14 @@ impl UiTree {
                         Some(true),
                     );
                     self.suppress_text_input_until_key_up = Some(params.key);
-                    self.dispatch_shortcut_command(app, services, command);
+                    self.dispatch_shortcut_command(app, services, phase, command);
                     return true;
                 }
 
                 #[cfg(feature = "diagnostics")]
                 self.record_shortcut_routing_decision(
                     app,
+                    phase,
                     &params,
                     fret_runtime::ShortcutRoutingOutcome::CommandDisabled,
                     self.pending_shortcut
@@ -485,6 +521,7 @@ impl UiTree {
             #[cfg(feature = "diagnostics")]
             self.record_shortcut_routing_decision(
                 app,
+                phase,
                 &params,
                 fret_runtime::ShortcutRoutingOutcome::NoMatch,
                 self.pending_shortcut
@@ -526,6 +563,7 @@ impl UiTree {
                     #[cfg(feature = "diagnostics")]
                     self.record_shortcut_routing_decision(
                         app,
+                        phase,
                         &params,
                         fret_runtime::ShortcutRoutingOutcome::NoKeymap,
                         sequence.len().min(u32::MAX as usize) as u32,
@@ -539,6 +577,7 @@ impl UiTree {
                     #[cfg(feature = "diagnostics")]
                     self.record_shortcut_routing_decision(
                         app,
+                        phase,
                         &params,
                         fret_runtime::ShortcutRoutingOutcome::KeymapResourceError,
                         sequence.len().min(u32::MAX as usize) as u32,
@@ -554,6 +593,7 @@ impl UiTree {
                 #[cfg(feature = "diagnostics")]
                 self.record_shortcut_routing_decision(
                     app,
+                    phase,
                     &params,
                     fret_runtime::ShortcutRoutingOutcome::SequenceContinuation,
                     sequence.len().min(u32::MAX as usize) as u32,
@@ -574,10 +614,16 @@ impl UiTree {
             }
 
             if let Some(Some(command)) = matched.exact {
-                if self.command_is_enabled_for_shortcut_dispatch(app, params.input_ctx, &command) {
+                if self.command_is_enabled_for_shortcut_dispatch(
+                    app,
+                    phase,
+                    params.input_ctx,
+                    &command,
+                ) {
                     #[cfg(feature = "diagnostics")]
                     self.record_shortcut_routing_decision(
                         app,
+                        phase,
                         &params,
                         fret_runtime::ShortcutRoutingOutcome::CommandDispatched,
                         sequence.len().min(u32::MAX as usize) as u32,
@@ -586,7 +632,7 @@ impl UiTree {
                     );
                     self.clear_pending_shortcut(app);
                     self.suppress_text_input_until_key_up = Some(params.key);
-                    self.dispatch_shortcut_command(app, services, command);
+                    self.dispatch_shortcut_command(app, services, phase, command);
                     return true;
                 }
 
@@ -594,6 +640,7 @@ impl UiTree {
                 #[cfg(feature = "diagnostics")]
                 self.record_shortcut_routing_decision(
                     app,
+                    phase,
                     &params,
                     fret_runtime::ShortcutRoutingOutcome::CommandDisabled,
                     sequence.len().min(u32::MAX as usize) as u32,
@@ -605,9 +652,10 @@ impl UiTree {
                     app.push_effect(Effect::CancelTimer { token });
                 }
                 self.sync_pending_shortcut_overlay_state(app, None);
-                self.replay_captured_keystrokes(
+                self.replay_captured_keystrokes_in_phase(
                     app,
                     services,
+                    phase,
                     params.input_ctx,
                     pending.keystrokes,
                 );
@@ -617,6 +665,7 @@ impl UiTree {
             #[cfg(feature = "diagnostics")]
             self.record_shortcut_routing_decision(
                 app,
+                phase,
                 &params,
                 fret_runtime::ShortcutRoutingOutcome::SequenceReplay,
                 sequence.len().min(u32::MAX as usize) as u32,
@@ -628,7 +677,13 @@ impl UiTree {
                 app.push_effect(Effect::CancelTimer { token });
             }
             self.sync_pending_shortcut_overlay_state(app, None);
-            self.replay_captured_keystrokes(app, services, params.input_ctx, pending.keystrokes);
+            self.replay_captured_keystrokes_in_phase(
+                app,
+                services,
+                phase,
+                params.input_ctx,
+                pending.keystrokes,
+            );
             return true;
         }
 
@@ -648,6 +703,7 @@ impl UiTree {
                 #[cfg(feature = "diagnostics")]
                 self.record_shortcut_routing_decision(
                     app,
+                    phase,
                     &params,
                     fret_runtime::ShortcutRoutingOutcome::NoKeymap,
                     0,
@@ -661,6 +717,7 @@ impl UiTree {
                 #[cfg(feature = "diagnostics")]
                 self.record_shortcut_routing_decision(
                     app,
+                    phase,
                     &params,
                     fret_runtime::ShortcutRoutingOutcome::KeymapResourceError,
                     0,
@@ -675,6 +732,7 @@ impl UiTree {
             #[cfg(feature = "diagnostics")]
             self.record_shortcut_routing_decision(
                 app,
+                phase,
                 &params,
                 fret_runtime::ShortcutRoutingOutcome::SequenceContinuation,
                 1,
@@ -697,10 +755,12 @@ impl UiTree {
 
         let command = matched.exact.flatten();
         if let Some(command) = command {
-            if self.command_is_enabled_for_shortcut_dispatch(app, params.input_ctx, &command) {
+            if self.command_is_enabled_for_shortcut_dispatch(app, phase, params.input_ctx, &command)
+            {
                 #[cfg(feature = "diagnostics")]
                 self.record_shortcut_routing_decision(
                     app,
+                    phase,
                     &params,
                     fret_runtime::ShortcutRoutingOutcome::CommandDispatched,
                     self.pending_shortcut
@@ -711,7 +771,7 @@ impl UiTree {
                     Some(true),
                 );
                 self.suppress_text_input_until_key_up = Some(params.key);
-                self.dispatch_shortcut_command(app, services, command);
+                self.dispatch_shortcut_command(app, services, phase, command);
                 return true;
             }
 
@@ -720,6 +780,7 @@ impl UiTree {
             #[cfg(feature = "diagnostics")]
             self.record_shortcut_routing_decision(
                 app,
+                phase,
                 &params,
                 fret_runtime::ShortcutRoutingOutcome::CommandDisabled,
                 self.pending_shortcut
@@ -735,6 +796,7 @@ impl UiTree {
         #[cfg(feature = "diagnostics")]
         self.record_shortcut_routing_decision(
             app,
+            phase,
             &params,
             fret_runtime::ShortcutRoutingOutcome::NoMatch,
             self.pending_shortcut
@@ -776,10 +838,11 @@ impl UiTree {
         });
     }
 
-    pub(super) fn replay_captured_keystrokes(
+    pub(super) fn replay_captured_keystrokes_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         ctx: &InputContext,
         keystrokes: Vec<CapturedKeystroke>,
     ) {
@@ -800,7 +863,7 @@ impl UiTree {
                 }
             };
             if let Some(command) = command {
-                if self.command_is_enabled_for_shortcut_dispatch(app, ctx, &command) {
+                if self.command_is_enabled_for_shortcut_dispatch(app, phase, ctx, &command) {
                     self.push_shortcut_command_effect(app, command);
                 }
                 continue;
@@ -811,18 +874,18 @@ impl UiTree {
                 modifiers: stroke.chord.mods,
                 repeat: false,
             };
-            self.dispatch_event(app, services, &down);
+            self.dispatch_event_in_phase(app, services, &down, phase);
 
             if let Some(text) = stroke.text {
                 let event = Event::TextInput(text);
-                self.dispatch_event(app, services, &event);
+                self.dispatch_event_in_phase(app, services, &event, phase);
             }
 
             let up = Event::KeyUp {
                 key: stroke.chord.key,
                 modifiers: stroke.chord.mods,
             };
-            self.dispatch_event(app, services, &up);
+            self.dispatch_event_in_phase(app, services, &up, phase);
         }
 
         self.replaying_pending_shortcut = prev;

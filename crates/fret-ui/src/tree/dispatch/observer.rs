@@ -19,6 +19,31 @@ impl UiTree {
         snapshot: Option<&UiDispatchSnapshot>,
         invalidation_visited: &mut impl InvalidationVisited,
     ) -> ObserverDispatchOutcome {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.dispatch_event_to_node_chain_observer_in_phase(
+            app,
+            services,
+            input_ctx,
+            start,
+            event,
+            snapshot,
+            invalidation_visited,
+            &mut phase,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::tree) fn dispatch_event_to_node_chain_observer_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        input_ctx: &InputContext,
+        start: NodeId,
+        event: &Event,
+        snapshot: Option<&UiDispatchSnapshot>,
+        invalidation_visited: &mut impl InvalidationVisited,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    ) -> ObserverDispatchOutcome {
         let pointer_id_for_capture: Option<fret_core::PointerId> = match event {
             Event::Pointer(PointerEvent::Move { pointer_id, .. })
             | Event::Pointer(PointerEvent::Down { pointer_id, .. })
@@ -49,6 +74,7 @@ impl UiTree {
                             app,
                             services: &mut *services,
                             node: node_id,
+                            phase: phase.reborrow(),
                             window: tree.window,
                             pointer_id: pointer_id_for_capture,
                             input_ctx: observer_ctx,
@@ -127,6 +153,7 @@ impl UiTree {
                         app,
                         services: &mut *services,
                         node: node_id,
+                        phase: phase.reborrow(),
                         window: tree.window,
                         pointer_id: pointer_id_for_capture,
                         input_ctx: observer_ctx,

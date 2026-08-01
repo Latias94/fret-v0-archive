@@ -1,9 +1,10 @@
 use fret_core::AppWindowId;
+use fret_runtime::Application;
 use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
 use fret_runtime::window_publication::{
     PendingEntityHandler, PendingWindowHandler, PendingWindowRootHandler,
-    PreparedWindowHandlerInvocation, RenderAttemptId, WindowHandlerBinding, WindowHandlerKindId,
-    WindowHandlerSiteId,
+    PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation, RenderAttemptId,
+    WindowHandlerBinding, WindowHandlerKindId, WindowHandlerSiteId, WindowPublicationError,
 };
 
 use crate::GlobalElementId;
@@ -104,10 +105,42 @@ pub(crate) enum UiHandlerKind {
     Activate,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct UiHandlerBinding {
-    pub(crate) runtime: WindowHandlerBinding,
-    pub(crate) invocation: PreparedWindowHandlerInvocation,
+    runtime: WindowHandlerBinding,
+    invocation: PreparedWindowHandlerInvocation,
+}
+
+impl UiHandlerBinding {
+    pub(crate) const fn from_prepared(prepared: PreparedWindowHandlerBinding) -> Self {
+        Self {
+            runtime: prepared.binding(),
+            invocation: prepared.invocation(),
+        }
+    }
+
+    pub(crate) fn invoke_activate(
+        self,
+        app: &mut Application,
+        window: AppWindowId,
+        target: GlobalElementId,
+        reason: ActivateReason,
+    ) -> Result<(), WindowPublicationError> {
+        match self.invocation {
+            PreparedWindowHandlerInvocation::Entity => app
+                .invoke_window_typed_handler::<ActivateReason, ()>(
+                    self.runtime,
+                    ACTIVATE_HANDLER_KIND,
+                    reason,
+                ),
+            PreparedWindowHandlerInvocation::WindowRoot => app
+                .invoke_window_typed_handler::<StatelessActionInvocation<ActivateReason>, ()>(
+                    self.runtime,
+                    ACTIVATE_HANDLER_KIND,
+                    StatelessActionInvocation::new(reason, window, target),
+                ),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy)]

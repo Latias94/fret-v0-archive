@@ -1,6 +1,89 @@
 use super::*;
 
 impl UiTree {
+    pub(crate) fn seal_handler_bindings(
+        &mut self,
+        advertisements: Vec<crate::authoring::UiHandlerAdvertisement>,
+        bindings: &[fret_runtime::window_publication::PreparedWindowHandlerBinding],
+    ) -> Result<(), crate::authoring::AuthoringError> {
+        use crate::authoring::{
+            ACTIVATE_HANDLER_KIND, AuthoringError, UiHandlerBinding, UiHandlerKind,
+        };
+
+        if advertisements.len() != bindings.len() {
+            return Err(AuthoringError::HandlerBindingMismatch);
+        }
+        self.try_reserve_activation_handlers(advertisements.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let mut bindings_by_site = HashMap::with_capacity(bindings.len());
+        for prepared in bindings.iter().copied() {
+            if bindings_by_site
+                .insert(prepared.site_id(), prepared)
+                .is_some()
+            {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            }
+        }
+        for advertisement in advertisements {
+            let Some(prepared) = bindings_by_site.remove(&advertisement.site) else {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            };
+            let expected_kind = match advertisement.kind {
+                UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
+            };
+            if prepared.binding().kind() != expected_kind {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            }
+            let bound = match advertisement.kind {
+                UiHandlerKind::Activate => self.bind_activation_handler(
+                    advertisement.element,
+                    UiHandlerBinding::from_prepared(prepared),
+                ),
+            };
+            if !bound {
+                return Err(AuthoringError::HandlerBindingMismatch);
+            }
+        }
+        if !bindings_by_site.is_empty() {
+            return Err(AuthoringError::HandlerBindingMismatch);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn try_reserve_activation_handlers(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), std::collections::TryReserveError> {
+        self.activation_handlers.try_reserve(additional)
+    }
+
+    pub(crate) fn bind_activation_handler(
+        &mut self,
+        element: GlobalElementId,
+        binding: crate::authoring::UiHandlerBinding,
+    ) -> bool {
+        let Some(node) = self.resolve_live_attached_node_for_element_seeded(element, None) else {
+            return false;
+        };
+        if self.node_element_record(node).map(|record| record.kind())
+            != Some(crate::declarative::KernelElementKind::Pressable)
+        {
+            return false;
+        }
+        self.activation_handlers.insert(element, binding).is_none()
+    }
+
+    pub(crate) fn activation_handler_for_node(
+        &self,
+        node: NodeId,
+    ) -> Option<crate::authoring::UiHandlerBinding> {
+        if self.activation_handlers.is_empty() {
+            return None;
+        }
+        let element = self.node_element(node)?;
+        self.activation_handlers.get(&element).copied()
+    }
+
     pub fn cleanup_subtree(&mut self, services: &mut dyn UiServices, root: NodeId) {
         // Avoid recursion: deep trees can overflow the stack during cleanup.
         let mut stack: Vec<NodeId> = vec![root];
@@ -56,7 +139,7 @@ impl UiTree {
     pub(in crate::tree) fn with_node_kernel_mut<R: Default>(
         &mut self,
         node: NodeId,
-        f: impl FnOnce(&mut NodeKernel, &mut UiTree) -> R,
+        f: impl FnOnce(&mut NodeKernel, &mut Self) -> R,
     ) -> R {
         fn warn_node_kernel_access_failure_once(node: NodeId, reason: &'static str) {
             static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();

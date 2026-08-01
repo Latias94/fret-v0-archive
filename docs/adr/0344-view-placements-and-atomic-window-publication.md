@@ -236,6 +236,25 @@ batch publication is an internal facet, not another commit boundary.
 Any pre-commit error or panic leaves the entire previous head authoritative; no mutation-journal
 rollback is needed because partial visibility never occurs.
 
+### Current-head execution is borrowed and fail-closed
+
+Layout, event dispatch, accessibility ingress, semantics, and command-snapshot publication receive
+one stack-borrowed phase capability for the exact product addressed by the runtime Window head.
+Nested execution reborrows that capability. It is never boxed, retained, or implemented by
+installing or swapping the product through `Application` global state. A phase cannot access a
+different Window or publication, and legacy global storage is not an authority for a current-head
+operation.
+
+Current-head execution is not a detached candidate and does not promise generic rollback. If user
+or mechanism code panics after entry, the outer Window boundary records the first exact
+Window/publication/execution-phase fault, closes ordinary runtime admission, preserves the partial
+product only for supervised teardown, and resumes the original panic payload. Independent cleanup
+panics are isolated and cannot replace that primary fault. Only authority-driven shutdown remains
+admitted; the process must not resume dispatch or presentation from the partially mutated product.
+Preparing publication-owned state is part of that boundary: stale-value destructors are isolated so
+all structural cleanup runs, while the first destructor panic remains the execution fault resumed to
+the caller after restart admission closes.
+
 ### Handler reachability is publication membership
 
 `HandlerId` identifies owner/epoch registry code, not UI reachability. Prepare installs callbacks in

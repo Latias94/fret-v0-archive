@@ -56,6 +56,15 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
     ) -> bool {
+        let phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.focus_is_text_input_in_phase(app, &phase)
+    }
+
+    pub(in crate::tree) fn focus_is_text_input_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+    ) -> bool {
         let Some(focus) = self.focus else {
             return false;
         };
@@ -64,9 +73,9 @@ impl UiTree {
         };
 
         match kernel {
-            NodeKernel::Element(element) => self
-                .window
-                .is_some_and(|window| element.platform_text_input_is_live(app, window, focus)),
+            NodeKernel::Element(element) => self.window.is_some_and(|window| {
+                element.platform_text_input_is_live_in_phase(phase, app, window, focus)
+            }),
             #[cfg(test)]
             NodeKernel::TestBehavior(behavior) => behavior.is_text_input(),
         }

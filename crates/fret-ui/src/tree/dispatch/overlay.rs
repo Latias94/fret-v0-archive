@@ -7,6 +7,7 @@ impl UiTree {
         window: AppWindowId,
         base_root: NodeId,
         barrier_root: Option<NodeId>,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) -> bool {
         let layers: Vec<UiLayerId> = self.visible_layers_in_paint_order().collect();
         for layer_id in layers.into_iter().rev() {
@@ -20,7 +21,7 @@ impl UiTree {
             let Some(root_element) = self.nodes.get(layer.root).and_then(|n| n.element) else {
                 continue;
             };
-            let hook = crate::elements::with_element_state(
+            let hook = phase.with_element_state(
                 app,
                 window,
                 root_element,
@@ -34,12 +35,12 @@ impl UiTree {
                 continue;
             };
 
-            let source_test_id =
-                crate::declarative::frame_element_record_for_node(app, window, layer.root)
-                    .and_then(|record| {
-                        crate::declarative::frame::effective_test_id_for_record(&record)
-                            .map(std::sync::Arc::from)
-                    });
+            let source_test_id = phase
+                .frame_record_for_node(app, window, layer.root)
+                .and_then(|record| {
+                    crate::declarative::frame::effective_test_id_for_record(&record)
+                        .map(std::sync::Arc::from)
+                });
             let mut req = crate::action::LayerInteractionRequestCx::new(
                 crate::action::LayerInteractionReason::Escape,
             );

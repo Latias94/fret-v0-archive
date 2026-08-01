@@ -6,6 +6,17 @@ use crate::declarative::prelude::*;
 
 const SCROLL_CONSUMED_EPS: f32 = 0.001;
 
+fn with_scrollbar_state<R>(
+    cx: &mut EventCx<'_>,
+    window: AppWindowId,
+    element: crate::GlobalElementId,
+    f: impl FnOnce(&mut crate::element::ScrollbarState) -> R,
+) -> R {
+    cx.phase.with_window_state(&mut *cx.app, window, |state| {
+        state.with_scrollbar_state(element, f)
+    })
+}
+
 pub(super) fn handle_scrollbar(
     this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
@@ -68,7 +79,7 @@ pub(super) fn handle_scrollbar(
             let position = *position;
             let is_horizontal = matches!(props.axis, crate::element::ScrollbarAxis::Horizontal);
 
-            crate::elements::with_scrollbar_state(&mut *cx.app, window, element, |state| {
+            with_scrollbar_state(cx, window, element, |state| {
                 let (viewport_now, content_now) = if is_horizontal {
                     (
                         Px(handle.viewport_size().width.0.max(0.0)),
@@ -190,7 +201,7 @@ pub(super) fn handle_scrollbar(
             let position = *position;
             let is_horizontal = matches!(props.axis, crate::element::ScrollbarAxis::Horizontal);
 
-            crate::elements::with_scrollbar_state(&mut *cx.app, window, element, |state| {
+            with_scrollbar_state(cx, window, element, |state| {
                 let (viewport, content, max_offset) = if is_horizontal {
                     let viewport = Px(handle.viewport_size().width.0.max(0.0));
                     let content = Px(handle.content_size().width.0.max(0.0));
@@ -313,7 +324,7 @@ pub(super) fn handle_scrollbar(
             }
 
             let mut did_handle = false;
-            crate::elements::with_scrollbar_state(&mut *cx.app, window, element, |state| {
+            with_scrollbar_state(cx, window, element, |state| {
                 if state.dragging_thumb {
                     did_handle = true;
                     state.dragging_thumb = false;

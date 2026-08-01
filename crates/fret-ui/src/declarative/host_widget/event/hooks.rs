@@ -11,7 +11,7 @@ pub(super) fn handle_timer_event(
         return false;
     };
 
-    let hook = crate::elements::with_element_state(
+    let hook = cx.phase.with_element_state(
         &mut *cx.app,
         window,
         this.record.element(),
@@ -50,7 +50,7 @@ pub(super) fn try_key_hook(
     modifiers: fret_core::Modifiers,
     repeat: bool,
 ) -> bool {
-    let hook = crate::elements::with_element_state(
+    let hook = cx.phase.with_element_state(
         &mut *cx.app,
         window,
         this.record.element(),

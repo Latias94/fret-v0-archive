@@ -16,12 +16,11 @@ memory lives under `docs/knowledge/engineering/`.
 | Runtime View publication | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 38 tests |
 | Runtime handler publication | `cargo nextest run -p fret-runtime --test window_handler_publication --no-fail-fast` | Pass: 16 tests |
 | Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 23 tests |
-| Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 5 tests |
+| Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 11 tests |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
 | Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/) or test(/frame_value/)' --no-fail-fast` | Pass: 10 tests |
-| Runtime library | `cargo nextest run -p fret-runtime --lib --no-fail-fast` | Pass: 283 tests |
-| UI all targets | `cargo nextest run -p fret-ui --all-targets --no-fail-fast` | Pass: 1,393 tests |
+| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=2 --no-fail-fast` | Pass: 1,954 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -64,9 +63,18 @@ remains primary when provider cleanup also fails.
 callback. Runtime membership is exhaustively `WindowRoot | Placement`; both variants share exact
 candidate-local site joining, inactive preparation, current-head reachability, stale-binding
 rejection, census accounting, and panic-isolated retirement. Typed activation invocation is proven
-for root and View-nested `RenderOnce` components. The doc-hidden sibling bridge used to
-construct `ActionCx` still exposes `Application` inside `fret-ui`; real pointer dispatch still uses
-the legacy callback path. Both remain open U9a authority and U9b deletion items.
+for root and View-nested `RenderOnce` components. Current publication layout—including recursive
+measurement, ManagedSurface/debug-virtual-list state, and post-layout runtime-snapshot
+refinement—pointer/keyboard/timer dispatch, accessibility ingress, semantics, and command snapshots
+use one borrowed exact-product phase. Holding the legacy `ElementRuntime` lease cannot redirect
+those paths. Published frame preparation isolates every stale typed-state destructor, preserves its
+first panic payload, and fences execution instead of reporting a healthy frame. Pointer, keyboard,
+and accessibility typed activation resolve only the current handler; old semantics requests are
+rejected after head replacement. A layout, dispatch, or stale-state destructor panic records the
+first exact Window/publication/phase fault, closes ordinary admission, resumes the original payload,
+and leaves authority-driven shutdown available. The doc-hidden sibling bridge used to construct `ActionCx`
+still exposes `Application` inside `fret-ui`; platform text-input ingress, paint/present ownership,
+and the remaining legacy callback generation are open U9a/U9b work.
 
 Tooling evidence now follows the same boundary. The authoring harness delegates language semantics
 to rustc and keeps one representative compile-fail case per hard capability/lifetime category;
@@ -82,10 +90,15 @@ one-shot gates are also deleted rather than preserved as historical release poli
   recovery, complete publication products, and its compiler-backed authoring gates remain. Final
   consumer migration, the packaged cold-author workbench and AE14 judgment, and old-facade deletion
   belong to later units and do not block U8 closure.
-- U9a is partial. Legacy pointer dispatch must move to the current publication; every remaining
-  generic state, callback, frozen Window, and external publication must block old-epoch zero; and
-  general Entity/Resource/handler teardown still needs the frame path's no-reap unregister and
-  first-fault panic arbitration. The provider path is closed, but the older shared helper is not.
+- U9a is partial. Current publication layout, recursive measurement, ManagedSurface/virtual-list
+  state, pointer/keyboard/timer and accessibility dispatch, semantics, and command snapshots use
+  exact borrowed phase authority. Stale typed-state destructor panic now fails closed at the
+  current-head boundary, but the maps remain U9b deletion debt.
+  Platform text-input ingress, paint/present ownership, and remaining legacy action hooks have not
+  completed that migration. Every remaining generic state, callback, frozen Window, and external
+  publication must block old-epoch zero; general Entity/Resource/handler teardown still needs the
+  frame path's no-reap unregister and first-fault panic arbitration. The provider path is closed,
+  but the older shared helper is not.
 - U9b is pending. `WindowElementState.next_state` and `WindowElementState.rendered_state` still
   retain arbitrary typed values and back old state/model APIs across component, domain, app, and
   gallery consumers. Those consumers belong to the U14/U16/U21/U22 owner-migration or deletion

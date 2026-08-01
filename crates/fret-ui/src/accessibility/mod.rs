@@ -105,9 +105,11 @@ impl AccessibilityActionOperation {
 pub struct AccessibilityActionQueryCx<'a> {
     pub(crate) app: &'a mut Application,
     pub(crate) node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub(crate) window: AppWindowId,
     pub(crate) element: Option<GlobalElementId>,
     pub(crate) bounds: Rect,
+    pub(crate) activation_handler: Option<crate::authoring::UiHandlerBinding>,
 }
 
 #[allow(dead_code)]
@@ -127,12 +129,17 @@ impl AccessibilityActionQueryCx<'_> {
     pub fn bounds(&self) -> Rect {
         self.bounds
     }
+
+    pub(crate) fn has_activation_handler(&self) -> bool {
+        self.activation_handler.is_some()
+    }
 }
 
 /// Narrow mutation context for one already-validated accessibility action.
 pub struct AccessibilityActionCx<'a> {
     pub(crate) app: &'a mut Application,
     pub(crate) node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub(crate) window: AppWindowId,
     pub(crate) element: Option<GlobalElementId>,
     pub(crate) bounds: Rect,
@@ -148,9 +155,28 @@ impl<'a> AccessibilityActionCx<'a> {
         element: Option<GlobalElementId>,
         bounds: Rect,
     ) -> Self {
+        Self::new_in_phase(
+            app,
+            crate::window_phase::WindowUiPhase::legacy(Some(window)),
+            node,
+            window,
+            element,
+            bounds,
+        )
+    }
+
+    pub(crate) fn new_in_phase(
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        node: NodeId,
+        window: AppWindowId,
+        element: Option<GlobalElementId>,
+        bounds: Rect,
+    ) -> Self {
         Self {
             app,
             node,
+            phase,
             window,
             element,
             bounds,
@@ -242,6 +268,7 @@ impl<'a> AccessibilityActionCx<'a> {
         let mut scroll_cx = ScrollByCx {
             app: self.app,
             node: self.node,
+            phase: self.phase.reborrow(),
             window: Some(self.window),
             bounds: self.bounds,
         };

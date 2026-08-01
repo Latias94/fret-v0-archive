@@ -1,5 +1,4 @@
 use super::ElementKernelState;
-use crate::declarative::frame::frame_element_record_for_node;
 use crate::declarative::prelude::*;
 use fret_core::Modifiers;
 
@@ -9,7 +8,9 @@ static DEBUG_VLIST_WHEEL_PRINTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 fn clear_pressed_pressable_if_any(cx: &mut EventCx<'_>, window: AppWindowId) {
-    if let Some(prev_node) = crate::elements::set_pressed_pressable(&mut *cx.app, window, None) {
+    if let Some(prev_node) =
+        crate::elements::set_pressed_pressable_in_phase(&mut cx.phase, &mut *cx.app, window, None)
+    {
         cx.invalidate(prev_node, Invalidation::Paint);
     }
 }
@@ -21,12 +22,14 @@ fn foreign_touch_capture_is_pressable(cx: &mut EventCx<'_>, window: AppWindowId)
     if captured == cx.node {
         return false;
     }
-    frame_element_record_for_node(&mut *cx.app, window, captured).is_some_and(|record| {
-        matches!(
-            record.instance,
-            crate::declarative::frame::ElementInstance::Pressable(_)
-        )
-    })
+    cx.phase
+        .frame_record_for_node(&mut *cx.app, window, captured)
+        .is_some_and(|record| {
+            matches!(
+                record.instance,
+                crate::declarative::frame::ElementInstance::Pressable(_)
+            )
+        })
 }
 
 fn apply_virtual_list_scroll_delta(
@@ -37,7 +40,8 @@ fn apply_virtual_list_scroll_delta(
     delta: Point,
     modifiers: Modifiers,
 ) -> (bool, bool) {
-    crate::elements::with_virtual_list_state(&mut *cx.app, window, element, |state| {
+    cx.phase.with_window_state(&mut *cx.app, window, |window_state| {
+        window_state.with_virtual_list_state(element, |state| {
         let axis = props.axis;
         state.metrics.ensure_with_mode(
             props.measure_mode,
@@ -129,6 +133,7 @@ fn apply_virtual_list_scroll_delta(
         } else {
             (false, false)
         }
+        })
     })
 }
 
@@ -259,12 +264,18 @@ pub(super) fn handle_virtual_list(
         // not force a layout pass.
         cx.invalidate_self(inv);
         if needs_visible_range_rerender {
-            let retained = crate::elements::mark_retained_virtual_list_needs_reconcile_if_present(
-                &mut *cx.app,
-                window,
-                element,
-                crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
-            );
+            let retained = cx
+                .phase
+                .with_window_state(&mut *cx.app, window, |window_state| {
+                    if !window_state.has_retained_virtual_list_host_state(element) {
+                        return false;
+                    }
+                    window_state.mark_retained_virtual_list_needs_reconcile(
+                        element,
+                        crate::tree::UiDebugRetainedVirtualListReconcileKind::Escape,
+                    );
+                    true
+                });
             if !retained {
                 cx.notify();
             }
@@ -377,37 +388,41 @@ pub(super) fn handle_scroll(
                 has_delta && (clamp_x_max || clamp_x_min || clamp_y_max || clamp_y_min);
             (consumed, clamped_at_edge)
         } else {
-            crate::elements::with_scroll_state(&mut *cx.app, window, element, |state| {
-                let prev = state.scroll_handle.offset();
-                let max = state.scroll_handle.max_offset();
-                let desired = Point::new(Px(prev.x.0 - delta_x.0), Px(prev.y.0 - delta_y.0));
-                state.scroll_handle.set_offset(desired);
-                let next = state.scroll_handle.offset();
-                let has_delta =
-                    delta_x.0.abs() > SCROLL_CONSUMED_EPS || delta_y.0.abs() > SCROLL_CONSUMED_EPS;
-                let moved = (prev.x.0 - next.x.0).abs() > SCROLL_CONSUMED_EPS
-                    || (prev.y.0 - next.y.0).abs() > SCROLL_CONSUMED_EPS;
-                let consumed = has_delta && moved;
-                let clamp_x_max = props.axis.scroll_x()
-                    && delta_x.0 < -SCROLL_CONSUMED_EPS
-                    && desired.x.0 > max.x.0 + 0.5
-                    && next.x.0 + 0.5 >= max.x.0;
-                let clamp_x_min = props.axis.scroll_x()
-                    && delta_x.0 > SCROLL_CONSUMED_EPS
-                    && desired.x.0 < -0.5
-                    && next.x.0 <= 0.5;
-                let clamp_y_max = props.axis.scroll_y()
-                    && delta_y.0 < -SCROLL_CONSUMED_EPS
-                    && desired.y.0 > max.y.0 + 0.5
-                    && next.y.0 + 0.5 >= max.y.0;
-                let clamp_y_min = props.axis.scroll_y()
-                    && delta_y.0 > SCROLL_CONSUMED_EPS
-                    && desired.y.0 < -0.5
-                    && next.y.0 <= 0.5;
-                let clamped_at_edge =
-                    has_delta && (clamp_x_max || clamp_x_min || clamp_y_max || clamp_y_min);
-                (consumed, clamped_at_edge)
-            })
+            cx.phase
+                .with_window_state(&mut *cx.app, window, |window_state| {
+                    window_state.with_scroll_state(element, |state| {
+                        let prev = state.scroll_handle.offset();
+                        let max = state.scroll_handle.max_offset();
+                        let desired =
+                            Point::new(Px(prev.x.0 - delta_x.0), Px(prev.y.0 - delta_y.0));
+                        state.scroll_handle.set_offset(desired);
+                        let next = state.scroll_handle.offset();
+                        let has_delta = delta_x.0.abs() > SCROLL_CONSUMED_EPS
+                            || delta_y.0.abs() > SCROLL_CONSUMED_EPS;
+                        let moved = (prev.x.0 - next.x.0).abs() > SCROLL_CONSUMED_EPS
+                            || (prev.y.0 - next.y.0).abs() > SCROLL_CONSUMED_EPS;
+                        let consumed = has_delta && moved;
+                        let clamp_x_max = props.axis.scroll_x()
+                            && delta_x.0 < -SCROLL_CONSUMED_EPS
+                            && desired.x.0 > max.x.0 + 0.5
+                            && next.x.0 + 0.5 >= max.x.0;
+                        let clamp_x_min = props.axis.scroll_x()
+                            && delta_x.0 > SCROLL_CONSUMED_EPS
+                            && desired.x.0 < -0.5
+                            && next.x.0 <= 0.5;
+                        let clamp_y_max = props.axis.scroll_y()
+                            && delta_y.0 < -SCROLL_CONSUMED_EPS
+                            && desired.y.0 > max.y.0 + 0.5
+                            && next.y.0 + 0.5 >= max.y.0;
+                        let clamp_y_min = props.axis.scroll_y()
+                            && delta_y.0 > SCROLL_CONSUMED_EPS
+                            && desired.y.0 < -0.5
+                            && next.y.0 <= 0.5;
+                        let clamped_at_edge =
+                            has_delta && (clamp_x_max || clamp_x_min || clamp_y_max || clamp_y_min);
+                        (consumed, clamped_at_edge)
+                    })
+                })
         };
 
         if consumed {
@@ -495,14 +510,18 @@ pub(super) fn handle_scroll(
                 (prev.x.0 - next.x.0).abs() > SCROLL_CONSUMED_EPS
                     || (prev.y.0 - next.y.0).abs() > SCROLL_CONSUMED_EPS
             } else {
-                crate::elements::with_scroll_state(&mut *cx.app, window, element, |state| {
-                    let prev = state.scroll_handle.offset();
-                    let desired = Point::new(Px(prev.x.0 - delta_x.0), Px(prev.y.0 - delta_y.0));
-                    state.scroll_handle.set_offset(desired);
-                    let next = state.scroll_handle.offset();
-                    (prev.x.0 - next.x.0).abs() > SCROLL_CONSUMED_EPS
-                        || (prev.y.0 - next.y.0).abs() > SCROLL_CONSUMED_EPS
-                })
+                cx.phase
+                    .with_window_state(&mut *cx.app, window, |window_state| {
+                        window_state.with_scroll_state(element, |state| {
+                            let prev = state.scroll_handle.offset();
+                            let desired =
+                                Point::new(Px(prev.x.0 - delta_x.0), Px(prev.y.0 - delta_y.0));
+                            state.scroll_handle.set_offset(desired);
+                            let next = state.scroll_handle.offset();
+                            (prev.x.0 - next.x.0).abs() > SCROLL_CONSUMED_EPS
+                                || (prev.y.0 - next.y.0).abs() > SCROLL_CONSUMED_EPS
+                        })
+                    })
             };
 
             if consumed {

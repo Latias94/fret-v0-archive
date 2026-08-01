@@ -10,6 +10,7 @@ impl UiTree {
         input_ctx: &InputContext,
         barrier_root: Option<NodeId>,
         event: &Event,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         needs_redraw: &mut bool,
         invalidation_visited: &mut HashMap<NodeId, u8>,
     ) {
@@ -73,7 +74,7 @@ impl UiTree {
                 }
                 continue;
             }
-            let observer_outcome = self.dispatch_event_to_node_chain_observer(
+            let observer_outcome = self.dispatch_event_to_node_chain_observer_in_phase(
                 app,
                 services,
                 input_ctx,
@@ -81,6 +82,7 @@ impl UiTree {
                 event,
                 None,
                 invalidation_visited,
+                phase,
             );
             if observer_outcome.did_work {
                 *needs_redraw = true;

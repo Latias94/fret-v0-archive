@@ -124,7 +124,6 @@ impl UiTree {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn node_element_record(
         &self,
         node: NodeId,

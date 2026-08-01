@@ -43,16 +43,14 @@ pub(super) fn handle_roving_flex(
 
     fn collect_roving_items_in_subtree(
         app: &mut Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         out: &mut Vec<NodeId>,
     ) {
-        let children =
-            crate::declarative::mount::children_for_node_in_window_frame(app, window, node);
+        let children = phase.children_for_node(app, window, node);
         for child in children {
-            let Some(record) =
-                crate::declarative::frame::frame_element_record_for_node(app, window, child)
-            else {
+            let Some(record) = phase.frame_record_for_node(app, window, child) else {
                 continue;
             };
 
@@ -63,8 +61,22 @@ pub(super) fn handle_roving_flex(
 
             // Within a group wrapper subtree, we want to pick up all focusable items in visual
             // order, even if they are nested under layout containers (e.g. Flex).
-            collect_roving_items_in_subtree(app, window, child, out);
+            collect_roving_items_in_subtree(app, phase, window, child, out);
         }
+    }
+
+    fn node_contains_in_subtree(
+        app: &mut Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+        window: AppWindowId,
+        root: NodeId,
+        target: NodeId,
+    ) -> bool {
+        root == target
+            || phase
+                .children_for_node(app, window, root)
+                .into_iter()
+                .any(|child| node_contains_in_subtree(app, phase, window, child, target))
     }
 
     let Event::KeyDown {
@@ -79,7 +91,7 @@ pub(super) fn handle_roving_flex(
         return;
     }
 
-    let key_hooks = crate::elements::with_element_state(
+    let key_hooks = cx.phase.with_element_state(
         &mut *cx.app,
         window,
         this.record.element(),
@@ -133,9 +145,7 @@ pub(super) fn handle_roving_flex(
     // roving items from their descendant subtree.
     let mut roving_items: Vec<NodeId> = Vec::new();
     for &child in cx.children {
-        let Some(record) =
-            crate::declarative::frame::frame_element_record_for_node(cx.app, window, child)
-        else {
+        let Some(record) = cx.phase.frame_record_for_node(cx.app, window, child) else {
             continue;
         };
         if is_roving_item_instance(&record.instance) {
@@ -143,7 +153,7 @@ pub(super) fn handle_roving_flex(
             continue;
         }
         if is_roving_group_wrapper_instance(&record.instance) {
-            collect_roving_items_in_subtree(cx.app, window, child, &mut roving_items);
+            collect_roving_items_in_subtree(cx.app, &cx.phase, window, child, &mut roving_items);
         }
     }
     if roving_items.is_empty() {
@@ -152,15 +162,13 @@ pub(super) fn handle_roving_flex(
 
     let current = cx.focus.and_then(|focus| {
         roving_items.iter().position(|n| *n == focus).or_else(|| {
-            roving_items.iter().position(|&root| {
-                crate::declarative::mount::node_contains_in_window_frame(
-                    cx.app, window, root, focus,
-                )
-            })
+            roving_items
+                .iter()
+                .position(|&root| node_contains_in_subtree(cx.app, &cx.phase, window, root, focus))
         })
     });
 
-    let navigate_hook = crate::elements::with_element_state(
+    let navigate_hook = cx.phase.with_element_state(
         &mut *cx.app,
         window,
         this.record.element(),
@@ -207,7 +215,7 @@ pub(super) fn handle_roving_flex(
         && target.is_none()
         && let Some(ch) = fret_core::keycode_to_ascii_lowercase(*key)
     {
-        let hook = crate::elements::with_element_state(
+        let hook = cx.phase.with_element_state(
             &mut *cx.app,
             window,
             this.record.element(),
@@ -259,7 +267,7 @@ pub(super) fn handle_roving_flex(
     }
     cx.request_focus(roving_items[target]);
 
-    let hook = crate::elements::with_element_state(
+    let hook = cx.phase.with_element_state(
         &mut *cx.app,
         window,
         this.record.element(),

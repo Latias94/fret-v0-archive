@@ -1,8 +1,4 @@
-use super::super::frame::ordered_flex_children;
-use super::super::frame::{
-    ElementInstance, frame_element_record_for_node, layout_direction_for_node,
-    layout_style_for_node,
-};
+use super::super::frame::ElementInstance;
 use super::super::layout_helpers::{
     absolute_child_envelope_size, absolute_child_envelope_size_if_definite,
 };
@@ -228,7 +224,7 @@ fn measure_no_wrap_flex_intrinsic_main_axis(
     let mut in_flow_children = 0usize;
 
     for &child in ordered_children {
-        let layout_style = layout_style_for_node(cx.app, window, child);
+        let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
         if layout_style.position == crate::element::PositionStyle::Absolute {
             continue;
         }
@@ -520,7 +516,7 @@ fn max_non_absolute_children(
     let mut max_child = Size::new(Px(0.0), Px(0.0));
     let margin_basis = child_constraints.available.width.definite();
     for &child in cx.children {
-        let layout_style = layout_style_for_node(cx.app, window, child);
+        let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
         if layout_style.position == crate::element::PositionStyle::Absolute {
             continue;
         }
@@ -582,7 +578,7 @@ impl ElementKernelState {
             return Size::new(Px(0.0), Px(0.0));
         };
 
-        crate::elements::with_observed_deps_for_element(
+        cx.phase.with_observed_deps_for_element(
             cx.app,
             window,
             self.record.element(),
@@ -596,9 +592,7 @@ impl ElementKernelState {
             },
         );
 
-        let Some(record) =
-            crate::declarative::frame::frame_element_record_for_node(cx.app, window, cx.node)
-        else {
+        let Some(record) = cx.phase.frame_record_for_node(cx.app, window, cx.node) else {
             return Size::new(Px(0.0), Px(0.0));
         };
 
@@ -802,13 +796,17 @@ impl ElementKernelState {
 
         let absolute_only = !cx.children.is_empty()
             && cx.children.iter().copied().all(|child| {
-                layout_style_for_node(cx.app, window, child).position
+                cx.phase
+                    .layout_style_for_node(cx.app, window, child)
+                    .position
                     == crate::element::PositionStyle::Absolute
             });
         if absolute_only || envelope_width || envelope_height {
             let has_absolute_child = absolute_only
                 || cx.children.iter().copied().any(|child| {
-                    layout_style_for_node(cx.app, window, child).position
+                    cx.phase
+                        .layout_style_for_node(cx.app, window, child)
+                        .position
                         == crate::element::PositionStyle::Absolute
                 });
             if has_absolute_child {
@@ -821,7 +819,7 @@ impl ElementKernelState {
                 }
 
                 for &child in cx.children {
-                    let style = layout_style_for_node(cx.app, window, child);
+                    let style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if style.position != crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -865,7 +863,7 @@ impl ElementKernelState {
 
         let mut max_child = Size::new(Px(0.0), Px(0.0));
         for &child in cx.children {
-            let child_style = layout_style_for_node(cx.app, window, child);
+            let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
             let child_size = if child_style.position == crate::element::PositionStyle::Absolute {
                 absolute_child_envelope_size_if_definite(child_style.inset, child_style.size)
                     .unwrap_or_else(|| {
@@ -1717,12 +1715,11 @@ impl ElementKernelState {
         let key = crate::scroll::ScrollProbeCacheKey::from_available(child_constraints.available);
         let frame_id = cx.app.frame_id();
 
-        let cached = crate::elements::with_scroll_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |state| state.measure_probe(frame_id, key),
-        );
+        let cached = cx.phase.with_window_state(&mut *cx.app, window, |state| {
+            state.with_scroll_state(self.record.element(), |scroll| {
+                scroll.measure_probe(frame_id, key)
+            })
+        });
         let max_child = if let Some(cached) = cached {
             tracing::trace!(cache_hit = true, "scroll probe cached");
             cached
@@ -1734,12 +1731,11 @@ impl ElementKernelState {
                 probe_time_us = started.elapsed().as_micros() as u64,
                 "scroll probe measured"
             );
-            crate::elements::with_scroll_state(
-                &mut *cx.app,
-                window,
-                self.record.element(),
-                |state| state.cache_measure_probe(frame_id, key, measured),
-            );
+            cx.phase.with_window_state(&mut *cx.app, window, |state| {
+                state.with_scroll_state(self.record.element(), |scroll| {
+                    scroll.cache_measure_probe(frame_id, key, measured)
+                });
+            });
             measured
         };
 
@@ -1752,21 +1748,18 @@ impl ElementKernelState {
         window: AppWindowId,
         props: crate::element::VirtualListProps,
     ) -> Size {
-        let content_extent = crate::elements::with_virtual_list_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |state| {
-                state.metrics.ensure_with_mode(
+        let content_extent = cx.phase.with_window_state(&mut *cx.app, window, |state| {
+            state.with_virtual_list_state(self.record.element(), |list| {
+                list.metrics.ensure_with_mode(
                     props.measure_mode,
                     props.len,
                     props.estimate_row_height,
                     props.gap,
                     props.scroll_margin,
                 );
-                state.metrics.total_height()
-            },
-        );
+                list.metrics.total_height()
+            })
+        });
 
         let estimate_extent = Px(props.estimate_row_height.0.max(0.0));
         let available_w = cx
@@ -1879,7 +1872,7 @@ impl ElementKernelState {
             fret_core::Axis::Horizontal => gap_w,
             fret_core::Axis::Vertical => gap_h,
         };
-        let ordered_children = ordered_flex_children(cx.app, window, cx.children);
+        let ordered_children = cx.phase.ordered_flex_children(cx.app, window, cx.children);
         let ordered_children = ordered_children.as_ref();
         let intrinsic_main_axis_probe = match props.direction {
             fret_core::Axis::Horizontal => {
@@ -1918,7 +1911,7 @@ impl ElementKernelState {
             );
         }
 
-        let layout_direction = layout_direction_for_node(cx.app, window, cx.node);
+        let layout_direction = cx.phase.layout_direction_for_node(cx.app, window, cx.node);
         let root_style = TaffyStyle {
             display: Display::Flex,
             flex_direction: super::super::taffy_layout::taffy_flex_direction(
@@ -2011,15 +2004,18 @@ impl ElementKernelState {
 
         let mut child_nodes = Vec::with_capacity(ordered_children.len());
         for &child in ordered_children {
-            let layout_style = layout_style_for_node(cx.app, window, child);
+            let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
 
-            let spacer_min = frame_element_record_for_node(cx.app, window, child).and_then(|r| {
-                if let ElementInstance::Spacer(p) = r.instance {
-                    Some(p.min)
-                } else {
-                    None
-                }
-            });
+            let spacer_min = cx
+                .phase
+                .frame_record_for_node(cx.app, window, child)
+                .and_then(|r| {
+                    if let ElementInstance::Spacer(p) = r.instance {
+                        Some(p.min)
+                    } else {
+                        None
+                    }
+                });
             let mut min_w = layout_style.size.min_width.and_then(|l| match l {
                 Length::Auto => None,
                 Length::Px(px) => Some(px.0.max(0.0)),
@@ -2367,7 +2363,7 @@ impl ElementKernelState {
 
         let mut child_nodes = Vec::with_capacity(cx.children.len());
         for &child in cx.children {
-            let layout_style = layout_style_for_node(cx.app, window, child);
+            let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
             let mut style = TaffyStyle {
                 display: Display::Block,
                 position: super::super::taffy_layout::taffy_position(layout_style.position),

@@ -1,9 +1,20 @@
 use super::*;
 
 impl UiTree {
+    #[cfg(test)]
     pub(in crate::tree) fn prepaint_after_layout(
         &mut self,
         app: &mut fret_runtime::Application,
+        inputs: PrepaintAfterLayoutInputs<'_>,
+    ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.prepaint_after_layout_in_phase(app, &mut phase, inputs);
+    }
+
+    pub(in crate::tree) fn prepaint_after_layout_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         inputs: PrepaintAfterLayoutInputs<'_>,
     ) {
         if self.inspection_active {
@@ -55,7 +66,7 @@ impl UiTree {
                     let hit_testable = self.layers[layer_id].hit_testable;
 
                     let start = self.interaction_cache.records.len();
-                    self.prepaint_interaction_node(app, root, None, &mut interaction_inputs);
+                    self.prepaint_interaction_node(app, phase, root, None, &mut interaction_inputs);
                     let end = self.interaction_cache.records.len();
 
                     if hit_testable {

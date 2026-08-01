@@ -15,11 +15,11 @@ struct LayoutSidecarRootRecord {
 
 fn layout_debug_node_info(
     app: &mut fret_runtime::Application,
+    phase: &crate::window_phase::WindowUiPhase<'_>,
     window: AppWindowId,
     node: NodeId,
 ) -> DebugDumpNodeInfo {
-    let Some(record) = crate::declarative::frame::frame_element_record_for_node(app, window, node)
-    else {
+    let Some(record) = phase.frame_record_for_node(app, window, node) else {
         return DebugDumpNodeInfo::default();
     };
 
@@ -99,10 +99,11 @@ fn layout_debug_node_info(
 
 fn layout_debug_search_label(
     app: &mut fret_runtime::Application,
+    phase: &crate::window_phase::WindowUiPhase<'_>,
     window: AppWindowId,
     node: NodeId,
 ) -> String {
-    layout_debug_node_info(app, window, node)
+    layout_debug_node_info(app, phase, window, node)
         .label
         .unwrap_or_default()
 }
@@ -111,11 +112,12 @@ fn layout_debug_search_label(
 fn find_layout_debug_match_in_subtree(
     tree: &UiTree,
     app: &mut fret_runtime::Application,
+    phase: &crate::window_phase::WindowUiPhase<'_>,
     window: AppWindowId,
     root: NodeId,
     filter: &str,
 ) -> Option<NodeId> {
-    let root_label = layout_debug_search_label(app, window, root);
+    let root_label = layout_debug_search_label(app, phase, window, root);
     if root_label.contains(filter) {
         return Some(root);
     }
@@ -127,7 +129,7 @@ fn find_layout_debug_match_in_subtree(
             continue;
         }
 
-        let label = layout_debug_search_label(app, window, node);
+        let label = layout_debug_search_label(app, phase, window, node);
         if label.contains(filter) {
             return Some(node);
         }
@@ -229,6 +231,7 @@ impl UiTree {
     pub(super) fn maybe_dump_taffy_subtree(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         engine: &TaffyLayoutEngine,
         root: NodeId,
@@ -264,7 +267,7 @@ impl UiTree {
         // When debugging complex demos or golden-gated layouts, it is often easier to filter by a
         // stable element label (e.g. a `SemanticsProps.label`) than by ephemeral `NodeId`s.
         let dump_root = if let Some(filter) = taffy_dump.root_label_filter.as_ref() {
-            let root_label = layout_debug_search_label(app, window, root);
+            let root_label = layout_debug_search_label(app, phase, window, root);
             if root_label.contains(filter) {
                 root
             } else {
@@ -277,7 +280,7 @@ impl UiTree {
                         continue;
                     }
 
-                    let label = layout_debug_search_label(app, window, node);
+                    let label = layout_debug_search_label(app, phase, window, node);
                     if label.contains(filter) {
                         found = Some(node);
                         break;
@@ -308,7 +311,7 @@ impl UiTree {
         let filename = format!("taffy_{frame}_{root_slug}.json");
 
         let dump = engine.debug_dump_subtree_json_with_info(dump_root, |node| {
-            layout_debug_node_info(app, window, node)
+            layout_debug_node_info(app, phase, window, node)
         });
 
         let wrapped = serde_json::json!({
@@ -372,6 +375,8 @@ impl UiTree {
         out_dir: impl AsRef<std::path::Path>,
         filename_tag: &str,
     ) -> std::io::Result<std::path::PathBuf> {
+        let phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+
         fn sanitize_for_filename(s: &str) -> String {
             s.chars()
                 .map(|ch| match ch {
@@ -382,7 +387,7 @@ impl UiTree {
         }
 
         let dump_root = if let Some(filter) = root_label_filter {
-            let root_label = layout_debug_search_label(app, window, root);
+            let root_label = layout_debug_search_label(app, &phase, window, root);
             if root_label.contains(filter) {
                 root
             } else {
@@ -395,7 +400,7 @@ impl UiTree {
                         continue;
                     }
 
-                    let label = layout_debug_search_label(app, window, node);
+                    let label = layout_debug_search_label(app, &phase, window, node);
                     if label.contains(filter) {
                         found = Some(node);
                         break;
@@ -424,7 +429,7 @@ impl UiTree {
         let dump = self
             .layout_engine
             .debug_dump_subtree_json_with_info(dump_root, |node| {
-                layout_debug_node_info(app, window, node)
+                layout_debug_node_info(app, &phase, window, node)
             });
 
         let wrapped = serde_json::json!({
@@ -473,13 +478,21 @@ impl UiTree {
         out_dir: impl AsRef<std::path::Path>,
         captured_at_unix_ms: u64,
     ) -> std::io::Result<std::path::PathBuf> {
+        let phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
         let sidecar_roots = self.layout_sidecar_roots(root, root_bounds);
         let dump_root = if let Some(filter) = root_label_filter {
             sidecar_roots
                 .iter()
                 .rev()
                 .find_map(|root_record| {
-                    find_layout_debug_match_in_subtree(self, app, window, root_record.root, filter)
+                    find_layout_debug_match_in_subtree(
+                        self,
+                        app,
+                        &phase,
+                        window,
+                        root_record.root,
+                        filter,
+                    )
                 })
                 .unwrap_or(root)
         } else {
@@ -489,7 +502,7 @@ impl UiTree {
         let mut dump = self
             .layout_engine
             .debug_dump_subtree_json_with_info(dump_root, |node| {
-                layout_debug_node_info(app, window, node)
+                layout_debug_node_info(app, &phase, window, node)
             });
         let root_dumps = sidecar_roots
             .iter()
@@ -509,7 +522,7 @@ impl UiTree {
                     "hit_testable": root_record.hit_testable,
                     "dump": self.layout_engine.debug_dump_subtree_json_with_info(
                         root_record.root,
-                        |node| layout_debug_node_info(app, window, node),
+                        |node| layout_debug_node_info(app, &phase, window, node),
                     ),
                 })
             })

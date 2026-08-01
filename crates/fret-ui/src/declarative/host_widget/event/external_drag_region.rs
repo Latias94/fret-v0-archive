@@ -16,7 +16,7 @@ pub(super) fn handle_external_drag_region(
         return;
     };
 
-    let hook = crate::elements::with_element_state(
+    let hook = cx.phase.with_element_state(
         &mut *cx.app,
         window,
         this.record.element(),

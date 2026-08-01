@@ -3,10 +3,13 @@ use fret_runtime::Application;
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
 use fret_ui::action::ActivateReason;
 use fret_ui::authoring::pressable;
-use fret_ui::element::{PressableProps, TextProps};
+use fret_ui::element::{LayoutStyle, Length, PressableProps, SizeStyle, TextProps};
 use fret_ui::publication::WindowUiRuntime;
 use fret_ui::{IntoElement, ParentElement, View, ViewCx};
 use slotmap::KeyData;
+
+mod support;
+use support::{FakeUiServices, click_window};
 
 const COUNTER: Resource<u64> = Resource::transient(
     ResourceId::from_u128(0x3444_3001),
@@ -22,7 +25,18 @@ struct CounterView {
 impl View for CounterView {
     fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
         let current = cx.read_resource(COUNTER, |value| *value)?;
-        Ok(pressable(PressableProps::default())
+        let props = PressableProps {
+            layout: LayoutStyle {
+                size: SizeStyle {
+                    width: Length::Px(Px(120.0)),
+                    height: Length::Px(Px(48.0)),
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        Ok(pressable(props)
             .on_activate(cx.listener(|view, reason, cx| {
                 assert_eq!(reason, ActivateReason::Pointer);
                 view.total += 1;
@@ -47,22 +61,12 @@ fn view_listener_updates_view_and_window_resource_through_current_publication() 
         Size::new(Px(320.0), Px(180.0)),
     );
     let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let mut services = FakeUiServices;
 
     let publication = windows
         .publish_window(&mut app, window, bounds, "listener-root", view.clone())
         .unwrap();
-    let snapshot = windows.current_snapshot(&app, window).unwrap().unwrap();
-    let element = snapshot
-        .child_elements()
-        .iter()
-        .copied()
-        .flatten()
-        .next()
-        .expect("the typed Pressable must publish one addressable element");
-
-    windows
-        .invoke_activate(&mut app, window, element, ActivateReason::Pointer)
-        .unwrap();
+    click_window(&mut windows, &mut app, window, bounds, &mut services);
 
     assert_eq!(view.read(&app, |view| view.total).unwrap(), 1);
     assert_eq!(

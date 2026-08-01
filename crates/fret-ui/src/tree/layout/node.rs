@@ -6,6 +6,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         bounds: Rect,
         scale_factor: f32,
@@ -100,7 +101,7 @@ impl UiTree {
                 }
                 if let Some(window) = self.window {
                     for (id, bounds) in propagated_bounds {
-                        self.queue_layout_bounds_for_node_element(app, window, id, bounds);
+                        self.queue_layout_bounds_for_node_element(app, phase, window, id, bounds);
                     }
                 }
             }
@@ -124,6 +125,7 @@ impl UiTree {
             && let Some(size) = self.try_propagate_clean_engine_layout(
                 app,
                 services,
+                phase,
                 node,
                 bounds,
                 prev_bounds,
@@ -229,6 +231,7 @@ impl UiTree {
             let mut cx = LayoutCx {
                 app,
                 node,
+                phase: phase.reborrow(),
                 window: tree.window,
                 focus: tree.focus,
                 children: children_buf.as_slice(),
@@ -260,7 +263,8 @@ impl UiTree {
                 let element_kind = self
                     .window
                     .and_then(|window| {
-                        crate::declarative::frame::frame_element_record_for_node(app, window, node)
+                        phase
+                            .frame_record_for_node(app, window, node)
                             .map(|record| record.instance.kind_name())
                     })
                     .unwrap_or("<unknown>");
@@ -288,7 +292,8 @@ impl UiTree {
             if wants_exclusive || wants_inclusive {
                 let element = self.nodes.get(node).and_then(|n| n.element);
                 let element_kind = self.window.and_then(|window| {
-                    crate::declarative::frame::frame_element_record_for_node(app, window, node)
+                    phase
+                        .frame_record_for_node(app, window, node)
                         .map(|record| record.instance.kind_name())
                 });
                 let element_path = if self.debug_enabled {
@@ -296,7 +301,7 @@ impl UiTree {
                     {
                         self.window.and_then(|window| {
                             element.and_then(|element| {
-                                crate::elements::with_window_state(app, window, |st| {
+                                phase.with_window_state(app, window, |st| {
                                     st.debug_path_for_element(element)
                                 })
                             })
@@ -448,16 +453,12 @@ impl UiTree {
     fn queue_layout_bounds_for_node_element(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         bounds: Rect,
     ) {
-        if let Some(element) = crate::declarative::frame::with_frame_element_record_for_node(
-            app,
-            window,
-            node,
-            |record| record.element,
-        ) {
+        if let Some(element) = phase.with_frame_record(app, window, node, |record| record.element) {
             self.queue_layout_bounds_for_element(element, bounds);
         }
     }
@@ -466,6 +467,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         constraints: LayoutConstraints,
         scale_factor: f32,
@@ -473,9 +475,14 @@ impl UiTree {
         let avail_w = available_space_key(constraints.available.width);
         let avail_h = available_space_key(constraints.available.height);
         let inherited_text_style_fingerprint = self.window.and_then(|window| {
-            crate::declarative::frame::inherited_text_style_for_node(app, window, node)
-                .as_ref()
-                .map(crate::text_props::text_style_refinement_fingerprint)
+            phase
+                .with_frame_record(app, window, node, |record| {
+                    record
+                        .inherited_text_style
+                        .as_ref()
+                        .map(crate::text_props::text_style_refinement_fingerprint)
+                })
+                .flatten()
         });
         let cache_key = NodeMeasureCacheKey {
             known_w_bits: constraints.known.width.map(|px| px.0.to_bits()),
@@ -592,6 +599,7 @@ impl UiTree {
             let mut cx = crate::widget::MeasureCx {
                 app,
                 node,
+                phase: phase.reborrow(),
                 window: tree.window,
                 focus: tree.focus,
                 children: children_buf.as_slice(),
@@ -618,7 +626,8 @@ impl UiTree {
             }
             let element = self.nodes.get(node).and_then(|n| n.element);
             let element_kind = self.window.and_then(|window| {
-                crate::declarative::frame::frame_element_record_for_node(app, window, node)
+                phase
+                    .frame_record_for_node(app, window, node)
                     .map(|record| record.instance.kind_name())
             });
             let element_path = if self.debug_enabled {
@@ -626,7 +635,7 @@ impl UiTree {
                 {
                     self.window.and_then(|window| {
                         element.and_then(|element| {
-                            crate::elements::with_window_state(app, window, |st| {
+                            phase.with_window_state(app, window, |st| {
                                 st.debug_path_for_element(element)
                             })
                         })

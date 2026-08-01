@@ -101,9 +101,19 @@ impl UiTree {
         Self::invalidation_may_affect_semantics(source, inv, detail)
     }
 
+    #[cfg(test)]
     pub(in crate::tree) fn refresh_semantics_snapshot(
         &mut self,
         app: &mut fret_runtime::Application,
+    ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.refresh_semantics_snapshot_in_phase(app, &mut phase);
+    }
+
+    pub(in crate::tree) fn refresh_semantics_snapshot_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
         let Some(window) = self.window else {
             self.semantics = None;
@@ -171,9 +181,7 @@ impl UiTree {
             },
             || {
                 if view_cache_active {
-                    crate::declarative::with_window_frame(app, window, |window_frame| {
-                        window_frame.map(|w| w.children.clone()).unwrap_or_default()
-                    })
+                    phase.window_frame_children(app, window)
                 } else {
                     slotmap::SecondaryMap::new()
                 }
@@ -303,7 +311,8 @@ impl UiTree {
                             // because the layout engine may skip visiting display-none nodes in a frame,
                             // leaving stale derived flags until the next layout pass.
                             if node.element.is_some()
-                        && crate::declarative::frame::frame_element_record_for_node(app, window, id)
+                        && phase
+                            .frame_record_for_node(app, window, id)
                             .is_some_and(|record| {
                                 matches!(
                                     record.instance,
@@ -363,10 +372,8 @@ impl UiTree {
                             let is_focusable = widget.is_some_and(|w| w.is_focusable());
                             let traverse_children =
                                 widget.map(|w| w.semantics_children()).unwrap_or(true);
-                            let has_declarative_semantics_relations =
-                                crate::declarative::frame::frame_element_record_for_node(
-                                    app, window, id,
-                                )
+                            let has_declarative_semantics_relations = phase
+                                .frame_record_for_node(app, window, id)
                                 .is_some_and(|record| {
                                     Self::element_record_has_declarative_semantics_relations(
                                         &record,
@@ -495,6 +502,7 @@ impl UiTree {
                             let mut cx = SemanticsCx {
                                 app,
                                 node: id,
+                                phase: phase.reborrow(),
                                 window: Some(window),
                                 element_id_map: Some(&element_id_map),
                                 bounds,
@@ -647,7 +655,7 @@ impl UiTree {
         );
         let t_relations = relations_elapsed;
 
-        let bindings = self.bind_accessibility_actions(app, window, &mut nodes);
+        let bindings = self.bind_accessibility_actions(app, phase, window, &mut nodes);
         let nodes_len = nodes.len();
         let snapshot = Arc::new(SemanticsSnapshot {
             window,

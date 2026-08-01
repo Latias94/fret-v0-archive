@@ -65,8 +65,6 @@ pub enum AuthoringError {
         "Window UI publication {publication:?} committed, but Window Subscription activation requires a supervised restart"
     )]
     WindowSubscriptionActivationRestartRequired { publication: WindowPublicationId },
-    #[error("element occurrence {element:?} has no current activation handler")]
-    MissingActivationHandler { element: GlobalElementId },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

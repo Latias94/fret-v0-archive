@@ -1,6 +1,6 @@
 use super::prelude::*;
 use slotmap::SecondaryMap;
-use std::{borrow::Cow, sync::Arc};
+use std::sync::Arc;
 
 #[path = "frame/frame_element_record_store.rs"]
 mod frame_element_record_store;
@@ -238,15 +238,6 @@ pub(crate) fn inherited_text_style_for_node(
         record.inherited_text_style.clone()
     })
     .flatten()
-}
-
-pub(crate) fn layout_direction_for_node(
-    app: &mut Application,
-    window: AppWindowId,
-    node: NodeId,
-) -> fret_core::LayoutDirection {
-    with_frame_element_record_for_node(app, window, node, |record| record.layout_direction)
-        .unwrap_or_default()
 }
 
 pub(crate) fn effective_test_id_arc_for_record(record: &FrameElementRecord) -> Option<&Arc<str>> {
@@ -767,51 +758,4 @@ mod tests {
             "same-frame rebuilds must not accumulate duplicate element registrations for one scroll handle"
         );
     }
-}
-
-pub(crate) fn layout_style_for_node(
-    app: &mut Application,
-    window: AppWindowId,
-    node: NodeId,
-) -> LayoutStyle {
-    with_frame_element_record_for_node(app, window, node, |r| {
-        layout_style_for_instance(&r.instance)
-    })
-    .unwrap_or_default()
-}
-
-pub(crate) fn ordered_flex_children<'a>(
-    app: &mut Application,
-    window: AppWindowId,
-    children: &'a [NodeId],
-) -> Cow<'a, [NodeId]> {
-    if children.is_empty() {
-        return Cow::Borrowed(children);
-    }
-
-    let mut needs_sort = false;
-    for &child in children {
-        let child_style = layout_style_for_node(app, window, child);
-        if child_style.flex.order != 0 {
-            needs_sort = true;
-            break;
-        }
-    }
-
-    if !needs_sort {
-        return Cow::Borrowed(children);
-    }
-
-    let mut ordered: Vec<(i32, usize, NodeId)> = children
-        .iter()
-        .copied()
-        .enumerate()
-        .map(|(idx, child)| {
-            let child_style = layout_style_for_node(app, window, child);
-            (child_style.flex.order, idx, child)
-        })
-        .collect();
-    ordered.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.cmp(&b.1)));
-
-    Cow::Owned(ordered.into_iter().map(|(_, _, child)| child).collect())
 }

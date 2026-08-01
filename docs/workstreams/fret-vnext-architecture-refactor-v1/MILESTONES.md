@@ -33,8 +33,13 @@ legacy retained path blocks false old-epoch zero, public tooling emits trustwort
 and the runtime coordinator proves pre-`Closing` rejection/reversible staging plus post-`Closing`
 irreversible commit and supervised-restart behavior. Provider values have moved to counted lexical
 frame carriers, and stateful/stateless listeners now share current-publication handler membership.
-Legacy pointer callbacks, external publication state, general carrier teardown, and interaction
-state still block U9a closure. Production in-process patching remains disabled until U9b.
+Current publication layout, recursive measurement, pointer/keyboard/timer and accessibility
+dispatch, semantics, command snapshots, ManagedSurface state, and virtual-list diagnostics now use
+one borrowed exact-product phase; stale typed-state destructor panic fails closed at that boundary.
+Platform
+text-input ingress, paint/present ownership, remaining legacy callback generation, external
+publication state, general carrier teardown, and interaction state still block U9a closure.
+Production in-process patching remains disabled until U9b.
 
 ## M3 - Renderers, hosts, and mandatory recovery (pending)
 

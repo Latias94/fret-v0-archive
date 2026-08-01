@@ -43,28 +43,9 @@ pub(crate) fn with_observed_deps_for_element<R>(
     let frame_id = app.frame_id();
     app.with_global_mut_untracked(ElementRuntime::new, |runtime, _app| {
         runtime.prepare_window_for_frame(window, frame_id);
-        let window_state = runtime.for_window_mut(window);
-
-        if !window_state.observed_deps_next.contains(&element)
-            && !window_state.observed_deps_rendered.contains(&element)
-        {
-            return f(&[], &[]);
-        }
-
-        let models = window_state
-            .observed_models_next
-            .get(&element)
-            .or_else(|| window_state.observed_models_rendered.get(&element))
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let globals = window_state
-            .observed_globals_next
-            .get(&element)
-            .or_else(|| window_state.observed_globals_rendered.get(&element))
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-
-        f(models, globals)
+        runtime
+            .for_window_mut(window)
+            .with_observed_deps_for_element(element, f)
     })
 }
 
@@ -139,6 +120,7 @@ pub(crate) fn with_scrollbar_state<R>(
     with_window_state(app, window, |state| state.with_scrollbar_state(element, f))
 }
 
+#[cfg(test)]
 pub(crate) fn try_with_element_state<S: Any, R>(
     app: &mut Application,
     window: AppWindowId,
@@ -155,13 +137,14 @@ pub(crate) fn try_with_element_state<S: Any, R>(
     })
 }
 
-pub(crate) fn mark_retained_virtual_list_needs_reconcile_if_present(
+pub(crate) fn mark_retained_virtual_list_needs_reconcile_if_present_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     kind: crate::tree::UiDebugRetainedVirtualListReconcileKind,
 ) -> bool {
-    with_window_state(app, window, |state| {
+    phase.with_window_state(app, window, |state| {
         if !state.has_retained_virtual_list_host_state(element) {
             return false;
         }
@@ -170,6 +153,7 @@ pub(crate) fn mark_retained_virtual_list_needs_reconcile_if_present(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn has_retained_virtual_list_host_state(
     app: &mut Application,
     window: AppWindowId,
@@ -193,6 +177,7 @@ pub(crate) fn with_window_state<R>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn action_route_fallback_roots(
     app: &mut Application,
     window: AppWindowId,
@@ -206,7 +191,18 @@ pub(crate) fn record_timer_target(
     token: TimerToken,
     target: GlobalElementId,
 ) {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    record_timer_target_in_phase(&mut phase, app, window, token, target);
+}
+
+pub(crate) fn record_timer_target_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    token: TimerToken,
+    target: GlobalElementId,
+) {
+    phase.with_window_state(app, window, |st| {
         st.timer_targets.insert(
             token,
             crate::elements::runtime::TimerTarget::Element(target),
@@ -220,14 +216,35 @@ pub(crate) fn record_timer_target_node(
     token: TimerToken,
     node: NodeId,
 ) {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    record_timer_target_node_in_phase(&mut phase, app, window, token, node);
+}
+
+pub(crate) fn record_timer_target_node_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    token: TimerToken,
+    node: NodeId,
+) {
+    phase.with_window_state(app, window, |st| {
         st.timer_targets
             .insert(token, crate::elements::runtime::TimerTarget::Node(node));
     });
 }
 
 pub(crate) fn clear_timer_target(app: &mut Application, window: AppWindowId, token: TimerToken) {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    clear_timer_target_in_phase(&mut phase, app, window, token);
+}
+
+pub(crate) fn clear_timer_target_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    token: TimerToken,
+) {
+    phase.with_window_state(app, window, |st| {
         st.timer_targets.remove(&token);
     });
 }
@@ -243,14 +260,26 @@ pub(crate) fn record_transient_event(
     });
 }
 
+#[cfg(test)]
 pub(crate) fn timer_target(
     app: &mut Application,
     window: AppWindowId,
     token: TimerToken,
 ) -> Option<crate::elements::runtime::TimerTarget> {
-    with_window_state(app, window, |st| st.timer_targets.get(&token).copied())
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    timer_target_in_phase(&mut phase, app, window, token)
 }
 
+pub(crate) fn timer_target_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    token: TimerToken,
+) -> Option<crate::elements::runtime::TimerTarget> {
+    phase.with_window_state(app, window, |st| st.timer_targets.get(&token).copied())
+}
+
+#[cfg(test)]
 pub(crate) fn update_hovered_pressable_with_node(
     app: &mut Application,
     window: AppWindowId,
@@ -261,7 +290,22 @@ pub(crate) fn update_hovered_pressable_with_node(
     Option<GlobalElementId>,
     Option<NodeId>,
 ) {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    update_hovered_pressable_with_node_in_phase(&mut phase, app, window, next)
+}
+
+pub(crate) fn update_hovered_pressable_with_node_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    next: Option<(GlobalElementId, NodeId)>,
+) -> (
+    Option<GlobalElementId>,
+    Option<NodeId>,
+    Option<GlobalElementId>,
+    Option<NodeId>,
+) {
+    phase.with_window_state(app, window, |st| {
         let next_element = next.map(|(element, _)| element);
         let next_node = next.map(|(_, node)| node);
         update_element_target(
@@ -273,6 +317,7 @@ pub(crate) fn update_hovered_pressable_with_node(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn update_hovered_pressable(
     app: &mut Application,
     window: AppWindowId,
@@ -283,7 +328,22 @@ pub(crate) fn update_hovered_pressable(
     Option<GlobalElementId>,
     Option<NodeId>,
 ) {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    update_hovered_pressable_in_phase(&mut phase, app, window, next)
+}
+
+pub(crate) fn update_hovered_pressable_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    next: Option<GlobalElementId>,
+) -> (
+    Option<GlobalElementId>,
+    Option<NodeId>,
+    Option<GlobalElementId>,
+    Option<NodeId>,
+) {
+    phase.with_window_state(app, window, |st| {
         update_element_target(
             &mut st.hovered_pressable,
             &mut st.hovered_pressable_node,
@@ -293,7 +353,8 @@ pub(crate) fn update_hovered_pressable(
     })
 }
 
-pub(crate) fn update_hovered_pressable_raw_with_node(
+pub(crate) fn update_hovered_pressable_raw_with_node_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     app: &mut Application,
     window: AppWindowId,
     next: Option<(GlobalElementId, NodeId)>,
@@ -303,7 +364,7 @@ pub(crate) fn update_hovered_pressable_raw_with_node(
     Option<GlobalElementId>,
     Option<NodeId>,
 ) {
-    with_window_state(app, window, |st| {
+    phase.with_window_state(app, window, |st| {
         let next_element = next.map(|(element, _)| element);
         let next_node = next.map(|(_, node)| node);
         update_element_target(
@@ -315,7 +376,8 @@ pub(crate) fn update_hovered_pressable_raw_with_node(
     })
 }
 
-pub(crate) fn update_hovered_pressable_raw_below_barrier_with_node(
+pub(crate) fn update_hovered_pressable_raw_below_barrier_with_node_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     app: &mut Application,
     window: AppWindowId,
     next: Option<(GlobalElementId, NodeId)>,
@@ -325,7 +387,7 @@ pub(crate) fn update_hovered_pressable_raw_below_barrier_with_node(
     Option<GlobalElementId>,
     Option<NodeId>,
 ) {
-    with_window_state(app, window, |st| {
+    phase.with_window_state(app, window, |st| {
         let next_element = next.map(|(element, _)| element);
         let next_node = next.map(|(_, node)| node);
         update_element_target(
@@ -337,7 +399,8 @@ pub(crate) fn update_hovered_pressable_raw_below_barrier_with_node(
     })
 }
 
-pub(crate) fn update_hovered_hover_region(
+pub(crate) fn update_hovered_hover_region_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     app: &mut Application,
     window: AppWindowId,
     next: Option<GlobalElementId>,
@@ -347,7 +410,7 @@ pub(crate) fn update_hovered_hover_region(
     Option<GlobalElementId>,
     Option<NodeId>,
 ) {
-    with_window_state(app, window, |st| {
+    phase.with_window_state(app, window, |st| {
         update_element_target(
             &mut st.hovered_hover_region,
             &mut st.hovered_hover_region_node,
@@ -357,6 +420,7 @@ pub(crate) fn update_hovered_hover_region(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn update_hovered_hover_region_with_node(
     app: &mut Application,
     window: AppWindowId,
@@ -367,7 +431,22 @@ pub(crate) fn update_hovered_hover_region_with_node(
     Option<GlobalElementId>,
     Option<NodeId>,
 ) {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    update_hovered_hover_region_with_node_in_phase(&mut phase, app, window, next)
+}
+
+pub(crate) fn update_hovered_hover_region_with_node_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    next: Option<(GlobalElementId, NodeId)>,
+) -> (
+    Option<GlobalElementId>,
+    Option<NodeId>,
+    Option<GlobalElementId>,
+    Option<NodeId>,
+) {
+    phase.with_window_state(app, window, |st| {
         let next_element = next.map(|(element, _)| element);
         let next_node = next.map(|(_, node)| node);
         update_element_target(
@@ -379,12 +458,23 @@ pub(crate) fn update_hovered_hover_region_with_node(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn set_pressed_pressable_with_node(
     app: &mut Application,
     window: AppWindowId,
     pressed: Option<(GlobalElementId, NodeId)>,
 ) -> Option<NodeId> {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    set_pressed_pressable_with_node_in_phase(&mut phase, app, window, pressed)
+}
+
+pub(crate) fn set_pressed_pressable_with_node_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    pressed: Option<(GlobalElementId, NodeId)>,
+) -> Option<NodeId> {
+    phase.with_window_state(app, window, |st| {
         let next_element = pressed.map(|(element, _)| element);
         let next_node = pressed.map(|(_, node)| node);
         let prev_element = st.pressed_pressable;
@@ -399,12 +489,23 @@ pub(crate) fn set_pressed_pressable_with_node(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn set_pressed_pressable(
     app: &mut Application,
     window: AppWindowId,
     pressed: Option<GlobalElementId>,
 ) -> Option<NodeId> {
-    with_window_state(app, window, |st| {
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    set_pressed_pressable_in_phase(&mut phase, app, window, pressed)
+}
+
+pub(crate) fn set_pressed_pressable_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    pressed: Option<GlobalElementId>,
+) -> Option<NodeId> {
+    phase.with_window_state(app, window, |st| {
         let prev = st.pressed_pressable;
         if prev == pressed {
             return None;
@@ -416,12 +517,23 @@ pub(crate) fn set_pressed_pressable(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn is_pressed_pressable(
     app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
 ) -> bool {
-    with_window_state(app, window, |st| st.pressed_pressable == Some(element))
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    is_pressed_pressable_in_phase(&mut phase, app, window, element)
+}
+
+pub(crate) fn is_pressed_pressable_in_phase(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    app: &mut Application,
+    window: AppWindowId,
+    element: GlobalElementId,
+) -> bool {
+    phase.with_window_state(app, window, |st| st.pressed_pressable == Some(element))
 }
 
 /// Returns `true` if the given element currently has an `on_pointer_move` hook installed for

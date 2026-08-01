@@ -23,17 +23,23 @@ pub use runtime::{
     OverlayPlacementDiagnosticsRecord, WindowElementDiagnosticsSnapshot,
 };
 
-pub(crate) use access::action_route_fallback_roots;
+#[cfg(test)]
 pub(crate) use access::{
-    clear_timer_target, has_retained_virtual_list_host_state, is_pressed_pressable,
-    mark_retained_virtual_list_needs_reconcile_if_present, observed_deps_presence_copy_into,
-    record_timer_target, record_timer_target_node, record_transient_event, set_pressed_pressable,
-    set_pressed_pressable_with_node, timer_target, try_with_element_state,
-    update_hovered_hover_region, update_hovered_hover_region_with_node, update_hovered_pressable,
-    update_hovered_pressable_raw_below_barrier_with_node, update_hovered_pressable_raw_with_node,
-    update_hovered_pressable_with_node, with_element_state, with_observed_deps_for_element,
-    with_scroll_state, with_scrollbar_state, with_selectable_text_state, with_virtual_list_state,
-    with_window_state,
+    action_route_fallback_roots, has_retained_virtual_list_host_state, is_pressed_pressable,
+    timer_target, update_hovered_pressable, update_hovered_pressable_with_node,
+};
+pub(crate) use access::{
+    clear_timer_target, is_pressed_pressable_in_phase,
+    mark_retained_virtual_list_needs_reconcile_if_present_in_phase,
+    observed_deps_presence_copy_into, record_timer_target, record_timer_target_node,
+    record_transient_event, set_pressed_pressable_in_phase,
+    set_pressed_pressable_with_node_in_phase, timer_target_in_phase,
+    update_hovered_hover_region_in_phase, update_hovered_hover_region_with_node_in_phase,
+    update_hovered_pressable_in_phase,
+    update_hovered_pressable_raw_below_barrier_with_node_in_phase,
+    update_hovered_pressable_raw_with_node_in_phase, update_hovered_pressable_with_node_in_phase,
+    with_element_state, with_observed_deps_for_element, with_scroll_state, with_scrollbar_state,
+    with_selectable_text_state, with_virtual_list_state, with_window_state,
 };
 pub(crate) use queries::{record_bounds_for_element, record_visual_bounds_for_element};
 pub(crate) use runtime::{

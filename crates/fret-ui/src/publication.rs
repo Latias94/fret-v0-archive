@@ -1,19 +1,17 @@
 use std::any::Any;
 use std::collections::HashMap;
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
-use fret_core::{AppWindowId, NodeId, Rect};
+use fret_core::{AppWindowId, Event, NodeId, Rect, UiServices};
 use fret_runtime::Application;
+use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
-    PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation, WindowPublicationError,
-    WindowPublicationId, WindowSubscriptionActivationOutcome, WindowUiAuthority,
+    WindowPublicationError, WindowPublicationId, WindowSubscriptionActivationOutcome,
+    WindowUiAuthority,
 };
 
-use crate::action::ActivateReason;
 use crate::authoring::{
-    ACTIVATE_HANDLER_KIND, AuthoringError, IntoElement, StatelessActionInvocation,
-    UiHandlerAdvertisement, UiHandlerBinding, UiHandlerKind, ViewPlacementBinding,
-    WindowLoweringProduct, lower_window_root_at,
+    AuthoringError, IntoElement, ViewPlacementBinding, WindowLoweringProduct, lower_window_root_at,
 };
 #[cfg(feature = "diagnostics")]
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
@@ -28,7 +26,6 @@ struct WindowUiPublication {
     tree: UiTree,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
-    handlers: HashMap<(crate::GlobalElementId, UiHandlerKind), UiHandlerBinding>,
     _frame: WindowFrame,
     _element_state: WindowElementState,
     _scroll_bindings: Vec<ScrollHandleBinding>,
@@ -244,10 +241,6 @@ impl WindowUiRuntime {
         self.publications
             .try_reserve(1)
             .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let mut handlers = HashMap::new();
-        handlers
-            .try_reserve(handler_advertisements.len())
-            .map_err(|_| AuthoringError::PublicationCapacity)?;
         let runtime = app.prepare_window_publication_with_handlers_and_subscriptions(
             authority,
             draft,
@@ -255,18 +248,13 @@ impl WindowUiRuntime {
             pending_handlers,
             pending_subscriptions,
         )?;
-        seal_handler_bindings(
-            &mut handlers,
-            handler_advertisements,
-            runtime.handler_bindings(),
-        )?;
+        tree.seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
         let product = WindowUiPublication {
             id: publication,
             window_scope,
             tree,
             root: mounted_root,
             placements,
-            handlers,
             _frame: frame,
             _element_state: element_state,
             _scroll_bindings: scroll_bindings,
@@ -323,47 +311,87 @@ impl WindowUiRuntime {
             .map_err(Into::into)
     }
 
-    /// Invoke the activation advertised by one element in the current Window publication.
+    /// Layout the product addressed by the current Window publication head.
     #[doc(hidden)]
-    pub fn invoke_activate(
-        &self,
+    pub fn layout_window(
+        &mut self,
         app: &mut Application,
         window: AppWindowId,
-        element: crate::GlobalElementId,
-        reason: ActivateReason,
+        services: &mut dyn UiServices,
+        bounds: Rect,
+        scale_factor: f32,
     ) -> Result<(), AuthoringError> {
-        self.invoke_handler(app, window, element, UiHandlerKind::Activate, reason)
+        self.with_current_product_phase(
+            app,
+            window,
+            UiWindowExecutionPhase::Layout,
+            |tree, app, phase| {
+                tree.layout_all_in_phase(app, services, phase, bounds, scale_factor);
+            },
+        )?;
+        Ok(())
     }
 
-    fn invoke_handler<P: 'static, R: 'static>(
-        &self,
+    /// Dispatch one event only through the product at the current Window publication head.
+    #[doc(hidden)]
+    pub fn dispatch_window_event(
+        &mut self,
         app: &mut Application,
         window: AppWindowId,
-        element: crate::GlobalElementId,
-        kind: UiHandlerKind,
-        payload: P,
-    ) -> Result<R, AuthoringError> {
-        let product = self
+        services: &mut dyn UiServices,
+        event: &Event,
+    ) -> Result<(), AuthoringError> {
+        self.with_current_product_phase(
+            app,
+            window,
+            UiWindowExecutionPhase::Dispatch,
+            |tree, app, phase| {
+                tree.dispatch_event_in_phase(app, services, event, phase);
+            },
+        )?;
+        Ok(())
+    }
+
+    /// Dispatch one accessibility action only through the current Window publication head.
+    #[doc(hidden)]
+    pub fn dispatch_window_accessibility_action(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        request: fret_core::SemanticsActionRequest,
+    ) -> Result<Option<fret_core::SemanticsActionOutcome>, AuthoringError> {
+        self.with_current_product_phase(
+            app,
+            window,
+            UiWindowExecutionPhase::Dispatch,
+            |tree, app, phase| tree.dispatch_accessibility_action_in_phase(app, phase, request),
+        )
+    }
+
+    /// Ask the current Window product to publish semantics during its next layout pass.
+    #[doc(hidden)]
+    pub fn request_window_semantics_snapshot(
+        &mut self,
+        app: &Application,
+        window: AppWindowId,
+    ) -> Result<bool, AuthoringError> {
+        let Some(product) = self.current_product_mut(app, window)? else {
+            return Ok(false);
+        };
+        product.tree.request_semantics_snapshot();
+        Ok(true)
+    }
+
+    /// Return the semantics snapshot owned by the current Window publication head.
+    #[doc(hidden)]
+    pub fn current_window_semantics_snapshot(
+        &self,
+        app: &Application,
+        window: AppWindowId,
+    ) -> Result<Option<fret_core::PublishedSemanticsSnapshot>, AuthoringError> {
+        Ok(self
             .current_product(app, window)?
-            .ok_or_else(|| missing_handler_error(kind, element))?;
-        let binding = product
-            .handlers
-            .get(&(element, kind))
-            .copied()
-            .ok_or_else(|| missing_handler_error(kind, element))?;
-        let runtime_kind = runtime_handler_kind(kind);
-        match binding.invocation {
-            PreparedWindowHandlerInvocation::Entity => app
-                .invoke_window_typed_handler::<P, R>(binding.runtime, runtime_kind, payload)
-                .map_err(Into::into),
-            PreparedWindowHandlerInvocation::WindowRoot => app
-                .invoke_window_typed_handler::<StatelessActionInvocation<P>, R>(
-                    binding.runtime,
-                    runtime_kind,
-                    StatelessActionInvocation::new(payload, window, element),
-                )
-                .map_err(Into::into),
-        }
+            .and_then(|product| product.tree.published_semantics_snapshot().cloned()))
     }
 
     pub fn current_snapshot(
@@ -434,13 +462,7 @@ impl WindowUiRuntime {
         app: &Application,
         window: AppWindowId,
     ) -> Result<Option<&'a WindowUiPublication>, AuthoringError> {
-        let authority = self
-            .authority
-            .as_ref()
-            .ok_or(AuthoringError::UiRuntimeShutdown)?;
-        authority.validate(app)?;
-        let window_scope = app.window_scope_for_platform_window(window)?;
-        let Some(publication) = app.window_publication_head(window_scope)? else {
+        let Some(publication) = self.current_publication_id(app, window)? else {
             return Ok(None);
         };
         let product = self
@@ -448,6 +470,108 @@ impl WindowUiRuntime {
             .get(&publication)
             .ok_or(AuthoringError::MissingWindowPublication { publication })?;
         Ok(Some(product))
+    }
+
+    fn current_product_mut<'a>(
+        &'a mut self,
+        app: &Application,
+        window: AppWindowId,
+    ) -> Result<Option<&'a mut WindowUiPublication>, AuthoringError> {
+        let Some(publication) = self.current_publication_id(app, window)? else {
+            return Ok(None);
+        };
+        let product = self
+            .publications
+            .get_mut(&publication)
+            .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+        Ok(Some(product))
+    }
+
+    fn current_publication_id(
+        &self,
+        app: &Application,
+        window: AppWindowId,
+    ) -> Result<Option<WindowPublicationId>, AuthoringError> {
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        authority.validate(app)?;
+        let window_scope = app.window_scope_for_platform_window(window)?;
+        app.window_publication_head(window_scope)
+            .map_err(Into::into)
+    }
+
+    fn with_current_product_phase<R>(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        execution_phase: UiWindowExecutionPhase,
+        run: impl FnOnce(
+            &mut UiTree,
+            &mut Application,
+            &mut crate::window_phase::WindowUiPhase<'_>,
+        ) -> R,
+    ) -> Result<Option<R>, AuthoringError> {
+        let (window_scope, publication, result, dispatch_error) = {
+            let Some(product) = self.current_product_mut(app, window)? else {
+                return Ok(None);
+            };
+            let WindowUiPublication {
+                id,
+                window_scope,
+                tree,
+                _frame: frame,
+                _element_state: elements,
+                ..
+            } = product;
+            let publication = *id;
+            let window_scope = *window_scope;
+            let mut dispatch_error = None;
+            let result = {
+                let mut phase = crate::window_phase::WindowUiPhase::published(
+                    window,
+                    publication,
+                    frame,
+                    elements,
+                    &mut dispatch_error,
+                );
+                catch_unwind(AssertUnwindSafe(|| {
+                    phase.prepare_for_execution(app.frame_id());
+                    run(tree, app, &mut phase)
+                }))
+            };
+            (window_scope, publication, result, dispatch_error)
+        };
+        match result {
+            Ok(value) => match dispatch_error {
+                Some(error) => Err(error.into()),
+                None => Ok(Some(value)),
+            },
+            Err(primary) => {
+                let restart = catch_unwind(AssertUnwindSafe(|| {
+                    self.authority
+                        .as_ref()
+                        .ok_or(AuthoringError::UiRuntimeShutdown)?
+                        .request_execution_restart(app, window_scope, publication, execution_phase)
+                        .map_err(AuthoringError::from)
+                }));
+                match restart {
+                    Ok(Ok(())) => {}
+                    Ok(Err(error)) => {
+                        tracing::error!(
+                            ?error,
+                            ?window_scope,
+                            ?publication,
+                            ?execution_phase,
+                            "failed to fence the runtime after Window UI execution panicked"
+                        );
+                    }
+                    Err(secondary) => dispose_ui_panic_payload(secondary),
+                }
+                resume_unwind(primary)
+            }
+        }
     }
 
     pub fn close_window(
@@ -556,7 +680,6 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
         tree,
         root: _,
         placements,
-        handlers,
         _frame,
         mut _element_state,
         _scroll_bindings,
@@ -564,69 +687,11 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
     drop_ui_publication_field(placements, &mut panicked);
-    drop_ui_publication_field(handlers, &mut panicked);
     drop_ui_publication_field(_frame, &mut panicked);
     panicked |= _element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(_element_state, &mut panicked);
     drop_ui_publication_field(_scroll_bindings, &mut panicked);
     panicked
-}
-
-fn seal_handler_bindings(
-    output: &mut HashMap<(crate::GlobalElementId, UiHandlerKind), UiHandlerBinding>,
-    advertisements: Vec<UiHandlerAdvertisement>,
-    bindings: &[PreparedWindowHandlerBinding],
-) -> Result<(), AuthoringError> {
-    if advertisements.len() != bindings.len() {
-        return Err(AuthoringError::HandlerBindingMismatch);
-    }
-    let mut bindings_by_site = HashMap::with_capacity(bindings.len());
-    for prepared in bindings.iter().copied() {
-        if bindings_by_site
-            .insert(prepared.site_id(), prepared)
-            .is_some()
-        {
-            return Err(AuthoringError::HandlerBindingMismatch);
-        }
-    }
-    for advertisement in advertisements {
-        let Some(prepared) = bindings_by_site.remove(&advertisement.site) else {
-            return Err(AuthoringError::HandlerBindingMismatch);
-        };
-        let binding = prepared.binding();
-        let expected_kind = runtime_handler_kind(advertisement.kind);
-        if binding.kind() != expected_kind {
-            return Err(AuthoringError::HandlerBindingMismatch);
-        }
-        let replaced = output.insert(
-            (advertisement.element, advertisement.kind),
-            UiHandlerBinding {
-                runtime: binding,
-                invocation: prepared.invocation(),
-            },
-        );
-        if replaced.is_some() {
-            return Err(AuthoringError::HandlerBindingMismatch);
-        }
-    }
-    if !bindings_by_site.is_empty() {
-        return Err(AuthoringError::HandlerBindingMismatch);
-    }
-    Ok(())
-}
-
-fn runtime_handler_kind(
-    kind: UiHandlerKind,
-) -> fret_runtime::window_publication::WindowHandlerKindId {
-    match kind {
-        UiHandlerKind::Activate => ACTIVATE_HANDLER_KIND,
-    }
-}
-
-fn missing_handler_error(kind: UiHandlerKind, element: crate::GlobalElementId) -> AuthoringError {
-    match kind {
-        UiHandlerKind::Activate => AuthoringError::MissingActivationHandler { element },
-    }
 }
 
 fn drop_ui_publication_field<T>(value: T, panicked: &mut bool) {
@@ -644,27 +709,59 @@ fn dispose_ui_panic_payload(payload: Box<dyn Any + Send + 'static>) {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
+    use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
     use std::rc::Rc;
+    use std::sync::Arc;
 
-    use fret_core::NodeId;
+    use fret_core::{
+        AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, NodeId,
+        PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, Px, Rect, Size, SvgId,
+        TextBlobId, TextConstraints, TextInput, TextMetrics,
+    };
     use fret_runtime::Application;
     use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
     use fret_runtime::resource::ScopeKey;
-    use fret_runtime::window_publication::WindowHandlerKindId;
+    use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason, UiWindowExecutionPhase};
+    use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationError};
 
     use crate::action::ActivateReason;
     use crate::authoring::{
-        ACTIVATE_HANDLER_KIND, Listener, UiHandlerAdvertisement, UiHandlerKind,
+        AuthoringError, ElementNode, Listener, UiHandlerAdvertisement, UiHandlerKind,
     };
     use crate::declarative::frame::WindowFrame;
-    use crate::elements::WindowElementState;
+    use crate::declarative::{ElementRecord, KernelElementKind};
+    use crate::element::{
+        ElementKind, LayoutStyle, Length, ManagedSurfaceProps, SizeStyle, StackProps, TextProps,
+        VirtualListKeyCacheMode, VirtualListMeasureMode, VirtualListProps,
+    };
+    use crate::elements::{ElementRuntime, WindowElementState};
+    use crate::managed_surface::ManagedSurfaceHooks;
+    use crate::scroll::VirtualListScrollHandle;
     use crate::{GlobalElementId, UiTree};
 
     use super::{
-        WindowUiPublication, drop_ui_publication, drop_ui_publication_field, seal_handler_bindings,
+        WindowUiPublication, WindowUiRuntime, drop_ui_publication, drop_ui_publication_field,
     };
+
+    fn handler_tree(
+        elements: &[(GlobalElementId, KernelElementKind)],
+    ) -> (UiTree, HashMap<GlobalElementId, NodeId>) {
+        let mut tree = UiTree::new();
+        let root = tree.create_element_node(ElementRecord::new(
+            GlobalElementId(u64::MAX),
+            KernelElementKind::Stack,
+        ));
+        tree.set_root(root);
+        let mut nodes = HashMap::new();
+        for &(element, kind) in elements {
+            let node = tree.create_element_node(ElementRecord::new(element, kind));
+            tree.add_child(root, node);
+            nodes.insert(element, node);
+        }
+        (tree, nodes)
+    }
 
     struct FieldDropProbe {
         label: &'static str,
@@ -679,6 +776,377 @@ mod tests {
                 panic!("isolated publication field destructor panic");
             }
         }
+    }
+
+    #[derive(Debug)]
+    struct LayoutPanicMarker;
+
+    #[derive(Debug)]
+    struct TypedStateDropPanicMarker;
+
+    struct TypedStateDropProbe {
+        drops: Rc<Cell<u32>>,
+    }
+
+    impl Drop for TypedStateDropProbe {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            panic_any(TypedStateDropPanicMarker);
+        }
+    }
+
+    struct LayoutPanicServices;
+
+    impl fret_core::TextService for LayoutPanicServices {
+        fn prepare(
+            &mut self,
+            _input: &TextInput,
+            _constraints: TextConstraints,
+        ) -> (TextBlobId, TextMetrics) {
+            panic_any(LayoutPanicMarker)
+        }
+
+        fn release(&mut self, _blob: TextBlobId) {}
+    }
+
+    impl fret_core::PathService for LayoutPanicServices {
+        fn prepare(
+            &mut self,
+            _commands: &[PathCommand],
+            _style: PathStyle,
+            _constraints: PathConstraints,
+        ) -> (PathId, PathMetrics) {
+            (PathId::default(), PathMetrics::default())
+        }
+
+        fn release(&mut self, _path: PathId) {}
+    }
+
+    impl fret_core::SvgService for LayoutPanicServices {
+        fn register_svg(&mut self, _bytes: &[u8]) -> SvgId {
+            SvgId::default()
+        }
+
+        fn unregister_svg(&mut self, _svg: SvgId) -> bool {
+            false
+        }
+    }
+
+    impl fret_core::MaterialService for LayoutPanicServices {
+        fn register_material(
+            &mut self,
+            _desc: MaterialDescriptor,
+        ) -> Result<MaterialId, MaterialRegistrationError> {
+            Err(MaterialRegistrationError::Unsupported)
+        }
+
+        fn unregister_material(&mut self, _id: MaterialId) -> bool {
+            false
+        }
+    }
+
+    fn is_layout_restart_pending(error: AuthoringError) -> bool {
+        matches!(
+            error,
+            AuthoringError::WindowPublication(WindowPublicationError::Runtime(
+                RuntimeEntryError::RestartPending {
+                    reason: RuntimeRestartReason::UiWindowExecutionPanicked {
+                        phase: UiWindowExecutionPhase::Layout,
+                        ..
+                    },
+                },
+            ))
+        )
+    }
+
+    #[test]
+    fn current_head_layout_panic_fences_runtime_and_resumes_primary_payload() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5004),
+                "current-head layout panic",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "layout-panic-root",
+                TextProps::new("current product"),
+            )
+            .unwrap();
+        let mut services = LayoutPanicServices;
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.layout_window(&mut app, window, &mut services, bounds, 1.0);
+        }))
+        .expect_err("the current-head boundary must resume the primary panic");
+        assert!(panic.downcast_ref::<LayoutPanicMarker>().is_some());
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiWindowExecutionPanicked {
+                window: scope,
+                publication,
+                phase: UiWindowExecutionPhase::Layout,
+            })
+        );
+
+        let error = windows
+            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .unwrap_err();
+        assert!(is_layout_restart_pending(error));
+        assert!(is_layout_restart_pending(
+            windows.current_snapshot(&app, window).unwrap_err()
+        ));
+        assert!(is_layout_restart_pending(
+            windows
+                .publish_window(
+                    &mut app,
+                    window,
+                    bounds,
+                    "rejected-after-layout-panic",
+                    TextProps::new("rejected"),
+                )
+                .unwrap_err()
+        ));
+        assert!(is_layout_restart_pending(
+            windows.close_window(&mut app, window).unwrap_err()
+        ));
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+
+    #[test]
+    fn current_head_post_layout_snapshot_refinement_keeps_the_published_phase() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5005),
+                "current-head snapshot refinement",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "snapshot-refinement-root",
+                ElementNode::new(ElementKind::Stack(StackProps::default())),
+            )
+            .unwrap();
+        windows
+            .current_product_mut(&app, window)
+            .unwrap()
+            .unwrap()
+            .tree
+            .request_post_layout_window_runtime_snapshot_refine();
+        let mut services = LayoutPanicServices;
+
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows
+                .layout_window(app, window, &mut services, bounds, 1.0)
+                .unwrap();
+        });
+
+        windows.close_window(&mut app, window).unwrap();
+    }
+
+    #[test]
+    fn stale_published_typed_state_drop_panic_fences_window_execution() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5006),
+                "published typed-state drop panic",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "typed-state-drop-root",
+                ElementNode::new(ElementKind::Stack(StackProps::default())),
+            )
+            .unwrap();
+        let drops = Rc::new(Cell::new(0));
+        let kind = app.legacy_element_state_kind_id::<TypedStateDropProbe>();
+        windows
+            .current_product_mut(&app, window)
+            .unwrap()
+            .unwrap()
+            ._element_state
+            .with_state_mut(
+                GlobalElementId(1),
+                kind,
+                || TypedStateDropProbe {
+                    drops: drops.clone(),
+                },
+                |_| {},
+            );
+        let mut services = LayoutPanicServices;
+
+        app.advance_frame();
+        windows
+            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .unwrap();
+        app.advance_frame();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.layout_window(&mut app, window, &mut services, bounds, 1.0);
+        }))
+        .expect_err("stale typed-state destructor panic must fence published execution");
+
+        assert!(panic.downcast_ref::<TypedStateDropPanicMarker>().is_some());
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiWindowExecutionPanicked {
+                window: scope,
+                publication,
+                phase: UiWindowExecutionPhase::Layout,
+            })
+        );
+        assert!(is_layout_restart_pending(
+            windows
+                .layout_window(&mut app, window, &mut services, bounds, 1.0)
+                .unwrap_err()
+        ));
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+
+    #[test]
+    fn published_managed_surface_and_debug_virtual_list_do_not_reenter_legacy_state() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5007),
+                "published layout state authority",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "managed-surface-root",
+                ManagedSurfaceProps::default(),
+            )
+            .unwrap();
+        let layout_calls = Rc::new(Cell::new(0));
+        let hooks_kind = app.legacy_element_state_kind_id::<ManagedSurfaceHooks>();
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let managed_surface = product.tree.children_ref(product.root)[0];
+            let element = product
+                .tree
+                .node_element(managed_surface)
+                .expect("managed surface root element");
+            let layout_calls = layout_calls.clone();
+            product._element_state.with_state_mut(
+                element,
+                hooks_kind,
+                ManagedSurfaceHooks::default,
+                |hooks| {
+                    hooks.on_layout = Some(Arc::new(move |_| {
+                        layout_calls.set(layout_calls.get() + 1);
+                    }));
+                },
+            );
+        }
+        let mut services = LayoutPanicServices;
+
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows
+                .layout_window(app, window, &mut services, bounds, 1.0)
+                .unwrap();
+        });
+        assert_eq!(layout_calls.get(), 1);
+
+        let list_layout = LayoutStyle {
+            size: SizeStyle {
+                width: Length::Px(Px(160.0)),
+                height: Length::Px(Px(80.0)),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "debug-virtual-list-root",
+                ElementNode::new(ElementKind::VirtualList(VirtualListProps {
+                    layout: list_layout,
+                    axis: fret_core::Axis::Vertical,
+                    len: 0,
+                    items_revision: 0,
+                    estimate_row_height: Px(20.0),
+                    measure_mode: VirtualListMeasureMode::Fixed,
+                    key_cache: VirtualListKeyCacheMode::VisibleOnly,
+                    overscan: 0,
+                    effective_overscan: 0,
+                    keep_alive: 0,
+                    scroll_margin: Px(0.0),
+                    gap: Px(0.0),
+                    scroll_handle: VirtualListScrollHandle::new(),
+                    visible_items: Vec::new(),
+                })),
+            )
+            .unwrap();
+        windows
+            .current_product_mut(&app, window)
+            .unwrap()
+            .unwrap()
+            .tree
+            .set_debug_enabled(true);
+
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows
+                .layout_window(app, window, &mut services, bounds, 1.0)
+                .unwrap();
+        });
+
+        windows.close_window(&mut app, window).unwrap();
     }
 
     #[test]
@@ -735,7 +1203,6 @@ mod tests {
             tree: UiTree::new(),
             root: NodeId::default(),
             placements: HashMap::new(),
-            handlers: HashMap::new(),
             _frame: WindowFrame::default(),
             _element_state: element_state,
             _scroll_bindings: Vec::new(),
@@ -787,10 +1254,12 @@ mod tests {
         bindings.reverse();
         let first_element = GlobalElementId(1);
         let second_element = GlobalElementId(2);
-        let mut handlers = std::collections::HashMap::new();
+        let (mut tree, nodes) = handler_tree(&[
+            (first_element, KernelElementKind::Pressable),
+            (second_element, KernelElementKind::Pressable),
+        ]);
 
-        seal_handler_bindings(
-            &mut handlers,
+        tree.seal_handler_bindings(
             vec![
                 UiHandlerAdvertisement {
                     element: first_element,
@@ -808,16 +1277,29 @@ mod tests {
         .unwrap();
         drop(prepared.publish());
 
-        app.invoke_window_typed_handler::<ActivateReason, ()>(
-            handlers[&(first_element, UiHandlerKind::Activate)].runtime,
-            ACTIVATE_HANDLER_KIND,
-            ActivateReason::Pointer,
-        )
-        .unwrap();
+        tree.activation_handler_for_node(nodes[&first_element])
+            .expect("the first Pressable must retain its sealed binding")
+            .invoke_activate(
+                &mut app,
+                fret_core::AppWindowId::default(),
+                first_element,
+                ActivateReason::Pointer,
+            )
+            .unwrap();
         assert_eq!(
             entity.read(&app, |target| target.last_handler).unwrap(),
             1,
             "the first UI site must remain bound to the first listener even when runtime bindings are reordered",
+        );
+
+        let first_node = nodes[&first_element];
+        tree.set_node_element_record(
+            first_node,
+            ElementRecord::new(GlobalElementId(3), KernelElementKind::Pressable),
+        );
+        assert!(
+            tree.activation_handler_for_node(first_node).is_none(),
+            "rebinding a retained node must not route the old element's typed handler"
         );
     }
 
@@ -882,11 +1364,16 @@ mod tests {
                 "count mismatch",
                 vec![advertisement(1, first_site)],
                 vec![first_binding, second_binding],
+                vec![(GlobalElementId(1), KernelElementKind::Pressable)],
             ),
             (
                 "duplicate binding site",
                 vec![advertisement(1, first_site), advertisement(2, second_site)],
                 vec![first_binding, first_binding],
+                vec![
+                    (GlobalElementId(1), KernelElementKind::Pressable),
+                    (GlobalElementId(2), KernelElementKind::Pressable),
+                ],
             ),
             (
                 "missing advertisement site",
@@ -895,24 +1382,36 @@ mod tests {
                     advertisement(2, wrong_kind_site),
                 ],
                 vec![first_binding, second_binding],
+                vec![
+                    (GlobalElementId(1), KernelElementKind::Pressable),
+                    (GlobalElementId(2), KernelElementKind::Pressable),
+                ],
             ),
             (
                 "wrong binding kind",
                 vec![advertisement(1, wrong_kind_site)],
                 vec![wrong_kind_binding],
+                vec![(GlobalElementId(1), KernelElementKind::Pressable)],
             ),
             (
                 "duplicate element binding",
                 vec![advertisement(1, first_site), advertisement(1, second_site)],
                 vec![first_binding, second_binding],
+                vec![(GlobalElementId(1), KernelElementKind::Pressable)],
+            ),
+            (
+                "wrong target kind",
+                vec![advertisement(1, first_site)],
+                vec![first_binding],
+                vec![(GlobalElementId(1), KernelElementKind::Spacer)],
             ),
         ];
 
-        for (label, advertisements, bindings) in cases {
-            let mut handlers = std::collections::HashMap::new();
+        for (label, advertisements, bindings, elements) in cases {
+            let (mut tree, _) = handler_tree(&elements);
             assert!(
                 matches!(
-                    seal_handler_bindings(&mut handlers, advertisements, &bindings),
+                    tree.seal_handler_bindings(advertisements, &bindings),
                     Err(crate::authoring::AuthoringError::HandlerBindingMismatch)
                 ),
                 "{label}",

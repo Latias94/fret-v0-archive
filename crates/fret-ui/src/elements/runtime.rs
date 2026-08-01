@@ -1626,19 +1626,59 @@ pub struct WindowElementState {
 }
 
 fn drop_legacy_typed_values_individually(values: impl IntoIterator<Item = Box<dyn Any>>) -> bool {
-    let mut panicked = false;
+    drop_legacy_typed_values_preserving_primary(values).panicked()
+}
+
+fn drop_panic_payload_isolated(payload: Box<dyn Any + Send>) {
+    if let Err(secondary) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload)))
+    {
+        std::mem::forget(secondary);
+    }
+}
+
+pub(crate) struct LegacyTypedStateDropOutcome {
+    primary: Option<Box<dyn Any + Send>>,
+}
+
+impl LegacyTypedStateDropOutcome {
+    fn clean() -> Self {
+        Self { primary: None }
+    }
+
+    fn panicked(&self) -> bool {
+        self.primary.is_some()
+    }
+
+    pub(crate) fn resume_primary_if_panicked(mut self) {
+        if let Some(primary) = self.primary.take() {
+            std::panic::resume_unwind(primary);
+        }
+    }
+}
+
+impl Drop for LegacyTypedStateDropOutcome {
+    fn drop(&mut self) {
+        if let Some(primary) = self.primary.take() {
+            drop_panic_payload_isolated(primary);
+        }
+    }
+}
+
+fn drop_legacy_typed_values_preserving_primary(
+    values: impl IntoIterator<Item = Box<dyn Any>>,
+) -> LegacyTypedStateDropOutcome {
+    let mut primary = None;
     for value in values {
         if let Err(payload) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(value)))
         {
-            panicked = true;
-            if let Err(secondary) =
-                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload)))
-            {
-                std::mem::forget(secondary);
+            if primary.is_none() {
+                primary = Some(payload);
+            } else {
+                drop_panic_payload_isolated(payload);
             }
         }
     }
-    panicked
+    LegacyTypedStateDropOutcome { primary }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1832,8 +1872,11 @@ impl LayoutQueryRegionStore {
 }
 
 impl WindowElementState {
-    pub(crate) fn prepare_detached_for_frame(&mut self, frame_id: FrameId) {
-        self.prepare_for_frame(frame_id, 0);
+    pub(crate) fn prepare_detached_for_frame(
+        &mut self,
+        frame_id: FrameId,
+    ) -> LegacyTypedStateDropOutcome {
+        self.prepare_for_frame(frame_id, 0)
     }
 
     pub(crate) fn command_action_availability_demand(
@@ -1899,13 +1942,17 @@ impl WindowElementState {
         self.strict_ownership = strict;
     }
 
-    fn prepare_for_frame(&mut self, frame_id: FrameId, _node_gc_lag_frames: u64) {
+    fn prepare_for_frame(
+        &mut self,
+        frame_id: FrameId,
+        _node_gc_lag_frames: u64,
+    ) -> LegacyTypedStateDropOutcome {
         if self.prepared_frame == frame_id {
-            return;
+            return LegacyTypedStateDropOutcome::clean();
         }
         self.prepared_frame = frame_id;
 
-        self.advance_element_state_buffers();
+        let legacy_typed_state_drop_panicked = self.advance_element_state_buffers();
         self.selectable_text_state.prepare_for_frame();
         self.virtual_list_state.prepare_for_frame();
         self.retained_virtual_list_host_state.prepare_for_frame();
@@ -2012,6 +2059,8 @@ impl WindowElementState {
                 self.overlay_placement.drain(0..extra);
             }
         }
+
+        legacy_typed_state_drop_panicked
     }
 
     pub(crate) fn retained_virtual_list_keep_alive_roots(
@@ -2126,14 +2175,14 @@ impl WindowElementState {
         drop_legacy_typed_values_individually(self.take_legacy_typed_values())
     }
 
-    fn advance_element_state_buffers(&mut self) {
+    fn advance_element_state_buffers(&mut self) -> LegacyTypedStateDropOutcome {
         let stale = std::mem::replace(
             &mut self.rendered_state,
             std::mem::take(&mut self.next_state),
         );
-        let _ = drop_legacy_typed_values_individually(
+        drop_legacy_typed_values_preserving_primary(
             stale.into_values().map(LegacyTypedValue::into_inner),
-        );
+        )
     }
 
     pub(super) fn state_any_ref(
@@ -2716,6 +2765,33 @@ impl WindowElementState {
 
     pub(super) fn record_observed_deps_presence(&mut self, element: GlobalElementId) {
         self.observed_deps_next.insert(element);
+    }
+
+    pub(crate) fn with_observed_deps_for_element<R>(
+        &self,
+        element: GlobalElementId,
+        f: impl FnOnce(&[(ModelId, Invalidation)], &[(LegacyGlobalId, Invalidation)]) -> R,
+    ) -> R {
+        if !self.observed_deps_next.contains(&element)
+            && !self.observed_deps_rendered.contains(&element)
+        {
+            return f(&[], &[]);
+        }
+
+        let models = self
+            .observed_models_next
+            .get(&element)
+            .or_else(|| self.observed_models_rendered.get(&element))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let globals = self
+            .observed_globals_next
+            .get(&element)
+            .or_else(|| self.observed_globals_rendered.get(&element))
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+
+        f(models, globals)
     }
 
     pub(crate) fn observed_deps_presence_copy_into(&self, out: &mut HashSet<GlobalElementId>) {
@@ -4578,9 +4654,9 @@ mod tests {
                 }),
             );
         }
-        state.advance_element_state_buffers();
+        assert!(!state.advance_element_state_buffers().panicked());
 
-        state.advance_element_state_buffers();
+        assert!(state.advance_element_state_buffers().panicked());
 
         assert_eq!(drops.load(Ordering::SeqCst), 2);
         assert_eq!(state.legacy_element_state_entry_count_for_tests(), 0);

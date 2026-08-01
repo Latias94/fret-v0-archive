@@ -48,6 +48,7 @@ impl UiTree {
     pub(super) fn prepaint_interaction_node(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         parent: Option<NodeId>,
         inputs: &mut PrepaintInteractionInputs<'_>,
@@ -108,6 +109,7 @@ impl UiTree {
                     services: &mut *inputs.services,
                     tree,
                     node,
+                    phase: phase.reborrow(),
                     window,
                     bounds,
                     scale_factor,
@@ -206,8 +208,9 @@ impl UiTree {
                     self.interaction_cache.records.push(record);
                     self.apply_interaction_record(&record);
                     let product_key = self.prepaint_product_key(record.node, record.bounds, inputs);
-                    self.prepaint_virtual_list_window_from_interaction_record(
+                    self.prepaint_virtual_list_window_from_interaction_record_in_phase(
                         app,
+                        phase,
                         &record,
                         product_key,
                     );
@@ -283,14 +286,16 @@ impl UiTree {
         };
         self.interaction_cache.records.push(record);
         self.apply_interaction_record(&record);
-        self.prepaint_virtual_list_window_from_interaction_record(app, &record, key);
+        self.prepaint_virtual_list_window_from_interaction_record_in_phase(
+            app, phase, &record, key,
+        );
 
         let mut children_buf = SmallNodeList::<32>::default();
         if let Some(children) = self.nodes.get(node).map(|n| n.children.as_slice()) {
             children_buf.set(children);
         }
         for &child in children_buf.as_slice() {
-            self.prepaint_interaction_node(app, child, Some(node), inputs);
+            self.prepaint_interaction_node(app, phase, child, Some(node), inputs);
         }
 
         let end = self.interaction_cache.records.len();

@@ -88,8 +88,9 @@ impl UiTree {
         element: crate::elements::GlobalElementId,
         node: NodeId,
         is_hovered: bool,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
-        let hook = crate::elements::with_element_state(
+        let hook = phase.with_element_state(
             app,
             window,
             element,
@@ -101,7 +102,8 @@ impl UiTree {
             return;
         };
 
-        let source_test_id = crate::declarative::frame_element_record_for_node(app, window, node)
+        let source_test_id = phase
+            .frame_record_for_node(app, window, node)
             .and_then(|record| {
                 crate::declarative::frame::effective_test_id_for_record(&record)
                     .map(std::sync::Arc::from)
@@ -117,20 +119,18 @@ impl UiTree {
         window: AppWindowId,
         hit: Option<NodeId>,
         snapshot: Option<&UiDispatchSnapshot>,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
     ) -> Option<(crate::elements::GlobalElementId, NodeId)> {
-        declarative::with_window_frame(app, window, |window_frame| {
-            let window_frame = window_frame?;
-            let mut node = hit;
-            while let Some(id) = node {
-                if let Some(record) = window_frame.instances.get(id)
-                    && matches!(record.instance, declarative::ElementInstance::Pressable(_))
-                {
-                    return Some((record.element, id));
-                }
-                node = self.snapshot_parent_or_child_edge(snapshot, id);
+        let mut node = hit;
+        while let Some(id) = node {
+            if let Some(record) = phase.frame_record_for_node(app, window, id)
+                && matches!(record.instance, declarative::ElementInstance::Pressable(_))
+            {
+                return Some((record.element, id));
             }
-            None
-        })
+            node = self.snapshot_parent_or_child_edge(snapshot, id);
+        }
+        None
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -147,11 +147,18 @@ impl UiTree {
         snapshot: Option<&UiDispatchSnapshot>,
         invalidation_visited: &mut HashMap<NodeId, u8>,
         needs_redraw: &mut bool,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
-        let hovered_pressable = self.pressable_target_for_hit(app, window, hit_for_hover, snapshot);
+        let hovered_pressable =
+            self.pressable_target_for_hit(app, window, hit_for_hover, snapshot, phase);
 
         let (prev_element, prev_node, next_element, next_node) =
-            crate::elements::update_hovered_pressable_with_node(app, window, hovered_pressable);
+            crate::elements::update_hovered_pressable_with_node_in_phase(
+                phase,
+                app,
+                window,
+                hovered_pressable,
+            );
         if prev_node.is_some() || next_node.is_some() {
             *needs_redraw = true;
             self.debug_record_hover_edge_pressable();
@@ -197,23 +204,26 @@ impl UiTree {
                 let Some(bounds) = self.node_bounds(node) else {
                     continue;
                 };
-                crate::elements::record_bounds_for_element(app, window, element, bounds);
+                phase.with_window_state(app, window, |state| {
+                    state.record_bounds(element, bounds);
+                });
             }
         }
 
         if let (Some(element), Some(node)) = (prev_element, prev_node) {
-            Self::run_pressable_hover_hook(app, window, element, node, false);
+            Self::run_pressable_hover_hook(app, window, element, node, false, phase);
         }
         if let (Some(element), Some(node)) = (next_element, next_node) {
-            Self::run_pressable_hover_hook(app, window, element, node, true);
+            Self::run_pressable_hover_hook(app, window, element, node, true, phase);
         }
 
         // Raw hover is pressable-targeted hover derived directly from hit testing, regardless of
         // component-local interactivity policy (e.g. disabled scopes).
         let hovered_pressable_raw =
-            self.pressable_target_for_hit(app, window, hit_for_hover, snapshot);
+            self.pressable_target_for_hit(app, window, hit_for_hover, snapshot, phase);
         let (prev_raw_element, prev_raw_node, next_raw_element, next_raw_node) =
-            crate::elements::update_hovered_pressable_raw_with_node(
+            crate::elements::update_hovered_pressable_raw_with_node_in_phase(
+                phase,
                 app,
                 window,
                 hovered_pressable_raw,
@@ -249,12 +259,14 @@ impl UiTree {
                 let Some(bounds) = self.node_bounds(node) else {
                     continue;
                 };
-                crate::elements::record_bounds_for_element(app, window, element, bounds);
+                phase.with_window_state(app, window, |state| {
+                    state.record_bounds(element, bounds);
+                });
             }
         }
 
         let hovered_pressable_raw_below_barrier = if hit_for_raw_below_barrier.is_some() {
-            self.pressable_target_for_hit(app, window, hit_for_raw_below_barrier, snapshot)
+            self.pressable_target_for_hit(app, window, hit_for_raw_below_barrier, snapshot, phase)
         } else if let (Some(occlusion_layer), Some(position)) =
             (raw_below_pointer_occlusion_layer, position)
         {
@@ -263,7 +275,7 @@ impl UiTree {
                 occlusion_layer,
                 position,
             );
-            self.pressable_target_for_hit(app, window, hit, snapshot)
+            self.pressable_target_for_hit(app, window, hit, snapshot, phase)
         } else if let (Some(barrier_root), Some(position)) = (barrier_root, position) {
             let mut roots: Vec<NodeId> = Vec::new();
             let mut hit_barrier = false;
@@ -299,7 +311,7 @@ impl UiTree {
                         roots.as_slice(),
                         Some(barrier_root),
                     );
-                    self.pressable_target_for_hit(app, window, hit, Some(&snapshot))
+                    self.pressable_target_for_hit(app, window, hit, Some(&snapshot), phase)
                 }
             }
         } else {
@@ -307,7 +319,8 @@ impl UiTree {
         };
 
         let (prev_below_element, prev_below_node, next_below_element, next_below_node) =
-            crate::elements::update_hovered_pressable_raw_below_barrier_with_node(
+            crate::elements::update_hovered_pressable_raw_below_barrier_with_node_in_phase(
+                phase,
                 app,
                 window,
                 hovered_pressable_raw_below_barrier,
@@ -343,30 +356,33 @@ impl UiTree {
                 let Some(bounds) = self.node_bounds(node) else {
                     continue;
                 };
-                crate::elements::record_bounds_for_element(app, window, element, bounds);
+                phase.with_window_state(app, window, |state| {
+                    state.record_bounds(element, bounds);
+                });
             }
         }
 
-        let hovered_hover_region: Option<(crate::elements::GlobalElementId, NodeId)> =
-            declarative::with_window_frame(app, window, |window_frame| {
-                let window_frame = window_frame?;
-                let mut node = hit_for_hover_region;
-                while let Some(id) = node {
-                    if let Some(record) = window_frame.instances.get(id)
-                        && matches!(
-                            record.instance,
-                            declarative::ElementInstance::HoverRegion(_)
-                        )
-                    {
-                        return Some((record.element, id));
-                    }
-                    node = self.snapshot_parent_or_child_edge(snapshot, id);
+        let hovered_hover_region: Option<(crate::elements::GlobalElementId, NodeId)> = {
+            let mut node = hit_for_hover_region;
+            let mut hovered = None;
+            while let Some(id) = node {
+                if let Some(record) = phase.frame_record_for_node(app, window, id)
+                    && matches!(
+                        record.instance,
+                        declarative::ElementInstance::HoverRegion(_)
+                    )
+                {
+                    hovered = Some((record.element, id));
+                    break;
                 }
-                None
-            });
+                node = self.snapshot_parent_or_child_edge(snapshot, id);
+            }
+            hovered
+        };
 
         let (_prev_element, prev_node, _next_element, next_node) =
-            crate::elements::update_hovered_hover_region_with_node(
+            crate::elements::update_hovered_hover_region_with_node_in_phase(
+                phase,
                 app,
                 window,
                 hovered_hover_region,

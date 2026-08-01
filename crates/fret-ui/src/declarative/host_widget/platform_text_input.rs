@@ -182,8 +182,9 @@ impl PlatformTextInputLocalMut<'_> {
 }
 
 impl ElementKernelState {
-    pub(crate) fn platform_text_input_is_live(
+    pub(crate) fn platform_text_input_is_live_in_phase(
         &self,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         app: &mut fret_runtime::Application,
         window: fret_core::AppWindowId,
         node: fret_core::NodeId,
@@ -192,7 +193,8 @@ impl ElementKernelState {
             == Some(KernelPlatformTextInputRoute::Region)
         {
             return self
-                .frame_props(
+                .frame_props_in_phase(
+                    phase,
                     app,
                     window,
                     node,
@@ -204,7 +206,7 @@ impl ElementKernelState {
                 .is_some();
         }
 
-        let Some(frame) = self.platform_text_input_frame(app, window, node) else {
+        let Some(frame) = self.platform_text_input_frame_in_phase(phase, app, window, node) else {
             return false;
         };
         frame.model_is_live(app)
@@ -216,8 +218,20 @@ impl ElementKernelState {
         window: fret_core::AppWindowId,
         node: fret_core::NodeId,
     ) -> Option<PlatformTextInputFrame> {
+        let phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+        self.platform_text_input_frame_in_phase(&phase, app, window, node)
+    }
+
+    pub(crate) fn platform_text_input_frame_in_phase(
+        &self,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+        app: &mut fret_runtime::Application,
+        window: fret_core::AppWindowId,
+        node: fret_core::NodeId,
+    ) -> Option<PlatformTextInputFrame> {
         match self.record.kind().platform_text_input_route() {
-            Some(KernelPlatformTextInputRoute::Input) => self.frame_props(
+            Some(KernelPlatformTextInputRoute::Input) => self.frame_props_in_phase(
+                phase,
                 app,
                 window,
                 node,
@@ -230,17 +244,21 @@ impl ElementKernelState {
                     _ => None,
                 },
             ),
-            Some(KernelPlatformTextInputRoute::Area) => {
-                self.frame_props(app, window, node, KernelElementKind::TextArea, |instance| {
-                    match instance {
-                        ElementInstance::TextArea(props) => Some(PlatformTextInputFrame::Area {
-                            model: props.model_id(),
-                        }),
-                        _ => None,
-                    }
-                })
-            }
-            Some(KernelPlatformTextInputRoute::Region) => self.frame_props(
+            Some(KernelPlatformTextInputRoute::Area) => self.frame_props_in_phase(
+                phase,
+                app,
+                window,
+                node,
+                KernelElementKind::TextArea,
+                |instance| match instance {
+                    ElementInstance::TextArea(props) => Some(PlatformTextInputFrame::Area {
+                        model: props.model_id(),
+                    }),
+                    _ => None,
+                },
+            ),
+            Some(KernelPlatformTextInputRoute::Region) => self.frame_props_in_phase(
+                phase,
                 app,
                 window,
                 node,
@@ -256,7 +274,9 @@ impl ElementKernelState {
                 },
             ),
             None => {
-                self.frame_props(app, window, node, self.record.kind(), |_| Some(()))?;
+                self.frame_props_in_phase(phase, app, window, node, self.record.kind(), |_| {
+                    Some(())
+                })?;
                 None
             }
         }

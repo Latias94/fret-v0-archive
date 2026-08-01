@@ -34,7 +34,7 @@ impl ElementKernelState {
                 .queue_layout_bounds_for_element(self.record.element(), cx.bounds);
         }
 
-        crate::elements::with_observed_deps_for_element(
+        cx.phase.with_observed_deps_for_element(
             cx.app,
             window,
             self.record.element(),
@@ -48,7 +48,9 @@ impl ElementKernelState {
             },
         );
 
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return Size::new(Px(0.0), Px(0.0));
         };
 
@@ -126,8 +128,9 @@ impl ElementKernelState {
             ElementInstance::InteractivityGate(p) => p.present,
             _ => true,
         };
-        let has_semantics_decoration =
-            with_frame_element_record_for_node(cx.app, window, cx.node, |record| {
+        let has_semantics_decoration = cx
+            .phase
+            .with_frame_record(cx.app, window, cx.node, |record| {
                 record.semantics_decoration.is_some()
             })
             .unwrap_or(false);
@@ -272,7 +275,7 @@ impl ElementKernelState {
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 let mut non_absolute_sizes: Vec<(NodeId, Size)> = Vec::new();
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -305,7 +308,7 @@ impl ElementKernelState {
                 let probe_inner_bounds = Rect::new(inner_origin, inner_avail);
 
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -478,7 +481,7 @@ impl ElementKernelState {
             ElementInstance::MaskLayer(props) => {
                 if cx.children.len() == 1 {
                     let child = cx.children[0];
-                    let child_style = layout_style_for_node(cx.app, window, child);
+                    let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if child_style.position == crate::element::PositionStyle::Static
                         && let Some(bounds) = cx.layout_engine_child_bounds(child)
                     {
@@ -492,7 +495,7 @@ impl ElementKernelState {
                 let probe_bounds = Rect::new(cx.bounds.origin, cx.available);
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -509,7 +512,7 @@ impl ElementKernelState {
                 );
                 let base = Rect::new(cx.bounds.origin, desired);
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -529,7 +532,7 @@ impl ElementKernelState {
             ElementInstance::CompositeGroup(props) => {
                 if cx.children.len() == 1 {
                     let child = cx.children[0];
-                    let child_style = layout_style_for_node(cx.app, window, child);
+                    let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if child_style.position == crate::element::PositionStyle::Static
                         && let Some(bounds) = cx.layout_engine_child_bounds(child)
                     {
@@ -543,7 +546,7 @@ impl ElementKernelState {
                 let probe_bounds = Rect::new(cx.bounds.origin, cx.available);
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -560,7 +563,7 @@ impl ElementKernelState {
                 );
                 let base = Rect::new(cx.bounds.origin, desired);
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -580,7 +583,7 @@ impl ElementKernelState {
             ElementInstance::EffectLayer(props) => {
                 if cx.children.len() == 1 {
                     let child = cx.children[0];
-                    let child_style = layout_style_for_node(cx.app, window, child);
+                    let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if child_style.position == crate::element::PositionStyle::Static
                         && let Some(bounds) = cx.layout_engine_child_bounds(child)
                     {
@@ -594,7 +597,7 @@ impl ElementKernelState {
                 let probe_bounds = Rect::new(cx.bounds.origin, cx.available);
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -611,7 +614,7 @@ impl ElementKernelState {
                 );
                 let base = Rect::new(cx.bounds.origin, desired);
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -634,7 +637,7 @@ impl ElementKernelState {
                 let probe_bounds = Rect::new(cx.bounds.origin, cx.available);
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -651,7 +654,7 @@ impl ElementKernelState {
                 );
                 let base = Rect::new(cx.bounds.origin, desired);
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -700,7 +703,7 @@ impl ElementKernelState {
                 let probe_constraints = cx.probe_constraints_for_size(probe_bounds.size);
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -717,7 +720,7 @@ impl ElementKernelState {
                 );
                 let base = Rect::new(cx.bounds.origin, desired);
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -762,7 +765,7 @@ impl ElementKernelState {
                 let probe_constraints = cx.probe_constraints_for_size(probe_bounds.size);
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -779,7 +782,7 @@ impl ElementKernelState {
                 );
                 let base = Rect::new(cx.bounds.origin, desired);
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -827,7 +830,7 @@ impl ElementKernelState {
 
                 if cx.children.len() == 1 {
                     let child = cx.children[0];
-                    let child_style = layout_style_for_node(cx.app, window, child);
+                    let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if child_style.position == crate::element::PositionStyle::Static
                         && let Some(child_bounds) = cx.layout_engine_child_bounds(child)
                     {
@@ -871,7 +874,7 @@ impl ElementKernelState {
                 let probe_constraints = cx.probe_constraints_for_size(probe_bounds.size);
                 let mut max_child = Size::new(Px(0.0), Px(0.0));
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     if layout_style.position == crate::element::PositionStyle::Absolute {
                         continue;
                     }
@@ -890,7 +893,7 @@ impl ElementKernelState {
                 let base = Rect::new(cx.bounds.origin, desired);
 
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     match positioned_layout_style(layout_style) {
                         PositionedLayoutStyle::Absolute { inset, size } => {
                             layout_absolute_child_with_probe_bounds(
@@ -944,7 +947,7 @@ impl ElementKernelState {
                 }
 
                 for &child in cx.children {
-                    let layout_style = layout_style_for_node(cx.app, window, child);
+                    let layout_style = cx.phase.layout_style_for_node(cx.app, window, child);
                     layout_positioned_child(cx, child, base, positioned_layout_style(layout_style));
                 }
                 desired
@@ -979,6 +982,7 @@ impl ElementKernelState {
                         app: cx.app,
                         tree: cx.tree,
                         node: cx.node,
+                        phase: cx.phase.reborrow(),
                         window: cx.window,
                         focus: cx.focus,
                         children: cx.children,
@@ -997,7 +1001,9 @@ impl ElementKernelState {
                     .global::<fret_runtime::TextFontStackKey>()
                     .map(|k| k.0)
                     .unwrap_or(0);
-                let inherited_text_style = inherited_text_style_for_node(cx.app, window, cx.node);
+                let inherited_text_style = cx
+                    .phase
+                    .inherited_text_style_for_node(cx.app, window, cx.node);
                 let style = props.resolved_text_style_with_inherited(
                     cx.theme().snapshot(),
                     inherited_text_style.as_ref(),
@@ -1139,6 +1145,7 @@ impl ElementKernelState {
                         app: cx.app,
                         tree: cx.tree,
                         node: cx.node,
+                        phase: cx.phase.reborrow(),
                         window: cx.window,
                         focus: cx.focus,
                         children: cx.children,
@@ -1157,7 +1164,9 @@ impl ElementKernelState {
                     .global::<fret_runtime::TextFontStackKey>()
                     .map(|k| k.0)
                     .unwrap_or(0);
-                let inherited_text_style = inherited_text_style_for_node(cx.app, window, cx.node);
+                let inherited_text_style = cx
+                    .phase
+                    .inherited_text_style_for_node(cx.app, window, cx.node);
                 let style = props.resolved_text_style_with_inherited(
                     cx.theme().snapshot(),
                     inherited_text_style.as_ref(),
@@ -1312,6 +1321,7 @@ impl ElementKernelState {
                         app: cx.app,
                         tree: cx.tree,
                         node: cx.node,
+                        phase: cx.phase.reborrow(),
                         window: cx.window,
                         focus: cx.focus,
                         children: cx.children,
@@ -1330,7 +1340,9 @@ impl ElementKernelState {
                     .global::<fret_runtime::TextFontStackKey>()
                     .map(|k| k.0)
                     .unwrap_or(0);
-                let inherited_text_style = inherited_text_style_for_node(cx.app, window, cx.node);
+                let inherited_text_style = cx
+                    .phase
+                    .inherited_text_style_for_node(cx.app, window, cx.node);
                 let style = props.resolved_text_style_with_inherited(
                     cx.theme().snapshot(),
                     inherited_text_style.as_ref(),
@@ -1542,7 +1554,7 @@ impl ElementKernelState {
                 clamp_to_constraints(cx.available, props.layout, cx.available)
             }
             ElementInstance::ManagedSurface(props) => {
-                let on_layout = crate::elements::with_element_state(
+                let on_layout = cx.phase.with_element_state(
                     &mut *cx.app,
                     window,
                     self.record.element(),
@@ -1612,7 +1624,9 @@ impl ElementKernelState {
             }
             ElementInstance::HoverRegion(props) => {
                 let has_absolute_child = cx.children.iter().copied().any(|child| {
-                    layout_style_for_node(cx.app, window, child).position
+                    cx.phase
+                        .layout_style_for_node(cx.app, window, child)
+                        .position
                         == crate::element::PositionStyle::Absolute
                 });
                 if !has_absolute_child
@@ -1670,13 +1684,17 @@ fn try_layout_children_from_engine_or_manual_absolute(
         return None;
     }
     let has_absolute_child = cx.children.iter().copied().any(|child| {
-        layout_style_for_node(cx.app, window, child).position
+        cx.phase
+            .layout_style_for_node(cx.app, window, child)
+            .position
             == crate::element::PositionStyle::Absolute
     });
     let auto_absolute_envelope = has_absolute_child
         && cx.available == base_for_absolute.size
         && cx.children.iter().copied().any(|child| {
-            layout_style_for_node(cx.app, window, child).position
+            cx.phase
+                .layout_style_for_node(cx.app, window, child)
+                .position
                 != crate::element::PositionStyle::Absolute
         });
     if !auto_absolute_envelope
@@ -1705,7 +1723,7 @@ fn try_layout_children_from_engine_with_manual_absolute(
     )> = Vec::new();
 
     for &child in cx.children {
-        let style = layout_style_for_node(cx.app, window, child);
+        let style = cx.phase.layout_style_for_node(cx.app, window, child);
         if style.position == crate::element::PositionStyle::Absolute {
             absolute.push((child, style.inset, style.size));
             continue;

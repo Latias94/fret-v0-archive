@@ -76,7 +76,9 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return;
         };
         match instance {
@@ -95,12 +97,13 @@ impl ElementKernelState {
                 cx.set_value(text.to_string());
                 cx.set_text_selection_supported(true);
                 if cx.focus == Some(cx.node) {
-                    let (anchor, caret) = crate::elements::with_selectable_text_state(
-                        &mut *cx.app,
-                        window,
-                        self.record.element(),
-                        |state| (state.selection_anchor, state.caret),
-                    );
+                    let (anchor, caret) =
+                        cx.phase.with_window_state(cx.app, window, |window_state| {
+                            window_state
+                                .with_selectable_text_state(self.record.element(), |state| {
+                                    (state.selection_anchor, state.caret)
+                                })
+                        });
                     let mut anchor = anchor.min(text.len());
                     let mut caret = caret.min(text.len());
                     crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
@@ -384,10 +387,9 @@ impl ElementKernelState {
                         props.enabled && (props.focusable || cx.focus == Some(cx.node)),
                     );
                     if props.enabled {
-                        let hook_stamp =
-                            crate::declarative::frame::accessibility_hook_stamp_for_node(
-                                cx.app, window, cx.node,
-                            );
+                        let hook_stamp = cx
+                            .phase
+                            .accessibility_hook_stamp_for_node(cx.app, window, cx.node);
                         cx.set_value_editable(hook_stamp.set_numeric_value);
                         cx.set_increment_supported(hook_stamp.increment);
                         cx.set_decrement_supported(hook_stamp.decrement);
@@ -484,17 +486,14 @@ impl ElementKernelState {
                 });
 
                 let external_handle = props.scroll_handle.clone();
-                let handle = crate::elements::with_scroll_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| {
+                let handle = cx.phase.with_window_state(cx.app, window, |window_state| {
+                    window_state.with_scroll_state(self.record.element(), |state| {
                         external_handle
                             .as_ref()
                             .unwrap_or(&state.scroll_handle)
                             .clone()
-                    },
-                );
+                    })
+                });
                 let offset = handle.offset();
                 let max = handle.max_offset();
                 let can_scroll_x = scroll_x && max.x.0 > 0.01;
@@ -540,9 +539,10 @@ impl ElementKernelState {
         }
 
         if let Some(Some(decoration)) =
-            with_frame_element_record_for_node(cx.app, window, cx.node, |r| {
-                r.semantics_decoration.clone()
-            })
+            cx.phase
+                .with_frame_record(cx.app, window, cx.node, |record| {
+                    record.semantics_decoration.clone()
+                })
         {
             if let Some(role) = decoration.role {
                 cx.set_role(role);

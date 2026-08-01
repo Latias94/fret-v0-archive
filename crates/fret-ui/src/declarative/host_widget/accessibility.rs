@@ -54,17 +54,17 @@ impl ElementKernelState {
             scroll_by: self.products.can_scroll_descendant,
             ..AccessibilityActionCapabilities::default()
         };
-        let Some(instance) = crate::declarative::frame::with_frame_element_record_for_node(
-            cx.app,
-            cx.window,
-            cx.node,
-            |record| AccessibilityInstanceDescriptor::of(&record.instance),
-        ) else {
+        let Some(instance) = cx
+            .phase
+            .with_frame_record(cx.app, cx.window, cx.node, |record| {
+                AccessibilityInstanceDescriptor::of(&record.instance)
+            })
+        else {
             return AccessibilityActionCapabilities::default();
         };
-        let hook_stamp = crate::declarative::frame::accessibility_hook_stamp_for_node(
-            cx.app, cx.window, cx.node,
-        );
+        let hook_stamp = cx
+            .phase
+            .accessibility_hook_stamp_for_node(cx.app, cx.window, cx.node);
         match instance {
             AccessibilityInstanceDescriptor::TextInput => {
                 if let Some(input) = self.local.text_input.as_ref() {
@@ -90,7 +90,7 @@ impl ElementKernelState {
                             | fret_core::SemanticsRole::SpinButton
                             | fret_core::SemanticsRole::Splitter
                     )
-                    && hook_stamp.invoke;
+                    && (cx.has_activation_handler() || hook_stamp.invoke);
             }
             AccessibilityInstanceDescriptor::TextInputRegion { enabled } => {
                 capabilities.focus = enabled;
@@ -130,24 +130,25 @@ impl ElementKernelState {
         cx: &mut AccessibilityActionCx<'_>,
         action: &SemanticsAction,
     ) {
-        let hook_stamp = crate::declarative::frame::accessibility_hook_stamp_for_node(
-            cx.app, cx.window, cx.node,
-        );
+        let hook_stamp = cx
+            .phase
+            .accessibility_hook_stamp_for_node(cx.app, cx.window, cx.node);
         let numeric_hooks =
             if hook_stamp.set_numeric_value || hook_stamp.increment || hook_stamp.decrement {
-                crate::elements::try_with_element_state(
-                    cx.app,
-                    cx.window,
-                    self.record.element(),
-                    |hooks: &mut AccessibilityActionHooks| {
-                        (
-                            hooks.on_set_numeric_value.clone(),
-                            hooks.on_increment.clone(),
-                            hooks.on_decrement.clone(),
-                        )
-                    },
-                )
-                .unwrap_or_default()
+                cx.phase
+                    .try_with_element_state(
+                        cx.app,
+                        cx.window,
+                        self.record.element(),
+                        |hooks: &mut AccessibilityActionHooks| {
+                            (
+                                hooks.on_set_numeric_value.clone(),
+                                hooks.on_increment.clone(),
+                                hooks.on_decrement.clone(),
+                            )
+                        },
+                    )
+                    .unwrap_or_default()
             } else {
                 Default::default()
             };
@@ -180,7 +181,9 @@ impl ElementKernelState {
             }
             _ => {}
         }
-        let Some(instance) = self.universal_element_instance(cx.app, cx.window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, cx.window, cx.node)
+        else {
             return;
         };
         match (instance, action) {
@@ -197,15 +200,17 @@ impl ElementKernelState {
             (ElementInstance::TextInputRegion(props), SemanticsAction::SetTextSelection(range))
                 if props.enabled && hook_stamp.set_text_selection =>
             {
-                let hook = crate::elements::try_with_element_state(
-                    cx.app,
-                    cx.window,
-                    self.record.element(),
-                    |hooks: &mut crate::action::TextInputRegionActionHooks| {
-                        hooks.on_set_selection.clone()
-                    },
-                )
-                .flatten();
+                let hook = cx
+                    .phase
+                    .try_with_element_state(
+                        cx.app,
+                        cx.window,
+                        self.record.element(),
+                        |hooks: &mut crate::action::TextInputRegionActionHooks| {
+                            hooks.on_set_selection.clone()
+                        },
+                    )
+                    .flatten();
                 if let Some(hook) = hook {
                     cx.with_action_cx(self.record.element(), |action_cx| {
                         let _ = hook(action_cx, range.anchor(), range.focus());
@@ -215,15 +220,17 @@ impl ElementKernelState {
             (ElementInstance::Pressable(props), SemanticsAction::Invoke)
                 if props.enabled && hook_stamp.invoke =>
             {
-                let (hook, focus_hook) = crate::elements::try_with_element_state(
-                    cx.app,
-                    cx.window,
-                    self.record.element(),
-                    |hooks: &mut PressableActionHooks| {
-                        (hooks.on_activate.clone(), hooks.on_activate_focus.clone())
-                    },
-                )
-                .unwrap_or_default();
+                let (hook, focus_hook) = cx
+                    .phase
+                    .try_with_element_state(
+                        cx.app,
+                        cx.window,
+                        self.record.element(),
+                        |hooks: &mut PressableActionHooks| {
+                            (hooks.on_activate.clone(), hooks.on_activate_focus.clone())
+                        },
+                    )
+                    .unwrap_or_default();
                 // Accessibility invoke follows the existing non-pointer activation policy but
                 // calls the hook directly; no keyboard event is synthesized and focus is only
                 // changed when a focus-capable hook explicitly requests it.
@@ -247,17 +254,16 @@ impl ElementKernelState {
                     &mut anchor,
                     &mut caret,
                 );
-                let changed = crate::elements::with_selectable_text_state(
-                    cx.app,
-                    cx.window,
-                    self.record.element(),
-                    |state| {
-                        let changed = state.selection_anchor != anchor || state.caret != caret;
-                        state.selection_anchor = anchor;
-                        state.caret = caret;
-                        changed
-                    },
-                );
+                let changed = cx
+                    .phase
+                    .with_window_state(cx.app, cx.window, |window_state| {
+                        window_state.with_selectable_text_state(self.record.element(), |state| {
+                            let changed = state.selection_anchor != anchor || state.caret != caret;
+                            state.selection_anchor = anchor;
+                            state.caret = caret;
+                            changed
+                        })
+                    });
                 if changed {
                     cx.invalidate_self(Invalidation::Paint);
                     cx.request_redraw();

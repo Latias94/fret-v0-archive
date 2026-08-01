@@ -1,7 +1,4 @@
 use super::super::ElementKernelState;
-use crate::declarative::frame::{
-    layout_direction_for_node, layout_style_for_node, ordered_flex_children,
-};
 use crate::declarative::layout_helpers::clamp_to_constraints;
 use crate::declarative::prelude::*;
 use crate::layout_constraints::AvailableSpace as RuntimeAvailableSpace;
@@ -37,6 +34,7 @@ impl ElementKernelState {
                 app: cx.app,
                 tree: cx.tree,
                 node: cx.node,
+                phase: cx.phase.reborrow(),
                 window: cx.window,
                 focus: cx.focus,
                 children: cx.children,
@@ -66,6 +64,7 @@ impl ElementKernelState {
             });
             cx.tree.record_layout_engine_widget_fallback_solve(
                 cx.app,
+                &cx.phase,
                 window,
                 cx.node,
                 "flex",
@@ -77,6 +76,7 @@ impl ElementKernelState {
             cx.tree.solve_barrier_flow_root(
                 cx.app,
                 cx.services,
+                &mut cx.phase,
                 cx.node,
                 cx.bounds,
                 cx.scale_factor,
@@ -100,10 +100,10 @@ impl ElementKernelState {
         let is_in_flow = |style: &crate::element::LayoutStyle| {
             style.position != crate::element::PositionStyle::Absolute
         };
-        let layout_direction = layout_direction_for_node(cx.app, window, cx.node);
+        let layout_direction = cx.phase.layout_direction_for_node(cx.app, window, cx.node);
         let horizontal_rtl = props.direction == fret_core::Axis::Horizontal
             && layout_direction == fret_core::LayoutDirection::Rtl;
-        let ordered_children = ordered_flex_children(cx.app, window, cx.children);
+        let ordered_children = cx.phase.ordered_flex_children(cx.app, window, cx.children);
         let children = ordered_children.as_ref();
         let child_layouts: Vec<Option<Rect>> = children
             .iter()
@@ -117,13 +117,11 @@ impl ElementKernelState {
         let mut mt_auto_tail_shift_y = 0.0f32;
         if props.direction == fret_core::Axis::Horizontal && !horizontal_rtl && children.len() > 1 {
             for (idx, &child) in children.iter().enumerate() {
-                let child_style = layout_style_for_node(cx.app, window, child);
+                let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                 if matches!(child_style.margin.left, crate::element::MarginEdge::Auto) {
-                    if children[idx + 1..]
-                        .iter()
-                        .copied()
-                        .any(|next| is_in_flow(&layout_style_for_node(cx.app, window, next)))
-                    {
+                    if children[idx + 1..].iter().copied().any(|next| {
+                        is_in_flow(&cx.phase.layout_style_for_node(cx.app, window, next))
+                    }) {
                         ml_auto_tail_group_start = Some(idx);
                     }
                     break;
@@ -132,13 +130,11 @@ impl ElementKernelState {
         }
         if props.direction == fret_core::Axis::Vertical && children.len() > 1 {
             for (idx, &child) in children.iter().enumerate() {
-                let child_style = layout_style_for_node(cx.app, window, child);
+                let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                 if matches!(child_style.margin.top, crate::element::MarginEdge::Auto) {
-                    if children[idx + 1..]
-                        .iter()
-                        .copied()
-                        .any(|next| is_in_flow(&layout_style_for_node(cx.app, window, next)))
-                    {
+                    if children[idx + 1..].iter().copied().any(|next| {
+                        is_in_flow(&cx.phase.layout_style_for_node(cx.app, window, next))
+                    }) {
                         mt_auto_tail_group_start = Some(idx);
                     }
                     break;
@@ -149,7 +145,7 @@ impl ElementKernelState {
         if let Some(start) = ml_auto_tail_group_start {
             let mut tail_right = 0.0f32;
             for (idx, &child) in children.iter().enumerate().skip(start) {
-                let child_style = layout_style_for_node(cx.app, window, child);
+                let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                 if !is_in_flow(&child_style) {
                     continue;
                 }
@@ -171,7 +167,7 @@ impl ElementKernelState {
         if let Some(start) = mt_auto_tail_group_start {
             let mut tail_bottom = 0.0f32;
             for (idx, &child) in children.iter().enumerate().skip(start) {
-                let child_style = layout_style_for_node(cx.app, window, child);
+                let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
                 if !is_in_flow(&child_style) {
                     continue;
                 }
@@ -195,7 +191,7 @@ impl ElementKernelState {
             let Some(layout) = child_layouts[child_index] else {
                 continue;
             };
-            let child_style = layout_style_for_node(cx.app, window, child);
+            let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
             let single_child = children.len() == 1;
 
             // The layout engine reports child rects in the parent's local coordinate space.
@@ -226,13 +222,14 @@ impl ElementKernelState {
                         // Preserve the explicit `gap` between the auto-margin item and the next
                         // sibling. Some layout-engine outcomes collapse that gap when `ml-auto`
                         // is present, but web flexbox keeps it intact.
-                        if let Some(next_index) =
-                            children.iter().enumerate().skip(child_index + 1).find_map(
-                                |(idx, &next)| {
-                                    is_in_flow(&layout_style_for_node(cx.app, window, next))
-                                        .then_some(idx)
-                                },
-                            )
+                        if let Some(next_index) = children
+                            .iter()
+                            .enumerate()
+                            .skip(child_index + 1)
+                            .find_map(|(idx, &next)| {
+                                is_in_flow(&cx.phase.layout_style_for_node(cx.app, window, next))
+                                    .then_some(idx)
+                            })
                             && let Some(next_layout) = child_layouts[next_index]
                         {
                             let next_x = next_layout.origin.x.0 - pad_left;
@@ -314,13 +311,14 @@ impl ElementKernelState {
                     if mt_auto_tail_group_start == Some(child_index) {
                         // Preserve the explicit `gap` between the auto-margin item and the next
                         // sibling when `margin-top: auto` aligns a trailing group to the bottom.
-                        if let Some(next_index) =
-                            children.iter().enumerate().skip(child_index + 1).find_map(
-                                |(idx, &next)| {
-                                    is_in_flow(&layout_style_for_node(cx.app, window, next))
-                                        .then_some(idx)
-                                },
-                            )
+                        if let Some(next_index) = children
+                            .iter()
+                            .enumerate()
+                            .skip(child_index + 1)
+                            .find_map(|(idx, &next)| {
+                                is_in_flow(&cx.phase.layout_style_for_node(cx.app, window, next))
+                                    .then_some(idx)
+                            })
                             && let Some(next_layout) = child_layouts[next_index]
                         {
                             let next_y = next_layout.origin.y.0 - pad_top;

@@ -1,9 +1,26 @@
 use super::*;
 
 impl UiTree {
+    #[cfg(test)]
     pub(super) fn prepaint_virtual_list_window_from_interaction_record(
         &mut self,
         app: &mut fret_runtime::Application,
+        record: &InteractionRecord,
+        product_key: PaintCacheKey,
+    ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.prepaint_virtual_list_window_from_interaction_record_in_phase(
+            app,
+            &mut phase,
+            record,
+            product_key,
+        );
+    }
+
+    pub(super) fn prepaint_virtual_list_window_from_interaction_record_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         record: &InteractionRecord,
         product_key: PaintCacheKey,
     ) {
@@ -11,28 +28,27 @@ impl UiTree {
         let inputs = window
             .filter(|_| record.can_scroll_descendant_into_view)
             .and_then(|window| {
-                crate::declarative::frame::frame_element_record_for_node(
-                    &mut *app,
-                    window,
-                    record.node,
-                )
-                .and_then(|element_record| match &element_record.instance {
-                    crate::declarative::frame::ElementInstance::VirtualList(props) => {
-                        Some(VirtualListPrepaintInputs {
-                            element: element_record.element,
-                            axis: props.axis,
-                            len: props.len,
-                            items_revision: props.items_revision,
-                            measure_mode: props.measure_mode,
-                            overscan: props.effective_overscan,
-                            estimate_row_height: props.estimate_row_height,
-                            gap: props.gap,
-                            scroll_margin: props.scroll_margin,
-                            scroll_handle: props.scroll_handle.clone(),
-                        })
-                    }
-                    _ => None,
-                })
+                phase
+                    .with_frame_record(app, window, record.node, |element_record| {
+                        match &element_record.instance {
+                            crate::declarative::frame::ElementInstance::VirtualList(props) => {
+                                Some(VirtualListPrepaintInputs {
+                                    element: element_record.element,
+                                    axis: props.axis,
+                                    len: props.len,
+                                    items_revision: props.items_revision,
+                                    measure_mode: props.measure_mode,
+                                    overscan: props.effective_overscan,
+                                    estimate_row_height: props.estimate_row_height,
+                                    gap: props.gap,
+                                    scroll_margin: props.scroll_margin,
+                                    scroll_handle: props.scroll_handle.clone(),
+                                })
+                            }
+                            _ => None,
+                        }
+                    })
+                    .flatten()
             });
         if inputs.is_none() && self.virtual_list_prepaint_window(record.node).is_none() {
             return;
@@ -64,15 +80,13 @@ impl UiTree {
             || inputs
                 .scroll_handle
                 .scroll_to_item_consumed_in_frame(app.frame_id());
-        let retained_host = crate::elements::has_retained_virtual_list_host_state(
-            &mut *app,
-            window,
-            inputs.element,
-        );
+        let retained_host = phase.with_window_state(app, window, |state| {
+            state.has_retained_virtual_list_host_state(inputs.element)
+        });
 
         let view_cache_active = self.view_cache_active();
-        let update =
-            crate::elements::with_virtual_list_state(&mut *app, window, inputs.element, |state| {
+        let update = phase.with_window_state(app, window, |window_state| {
+            window_state.with_virtual_list_state(inputs.element, |state| {
                 let prev_items_revision = state.items_revision;
                 let prev_viewport = match inputs.axis {
                     fret_core::Axis::Vertical => state.viewport_h,
@@ -299,7 +313,8 @@ impl UiTree {
                     window_shift_kind,
                     content_extent,
                 }
-            });
+            })
+        });
 
         inputs
             .scroll_handle
@@ -449,7 +464,7 @@ impl UiTree {
                         unreachable!("window_shift_kind checked above")
                     }
                 };
-                crate::elements::with_window_state(&mut *app, window, |window_state| {
+                phase.with_window_state(app, window, |window_state| {
                     window_state.mark_retained_virtual_list_needs_reconcile(inputs.element, kind);
                 });
                 self.request_redraw_coalesced(app);

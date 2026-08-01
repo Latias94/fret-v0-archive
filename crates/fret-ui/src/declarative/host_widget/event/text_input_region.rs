@@ -12,7 +12,8 @@ pub(super) fn handle_text_input_region(
         return;
     }
 
-    let source_test_id = super::super::action_source_test_id_for_node(cx.app, window, cx.node);
+    let source_test_id =
+        super::super::action_source_test_id_for_node_in_phase(&cx.phase, cx.app, window, cx.node);
 
     match event {
         Event::Pointer(fret_core::PointerEvent::Down { button, .. }) => {
@@ -27,7 +28,7 @@ pub(super) fn handle_text_input_region(
             }
         }
         Event::TextInput(text) => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -53,7 +54,7 @@ pub(super) fn handle_text_input_region(
             }
         }
         Event::Ime(ime) => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -79,7 +80,7 @@ pub(super) fn handle_text_input_region(
             }
         }
         Event::ClipboardReadText { token, text } => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -105,7 +106,7 @@ pub(super) fn handle_text_input_region(
             }
         }
         Event::ClipboardReadFailed { token, error } => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -131,7 +132,7 @@ pub(super) fn handle_text_input_region(
             }
         }
         Event::SetTextSelection { anchor, focus } => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),

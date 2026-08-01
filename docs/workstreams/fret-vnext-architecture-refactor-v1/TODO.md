@@ -73,11 +73,19 @@ Stateful and stateless authoring now share publication-owned handler reachabilit
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
 install inactive, become reachable only with the current Window head, and retire through the same
 census and panic-isolated cleanup as Entity listeners. Typed Pressable activation exercises this
-path through `ComponentCx::listener`. The legacy `UiTree` event dispatcher and its
-callback hooks have not migrated yet. `ActionCx` construction also still crosses a doc-hidden
-sibling bridge that exposes `Application` inside `fret-ui`; replace it with sealed runtime action
-ports before claiming the final capability boundary. This is not the final callback-state deletion
-slice.
+path through `ComponentCx::listener`. Current Window publication layout, recursive measurement,
+post-layout runtime-snapshot refinement, pointer/keyboard/timer dispatch, accessibility ingress,
+semantics, and command snapshots now share one borrowed exact-publication phase. Typed Pressable
+pointer, keyboard, and accessibility activation reject stale publication membership. Execution
+panic—including stale typed-state destruction during frame preparation—records the first exact
+Window/publication/phase fault, closes ordinary admission, resumes the primary payload, and leaves
+only supervised shutdown admitted. ManagedSurface and debug virtual-list layout also read the
+publication-owned state while the legacy runtime is borrowed. Legacy `UiTree` wrappers and callback
+hooks remain migration-only until U9b consumer zero; they are not vNext authority and may not gain
+new callers. `ActionCx` construction also still crosses a doc-hidden sibling bridge that exposes
+`Application` inside `fret-ui`; replace it with sealed runtime action ports before claiming the final
+capability boundary. Paint/present ownership, platform text-input ingress, and final callback-state
+deletion remain open.
 
 The consumer audit found that the original U9 ordering was impossible without either migrating a
 repository-wide legacy authoring generation early or adding a second implicit Entity/state bridge.
@@ -134,13 +142,13 @@ into the U14 owners.
 
 ## Next actions
 
-1. Complete the next U9a vertical slice by moving real pointer dispatch to current-publication
-   handlers and proving that head replacement makes the old binding stale. Reuse the existing
-   handler registry and behavior tests; do not add a second callback abstraction or repeated test
-   matrix.
-2. Make every remaining legacy generic state/publication path visible to the runtime census so it
+1. Make every remaining legacy generic state/publication path visible to the runtime census so it
    cannot authenticate false old-epoch zero, add exact Window close/removal, and unify general
    carrier teardown on no-reap unregister plus first-fault panic arbitration.
+2. Continue the U9a authority slice with platform text-input ingress, paint/present ownership, and
+   the remaining legacy action ports. Keep `WindowUiRuntime` as normal vNext ingress and quarantine
+   legacy `UiTree` wrappers for deletion at U9b; do not add a second callback abstraction, parser, or
+   repeated test matrix.
 3. Close the remaining owner/state gaps in U9a: placement-owned provider carriers,
    symmetric sealed cache membership, host-owned keep-alive membership, and a code-free interaction
    snapshot applied only during atomic candidate commit.

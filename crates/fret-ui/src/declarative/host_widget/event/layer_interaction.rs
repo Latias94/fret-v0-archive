@@ -22,7 +22,7 @@ pub(super) fn handle_layer_interaction_root_observer(
             pointer_type,
             ..
         }) => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -73,7 +73,7 @@ pub(super) fn handle_layer_interaction_root_observer(
                 .and_then(|svc| svc.scale_factor(window))
                 .unwrap_or(1.0);
 
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -140,7 +140,7 @@ pub(super) fn handle_layer_interaction_root(
             repeat: false,
             ..
         } => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -179,7 +179,7 @@ pub(super) fn handle_layer_interaction_root(
                 .and_then(|svc| svc.scale_factor(window))
                 .unwrap_or(1.0);
 
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),

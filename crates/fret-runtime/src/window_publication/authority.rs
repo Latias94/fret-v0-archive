@@ -63,6 +63,26 @@ impl WindowUiAuthority {
         Ok(())
     }
 
+    /// Fence ordinary runtime work after current-head UI execution panics.
+    #[doc(hidden)]
+    pub fn request_execution_restart(
+        &self,
+        app: &Application,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        phase: crate::restart::UiWindowExecutionPhase,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate(app)?;
+        app.runtime().request_restart(
+            crate::restart::RuntimeRestartReason::UiWindowExecutionPanicked {
+                window,
+                publication,
+                phase,
+            },
+        );
+        Ok(())
+    }
+
     pub fn abandon(&mut self) {
         if let Some(mut lease) = self.lease.take()
             && std::mem::replace(&mut lease.active, false)

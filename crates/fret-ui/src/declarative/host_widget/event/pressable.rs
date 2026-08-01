@@ -8,12 +8,64 @@ fn position_local(bounds: Rect, mapped: Point) -> Point {
     )
 }
 
+fn invoke_pressable_activation(
+    this: &ElementKernelState,
+    cx: &mut EventCx<'_>,
+    window: AppWindowId,
+    props: &PressableProps,
+    reason: ActivateReason,
+    activation_handler: Option<crate::authoring::UiHandlerBinding>,
+) {
+    let element = this.record.element();
+    if let Some(binding) = activation_handler {
+        if let Err(error) = binding.invoke_activate(&mut *cx.app, window, element, reason) {
+            cx.phase.reject_dispatch(error);
+            cx.stop_propagation();
+        }
+        return;
+    }
+
+    let (hook, focus_hook) = cx.phase.with_element_state(
+        &mut *cx.app,
+        window,
+        element,
+        crate::action::PressableActionHooks::default,
+        |hooks| (hooks.on_activate.clone(), hooks.on_activate_focus.clone()),
+    );
+
+    if let Some(hook) = hook {
+        let mut action_cx = action::ActionCx::new(
+            &mut *cx.app,
+            window,
+            element,
+            props.a11y.test_id.clone(),
+            Some(&mut cx.notify_requested),
+            Some(&mut cx.notify_requested_location),
+        );
+        hook(&mut action_cx, reason);
+    }
+    if let Some(hook) = focus_hook {
+        let mut action_cx = action::FocusActionCx::new(
+            &mut *cx.app,
+            window,
+            element,
+            props.a11y.test_id.clone(),
+            Some(&mut cx.notify_requested),
+            Some(&mut cx.notify_requested_location),
+            &mut cx.requested_focus_target,
+            Some(&mut cx.requested_focus),
+        );
+        hook(&mut action_cx, reason);
+    }
+}
+
 pub(super) fn handle_pressable(
     this: &mut ElementKernelState,
     cx: &mut EventCx<'_>,
     window: AppWindowId,
     props: PressableProps,
     event: &Event,
+    activation_handler: Option<crate::authoring::UiHandlerBinding>,
 ) {
     if !props.enabled {
         return;
@@ -41,7 +93,8 @@ pub(super) fn handle_pressable(
                 // globally pressed. Clear pressed + capture to avoid stuck Active visuals.
                 if cx.captured == Some(cx.node)
                     && !buttons.left
-                    && crate::elements::is_pressed_pressable(
+                    && crate::elements::is_pressed_pressable_in_phase(
+                        &mut cx.phase,
                         &mut *cx.app,
                         window,
                         this.record.element(),
@@ -49,16 +102,19 @@ pub(super) fn handle_pressable(
                 {
                     let _ = cx.take_pointer_down(*pointer_id, MouseButton::Left);
                     cx.release_pointer_capture();
-                    if let Some(prev_node) =
-                        crate::elements::set_pressed_pressable(&mut *cx.app, window, None)
-                    {
+                    if let Some(prev_node) = crate::elements::set_pressed_pressable_in_phase(
+                        &mut cx.phase,
+                        &mut *cx.app,
+                        window,
+                        None,
+                    ) {
                         cx.invalidate(prev_node, Invalidation::Paint);
                     }
                     cx.invalidate_self(Invalidation::Paint);
                     cx.request_redraw();
                 }
 
-                let hook = crate::elements::with_element_state(
+                let hook = cx.phase.with_element_state(
                     &mut *cx.app,
                     window,
                     this.record.element(),
@@ -114,7 +170,7 @@ pub(super) fn handle_pressable(
                 pointer_id,
                 ..
             } => {
-                let hook = crate::elements::with_element_state(
+                let hook = cx.phase.with_element_state(
                     &mut *cx.app,
                     window,
                     this.record.element(),
@@ -179,7 +235,8 @@ pub(super) fn handle_pressable(
                 // activation.
                 cx.prevent_default(fret_runtime::DefaultAction::FocusOnPointerDown);
                 cx.capture_pointer(cx.node);
-                if let Some(prev_node) = crate::elements::set_pressed_pressable_with_node(
+                if let Some(prev_node) = crate::elements::set_pressed_pressable_with_node_in_phase(
+                    &mut cx.phase,
                     &mut *cx.app,
                     window,
                     Some((this.record.element(), cx.node)),
@@ -200,7 +257,7 @@ pub(super) fn handle_pressable(
                 click_count,
                 pointer_type,
             } => {
-                let hook = crate::elements::with_element_state(
+                let hook = cx.phase.with_element_state(
                     &mut *cx.app,
                     window,
                     this.record.element(),
@@ -265,16 +322,20 @@ pub(super) fn handle_pressable(
                     return;
                 }
 
-                let pressed = crate::elements::is_pressed_pressable(
+                let pressed = crate::elements::is_pressed_pressable_in_phase(
+                    &mut cx.phase,
                     &mut *cx.app,
                     window,
                     this.record.element(),
                 );
 
                 cx.release_pointer_capture();
-                if let Some(prev_node) =
-                    crate::elements::set_pressed_pressable(&mut *cx.app, window, None)
-                {
+                if let Some(prev_node) = crate::elements::set_pressed_pressable_in_phase(
+                    &mut cx.phase,
+                    &mut *cx.app,
+                    window,
+                    None,
+                ) {
                     cx.invalidate(prev_node, Invalidation::Paint);
                 }
                 cx.invalidate_self(Invalidation::Paint);
@@ -312,38 +373,14 @@ pub(super) fn handle_pressable(
                     cx.request_focus(cx.node);
                 }
                 if pressed && hovered && (!is_touch || *is_click) && !skip_activate {
-                    let (hook, focus_hook) = crate::elements::with_element_state(
-                        &mut *cx.app,
+                    invoke_pressable_activation(
+                        this,
+                        cx,
                         window,
-                        this.record.element(),
-                        crate::action::PressableActionHooks::default,
-                        |hooks| (hooks.on_activate.clone(), hooks.on_activate_focus.clone()),
+                        &props,
+                        ActivateReason::Pointer,
+                        activation_handler,
                     );
-
-                    if let Some(h) = hook {
-                        let mut action_cx = action::ActionCx::new(
-                            &mut *cx.app,
-                            window,
-                            this.record.element(),
-                            props.a11y.test_id.clone(),
-                            Some(&mut cx.notify_requested),
-                            Some(&mut cx.notify_requested_location),
-                        );
-                        h(&mut action_cx, ActivateReason::Pointer);
-                    }
-                    if let Some(h) = focus_hook {
-                        let mut action_cx = action::FocusActionCx::new(
-                            &mut *cx.app,
-                            window,
-                            this.record.element(),
-                            props.a11y.test_id.clone(),
-                            Some(&mut cx.notify_requested),
-                            Some(&mut cx.notify_requested_location),
-                            &mut cx.requested_focus_target,
-                            Some(&mut cx.requested_focus),
-                        );
-                        h(&mut action_cx, ActivateReason::Pointer);
-                    }
                 }
                 cx.release_pointer_capture();
                 cx.invalidate_self(Invalidation::Paint);
@@ -353,15 +390,23 @@ pub(super) fn handle_pressable(
             _ => {}
         },
         Event::PointerCancel(_) => {
-            if !crate::elements::is_pressed_pressable(&mut *cx.app, window, this.record.element()) {
+            if !crate::elements::is_pressed_pressable_in_phase(
+                &mut cx.phase,
+                &mut *cx.app,
+                window,
+                this.record.element(),
+            ) {
                 return;
             }
             if cx.captured == Some(cx.node) {
                 cx.release_pointer_capture();
             }
-            if let Some(prev_node) =
-                crate::elements::set_pressed_pressable(&mut *cx.app, window, None)
-            {
+            if let Some(prev_node) = crate::elements::set_pressed_pressable_in_phase(
+                &mut cx.phase,
+                &mut *cx.app,
+                window,
+                None,
+            ) {
                 cx.invalidate(prev_node, Invalidation::Paint);
             }
             cx.invalidate_self(Invalidation::Paint);
@@ -377,7 +422,8 @@ pub(super) fn handle_pressable(
             if !props.key_activation.allows(*key) {
                 return;
             }
-            if let Some(prev_node) = crate::elements::set_pressed_pressable_with_node(
+            if let Some(prev_node) = crate::elements::set_pressed_pressable_with_node_in_phase(
+                &mut cx.phase,
                 &mut *cx.app,
                 window,
                 Some((this.record.element(), cx.node)),
@@ -395,56 +441,39 @@ pub(super) fn handle_pressable(
             if !props.key_activation.allows(*key) {
                 return;
             }
-            let pressed =
-                crate::elements::is_pressed_pressable(&mut *cx.app, window, this.record.element());
+            let pressed = crate::elements::is_pressed_pressable_in_phase(
+                &mut cx.phase,
+                &mut *cx.app,
+                window,
+                this.record.element(),
+            );
             if !pressed {
                 return;
             }
-            if let Some(prev_node) =
-                crate::elements::set_pressed_pressable(&mut *cx.app, window, None)
-            {
+            if let Some(prev_node) = crate::elements::set_pressed_pressable_in_phase(
+                &mut cx.phase,
+                &mut *cx.app,
+                window,
+                None,
+            ) {
                 cx.invalidate(prev_node, Invalidation::Paint);
             }
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
-            let (hook, focus_hook) = crate::elements::with_element_state(
-                &mut *cx.app,
+            invoke_pressable_activation(
+                this,
+                cx,
                 window,
-                this.record.element(),
-                crate::action::PressableActionHooks::default,
-                |hooks| (hooks.on_activate.clone(), hooks.on_activate_focus.clone()),
+                &props,
+                ActivateReason::Keyboard,
+                activation_handler,
             );
-
-            if let Some(h) = hook {
-                let mut action_cx = action::ActionCx::new(
-                    &mut *cx.app,
-                    window,
-                    this.record.element(),
-                    props.a11y.test_id.clone(),
-                    Some(&mut cx.notify_requested),
-                    Some(&mut cx.notify_requested_location),
-                );
-                h(&mut action_cx, ActivateReason::Keyboard);
-            }
-            if let Some(h) = focus_hook {
-                let mut action_cx = action::FocusActionCx::new(
-                    &mut *cx.app,
-                    window,
-                    this.record.element(),
-                    props.a11y.test_id.clone(),
-                    Some(&mut cx.notify_requested),
-                    Some(&mut cx.notify_requested_location),
-                    &mut cx.requested_focus_target,
-                    Some(&mut cx.requested_focus),
-                );
-                h(&mut action_cx, ActivateReason::Keyboard);
-            }
             cx.invalidate_self(Invalidation::Paint);
             cx.request_redraw();
             cx.stop_propagation();
         }
         Event::ClipboardWriteCompleted { token, outcome } => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),

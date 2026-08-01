@@ -54,7 +54,7 @@ pub(super) fn handle_pointer_region(
             pointer_id,
             ..
         }) => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -123,7 +123,7 @@ pub(super) fn handle_pointer_region(
                 return;
             }
 
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -201,7 +201,7 @@ pub(super) fn handle_pointer_region(
             pointer_type,
             ..
         }) => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -256,7 +256,7 @@ pub(super) fn handle_pointer_region(
             pointer_id,
             ..
         }) => {
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -314,7 +314,7 @@ pub(super) fn handle_pointer_region(
         }) => {
             let was_captured = cx.captured == Some(cx.node);
 
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),
@@ -377,7 +377,7 @@ pub(super) fn handle_pointer_region(
         Event::PointerCancel(e) => {
             let was_captured = cx.captured == Some(cx.node);
 
-            let hook = crate::elements::with_element_state(
+            let hook = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 this.record.element(),

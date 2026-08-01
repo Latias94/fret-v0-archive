@@ -13,6 +13,14 @@ pub(crate) enum RuntimeGate {
     RestartPending(RuntimeRestartReason),
 }
 
+/// Current-head UI execution stage that panicked before it could complete.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum UiWindowExecutionPhase {
+    Layout,
+    Dispatch,
+}
+
 /// The first irreversible runtime failure that requires a supervised restart.
 ///
 /// The runtime preserves the first reason so diagnostics remain stable while teardown continues.
@@ -66,6 +74,11 @@ pub enum RuntimeRestartReason {
     UiWindowShutdownPanicked {
         window: ScopeId,
     },
+    UiWindowExecutionPanicked {
+        window: ScopeId,
+        publication: WindowPublicationId,
+        phase: UiWindowExecutionPhase,
+    },
     UiRuntimeAbandoned,
 }
 
@@ -87,6 +100,7 @@ impl RuntimeRestartReason {
             | Self::UiPublicationHandlerCleanupPanicked { .. }
             | Self::UiPublicationSubscriptionCleanupPanicked { .. }
             | Self::UiWindowShutdownPanicked { .. }
+            | Self::UiWindowExecutionPanicked { .. }
             | Self::UiRuntimeAbandoned => None,
         }
     }

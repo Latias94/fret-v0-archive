@@ -1105,7 +1105,8 @@ fn action_availability_snapshot_dedupes_same_pending_refine_but_post_layout_repu
         "same-frame duplicate publishes with the same pending-refine signature should be skipped"
     );
 
-    ui.refine_pending_window_runtime_snapshots_after_layout(&mut app);
+    let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+    ui.refine_pending_window_runtime_snapshots_after_layout(&mut app, &mut phase);
     let post_layout_count = app
         .global::<CommandAvailabilityQueryCount>()
         .map(|counter| counter.count)

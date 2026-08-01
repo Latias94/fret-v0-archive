@@ -155,6 +155,7 @@ impl UiTree {
     fn populate_subtree_command_availability_interest_cache(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         root: NodeId,
         publication_cache: &mut CommandAvailabilityPublicationCache,
     ) {
@@ -165,8 +166,9 @@ impl UiTree {
                 #[cfg(test)]
                 super::record_command_availability_subtree_interest_probe();
 
-                let mut interest =
-                    self.declarative_node_command_availability_interest_cached(app, frame_id, node);
+                let mut interest = self.declarative_node_command_availability_interest_cached(
+                    app, phase, frame_id, node,
+                );
                 if let Some(entry) = self.nodes.get(node) {
                     for &child in &entry.children {
                         if let Some(child_interest) =
@@ -226,9 +228,10 @@ impl UiTree {
         }
     }
 
-    pub(in crate::tree) fn revalidate_pending_shortcut_for_current_routing_context(
+    pub(in crate::tree) fn revalidate_pending_shortcut_for_current_routing_context_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         barrier_root: Option<NodeId>,
     ) {
         if self.replaying_pending_shortcut || self.pending_shortcut.keystrokes.is_empty() {
@@ -239,7 +242,8 @@ impl UiTree {
         // replacement and other retained-tree repairs can change the authoritative key-context
         // stack without changing either proxy (for example, when no node is focused). Re-check
         // the current key-context stack before continuing a multi-stroke sequence.
-        let current_key_contexts = self.shortcut_key_context_stack(app, barrier_root);
+        let current_key_contexts =
+            self.shortcut_key_context_stack_in_phase(app, phase, barrier_root);
         if (self.pending_shortcut.focus.is_some() && self.pending_shortcut.focus != self.focus)
             || self.pending_shortcut.barrier_root != barrier_root
             || self.pending_shortcut.key_contexts.as_slice() != current_key_contexts.as_slice()
@@ -367,10 +371,11 @@ impl UiTree {
         }
     }
 
-    pub(in crate::tree) fn publish_post_dispatch_runtime_snapshots_for_event(
+    pub(in crate::tree) fn publish_post_dispatch_runtime_snapshots_for_event_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
         event: &Event,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
         let trace_runtime_snapshot = tracing::enabled!(tracing::Level::TRACE);
         let time_enabled = self.debug_enabled;
@@ -391,7 +396,7 @@ impl UiTree {
                 )
             },
             || {
-                let focus_is_text_input = self.focus_is_text_input(app);
+                let focus_is_text_input = self.focus_is_text_input_in_phase(app, phase);
                 self.set_ime_allowed(app, focus_is_text_input);
                 focus_is_text_input
             },
@@ -427,7 +432,7 @@ impl UiTree {
                     input_context_elapsed;
             }
         } else {
-            self.publish_window_runtime_snapshots(app);
+            self.publish_window_runtime_snapshots_in_phase(app, phase);
         }
     }
 
@@ -450,6 +455,15 @@ impl UiTree {
     /// Call this after imperative tree mutations when later same-frame consumers must observe the
     /// new authoritative window state immediately.
     pub fn publish_window_runtime_snapshots(&mut self, app: &mut fret_runtime::Application) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.publish_window_runtime_snapshots_in_phase(app, &mut phase);
+    }
+
+    pub(crate) fn publish_window_runtime_snapshots_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    ) {
         let trace_runtime_snapshot = tracing::enabled!(tracing::Level::TRACE);
         let time_enabled = self.debug_enabled;
         let window = self.window;
@@ -469,11 +483,11 @@ impl UiTree {
             || {
                 self.pending_declarative_window_snapshot_roots
                     .retain(|pending| self.nodes.contains_key(*pending));
-                self.resolve_pending_focus_target_if_needed(app);
+                self.resolve_pending_focus_target_if_needed_in_phase(app, phase);
                 let focused_element_before_revalidate = self.focus.and_then(|focused| {
                     self.node_element(focused).or_else(|| {
                         self.window.and_then(|window| {
-                            crate::elements::with_window_state(app, window, |state| {
+                            phase.with_window_state(app, window, |state| {
                                 state.element_for_node(focused)
                             })
                         })
@@ -494,9 +508,9 @@ impl UiTree {
                     && self.focus.is_none()
                     && let Some(window) = self.window
                     && let Some(element) = focused_element_before_revalidate
-                    && crate::elements::element_identity_is_live_in_current_frame(
-                        app, window, element,
-                    )
+                    && phase.with_window_state(app, window, |state| {
+                        state.element_identity_is_live_in_current_frame(element)
+                    })
                 {
                     // Declarative overlay/content roots can attach before final layout makes them part of
                     // the authoritative dispatch snapshot. Preserve the element identity as a deferred
@@ -506,7 +520,11 @@ impl UiTree {
                     self.request_post_layout_window_runtime_snapshot_refine();
                 }
 
-                self.revalidate_pending_shortcut_for_current_routing_context(app, barrier_root);
+                self.revalidate_pending_shortcut_for_current_routing_context_in_phase(
+                    app,
+                    phase,
+                    barrier_root,
+                );
                 input_barrier_root
             },
         );
@@ -526,7 +544,7 @@ impl UiTree {
                 )
             },
             || {
-                let focus_is_text_input = self.focus_is_text_input(app);
+                let focus_is_text_input = self.focus_is_text_input_in_phase(app, phase);
                 let input_ctx = self.current_window_input_context(
                     app,
                     input_barrier_root.is_some(),
@@ -553,7 +571,7 @@ impl UiTree {
             },
             || {
                 self.publish_window_command_action_availability_snapshot_for_current_demand(
-                    app, &input_ctx,
+                    app, phase, &input_ctx,
                 )
             },
         );
@@ -583,10 +601,11 @@ impl UiTree {
     fn publish_window_command_action_availability_snapshot_for_current_demand(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
     ) {
         let demand = self.window.and_then(|window| {
-            crate::elements::with_window_state(app, window, |state| {
+            phase.with_window_state(app, window, |state| {
                 state.command_action_availability_demand().cloned()
             })
         });
@@ -596,15 +615,17 @@ impl UiTree {
                 crate::elements::WindowCommandActionAvailabilityDemand::AllRegisteredWidgetCommands,
             )
             | None => {
-                self.publish_window_command_action_availability_snapshot(app, input_ctx);
+                self.publish_window_command_action_availability_snapshot_in_phase(
+                    app, phase, input_ctx,
+                );
             }
             Some(
                 crate::elements::WindowCommandActionAvailabilityDemand::FilteredWidgetCommands(
                     commands,
                 ),
             ) if commands.is_empty() => {
-                self.publish_window_command_action_availability_snapshot_filtered(
-                    app, input_ctx, commands,
+                self.publish_window_command_action_availability_snapshot_filtered_in_phase(
+                    app, phase, input_ctx, commands,
                 );
             }
             Some(
@@ -612,8 +633,8 @@ impl UiTree {
                     commands,
                 ),
             ) => {
-                self.publish_window_command_action_availability_snapshot_filtered(
-                    app, input_ctx, commands,
+                self.publish_window_command_action_availability_snapshot_filtered_in_phase(
+                    app, phase, input_ctx, commands,
                 );
             }
         }
@@ -719,6 +740,16 @@ impl UiTree {
         app: &mut fret_runtime::Application,
         command: &CommandId,
     ) -> CommandAvailability {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.command_availability_in_phase(app, &mut phase, command)
+    }
+
+    pub(crate) fn command_availability_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        command: &CommandId,
+    ) -> CommandAvailability {
         if command.as_str() == "focus.menu_bar" {
             return self.focus_menu_bar_command_availability(app);
         }
@@ -747,7 +778,7 @@ impl UiTree {
             caps,
             ui_has_modal: input_barrier_root.is_some(),
             window_arbitration: None,
-            focus_is_text_input: self.focus_is_text_input(app),
+            focus_is_text_input: self.focus_is_text_input_in_phase(app, phase),
             text_boundary_mode: fret_runtime::TextBoundaryMode::UnicodeWord,
             edit_can_undo: true,
             edit_can_redo: true,
@@ -786,6 +817,7 @@ impl UiTree {
         let start = self.focus.unwrap_or(default_root);
         let (mut availability, _) = self.command_availability_from_node(
             app,
+            phase,
             &input_ctx,
             &dispatch_snapshot,
             start,
@@ -802,6 +834,7 @@ impl UiTree {
             availability = self
                 .command_availability_from_node(
                     app,
+                    phase,
                     &input_ctx,
                     &dispatch_snapshot,
                     default_root,
@@ -816,6 +849,7 @@ impl UiTree {
         {
             return self.focus_traversal_command_availability(
                 app,
+                phase,
                 app.frame_id(),
                 &dispatch_snapshot,
                 barrier_root,
@@ -824,7 +858,7 @@ impl UiTree {
 
         if availability == CommandAvailability::NotHandled && barrier_root.is_none() {
             availability = self
-                .command_availability_in_subtree(app, &input_ctx, base_root, command, None)
+                .command_availability_in_subtree(app, phase, &input_ctx, base_root, command, None)
                 .0;
         }
 
@@ -834,12 +868,14 @@ impl UiTree {
     fn focus_traversal_command_availability(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         barrier_root: Option<NodeId>,
     ) -> CommandAvailability {
         self.focus_traversal_command_availability_for_snapshot(
             app,
+            phase,
             frame_id,
             dispatch_snapshot,
             barrier_root,
@@ -850,12 +886,14 @@ impl UiTree {
     fn focus_traversal_command_availability_for_snapshot(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
     ) -> (CommandAvailability, bool) {
         let (has_focusable, needs_layout_refine) = self.focus_traversal_has_candidate_for_snapshot(
             app,
+            phase,
             frame_id,
             dispatch_snapshot,
             scope_root,
@@ -874,6 +912,7 @@ impl UiTree {
     fn timed_focus_traversal_command_availability_for_snapshot(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -892,6 +931,7 @@ impl UiTree {
         let (availability, needs_layout_refine) = self
             .focus_traversal_command_availability_for_snapshot(
                 app,
+                phase,
                 frame_id,
                 dispatch_snapshot,
                 scope_root,
@@ -949,6 +989,7 @@ impl UiTree {
     fn cached_timed_focus_traversal_command_availability_for_snapshot(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -971,6 +1012,7 @@ impl UiTree {
         let (availability, needs_layout_refine) = self
             .timed_focus_traversal_command_availability_for_snapshot(
                 app,
+                phase,
                 frame_id,
                 dispatch_snapshot,
                 scope_root,
@@ -989,6 +1031,7 @@ impl UiTree {
     fn focus_traversal_candidates_for_snapshot(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -1006,7 +1049,13 @@ impl UiTree {
             || self.node_subtree_layout_dirty(scope_root);
         if needs_layout_refine {
             for &root in &dispatch_snapshot.active_layer_roots {
-                self.collect_focusables_structural(app, root, dispatch_snapshot, &mut focusables);
+                self.collect_focusables_structural(
+                    app,
+                    phase,
+                    root,
+                    dispatch_snapshot,
+                    &mut focusables,
+                );
             }
         } else {
             let scope_bounds = self
@@ -1025,6 +1074,7 @@ impl UiTree {
     fn focus_traversal_has_candidate_for_snapshot(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         frame_id: fret_runtime::FrameId,
         dispatch_snapshot: &UiDispatchSnapshot,
         scope_root: Option<NodeId>,
@@ -1043,7 +1093,7 @@ impl UiTree {
             let has_focusable = dispatch_snapshot
                 .active_layer_roots
                 .iter()
-                .any(|&root| self.has_focusable_structural(app, root, dispatch_snapshot));
+                .any(|&root| self.has_focusable_structural(app, phase, root, dispatch_snapshot));
             return (has_focusable, true);
         }
 
@@ -1062,6 +1112,7 @@ impl UiTree {
     fn collect_focusables_structural(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         dispatch_snapshot: &UiDispatchSnapshot,
         out: &mut Vec<NodeId>,
@@ -1075,14 +1126,14 @@ impl UiTree {
         };
 
         let (is_focusable, traverse_children) =
-            self.structural_focus_traversal_state_for_node(app, node);
+            self.structural_focus_traversal_state_for_node(app, phase, node);
         if is_focusable {
             out.push(node);
         }
 
         if traverse_children {
             for &child in &n.children {
-                self.collect_focusables_structural(app, child, dispatch_snapshot, out);
+                self.collect_focusables_structural(app, phase, child, dispatch_snapshot, out);
             }
         }
     }
@@ -1090,6 +1141,7 @@ impl UiTree {
     fn has_focusable_structural(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         dispatch_snapshot: &UiDispatchSnapshot,
     ) -> bool {
@@ -1102,7 +1154,7 @@ impl UiTree {
         };
 
         let (is_focusable, traverse_children) =
-            self.structural_focus_traversal_state_for_node(app, node);
+            self.structural_focus_traversal_state_for_node(app, phase, node);
         if is_focusable {
             return true;
         }
@@ -1110,45 +1162,39 @@ impl UiTree {
         traverse_children
             && n.children
                 .iter()
-                .any(|&child| self.has_focusable_structural(app, child, dispatch_snapshot))
+                .any(|&child| self.has_focusable_structural(app, phase, child, dispatch_snapshot))
     }
 
     fn structural_focus_traversal_state_for_node(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
     ) -> (bool, bool) {
         if let Some(window) = self.window
             && let Some((is_focusable, traverse_children)) =
-                crate::declarative::frame::with_frame_element_record_for_node(
-                    app,
-                    window,
-                    node,
-                    |record| match &record.instance {
-                        crate::declarative::frame::ElementInstance::TextInput(_)
-                        | crate::declarative::frame::ElementInstance::TextArea(_)
-                        | crate::declarative::frame::ElementInstance::TextInputRegion(_) => {
-                            (true, true)
-                        }
-                        crate::declarative::frame::ElementInstance::SelectableText(_) => {
-                            (true, true)
-                        }
-                        crate::declarative::frame::ElementInstance::Pressable(props) => {
-                            (props.enabled && props.focusable, props.enabled)
-                        }
-                        crate::declarative::frame::ElementInstance::Semantics(props) => {
-                            (props.focusable && !props.disabled && !props.hidden, true)
-                        }
-                        crate::declarative::frame::ElementInstance::InteractivityGate(props) => {
-                            (false, props.present && props.interactive)
-                        }
-                        crate::declarative::frame::ElementInstance::FocusTraversalGate(props) => {
-                            (false, props.traverse)
-                        }
-                        crate::declarative::frame::ElementInstance::Spinner(_) => (false, false),
-                        _ => (false, true),
-                    },
-                )
+                phase.with_frame_record(app, window, node, |record| match &record.instance {
+                    crate::declarative::frame::ElementInstance::TextInput(_)
+                    | crate::declarative::frame::ElementInstance::TextArea(_)
+                    | crate::declarative::frame::ElementInstance::TextInputRegion(_) => {
+                        (true, true)
+                    }
+                    crate::declarative::frame::ElementInstance::SelectableText(_) => (true, true),
+                    crate::declarative::frame::ElementInstance::Pressable(props) => {
+                        (props.enabled && props.focusable, props.enabled)
+                    }
+                    crate::declarative::frame::ElementInstance::Semantics(props) => {
+                        (props.focusable && !props.disabled && !props.hidden, true)
+                    }
+                    crate::declarative::frame::ElementInstance::InteractivityGate(props) => {
+                        (false, props.present && props.interactive)
+                    }
+                    crate::declarative::frame::ElementInstance::FocusTraversalGate(props) => {
+                        (false, props.traverse)
+                    }
+                    crate::declarative::frame::ElementInstance::Spinner(_) => (false, false),
+                    _ => (false, true),
+                })
         {
             return (is_focusable, traverse_children);
         }
@@ -1181,6 +1227,7 @@ impl UiTree {
     fn command_availability_from_node(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         start: NodeId,
@@ -1198,6 +1245,7 @@ impl UiTree {
             };
             let availability = self.command_availability_at_node(
                 app,
+                phase,
                 input_ctx,
                 node_id,
                 command,
@@ -1245,6 +1293,7 @@ impl UiTree {
     fn command_availability_at_node(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         node_id: NodeId,
         command: &CommandId,
@@ -1252,6 +1301,7 @@ impl UiTree {
     ) -> CommandAvailability {
         self.command_availability_at_node_with_interest_route(
             app,
+            phase,
             input_ctx,
             node_id,
             command,
@@ -1263,6 +1313,7 @@ impl UiTree {
     fn command_availability_at_node_with_interest_route(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         node_id: NodeId,
         command: &CommandId,
@@ -1272,6 +1323,7 @@ impl UiTree {
         let may_handle = if let Some(cache) = publication_cache.as_mut() {
             self.declarative_node_may_handle_command_availability(
                 app,
+                phase,
                 node_id,
                 command,
                 route,
@@ -1279,7 +1331,7 @@ impl UiTree {
             )
         } else {
             self.declarative_node_may_handle_command_availability(
-                app, node_id, command, route, None,
+                app, phase, node_id, command, route, None,
             )
         };
         if !may_handle {
@@ -1296,6 +1348,7 @@ impl UiTree {
                 app,
                 tree: &*tree,
                 node: node_id,
+                phase: phase.reborrow(),
                 window,
                 input_ctx: input_ctx.clone(),
                 focus,
@@ -1307,6 +1360,7 @@ impl UiTree {
     fn declarative_node_may_handle_command_availability(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         command: &CommandId,
         route: CommandAvailabilityInterestRoute,
@@ -1317,21 +1371,23 @@ impl UiTree {
             let interest = if let Some(interest) = cache.declarative_interest.get(&node).cloned() {
                 interest.clone()
             } else {
-                let interest =
-                    self.declarative_node_command_availability_interest_cached(app, frame_id, node);
+                let interest = self.declarative_node_command_availability_interest_cached(
+                    app, phase, frame_id, node,
+                );
                 cache.declarative_interest.insert(node, interest.clone());
                 interest
             };
             return interest.matches_for_route(command, route);
         }
 
-        self.declarative_node_command_availability_interest_cached(app, frame_id, node)
+        self.declarative_node_command_availability_interest_cached(app, phase, frame_id, node)
             .matches_for_route(command, route)
     }
 
     fn declarative_node_command_availability_interest_cached(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         frame_id: FrameId,
         node: NodeId,
     ) -> DeclarativeCommandAvailabilityInterest {
@@ -1363,7 +1419,7 @@ impl UiTree {
             return interest.clone();
         }
 
-        let interest = self.declarative_node_command_availability_interest(app, node);
+        let interest = self.declarative_node_command_availability_interest(app, phase, node);
         if let Some(cache) = self
             .command_routing_snapshots
             .command_availability_interest_mut()
@@ -1376,6 +1432,7 @@ impl UiTree {
     fn declarative_node_command_availability_interest(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
     ) -> DeclarativeCommandAvailabilityInterest {
         #[cfg(test)]
@@ -1388,11 +1445,8 @@ impl UiTree {
             return DeclarativeCommandAvailabilityInterest::all();
         };
 
-        let built_in_interest = crate::declarative::frame::with_frame_element_record_for_node(
-            app,
-            window,
-            node,
-            |record| match &record.instance {
+        let built_in_interest = phase
+            .with_frame_record(app, window, node, |record| match &record.instance {
                 crate::declarative::frame::ElementInstance::ManagedSurface(_) => {
                     DeclarativeCommandAvailabilityInterest::all()
                 }
@@ -1409,30 +1463,31 @@ impl UiTree {
                     DeclarativeCommandAvailabilityInterest::focus_traversal()
                 }
                 _ => DeclarativeCommandAvailabilityInterest::none(),
-            },
-        )
-        .unwrap_or_else(DeclarativeCommandAvailabilityInterest::all);
+            })
+            .unwrap_or_else(DeclarativeCommandAvailabilityInterest::all);
         if built_in_interest.all {
             return built_in_interest;
         }
 
-        let action_route_interest = crate::elements::try_with_element_state(
-            app,
-            window,
-            element,
-            |hooks: &mut crate::action::ActionRouteHooks| hooks.command_availability_interest(),
-        )
-        .map(DeclarativeCommandAvailabilityInterest::from)
-        .unwrap_or_else(DeclarativeCommandAvailabilityInterest::none);
-        let legacy_interest = if crate::elements::try_with_element_state(
-            app,
-            window,
-            element,
-            |hooks: &mut crate::action::CommandAvailabilityActionHooks| {
-                hooks.on_command_availability.is_some()
-            },
-        )
-        .unwrap_or(false)
+        let action_route_interest = phase
+            .try_with_element_state(
+                app,
+                window,
+                element,
+                |hooks: &mut crate::action::ActionRouteHooks| hooks.command_availability_interest(),
+            )
+            .map(DeclarativeCommandAvailabilityInterest::from)
+            .unwrap_or_else(DeclarativeCommandAvailabilityInterest::none);
+        let legacy_interest = if phase
+            .try_with_element_state(
+                app,
+                window,
+                element,
+                |hooks: &mut crate::action::CommandAvailabilityActionHooks| {
+                    hooks.on_command_availability.is_some()
+                },
+            )
+            .unwrap_or(false)
         {
             DeclarativeCommandAvailabilityInterest::all()
         } else {
@@ -1451,6 +1506,7 @@ impl UiTree {
     fn timed_command_availability_from_node(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         start: NodeId,
@@ -1466,6 +1522,7 @@ impl UiTree {
         };
         let (availability, resolved_node) = self.command_availability_from_node(
             app,
+            phase,
             input_ctx,
             dispatch_snapshot,
             start,
@@ -1490,6 +1547,7 @@ impl UiTree {
     fn command_availability_in_subtree(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         root: NodeId,
         command: &CommandId,
@@ -1497,6 +1555,7 @@ impl UiTree {
     ) -> (CommandAvailability, Option<NodeId>) {
         self.command_availability_in_subtree_with_interest_route(
             app,
+            phase,
             input_ctx,
             root,
             command,
@@ -1508,6 +1567,7 @@ impl UiTree {
     fn command_availability_in_subtree_with_interest_route(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         root: NodeId,
         command: &CommandId,
@@ -1517,7 +1577,7 @@ impl UiTree {
         let no_focus_interest = if route == CommandAvailabilityInterestRoute::NoFocusSubtreeFallback
         {
             if let Some(cache) = publication_cache.as_deref_mut() {
-                self.populate_subtree_command_availability_interest_cache(app, root, cache);
+                self.populate_subtree_command_availability_interest_cache(app, phase, root, cache);
                 cache.subtree_interest.get(&root).cloned()
             } else {
                 None
@@ -1552,6 +1612,7 @@ impl UiTree {
 
             let availability = self.command_availability_at_node_with_interest_route(
                 app,
+                phase,
                 input_ctx,
                 node,
                 command,
@@ -1573,6 +1634,7 @@ impl UiTree {
     fn timed_no_focus_command_availability_in_subtree(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         root: NodeId,
         command: &CommandId,
@@ -1587,6 +1649,7 @@ impl UiTree {
         let (availability, resolved_node) = self
             .command_availability_in_subtree_with_interest_route(
                 app,
+                phase,
                 input_ctx,
                 root,
                 command,
@@ -1611,6 +1674,7 @@ impl UiTree {
     fn command_availability_in_action_route_fallback_roots(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         command: &CommandId,
@@ -1619,10 +1683,12 @@ impl UiTree {
             return (CommandAvailability::NotHandled, None);
         };
 
-        let roots = crate::elements::action_route_fallback_roots(app, window);
+        let roots =
+            phase.with_window_state(app, window, |state| state.action_route_fallback_roots());
         let (availability, resolved_node, _) = self
             .command_availability_in_action_route_fallback_root_elements(
                 app,
+                phase,
                 input_ctx,
                 dispatch_snapshot,
                 command,
@@ -1636,6 +1702,7 @@ impl UiTree {
     fn command_availability_in_action_route_fallback_root_elements(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         dispatch_snapshot: &UiDispatchSnapshot,
         command: &CommandId,
@@ -1645,14 +1712,18 @@ impl UiTree {
     ) -> (CommandAvailability, Option<NodeId>, Option<NodeId>) {
         let mut first_resolved_root = None;
         for element in roots {
-            let Some(node) =
-                self.resolve_live_attached_node_for_element(app, Some(window), element)
-            else {
+            let Some(node) = self.resolve_live_attached_node_for_element_in_phase(
+                app,
+                phase,
+                Some(window),
+                element,
+            ) else {
                 continue;
             };
             first_resolved_root.get_or_insert(node);
             let (availability, resolved_node) = self.command_availability_from_node(
                 app,
+                phase,
                 input_ctx,
                 dispatch_snapshot,
                 node,
@@ -1678,6 +1749,7 @@ impl UiTree {
     fn timed_command_availability_in_action_route_fallback_roots(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         command: &CommandId,
         route: &'static str,
@@ -1691,9 +1763,12 @@ impl UiTree {
             None
         };
         let (availability, resolved_node, start_node) = if let Some(active_window) = self.window {
-            let roots = crate::elements::action_route_fallback_roots(app, active_window);
+            let roots = phase.with_window_state(app, active_window, |state| {
+                state.action_route_fallback_roots()
+            });
             self.command_availability_in_action_route_fallback_root_elements(
                 app,
+                phase,
                 input_ctx,
                 dispatch_snapshot,
                 command,
@@ -1744,8 +1819,21 @@ impl UiTree {
         app: &mut fret_runtime::Application,
         input_ctx: &InputContext,
     ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.publish_window_command_action_availability_snapshot_in_phase(
+            app, &mut phase, input_ctx,
+        );
+    }
+
+    pub(crate) fn publish_window_command_action_availability_snapshot_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        input_ctx: &InputContext,
+    ) {
         self.publish_window_command_action_availability_snapshot_for_command_set(
             app,
+            phase,
             input_ctx,
             WindowCommandActionAvailabilityCommandSetSignature::AllRegisteredWidgetCommands,
         );
@@ -1763,11 +1851,25 @@ impl UiTree {
         input_ctx: &InputContext,
         commands: impl IntoIterator<Item = CommandId>,
     ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.publish_window_command_action_availability_snapshot_filtered_in_phase(
+            app, &mut phase, input_ctx, commands,
+        );
+    }
+
+    pub(crate) fn publish_window_command_action_availability_snapshot_filtered_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        input_ctx: &InputContext,
+        commands: impl IntoIterator<Item = CommandId>,
+    ) {
         let mut commands = commands.into_iter().collect::<Vec<_>>();
         commands.sort_by(|a, b| a.as_str().cmp(b.as_str()));
         commands.dedup_by(|a, b| a.as_str() == b.as_str());
         self.publish_window_command_action_availability_snapshot_for_command_set(
             app,
+            phase,
             input_ctx,
             WindowCommandActionAvailabilityCommandSetSignature::FilteredWidgetCommands(commands),
         );
@@ -1776,6 +1878,7 @@ impl UiTree {
     fn publish_window_command_action_availability_snapshot_for_command_set(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         input_ctx: &InputContext,
         command_set: WindowCommandActionAvailabilityCommandSetSignature,
     ) {
@@ -1814,7 +1917,7 @@ impl UiTree {
         let focus_in_default_root =
             focus.is_some_and(|n| dispatch_snapshot.is_descendant(default_root, n));
         let start = focus.unwrap_or(default_root);
-        let next_key_contexts = self.shortcut_key_context_stack(app, barrier_root);
+        let next_key_contexts = self.shortcut_key_context_stack_in_phase(app, phase, barrier_root);
         let menu_bar_present = app
             .global::<fret_runtime::WindowMenuBarFocusService>()
             .is_some_and(|svc| svc.present(window));
@@ -1925,6 +2028,7 @@ impl UiTree {
 
                     let (mut availability, _) = self.timed_command_availability_from_node(
                         app,
+                        phase,
                         input_ctx,
                         &dispatch_snapshot,
                         start,
@@ -1941,6 +2045,7 @@ impl UiTree {
                         availability = self
                             .timed_command_availability_from_node(
                                 app,
+                                phase,
                                 input_ctx,
                                 &dispatch_snapshot,
                                 default_root,
@@ -1957,6 +2062,7 @@ impl UiTree {
                         let (focus_traversal_availability, needs_layout_refine) = self
                             .cached_timed_focus_traversal_command_availability_for_snapshot(
                                 app,
+                                phase,
                                 frame_id,
                                 &dispatch_snapshot,
                                 barrier_root,
@@ -1972,6 +2078,7 @@ impl UiTree {
                         availability = self
                             .timed_command_availability_in_action_route_fallback_roots(
                                 app,
+                                phase,
                                 input_ctx,
                                 &id,
                                 "action_route_fallback_roots",
@@ -1996,6 +2103,7 @@ impl UiTree {
                         availability = self
                             .timed_no_focus_command_availability_in_subtree(
                                 app,
+                                phase,
                                 input_ctx,
                                 base_root,
                                 &id,
@@ -2046,6 +2154,7 @@ impl UiTree {
     pub(in crate::tree) fn refine_pending_window_runtime_snapshots_after_layout(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
         self.pending_declarative_window_snapshot_roots
             .retain(|pending| self.nodes.contains_key(*pending));
@@ -2069,7 +2178,7 @@ impl UiTree {
             self.command_routing_snapshots
                 .clear_action_availability_signature();
         }
-        self.publish_window_runtime_snapshots(app);
+        self.publish_window_runtime_snapshots_in_phase(app, phase);
     }
 
     #[stacksafe::stacksafe]
@@ -2077,6 +2186,17 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        command: &CommandId,
+    ) -> bool {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.dispatch_command_in_phase(app, services, &mut phase, command)
+    }
+
+    pub(crate) fn dispatch_command_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         command: &CommandId,
     ) -> bool {
         let Some(base_root) = self
@@ -2103,7 +2223,7 @@ impl UiTree {
             caps,
             ui_has_modal: input_barrier_root.is_some(),
             window_arbitration: None,
-            focus_is_text_input: self.focus_is_text_input(app),
+            focus_is_text_input: self.focus_is_text_input_in_phase(app, phase),
             text_boundary_mode: fret_runtime::TextBoundaryMode::UnicodeWord,
             edit_can_undo: true,
             edit_can_redo: true,
@@ -2154,7 +2274,11 @@ impl UiTree {
         {
             self.set_focus_unchecked(None, "commands: focus missing from dispatch snapshot");
         }
-        self.revalidate_pending_shortcut_for_current_routing_context(app, barrier_root);
+        self.revalidate_pending_shortcut_for_current_routing_context_in_phase(
+            app,
+            phase,
+            barrier_root,
+        );
 
         let default_root = barrier_root.unwrap_or(base_root);
         let focus = self.focus;
@@ -2172,8 +2296,9 @@ impl UiTree {
         };
 
         let source_node = source.element.and_then(|element| {
-            self.resolve_live_attached_node_for_element(
+            self.resolve_live_attached_node_for_element_in_phase(
                 app,
+                phase,
                 self.window,
                 crate::GlobalElementId(element),
             )
@@ -2194,6 +2319,7 @@ impl UiTree {
             let (availability, route_node) = self
                 .command_availability_in_action_route_fallback_roots(
                     app,
+                    phase,
                     &input_ctx,
                     &base_dispatch_snapshot,
                     command,
@@ -2204,8 +2330,8 @@ impl UiTree {
         };
         let descendant_fallback_route = if barrier_root.is_none() && action_route_fallback.is_none()
         {
-            let (availability, route_node) =
-                self.command_availability_in_subtree(app, &input_ctx, base_root, command, None);
+            let (availability, route_node) = self
+                .command_availability_in_subtree(app, phase, &input_ctx, base_root, command, None);
             (availability == CommandAvailability::Available)
                 .then_some(route_node)
                 .flatten()
@@ -2238,6 +2364,7 @@ impl UiTree {
                         services: &mut *services,
                         tree,
                         node: node_id,
+                        phase: phase.reborrow(),
                         window,
                         input_ctx: input_ctx.clone(),
                         focus,
@@ -2372,8 +2499,9 @@ impl UiTree {
         }
 
         if !handled && !stopped && is_focus_traversal_command {
-            handled = self.dispatch_focus_traversal(
+            handled = self.dispatch_focus_traversal_in_phase(
                 app,
+                phase,
                 command,
                 active_focus_layers.as_slice(),
                 barrier_root,
@@ -2391,7 +2519,11 @@ impl UiTree {
             let (_active_layers, input_barrier_root) = self.active_input_layers();
             let (_active_focus_layers, focus_barrier_root) = self.active_focus_layers();
             let barrier_root = focus_barrier_root.or(input_barrier_root);
-            self.revalidate_pending_shortcut_for_current_routing_context(app, barrier_root);
+            self.revalidate_pending_shortcut_for_current_routing_context_in_phase(
+                app,
+                phase,
+                barrier_root,
+            );
             let caps = app
                 .global::<PlatformCapabilities>()
                 .cloned()
@@ -2401,7 +2533,7 @@ impl UiTree {
                 caps,
                 ui_has_modal: input_barrier_root.is_some(),
                 window_arbitration: None,
-                focus_is_text_input: self.focus_is_text_input(app),
+                focus_is_text_input: self.focus_is_text_input_in_phase(app, phase),
                 text_boundary_mode: fret_runtime::TextBoundaryMode::UnicodeWord,
                 edit_can_undo: true,
                 edit_can_redo: true,
@@ -2442,7 +2574,9 @@ impl UiTree {
                 );
             }
 
-            self.publish_window_command_action_availability_snapshot(app, &input_ctx);
+            self.publish_window_command_action_availability_snapshot_in_phase(
+                app, phase, &input_ctx,
+            );
             self.refresh_pending_shortcut_overlay_state_if_needed(app, &input_ctx);
         }
 
@@ -2483,9 +2617,10 @@ impl UiTree {
         handled
     }
 
-    fn dispatch_focus_traversal(
+    fn dispatch_focus_traversal_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         command: &CommandId,
         active_focus_layers: &[NodeId],
         scope_root: Option<NodeId>,
@@ -2499,7 +2634,7 @@ impl UiTree {
             return false;
         };
 
-        self.focus_traverse_in_roots(app, active_focus_layers, forward, scope_root)
+        self.focus_traverse_in_roots_in_phase(app, phase, active_focus_layers, forward, scope_root)
     }
 
     /// Focus traversal mechanism used by both the runtime default and component-owned focus scopes.
@@ -2515,10 +2650,23 @@ impl UiTree {
         forward: bool,
         scope_root: Option<NodeId>,
     ) -> bool {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.focus_traverse_in_roots_in_phase(app, &mut phase, roots, forward, scope_root)
+    }
+
+    pub(crate) fn focus_traverse_in_roots_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        roots: &[NodeId],
+        forward: bool,
+        scope_root: Option<NodeId>,
+    ) -> bool {
         let dispatch_snapshot =
             self.cached_dispatch_snapshot_for_layer_roots(app.frame_id(), roots, scope_root);
         let (focusables, _) = self.focus_traversal_candidates_for_snapshot(
             app,
+            phase,
             app.frame_id(),
             &dispatch_snapshot,
             scope_root,
@@ -2553,7 +2701,7 @@ impl UiTree {
             }
             self.focus = Some(next);
             self.mark_invalidation(next, Invalidation::Paint);
-            self.scroll_node_into_view(app, next);
+            self.scroll_node_into_view_in_phase(app, phase, next);
         }
         self.request_redraw_coalesced(app);
         true
@@ -2561,6 +2709,16 @@ impl UiTree {
     pub fn scroll_node_into_view(
         &mut self,
         app: &mut fret_runtime::Application,
+        target: NodeId,
+    ) -> bool {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.scroll_node_into_view_in_phase(app, &mut phase, target)
+    }
+
+    pub(crate) fn scroll_node_into_view_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         target: NodeId,
     ) -> bool {
         let Some(target_bounds) = self.nodes.get(target).map(|n| n.bounds) else {
@@ -2594,6 +2752,7 @@ impl UiTree {
                 let mut cx = crate::widget::ScrollIntoViewCx {
                     app,
                     node: id,
+                    phase: phase.reborrow(),
                     window: tree.window,
                     bounds,
                 };
@@ -2635,6 +2794,17 @@ impl UiTree {
         target: NodeId,
         delta: Point,
     ) -> bool {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.scroll_by_in_phase(app, &mut phase, target, delta)
+    }
+
+    pub(crate) fn scroll_by_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        target: NodeId,
+        delta: Point,
+    ) -> bool {
         let Some(bounds) = self.nodes.get(target).map(|n| n.bounds) else {
             return false;
         };
@@ -2643,6 +2813,7 @@ impl UiTree {
             let mut cx = crate::widget::ScrollByCx {
                 app,
                 node: target,
+                phase: phase.reborrow(),
                 window: tree.window,
                 bounds,
             };

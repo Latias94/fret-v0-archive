@@ -5,22 +5,18 @@ impl UiTree {
     fn invalidate_layout_driven_anchored_nodes_for_scroll_geometry_change(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         visited: &mut HashMap<NodeId, u8>,
     ) {
         let mut anchored_nodes = Vec::new();
-        crate::declarative::with_window_frame(app, window, |window_frame| {
-            let Some(window_frame) = window_frame else {
-                return;
-            };
-            for (node, record) in window_frame.instances.iter() {
-                if matches!(
-                    record.instance,
-                    crate::declarative::frame::ElementInstance::Anchored(_)
-                ) && self.node_is_attached_to_layer_tree(node)
-                {
-                    anchored_nodes.push(node);
-                }
+        phase.for_each_frame_record(app, window, |node, record| {
+            if matches!(
+                record.instance,
+                crate::declarative::frame::ElementInstance::Anchored(_)
+            ) && self.node_is_attached_to_layer_tree(node)
+            {
+                anchored_nodes.push(node);
             }
         });
 
@@ -37,57 +33,61 @@ impl UiTree {
 
     fn virtual_list_scroll_handle_requires_layout(
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         element: GlobalElementId,
         props: &crate::element::VirtualListProps,
     ) -> bool {
-        crate::elements::with_virtual_list_state(&mut *app, window, element, |state| {
-            state.metrics.ensure_with_mode(
-                props.measure_mode,
-                props.len,
-                props.estimate_row_height,
-                props.gap,
-                props.scroll_margin,
-            );
+        phase.with_window_state(app, window, |window_state| {
+            window_state.with_virtual_list_state(element, |state| {
+                state.metrics.ensure_with_mode(
+                    props.measure_mode,
+                    props.len,
+                    props.estimate_row_height,
+                    props.gap,
+                    props.scroll_margin,
+                );
 
-            let viewport = match props.axis {
-                fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
-                fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
-            };
-            if viewport.0 <= 0.0 || props.len == 0 {
-                return false;
-            }
+                let viewport = match props.axis {
+                    fret_core::Axis::Vertical => Px(state.viewport_h.0.max(0.0)),
+                    fret_core::Axis::Horizontal => Px(state.viewport_w.0.max(0.0)),
+                };
+                if viewport.0 <= 0.0 || props.len == 0 {
+                    return false;
+                }
 
-            let offset_point = props.scroll_handle.offset();
-            let offset_axis = match props.axis {
-                fret_core::Axis::Vertical => offset_point.y,
-                fret_core::Axis::Horizontal => offset_point.x,
-            };
-            let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
+                let offset_point = props.scroll_handle.offset();
+                let offset_axis = match props.axis {
+                    fret_core::Axis::Vertical => offset_point.y,
+                    fret_core::Axis::Horizontal => offset_point.x,
+                };
+                let offset_axis = state.metrics.clamp_offset(offset_axis, viewport);
 
-            let Some(visible) = state.metrics.visible_range(offset_axis, viewport, 0) else {
-                return false;
-            };
+                let Some(visible) = state.metrics.visible_range(offset_axis, viewport, 0) else {
+                    return false;
+                };
 
-            let Some(window_range) = state
-                .render_window_range
-                .or(state.window_range)
-                .filter(|r| {
-                    r.count == props.len
-                        && r.overscan == props.effective_overscan
-                        && r.start_index <= r.end_index
-                        && r.end_index < r.count
-                })
-            else {
-                return false;
-            };
+                let Some(window_range) =
+                    state
+                        .render_window_range
+                        .or(state.window_range)
+                        .filter(|r| {
+                            r.count == props.len
+                                && r.overscan == props.effective_overscan
+                                && r.start_index <= r.end_index
+                                && r.end_index < r.count
+                        })
+                else {
+                    return false;
+                };
 
-            let window_start = window_range
-                .start_index
-                .saturating_sub(window_range.overscan);
-            let window_end = (window_range.end_index + window_range.overscan)
-                .min(window_range.count.saturating_sub(1));
-            window_start > visible.start_index || window_end < visible.end_index
+                let window_start = window_range
+                    .start_index
+                    .saturating_sub(window_range.overscan);
+                let window_end = (window_range.end_index + window_range.overscan)
+                    .min(window_range.count.saturating_sub(1));
+                window_start > visible.start_index || window_end < visible.end_index
+            })
         })
     }
 
@@ -97,14 +97,23 @@ impl UiTree {
         window: AppWindowId,
         handle_key: usize,
     ) -> Vec<NodeId> {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+        self.live_bound_scroll_handle_nodes_in_phase(app, &mut phase, window, handle_key)
+    }
+
+    pub(crate) fn live_bound_scroll_handle_nodes_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        window: AppWindowId,
+        handle_key: usize,
+    ) -> Vec<NodeId> {
         let mut seen = std::collections::HashSet::new();
         let mut out = Vec::new();
         for element in crate::declarative::frame::bound_elements_for_scroll_handle(
             &mut *app, window, handle_key,
         ) {
-            let Some(node) =
-                crate::declarative::node_for_element_in_window_frame(&mut *app, window, element)
-            else {
+            let Some(node) = phase.node_for_element(app, window, element) else {
                 continue;
             };
             if !self.node_is_attached_to_layer_tree(node) {
@@ -123,10 +132,19 @@ impl UiTree {
         window: Option<AppWindowId>,
         element: GlobalElementId,
     ) -> Option<NodeId> {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(window);
+        self.resolve_live_attached_node_for_element_in_phase(app, &mut phase, window, element)
+    }
+
+    pub(crate) fn resolve_live_attached_node_for_element_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        window: Option<AppWindowId>,
+        element: GlobalElementId,
+    ) -> Option<NodeId> {
         if let Some(window) = window {
-            let seeded = crate::elements::with_window_state(app, window, |window_state| {
-                window_state.node_entry(element).map(|entry| entry.node)
-            });
+            let seeded = phase.node_for_element(app, window, element);
             if let Some(node) = self.resolve_live_attached_node_for_element_seeded(element, seeded)
             {
                 return Some(node);
@@ -172,9 +190,10 @@ impl UiTree {
             .or_else(|| seeded.filter(|&node| self.node_element(node) == Some(element)))
     }
 
-    pub(crate) fn extend_live_bound_scroll_handle_invalidations(
+    pub(crate) fn extend_live_bound_scroll_handle_invalidations_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         requests: &[crate::widget::ScrollHandleInvalidationRequest],
         out: &mut Vec<(NodeId, Invalidation)>,
     ) {
@@ -182,15 +201,18 @@ impl UiTree {
             return;
         };
         for request in requests {
-            for node in self.live_bound_scroll_handle_nodes(app, window, request.handle_key) {
+            for node in
+                self.live_bound_scroll_handle_nodes_in_phase(app, phase, window, request.handle_key)
+            {
                 out.push((node, request.kind));
             }
         }
     }
 
-    pub(crate) fn extend_live_scroll_target_invalidations(
+    pub(crate) fn extend_live_scroll_target_invalidations_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         requests: &[GlobalElementId],
         out: &mut Vec<(NodeId, Invalidation)>,
     ) {
@@ -198,12 +220,16 @@ impl UiTree {
             return;
         };
         for &element in requests {
-            let Some(node) =
-                self.resolve_live_attached_node_for_element(app, Some(window), element)
-            else {
+            let Some(node) = self.resolve_live_attached_node_for_element_in_phase(
+                app,
+                phase,
+                Some(window),
+                element,
+            ) else {
                 continue;
             };
-            let inv = crate::declarative::frame::frame_element_record_for_node(app, window, node)
+            let inv = phase
+                .frame_record_for_node(app, window, node)
                 .map(|record| match record.instance {
                     crate::declarative::frame::ElementInstance::VirtualList(_) => {
                         Invalidation::Layout
@@ -463,6 +489,24 @@ impl UiTree {
         consume_deferred_scroll_to_item: bool,
         commit_scroll_handle_baselines: bool,
     ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.invalidate_scroll_handle_bindings_for_changed_handles_in_phase(
+            app,
+            &mut phase,
+            pass_kind,
+            consume_deferred_scroll_to_item,
+            commit_scroll_handle_baselines,
+        );
+    }
+
+    pub(crate) fn invalidate_scroll_handle_bindings_for_changed_handles_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        pass_kind: LayoutPassKind,
+        consume_deferred_scroll_to_item: bool,
+        commit_scroll_handle_baselines: bool,
+    ) {
         if pass_kind != LayoutPassKind::Final {
             return;
         }
@@ -485,7 +529,8 @@ impl UiTree {
         let mut request_followup_redraw = false;
         for change in changed {
             let handle_key = change.handle_key;
-            let bound_nodes = self.live_bound_scroll_handle_nodes(&mut *app, window, handle_key);
+            let bound_nodes =
+                self.live_bound_scroll_handle_nodes_in_phase(&mut *app, phase, window, handle_key);
             if bound_nodes.is_empty() {
                 continue;
             }
@@ -527,11 +572,8 @@ impl UiTree {
                         vlist_gap,
                         vlist_scroll_margin,
                         vlist_scroll_handle,
-                    )) = crate::declarative::frame::with_frame_element_record_for_node(
-                        app,
-                        window,
-                        node,
-                        |record| match &record.instance {
+                    )) = phase
+                        .with_frame_record(app, window, node, |record| match &record.instance {
                             crate::declarative::frame::ElementInstance::VirtualList(props) => {
                                 Some((
                                     record.element,
@@ -547,9 +589,8 @@ impl UiTree {
                                 ))
                             }
                             _ => None,
-                        },
-                    )
-                    .flatten()
+                        })
+                        .flatten()
                     else {
                         continue;
                     };
@@ -558,11 +599,8 @@ impl UiTree {
                         continue;
                     };
 
-                    let applied = crate::elements::with_virtual_list_state(
-                        &mut *app,
-                        window,
-                        vlist_element,
-                        |state| {
+                    let applied = phase.with_window_state(app, window, |window_state| {
+                        window_state.with_virtual_list_state(vlist_element, |state| {
                             state.metrics.ensure_with_mode(
                                 vlist_measure_mode,
                                 vlist_len,
@@ -605,8 +643,8 @@ impl UiTree {
                             }
 
                             Some(desired)
-                        },
-                    );
+                        })
+                    });
 
                     let Some(applied) = applied else {
                         continue;
@@ -638,14 +676,12 @@ impl UiTree {
                     }
 
                     if change_kind == crate::declarative::frame::ScrollHandleChangeKind::HitTestOnly
-                        && let Some(record) =
-                            crate::declarative::frame::frame_element_record_for_node(
-                                &mut *app, window, node,
-                            )
+                        && let Some(record) = phase.frame_record_for_node(app, window, node)
                         && let crate::declarative::frame::ElementInstance::VirtualList(props) =
                             &record.instance
                         && Self::virtual_list_scroll_handle_requires_layout(
                             &mut *app,
+                            phase,
                             window,
                             record.element,
                             props,
@@ -719,9 +755,7 @@ impl UiTree {
                 }
 
                 if inv == Invalidation::HitTestOnly
-                    && let Some(record) = crate::declarative::frame::frame_element_record_for_node(
-                        &mut *app, window, node,
-                    )
+                    && let Some(record) = phase.frame_record_for_node(app, window, node)
                     && let crate::declarative::frame::ElementInstance::Scroll(scroll_props) =
                         &record.instance
                     && scroll_props.windowed_paint
@@ -743,9 +777,7 @@ impl UiTree {
                         self.request_redraw_coalesced(app);
                     }
                 } else if inv == Invalidation::HitTestOnly
-                    && let Some(record) = crate::declarative::frame::frame_element_record_for_node(
-                        &mut *app, window, node,
-                    )
+                    && let Some(record) = phase.frame_record_for_node(app, window, node)
                     && let crate::declarative::frame::ElementInstance::VirtualList(props) =
                         &record.instance
                 {
@@ -753,6 +785,7 @@ impl UiTree {
                         props.scroll_handle.deferred_scroll_to_item().is_some();
                     let requires_window_update = Self::virtual_list_scroll_handle_requires_layout(
                         &mut *app,
+                        phase,
                         window,
                         record.element,
                         props,
@@ -761,11 +794,8 @@ impl UiTree {
                     // Keep element-local scroll state in sync for scroll-handle changes that are
                     // treated as HitTestOnly (wheel/inertial/transform-only updates). This avoids
                     // a "layout-or-nothing" coupling for consumers that observe `VirtualListState`.
-                    crate::elements::with_virtual_list_state(
-                        &mut *app,
-                        window,
-                        record.element,
-                        |state| {
+                    phase.with_window_state(app, window, |window_state| {
+                        window_state.with_virtual_list_state(record.element, |state| {
                             state.metrics.ensure_with_mode(
                                 props.measure_mode,
                                 props.len,
@@ -798,15 +828,16 @@ impl UiTree {
                             // shifts are owned by prepaint (ADR 0175); eagerly committing a new
                             // range here hides the "old rendered window + new offset" transition
                             // and prevents prepaint from recording/scheduling the escape update.
-                        },
-                    );
+                        })
+                    });
 
                     if requires_deferred_consumption {
                         inv = Invalidation::Layout;
                         detail = UiDebugInvalidationDetail::ScrollHandleLayout;
                     } else if requires_window_update {
-                        let retained_host =
-                            crate::elements::mark_retained_virtual_list_needs_reconcile_if_present(
+                        let retained_host = crate::elements::
+                            mark_retained_virtual_list_needs_reconcile_if_present_in_phase(
+                                phase,
                                 &mut *app,
                                 window,
                                 record.element,
@@ -854,6 +885,7 @@ impl UiTree {
         if request_followup_redraw {
             self.invalidate_layout_driven_anchored_nodes_for_scroll_geometry_change(
                 app,
+                phase,
                 window,
                 &mut visited,
             );

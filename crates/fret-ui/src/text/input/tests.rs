@@ -178,6 +178,7 @@ fn event_cx<'a>(
         app,
         services,
         node,
+        phase: crate::window_phase::WindowUiPhase::legacy(Some(window)),
         pointer_gestures: None,
         layer_root: None,
         window: Some(window),
@@ -223,6 +224,7 @@ fn command_cx<'a>(
         services,
         tree,
         node,
+        phase: crate::window_phase::WindowUiPhase::legacy(Some(window)),
         window: Some(window),
         input_ctx: fret_runtime::InputContext {
             caps: PlatformCapabilities::default(),

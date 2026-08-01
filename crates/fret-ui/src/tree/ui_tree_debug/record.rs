@@ -31,6 +31,7 @@ impl UiTree {
     pub(crate) fn debug_resolve_layout_solve_root_label(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         solve_root: NodeId,
     ) -> (
@@ -45,15 +46,14 @@ impl UiTree {
         while let Some(node) = cur {
             let element = self.nodes.get(node).and_then(|n| n.element);
             if let Some(element) = element {
-                let kind =
-                    crate::declarative::frame::frame_element_record_for_node(app, window, node)
-                        .map(|record| record.instance.kind_name());
+                let kind = phase
+                    .frame_record_for_node(app, window, node)
+                    .map(|record| record.instance.kind_name());
                 let element_path: Option<String> = {
                     #[cfg(feature = "diagnostics")]
                     {
-                        crate::elements::with_window_state(app, window, |st| {
-                            st.debug_path_for_element(element)
-                        })
+                        phase
+                            .with_window_state(app, window, |st| st.debug_path_for_element(element))
                     }
                     #[cfg(not(feature = "diagnostics"))]
                     {

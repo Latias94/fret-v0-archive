@@ -215,9 +215,14 @@ impl NodeKernel {
         }
     }
 
-    pub(super) fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+    pub(super) fn event(
+        &mut self,
+        cx: &mut EventCx<'_>,
+        event: &Event,
+        activation_handler: Option<crate::authoring::UiHandlerBinding>,
+    ) {
         match self {
-            Self::Element(element) => element.event(cx, event),
+            Self::Element(element) => element.event(cx, event, activation_handler),
             #[cfg(test)]
             Self::TestBehavior(behavior) => behavior.event(cx, event),
         }

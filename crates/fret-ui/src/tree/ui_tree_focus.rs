@@ -39,15 +39,18 @@ impl UiTree {
         }
     }
 
-    pub(in crate::tree) fn resolve_pending_focus_target_if_needed(
+    pub(in crate::tree) fn resolve_pending_focus_target_if_needed_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) -> bool {
         let Some(target) = self.pending_focus_target else {
             return false;
         };
 
-        if let Some(node) = self.resolve_live_attached_node_for_element(app, self.window, target) {
+        if let Some(node) =
+            self.resolve_live_attached_node_for_element_in_phase(app, phase, self.window, target)
+        {
             let before = self.focus;
             self.set_focus(Some(node));
             if self.focus == Some(node) {
@@ -58,7 +61,9 @@ impl UiTree {
         }
 
         if let Some(window) = self.window
-            && !crate::elements::element_identity_is_live_in_current_frame(app, window, target)
+            && !phase.with_window_state(app, window, |state| {
+                state.element_identity_is_live_in_current_frame(target)
+            })
         {
             self.pending_focus_target = None;
         }

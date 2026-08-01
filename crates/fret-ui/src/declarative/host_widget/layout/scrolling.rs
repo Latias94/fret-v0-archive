@@ -14,6 +14,7 @@ use crate::tree::{
     UiDebugScrollLayoutProfile, UiDebugScrollNodeTelemetry,
     UiDebugScrollOverflowObservationTelemetry,
 };
+use crate::window_phase::WindowUiPhase;
 use fret_core::FrameId;
 use fret_core::time::{Duration, Instant};
 use std::collections::HashMap;
@@ -385,6 +386,7 @@ fn scroll_trusted_shrink_has_axis_evidence(trusted: Px, loose: Px, content: Px) 
 }
 
 fn maybe_schedule_extent_probe_after_observation_budget_hit(
+    phase: &mut WindowUiPhase<'_>,
     app: &mut Application,
     tree: &mut UiTree,
     window: AppWindowId,
@@ -399,10 +401,12 @@ fn maybe_schedule_extent_probe_after_observation_budget_hit(
         return false;
     }
 
-    let first_set = crate::elements::with_scroll_state(app, window, element, |state| {
-        let prev = state.pending_extent_probe;
-        state.pending_extent_probe = true;
-        !prev
+    let first_set = phase.with_window_state(app, window, |window_state| {
+        window_state.with_scroll_state(element, |state| {
+            let prev = state.pending_extent_probe;
+            state.pending_extent_probe = true;
+            !prev
+        })
     });
     if !first_set {
         return false;
@@ -428,9 +432,10 @@ trait ScrollOverflowTree {
     ) -> Option<Px>;
 }
 
-struct UiTreeScrollOverflowTree<'a, 'b> {
+struct UiTreeScrollOverflowTree<'a, 'phase> {
     tree: &'a crate::tree::UiTree,
-    app: &'b mut Application,
+    app: &'a mut Application,
+    phase: &'a WindowUiPhase<'phase>,
     window: AppWindowId,
 }
 
@@ -444,25 +449,28 @@ impl ScrollOverflowTree for UiTreeScrollOverflowTree<'_, '_> {
     }
 
     fn node_is_absolute(&mut self, node: NodeId) -> bool {
-        crate::declarative::frame::layout_style_for_node(self.app, self.window, node).position
+        self.phase
+            .with_frame_record(self.app, self.window, node, |record| {
+                crate::declarative::frame::layout_style_for_instance(&record.instance).position
+            })
+            .unwrap_or_default()
             == crate::element::PositionStyle::Absolute
     }
 
     fn node_clips_descendant_scroll_overflow(&mut self, node: NodeId) -> bool {
-        let layout_clips = matches!(
-            crate::declarative::frame::layout_style_for_node(self.app, self.window, node).overflow,
-            crate::element::Overflow::Clip
-        );
-        layout_clips
-            || crate::declarative::frame::frame_element_record_for_node(self.app, self.window, node)
-                .is_some_and(|record| {
-                    matches!(
-                        record.instance,
-                        crate::declarative::frame::ElementInstance::Scroll(_)
-                            | crate::declarative::frame::ElementInstance::ViewportSurface(_)
-                            | crate::declarative::frame::ElementInstance::VirtualList(_)
-                    )
-                })
+        self.phase
+            .with_frame_record(self.app, self.window, node, |record| {
+                matches!(
+                    crate::declarative::frame::layout_style_for_instance(&record.instance).overflow,
+                    crate::element::Overflow::Clip
+                ) || matches!(
+                    record.instance,
+                    crate::declarative::frame::ElementInstance::Scroll(_)
+                        | crate::declarative::frame::ElementInstance::ViewportSurface(_)
+                        | crate::declarative::frame::ElementInstance::VirtualList(_)
+                )
+            })
+            .unwrap_or(false)
     }
 
     fn node_authoritative_own_extent(
@@ -481,7 +489,12 @@ impl ScrollOverflowTree for UiTreeScrollOverflowTree<'_, '_> {
             result
         }
 
-        let style = crate::declarative::frame::layout_style_for_node(self.app, self.window, node);
+        let style = self
+            .phase
+            .with_frame_record(self.app, self.window, node, |record| {
+                crate::declarative::frame::layout_style_for_instance(&record.instance)
+            })
+            .unwrap_or_default();
         match axis {
             crate::element::ScrollAxis::X => px_axis(style.size.width, style.size.min_width),
             crate::element::ScrollAxis::Y => px_axis(style.size.height, style.size.min_height),
@@ -1225,26 +1238,29 @@ struct ScrollAuthoritativeExtentCommit {
 }
 
 fn commit_scroll_authoritative_extent(
+    phase: &mut WindowUiPhase<'_>,
     app: &mut Application,
     window: AppWindowId,
     element: GlobalElementId,
     commit: ScrollAuthoritativeExtentCommit,
 ) {
-    crate::elements::with_scroll_state(app, window, element, |state| {
-        state.commit_layout_probe(commit.probe_cache_key, commit.max_child);
-        if commit.clear_pending_invalidation_probe {
-            clear_scroll_deferred_probe_state(state.probe_deferral_mut());
-        }
-        if commit.clear_pending_extent_probe {
-            state.pending_extent_probe = false;
-        }
-        state.intrinsic_measure_cache =
-            commit
-                .intrinsic_cache_key
-                .map(|key| ScrollIntrinsicMeasureCache {
-                    key,
-                    max_child: commit.max_child,
-                });
+    phase.with_window_state(app, window, |window_state| {
+        window_state.with_scroll_state(element, |state| {
+            state.commit_layout_probe(commit.probe_cache_key, commit.max_child);
+            if commit.clear_pending_invalidation_probe {
+                clear_scroll_deferred_probe_state(state.probe_deferral_mut());
+            }
+            if commit.clear_pending_extent_probe {
+                state.pending_extent_probe = false;
+            }
+            state.intrinsic_measure_cache =
+                commit
+                    .intrinsic_cache_key
+                    .map(|key| ScrollIntrinsicMeasureCache {
+                        key,
+                        max_child: commit.max_child,
+                    });
+        });
     });
 }
 
@@ -1266,31 +1282,30 @@ impl ElementKernelState {
             prev_viewport_w,
             prev_viewport_h,
             mut layout_scratch,
-        ) = crate::elements::with_virtual_list_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |state| {
-                state.metrics.ensure_with_mode(
-                    props.measure_mode,
-                    props.len,
-                    props.estimate_row_height,
-                    props.gap,
-                    props.scroll_margin,
-                );
-                (
-                    std::mem::take(&mut state.metrics),
-                    state.items_revision,
-                    state.render_window_range,
-                    state.window_range,
-                    state.offset_x,
-                    state.offset_y,
-                    state.viewport_w,
-                    state.viewport_h,
-                    std::mem::take(&mut state.layout_scratch),
-                )
-            },
-        );
+        ) = cx
+            .phase
+            .with_window_state(&mut *cx.app, window, |window_state| {
+                window_state.with_virtual_list_state(self.record.element(), |state| {
+                    state.metrics.ensure_with_mode(
+                        props.measure_mode,
+                        props.len,
+                        props.estimate_row_height,
+                        props.gap,
+                        props.scroll_margin,
+                    );
+                    (
+                        std::mem::take(&mut state.metrics),
+                        state.items_revision,
+                        state.render_window_range,
+                        state.window_range,
+                        state.offset_x,
+                        state.offset_y,
+                        state.viewport_w,
+                        state.viewport_h,
+                        std::mem::take(&mut state.layout_scratch),
+                    )
+                })
+            });
         let content_extent = metrics.total_height();
         let should_remeasure_visible_items = props.items_revision != prev_items_revision;
 
@@ -1729,40 +1744,38 @@ impl ElementKernelState {
         };
         let laid_out_child_count = layout_scratch.barrier_roots.len();
 
-        crate::elements::with_virtual_list_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |state| {
-                if !is_probe_layout {
-                    match axis {
-                        fret_core::Axis::Vertical => {
-                            state.offset_y = offset;
-                            if state.viewport_h != viewport {
-                                state.viewport_h = viewport;
-                                needs_redraw = true;
+        cx.phase
+            .with_window_state(&mut *cx.app, window, |window_state| {
+                window_state.with_virtual_list_state(self.record.element(), |state| {
+                    if !is_probe_layout {
+                        match axis {
+                            fret_core::Axis::Vertical => {
+                                state.offset_y = offset;
+                                if state.viewport_h != viewport {
+                                    state.viewport_h = viewport;
+                                    needs_redraw = true;
+                                }
+                            }
+                            fret_core::Axis::Horizontal => {
+                                state.offset_x = offset;
+                                if state.viewport_w != viewport {
+                                    state.viewport_w = viewport;
+                                    needs_redraw = true;
+                                }
                             }
                         }
-                        fret_core::Axis::Horizontal => {
-                            state.offset_x = offset;
-                            if state.viewport_w != viewport {
-                                state.viewport_w = viewport;
-                                needs_redraw = true;
-                            }
+                        if viewport.0 > 0.0 {
+                            state.has_final_viewport = true;
                         }
-                    }
-                    if viewport.0 > 0.0 {
-                        state.has_final_viewport = true;
-                    }
 
-                    state.window_range = window_range;
-                    state.deferred_scroll_offset_hint = None;
-                }
-                state.items_revision = props.items_revision;
-                state.metrics = metrics;
-                state.layout_scratch = layout_scratch;
-            },
-        );
+                        state.window_range = window_range;
+                        state.deferred_scroll_offset_hint = None;
+                    }
+                    state.items_revision = props.items_revision;
+                    state.metrics = metrics;
+                    state.layout_scratch = layout_scratch;
+                });
+            });
 
         let window_mismatch = {
             // `render_window_range` is the window that was used during declarative render to build
@@ -1834,11 +1847,11 @@ impl ElementKernelState {
                 fret_core::Axis::Vertical => prev_viewport_h,
                 fret_core::Axis::Horizontal => prev_viewport_w,
             };
-            let retained_host = crate::elements::has_retained_virtual_list_host_state(
-                &mut *cx.app,
-                window,
-                self.record.element(),
-            );
+            let retained_host = cx
+                .phase
+                .with_window_state(&mut *cx.app, window, |window_state| {
+                    window_state.has_retained_virtual_list_host_state(self.record.element())
+                });
             let render_input_change = render_window_range.map(|r| (r.count, r.overscan))
                 != window_range.map(|r| (r.count, r.overscan));
             let prev_input_change = prev_window_range.map(|r| (r.count, r.overscan))
@@ -1933,14 +1946,10 @@ impl ElementKernelState {
                 let element_path: Option<String> = {
                     #[cfg(feature = "diagnostics")]
                     {
-                        Some(crate::elements::with_window_state(
-                            &mut *cx.app,
-                            window,
-                            |st| {
-                                st.debug_path_for_element(self.record.element())
-                                    .unwrap_or_else(|| "<unknown>".to_string())
-                            },
-                        ))
+                        Some(cx.phase.with_window_state(&mut *cx.app, window, |st| {
+                            st.debug_path_for_element(self.record.element())
+                                .unwrap_or_else(|| "<unknown>".to_string())
+                        }))
                     }
                     #[cfg(not(feature = "diagnostics"))]
                     {
@@ -2036,21 +2045,19 @@ impl ElementKernelState {
         // "infinite window" layouts (e.g. text reflowing as a single long line) during probes.
         let external_handle = props.scroll_handle.clone();
         let (handle, intrinsic_measure_cache, pending_extent_probe) =
-            crate::elements::with_scroll_state(
-                &mut *cx.app,
-                window,
-                self.record.element(),
-                |state| {
-                    (
-                        external_handle
-                            .as_ref()
-                            .unwrap_or(&state.scroll_handle)
-                            .clone(),
-                        state.intrinsic_measure_cache,
-                        state.pending_extent_probe,
-                    )
-                },
-            );
+            cx.phase
+                .with_window_state(&mut *cx.app, window, |window_state| {
+                    window_state.with_scroll_state(self.record.element(), |state| {
+                        (
+                            external_handle
+                                .as_ref()
+                                .unwrap_or(&state.scroll_handle)
+                                .clone(),
+                            state.intrinsic_measure_cache,
+                            state.pending_extent_probe,
+                        )
+                    })
+                });
 
         let available = if is_probe_layout {
             let last = handle.viewport_size();
@@ -2126,12 +2133,13 @@ impl ElementKernelState {
             .known_content_size
             .map(|size| Size::new(Px(size.width.0.max(0.0)), Px(size.height.0.max(0.0))));
         let retained_measured_max_child = resolve_retained_measured_max_child(cx);
-        let last_max_child = crate::elements::with_scroll_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |state| state.last_layout_probe(frame_id),
-        );
+        let last_max_child = cx
+            .phase
+            .with_window_state(&mut *cx.app, window, |window_state| {
+                window_state.with_scroll_state(self.record.element(), |state| {
+                    state.last_layout_probe(frame_id)
+                })
+            });
         let wants_unbounded_probe = props.probe_unbounded
             && known_content_size.is_none()
             && (props.axis.scroll_x() || props.axis.scroll_y())
@@ -2183,28 +2191,28 @@ impl ElementKernelState {
             && !at_scroll_extent_edge;
 
         let stable_frames_required = scroll_defer_unbounded_probe_stable_frames();
-        let (defer_state, defer_this_frame) = crate::elements::with_scroll_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |state| {
-                let defer_this_frame = update_scroll_deferred_probe_state(
-                    state.probe_deferral_mut(),
-                    ScrollDeferredProbeInputs {
-                        force_probe_now: pending_extent_probe,
-                        wants_unbounded_probe,
-                        can_defer_with_seed: can_defer_probe_with_cached_children,
-                        defer_probe_on_invalidation,
-                        should_defer_on_resize: should_defer_unbounded_probe_on_resize,
-                        should_defer_on_invalidation: should_defer_unbounded_probe_on_invalidation,
-                        children_layout_invalidated,
-                        at_scroll_extent_edge,
-                        stable_frames_required,
-                    },
-                );
-                (state.probe_deferral(), defer_this_frame)
-            },
-        );
+        let (defer_state, defer_this_frame) =
+            cx.phase
+                .with_window_state(&mut *cx.app, window, |window_state| {
+                    window_state.with_scroll_state(self.record.element(), |state| {
+                        let defer_this_frame = update_scroll_deferred_probe_state(
+                            state.probe_deferral_mut(),
+                            ScrollDeferredProbeInputs {
+                                force_probe_now: pending_extent_probe,
+                                wants_unbounded_probe,
+                                can_defer_with_seed: can_defer_probe_with_cached_children,
+                                defer_probe_on_invalidation,
+                                should_defer_on_resize: should_defer_unbounded_probe_on_resize,
+                                should_defer_on_invalidation:
+                                    should_defer_unbounded_probe_on_invalidation,
+                                children_layout_invalidated,
+                                at_scroll_extent_edge,
+                                stable_frames_required,
+                            },
+                        );
+                        (state.probe_deferral(), defer_this_frame)
+                    })
+                });
 
         if defer_this_frame {
             let schedule_follow_up = match defer_state.kind {
@@ -2270,12 +2278,13 @@ impl ElementKernelState {
         // Avoid recomputing the unbounded scroll probe twice in a single frame when the runtime
         // performs probe+final layout passes (e.g. view-cache reconciliation).
         let key = ScrollProbeCacheKey::from_available(child_constraints.available);
-        let cached = crate::elements::with_scroll_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |state| state.layout_probe(frame_id, key),
-        );
+        let cached = cx
+            .phase
+            .with_window_state(&mut *cx.app, window, |window_state| {
+                window_state.with_scroll_state(self.record.element(), |state| {
+                    state.layout_probe(frame_id, key)
+                })
+            });
         if let Some(started) = probe_cache_started {
             phase_profiles.record("probe_cache_lookup", started.elapsed());
         }
@@ -2296,6 +2305,7 @@ impl ElementKernelState {
                 crate::element::ScrollAxis::Both => known_content_size,
             };
             commit_scroll_authoritative_extent(
+                &mut cx.phase,
                 &mut *cx.app,
                 window,
                 self.record.element(),
@@ -2321,6 +2331,7 @@ impl ElementKernelState {
             }
 
             commit_scroll_authoritative_extent(
+                &mut cx.phase,
                 &mut *cx.app,
                 window,
                 self.record.element(),
@@ -2372,6 +2383,7 @@ impl ElementKernelState {
                 }
 
                 commit_scroll_authoritative_extent(
+                    &mut cx.phase,
                     &mut *cx.app,
                     window,
                     self.record.element(),
@@ -2412,6 +2424,7 @@ impl ElementKernelState {
             }
 
             commit_scroll_authoritative_extent(
+                &mut cx.phase,
                 &mut *cx.app,
                 window,
                 self.record.element(),
@@ -2573,8 +2586,7 @@ impl ElementKernelState {
             let mut steps: u8 = 0;
             let mut found: Option<Arc<str>> = None;
             while let Some(node) = current {
-                if let Some(record) =
-                    crate::declarative::frame_element_record_for_node(cx.app, window, node)
+                if let Some(record) = cx.phase.frame_record_for_node(cx.app, window, node)
                     && let Some(decoration) = record.semantics_decoration.as_ref()
                     && let Some(test_id) = decoration.test_id.as_ref()
                 {
@@ -2622,6 +2634,7 @@ impl ElementKernelState {
 
             if needs_authoritative_cache_commit_from_same_frame_probe {
                 commit_scroll_authoritative_extent(
+                    &mut cx.phase,
                     &mut *cx.app,
                     window,
                     self.record.element(),
@@ -2668,14 +2681,10 @@ impl ElementKernelState {
                     let element_path: Option<String> = {
                         #[cfg(feature = "diagnostics")]
                         {
-                            Some(crate::elements::with_window_state(
-                                &mut *cx.app,
-                                window,
-                                |st| {
-                                    st.debug_path_for_element(self.record.element())
-                                        .unwrap_or_else(|| "<unknown>".to_string())
-                                },
-                            ))
+                            Some(cx.phase.with_window_state(&mut *cx.app, window, |st| {
+                                st.debug_path_for_element(self.record.element())
+                                    .unwrap_or_else(|| "<unknown>".to_string())
+                            }))
                         }
                         #[cfg(not(feature = "diagnostics"))]
                         {
@@ -2851,6 +2860,7 @@ impl ElementKernelState {
             let mut tree = UiTreeScrollOverflowTree {
                 tree: cx.tree,
                 app: cx.app,
+                phase: &cx.phase,
                 window,
             };
             let post_layout_shrink_revalidation = post_layout_extents_mode
@@ -2975,6 +2985,7 @@ impl ElementKernelState {
                         && max_child.height.0 + 0.5 < previous_content.height.0));
             if (!probe_unbounded_for_measure || budget_hit_needs_follow_up_probe)
                 && maybe_schedule_extent_probe_after_observation_budget_hit(
+                    &mut cx.phase,
                     &mut *cx.app,
                     cx.tree,
                     window,
@@ -2986,14 +2997,12 @@ impl ElementKernelState {
                 cx.request_redraw();
             }
             if observed_growth_gated_by_post_layout_policy {
-                crate::elements::with_scroll_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| {
-                        state.pending_extent_probe = true;
-                    },
-                );
+                cx.phase
+                    .with_window_state(&mut *cx.app, window, |window_state| {
+                        window_state.with_scroll_state(self.record.element(), |state| {
+                            state.pending_extent_probe = true;
+                        });
+                    });
                 cx.request_redraw();
             }
 
@@ -3094,6 +3103,7 @@ impl ElementKernelState {
                         });
 
                     commit_scroll_authoritative_extent(
+                        &mut cx.phase,
                         &mut *cx.app,
                         window,
                         self.record.element(),
@@ -3187,6 +3197,7 @@ impl ElementKernelState {
                         });
 
                     commit_scroll_authoritative_extent(
+                        &mut cx.phase,
                         &mut *cx.app,
                         window,
                         self.record.element(),
@@ -3341,6 +3352,7 @@ impl ElementKernelState {
                             });
 
                         commit_scroll_authoritative_extent(
+                            &mut cx.phase,
                             &mut *cx.app,
                             window,
                             self.record.element(),
@@ -3366,6 +3378,7 @@ impl ElementKernelState {
                     && !deferred_unbounded_growth_observed_but_not_authoritative;
             if authoritative_observation_completed_without_extent_change {
                 commit_scroll_authoritative_extent(
+                    &mut cx.phase,
                     &mut *cx.app,
                     window,
                     self.record.element(),
@@ -3506,14 +3519,10 @@ impl ElementKernelState {
                 let element_path: Option<String> = {
                     #[cfg(feature = "diagnostics")]
                     {
-                        Some(crate::elements::with_window_state(
-                            &mut *cx.app,
-                            window,
-                            |st| {
-                                st.debug_path_for_element(self.record.element())
-                                    .unwrap_or_else(|| "<unknown>".to_string())
-                            },
-                        ))
+                        Some(cx.phase.with_window_state(&mut *cx.app, window, |st| {
+                            st.debug_path_for_element(self.record.element())
+                                .unwrap_or_else(|| "<unknown>".to_string())
+                        }))
                     }
                     #[cfg(not(feature = "diagnostics"))]
                     {
@@ -3704,8 +3713,9 @@ mod budget_probe_tests {
     #[test]
     fn scroll_post_layout_observation_budget_hit_schedules_probe_next_frame() {
         let mut app = crate::test_host::TestHost::new();
-        let mut ui: UiTree = UiTree::new();
+        let mut ui = UiTree::new();
         let window = AppWindowId::default();
+        let mut phase = WindowUiPhase::legacy(Some(window));
         ui.set_window(window);
         ui.set_debug_enabled(true);
 
@@ -3720,6 +3730,7 @@ mod budget_probe_tests {
 
         assert!(
             maybe_schedule_extent_probe_after_observation_budget_hit(
+                &mut phase,
                 &mut app,
                 &mut ui,
                 window,
@@ -3731,6 +3742,7 @@ mod budget_probe_tests {
         );
         assert!(
             maybe_schedule_extent_probe_after_observation_budget_hit(
+                &mut phase,
                 &mut app,
                 &mut ui,
                 window,
@@ -3762,6 +3774,7 @@ mod budget_probe_tests {
 
         assert!(
             !maybe_schedule_extent_probe_after_observation_budget_hit(
+                &mut phase,
                 &mut app,
                 &mut ui,
                 window,
@@ -3780,8 +3793,9 @@ mod budget_probe_tests {
     #[test]
     fn scroll_post_layout_observation_deep_scan_can_resolve_wrapper_budget_hit() {
         let mut app = crate::test_host::TestHost::new();
-        let mut ui: UiTree = UiTree::new();
+        let mut ui = UiTree::new();
         let window = AppWindowId::default();
+        let mut phase = WindowUiPhase::legacy(Some(window));
         ui.set_window(window);
 
         let root = ui.create_node(TestWidget);
@@ -3793,6 +3807,7 @@ mod budget_probe_tests {
 
         assert!(
             !maybe_schedule_extent_probe_after_observation_budget_hit(
+                &mut phase,
                 &mut app,
                 &mut ui,
                 window,
@@ -3820,8 +3835,9 @@ mod budget_probe_tests {
     #[test]
     fn scroll_post_layout_observation_budget_hit_schedules_probe_without_edge_requirement() {
         let mut app = crate::test_host::TestHost::new();
-        let mut ui: UiTree = UiTree::new();
+        let mut ui = UiTree::new();
         let window = AppWindowId::default();
+        let mut phase = WindowUiPhase::legacy(Some(window));
         ui.set_window(window);
 
         let root = ui.create_node(TestWidget);
@@ -3832,6 +3848,7 @@ mod budget_probe_tests {
         ui.set_children(root, vec![node]);
 
         assert!(maybe_schedule_extent_probe_after_observation_budget_hit(
+            &mut phase,
             &mut app,
             &mut ui,
             window,
@@ -4443,6 +4460,7 @@ mod tests {
     fn authoritative_extent_commit_clears_deferred_probe_state() {
         let mut app = crate::test_host::TestHost::new();
         let window = AppWindowId::default();
+        let mut phase = WindowUiPhase::legacy(Some(window));
         let element = GlobalElementId(9001);
 
         crate::elements::with_scroll_state(&mut app, window, element, |state| {
@@ -4453,6 +4471,7 @@ mod tests {
         });
 
         commit_scroll_authoritative_extent(
+            &mut phase,
             &mut app,
             window,
             element,

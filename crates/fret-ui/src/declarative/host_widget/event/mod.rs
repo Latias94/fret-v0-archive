@@ -30,7 +30,9 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return;
         };
 
@@ -94,11 +96,18 @@ impl ElementKernelState {
         }
     }
 
-    pub(super) fn event_impl(&mut self, cx: &mut EventCx<'_>, event: &Event) {
+    pub(super) fn event_impl(
+        &mut self,
+        cx: &mut EventCx<'_>,
+        event: &Event,
+        activation_handler: Option<crate::authoring::UiHandlerBinding>,
+    ) {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return;
         };
 
@@ -149,7 +158,7 @@ impl ElementKernelState {
                 layer_interaction::handle_layer_interaction_root(self, cx, window, props, event);
             }
             ElementInstance::Pressable(props) => {
-                pressable::handle_pressable(self, cx, window, props, event);
+                pressable::handle_pressable(self, cx, window, props, event, activation_handler);
             }
             ElementInstance::PointerRegion(props) => {
                 pointer_region::handle_pointer_region(self, cx, window, props, event);
@@ -164,7 +173,7 @@ impl ElementKernelState {
                 roving_flex::handle_roving_flex(self, cx, window, props, event);
             }
             ElementInstance::ManagedSurface(_) => {
-                let on_event = crate::elements::with_element_state(
+                let on_event = cx.phase.with_element_state(
                     &mut *cx.app,
                     window,
                     self.record.element(),
@@ -188,7 +197,9 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return;
         };
 

@@ -1,5 +1,4 @@
 use super::super::ElementKernelState;
-use crate::declarative::frame::layout_style_for_node;
 use crate::declarative::layout_helpers::{
     PositionedLayoutStyle, absolute_child_envelope_size, absolute_child_envelope_size_if_definite,
     clamp_to_constraints, clamp_to_constraints_with_overflow_context,
@@ -36,7 +35,7 @@ impl ElementKernelState {
             crate::element::SizeStyle,
         )> = Vec::new();
         for &child in cx.children {
-            let child_style = layout_style_for_node(cx.app, window, child);
+            let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
             if child_style.position == crate::element::PositionStyle::Absolute {
                 absolute_children.push((child, child_style.inset, child_style.size));
                 continue;
@@ -103,7 +102,7 @@ impl ElementKernelState {
         let probe_bounds = base;
 
         for &child in cx.children {
-            let child_style = layout_style_for_node(cx.app, window, child);
+            let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
             match positioned_layout_style(child_style) {
                 PositionedLayoutStyle::Absolute { inset, size } => {
                     layout_absolute_child_with_probe_bounds(
@@ -171,7 +170,7 @@ impl ElementKernelState {
         let mut max_child = Size::new(Px(0.0), Px(0.0));
 
         for &child in cx.children {
-            let child_style = layout_style_for_node(cx.app, window, child);
+            let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
             let required = if child_style.position == crate::element::PositionStyle::Absolute {
                 absolute_child_envelope_size_if_definite(child_style.inset, child_style.size)
                     .unwrap_or_else(|| {
@@ -204,7 +203,7 @@ impl ElementKernelState {
         let probe_bounds = base;
 
         for &child in cx.children {
-            let child_style = layout_style_for_node(cx.app, window, child);
+            let child_style = cx.phase.layout_style_for_node(cx.app, window, child);
             match positioned_layout_style(child_style) {
                 PositionedLayoutStyle::Absolute { inset, size } => {
                     layout_absolute_child_with_probe_bounds(

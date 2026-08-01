@@ -394,6 +394,7 @@ impl CommandRoutingSnapshotState {
 pub struct UiTree {
     nodes: SlotMap<NodeId, Node>,
     element_node_index: ElementNodeIndex,
+    activation_handlers: HashMap<GlobalElementId, crate::authoring::UiHandlerBinding>,
     live_topology: LiveTopologyIndex,
     layers: SlotMap<UiLayerId, UiLayer>,
     layer_order: Vec<UiLayerId>,

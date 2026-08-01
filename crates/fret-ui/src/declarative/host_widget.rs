@@ -1,5 +1,4 @@
 use super::frame::ElementInstance;
-use super::frame::with_frame_element_record_for_node;
 use super::prelude::*;
 use super::{ElementRecord, KernelElementKind};
 use crate::widget::{MeasureCx, PrepaintCx};
@@ -47,15 +46,17 @@ fn text_input_text_change_invalidation(props: &crate::element::TextInputProps) -
     }
 }
 
-fn action_source_test_id_for_node(
+fn action_source_test_id_for_node_in_phase(
+    phase: &crate::window_phase::WindowUiPhase<'_>,
     app: &mut Application,
     window: AppWindowId,
     node: NodeId,
 ) -> Option<std::sync::Arc<str>> {
-    with_frame_element_record_for_node(app, window, node, |record| {
-        super::frame::effective_test_id_arc_for_record(record).cloned()
-    })
-    .flatten()
+    phase
+        .with_frame_record(app, window, node, |record| {
+            super::frame::effective_test_id_arc_for_record(record).cloned()
+        })
+        .flatten()
 }
 
 pub(crate) fn text_input_props_text_change_invalidation(
@@ -329,14 +330,26 @@ impl ElementKernelState {
         }
     }
 
+    #[cfg(test)]
     fn universal_element_instance(
         &self,
         app: &mut Application,
         window: AppWindowId,
         node: NodeId,
     ) -> Option<ElementInstance> {
+        let phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+        self.universal_element_instance_in_phase(&phase, app, window, node)
+    }
+
+    fn universal_element_instance_in_phase(
+        &self,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+        app: &mut Application,
+        window: AppWindowId,
+        node: NodeId,
+    ) -> Option<ElementInstance> {
         let (frame_element, instance) =
-            with_frame_element_record_for_node(app, window, node, |frame_record| {
+            phase.with_frame_record(app, window, node, |frame_record| {
                 (frame_record.element, frame_record.instance.clone())
             })?;
         let frame_kind = instance.kernel_kind();
@@ -363,8 +376,22 @@ impl ElementKernelState {
         None
     }
 
+    #[cfg(test)]
     fn frame_props<T>(
         &self,
+        app: &mut Application,
+        window: AppWindowId,
+        node: NodeId,
+        expected_kind: KernelElementKind,
+        project: impl FnOnce(&ElementInstance) -> Option<T>,
+    ) -> Option<T> {
+        let phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
+        self.frame_props_in_phase(&phase, app, window, node, expected_kind, project)
+    }
+
+    fn frame_props_in_phase<T>(
+        &self,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         app: &mut Application,
         window: AppWindowId,
         node: NodeId,
@@ -389,7 +416,7 @@ impl ElementKernelState {
             return None;
         }
 
-        with_frame_element_record_for_node(app, window, node, |frame_record| {
+        phase.with_frame_record(app, window, node, |frame_record| {
             let frame_kind = frame_record.instance.kernel_kind();
             if frame_record.element != self.record.element() || frame_kind != expected_kind {
                 tracing::error!(
@@ -561,24 +588,23 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return crate::widget::ScrollByResult::NotHandled;
         };
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return crate::widget::ScrollByResult::NotHandled;
         };
 
         match instance {
             ElementInstance::Scroll(props) => {
                 let external_handle = props.scroll_handle.clone();
-                let handle = crate::elements::with_scroll_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| {
+                let handle = cx.phase.with_window_state(&mut *cx.app, window, |state| {
+                    state.with_scroll_state(self.record.element(), |state| {
                         external_handle
                             .as_ref()
                             .unwrap_or(&state.scroll_handle)
                             .clone()
-                    },
-                );
+                    })
+                });
 
                 crate::widget::ScrollByResult::Handled {
                     did_scroll: {
@@ -637,7 +663,9 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return crate::widget::ScrollIntoViewResult::NotHandled;
         };
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return crate::widget::ScrollIntoViewResult::NotHandled;
         };
 
@@ -646,12 +674,11 @@ impl ElementKernelState {
                 let handle = if let Some(handle) = props.scroll_handle.as_ref() {
                     handle.clone()
                 } else {
-                    crate::elements::with_scroll_state(
-                        &mut *cx.app,
-                        window,
-                        self.record.element(),
-                        |state| state.scroll_handle.clone(),
-                    )
+                    cx.phase.with_window_state(&mut *cx.app, window, |state| {
+                        state.with_scroll_state(self.record.element(), |state| {
+                            state.scroll_handle.clone()
+                        })
+                    })
                 };
 
                 let viewport_bounds = scroll_viewport_bounds(&handle, cx.bounds);
@@ -700,8 +727,13 @@ impl ElementKernelState {
         }
     }
 
-    pub(crate) fn event(&mut self, cx: &mut EventCx<'_>, event: &Event) {
-        self.event_impl(cx, event);
+    pub(crate) fn event(
+        &mut self,
+        cx: &mut EventCx<'_>,
+        event: &Event,
+        activation_handler: Option<crate::authoring::UiHandlerBinding>,
+    ) {
+        self.event_impl(cx, event, activation_handler);
     }
 
     pub(crate) fn event_observer(&mut self, cx: &mut crate::widget::ObserverCx<'_>, event: &Event) {
@@ -712,7 +744,9 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return;
         };
-        let Some(instance) = self.universal_element_instance(cx.app, window, cx.node) else {
+        let Some(instance) =
+            self.universal_element_instance_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
             return;
         };
 
@@ -723,7 +757,7 @@ impl ElementKernelState {
                 return;
             }
 
-            let on_prepaint = crate::elements::with_element_state(
+            let on_prepaint = cx.phase.with_element_state(
                 &mut *cx.app,
                 window,
                 self.record.element(),
@@ -742,7 +776,7 @@ impl ElementKernelState {
             _ => return,
         };
 
-        let on_prepaint = crate::elements::with_element_state(
+        let on_prepaint = cx.phase.with_element_state(
             &mut *cx.app,
             window,
             self.record.element(),

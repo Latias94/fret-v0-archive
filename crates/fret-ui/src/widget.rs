@@ -42,6 +42,7 @@ pub struct EventCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub(crate) pointer_gestures: Option<&'a mut crate::tree::PointerGestureLedger>,
     pub layer_root: Option<NodeId>,
     pub window: Option<AppWindowId>,
@@ -132,6 +133,7 @@ impl<'a> EventCx<'a> {
             app,
             services,
             node,
+            phase: crate::window_phase::WindowUiPhase::legacy(window),
             pointer_gestures: None,
             layer_root,
             window,
@@ -443,6 +445,7 @@ pub struct ObserverCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub pointer_id: Option<fret_core::PointerId>,
     pub input_ctx: InputContext,
@@ -511,6 +514,7 @@ pub struct CommandCx<'a> {
     pub services: &'a mut dyn UiServices,
     pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub input_ctx: InputContext,
     pub focus: Option<NodeId>,
@@ -593,6 +597,7 @@ pub struct CommandAvailabilityCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub tree: &'a crate::tree::UiTree,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub input_ctx: InputContext,
     pub focus: Option<NodeId>,
@@ -602,6 +607,7 @@ pub struct LayoutCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub focus: Option<NodeId>,
     pub children: &'a [NodeId],
@@ -753,6 +759,7 @@ impl<'a> LayoutCx<'a> {
         self.tree.layout_in_with_pass_kind(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             bounds,
             self.scale_factor,
@@ -770,6 +777,7 @@ impl<'a> LayoutCx<'a> {
         self.tree.layout_in_with_pass_kind(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             bounds,
             self.scale_factor,
@@ -818,9 +826,10 @@ impl<'a> LayoutCx<'a> {
         if let Some(window) = self.window
             && let Some(element) = self.tree.node_element(child)
         {
-            crate::elements::with_window_state(self.app, window, |window_state| {
-                window_state.set_root_bounds(element, bounds);
-            });
+            self.phase
+                .with_window_state(self.app, window, |window_state| {
+                    window_state.set_root_bounds(element, bounds);
+                });
         }
         bounds.size
     }
@@ -832,6 +841,7 @@ impl<'a> LayoutCx<'a> {
         self.tree.solve_barrier_flow_root(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             bounds,
             self.scale_factor,
@@ -850,6 +860,7 @@ impl<'a> LayoutCx<'a> {
         self.tree.solve_barrier_flow_root_with_available(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             bounds,
             available,
@@ -864,6 +875,7 @@ impl<'a> LayoutCx<'a> {
         self.tree.solve_barrier_flow_root_if_needed(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             bounds,
             self.scale_factor,
@@ -882,6 +894,7 @@ impl<'a> LayoutCx<'a> {
         self.tree.solve_barrier_flow_root_if_needed_with_available(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             bounds,
             available,
@@ -896,6 +909,7 @@ impl<'a> LayoutCx<'a> {
         self.tree.solve_barrier_flow_roots_if_needed(
             self.app,
             self.services,
+            &mut self.phase,
             roots,
             self.scale_factor,
         );
@@ -911,15 +925,17 @@ impl<'a> LayoutCx<'a> {
         self.tree.solve_barrier_flow_roots_if_needed_with_available(
             self.app,
             self.services,
+            &mut self.phase,
             roots,
             self.scale_factor,
         );
     }
 
     pub fn measure_in(&mut self, child: NodeId, constraints: LayoutConstraints) -> Size {
-        self.tree.measure_in(
+        self.tree.measure_in_phase(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             constraints,
             self.scale_factor,
@@ -931,6 +947,7 @@ pub struct MeasureCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub focus: Option<NodeId>,
     pub children: &'a [NodeId],
@@ -1055,9 +1072,10 @@ impl<'a> MeasureCx<'a> {
 
     pub fn measure_in(&mut self, child: NodeId, constraints: LayoutConstraints) -> Size {
         if !self.tree.debug_enabled() {
-            return self.tree.measure_in(
+            return self.tree.measure_in_phase(
                 self.app,
                 self.services,
+                &mut self.phase,
                 child,
                 constraints,
                 self.scale_factor,
@@ -1065,9 +1083,10 @@ impl<'a> MeasureCx<'a> {
         }
 
         let started = fret_core::time::Instant::now();
-        let size = self.tree.measure_in(
+        let size = self.tree.measure_in_phase(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             constraints,
             self.scale_factor,
@@ -1092,6 +1111,7 @@ pub struct PrepaintCx<'a> {
     pub services: &'a mut dyn fret_core::UiServices,
     pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub bounds: Rect,
     pub scale_factor: f32,
@@ -1523,6 +1543,7 @@ impl<'a> PaintCx<'a> {
 pub struct SemanticsCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub element_id_map: Option<&'a HashMap<u64, NodeId>>,
     pub bounds: Rect,
@@ -1554,7 +1575,7 @@ impl<'a> SemanticsCx<'a> {
         }
 
         let window = self.window?;
-        crate::elements::live_node_for_element(
+        self.phase.live_node_for_element(
             self.app,
             window,
             crate::elements::GlobalElementId(element),
@@ -2156,6 +2177,7 @@ pub enum ScrollByResult {
 pub struct ScrollByCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub bounds: Rect,
 }
@@ -2176,6 +2198,7 @@ pub enum ScrollIntoViewResult {
 pub struct ScrollIntoViewCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub bounds: Rect,
 }

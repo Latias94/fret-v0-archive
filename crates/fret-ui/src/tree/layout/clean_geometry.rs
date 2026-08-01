@@ -256,6 +256,19 @@ impl CleanGeometrySolveSkipRejectionDetail {
 }
 
 impl UiTree {
+    fn layout_style_for_node_in_phase(
+        app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+        window: AppWindowId,
+        node: NodeId,
+    ) -> crate::element::LayoutStyle {
+        phase
+            .with_frame_record(app, window, node, |record| {
+                crate::declarative::frame::layout_style_for_instance(&record.instance)
+            })
+            .unwrap_or_default()
+    }
+
     fn with_clean_geometry_scroll_side_effect_fallback<R>(
         &mut self,
         node: Option<NodeId>,
@@ -274,6 +287,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         bounds: Rect,
         prev_bounds: Rect,
@@ -307,6 +321,7 @@ impl UiTree {
         }
         let element = self.clean_engine_geometry_propagation_supported_element(
             app,
+            phase,
             window,
             node,
             &children,
@@ -314,11 +329,14 @@ impl UiTree {
             prev_bounds,
             scale_factor,
         )?;
-        let manual_child_bounds_required =
-            self.clean_engine_geometry_propagation_requires_manual_child_bounds(app, window, node);
+        let manual_child_bounds_required = self
+            .clean_engine_geometry_propagation_requires_manual_child_bounds(
+                app, phase, window, node,
+            );
 
         let child_bounds = if let Some(child_bounds) = self.clean_manual_geometry_child_bounds(
             app,
+            phase,
             window,
             node,
             &children,
@@ -333,8 +351,7 @@ impl UiTree {
             }
             let mut child_bounds = Vec::with_capacity(children.len());
             for &child in &children {
-                let child_style =
-                    crate::declarative::frame::layout_style_for_node(app, window, child);
+                let child_style = Self::layout_style_for_node_in_phase(app, phase, window, child);
                 if child_style.position != crate::element::PositionStyle::Static {
                     return None;
                 }
@@ -380,6 +397,7 @@ impl UiTree {
                 .try_propagate_clean_engine_layout(
                     app,
                     services,
+                    phase,
                     child,
                     child_bounds,
                     child_prev_bounds,
@@ -400,6 +418,7 @@ impl UiTree {
                 let _ = self.layout_node(
                     app,
                     services,
+                    phase,
                     child,
                     child_bounds,
                     scale_factor,
@@ -416,6 +435,7 @@ impl UiTree {
     pub(super) fn clean_geometry_apply_plan_for_resize(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         root: NodeId,
         bounds: Rect,
@@ -424,6 +444,7 @@ impl UiTree {
     ) -> Option<CleanGeometryApplyPlan> {
         match self.clean_geometry_apply_plan_decision(
             app,
+            phase,
             engine,
             root,
             bounds,
@@ -440,6 +461,7 @@ impl UiTree {
             Err(rejection) => {
                 self.debug_record_clean_geometry_solve_skip_rejection(
                     app,
+                    phase,
                     root,
                     rejection.at_node_if_missing(root),
                 );
@@ -452,6 +474,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         plan: CleanGeometryApplyPlan,
         scale_factor: f32,
         pass_kind: LayoutPassKind,
@@ -479,6 +502,7 @@ impl UiTree {
                     tree.layout_node(
                         app,
                         services,
+                        phase,
                         fallback.node,
                         fallback.bounds,
                         scale_factor,
@@ -531,6 +555,7 @@ impl UiTree {
     fn clean_geometry_apply_plan_decision(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         root: NodeId,
         bounds: Rect,
@@ -568,6 +593,7 @@ impl UiTree {
         let scratch_bounds_len = self.scratch_bounds_records.len();
         if let Err(rejection) = self.build_clean_geometry_apply_plan_checked(
             app,
+            phase,
             engine,
             window,
             root,
@@ -603,6 +629,7 @@ impl UiTree {
     fn build_clean_geometry_apply_plan_checked(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         window: AppWindowId,
         node: NodeId,
@@ -642,19 +669,14 @@ impl UiTree {
                 node_state_started.elapsed();
         }
         let record_started = self.debug_enabled.then(Instant::now);
-        let (record_snapshot, contract_eval_elapsed) =
-            crate::declarative::frame::with_frame_element_record_for_node(
-                app,
-                window,
-                node,
-                |record| {
-                    Self::clean_geometry_record_snapshot(
-                        record,
-                        &node_state.children,
-                        self.debug_enabled,
-                    )
-                },
-            )
+        let (record_snapshot, contract_eval_elapsed) = phase
+            .with_frame_record(app, window, node, |record| {
+                Self::clean_geometry_record_snapshot(
+                    record,
+                    &node_state.children,
+                    self.debug_enabled,
+                )
+            })
             .ok_or_else(|| {
                 CleanGeometrySolveSkipRejection::new(
                     CleanGeometrySolveSkipRejectionReason::MissingElementRecord,
@@ -740,6 +762,7 @@ impl UiTree {
         let child_bounds = self
             .clean_manual_geometry_child_bounds_for_contract_checked(
                 app,
+                phase,
                 window,
                 node,
                 &node_state.children,
@@ -783,6 +806,7 @@ impl UiTree {
             }
             self.build_clean_geometry_apply_plan_checked(
                 app,
+                phase,
                 engine,
                 window,
                 child,
@@ -845,6 +869,7 @@ impl UiTree {
     pub(crate) fn can_skip_clean_geometry_engine_solve_for_resize(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         root: NodeId,
         bounds: Rect,
         prev_bounds: Rect,
@@ -852,6 +877,7 @@ impl UiTree {
     ) -> bool {
         match self.clean_geometry_engine_solve_skip_decision(
             app,
+            phase,
             root,
             bounds,
             prev_bounds,
@@ -867,6 +893,7 @@ impl UiTree {
             CleanGeometrySolveSkipDecision::Rejected(rejection) => {
                 self.debug_record_clean_geometry_solve_skip_rejection(
                     app,
+                    phase,
                     root,
                     rejection.at_node_if_missing(root),
                 );
@@ -878,6 +905,7 @@ impl UiTree {
     fn clean_geometry_engine_solve_skip_decision(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         root: NodeId,
         bounds: Rect,
         prev_bounds: Rect,
@@ -911,6 +939,7 @@ impl UiTree {
         }
         match self.clean_manual_geometry_subtree_supported_checked(
             app,
+            phase,
             window,
             root,
             bounds,
@@ -928,6 +957,7 @@ impl UiTree {
     fn debug_record_clean_geometry_solve_skip_rejection(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         root: NodeId,
         rejection: CleanGeometrySolveSkipRejection,
     ) {
@@ -958,17 +988,15 @@ impl UiTree {
             .and_then(|entry| entry.element)
             .or_else(|| {
                 self.window.and_then(|window| {
-                    crate::declarative::frame::frame_element_record_for_node(
-                        app,
-                        window,
-                        rejected_node,
-                    )
-                    .map(|record| record.element)
+                    phase
+                        .frame_record_for_node(app, window, rejected_node)
+                        .map(|record| record.element)
                 })
             });
         let rejected_element_kind = rejection.element_kind.or_else(|| {
             self.window.and_then(|window| {
-                crate::declarative::frame::frame_element_record_for_node(app, window, rejected_node)
+                phase
+                    .frame_record_for_node(app, window, rejected_node)
                     .map(|record| record.instance.kind_name())
             })
         });
@@ -977,9 +1005,8 @@ impl UiTree {
             {
                 self.window.and_then(|window| {
                     rejected_element.and_then(|element| {
-                        crate::elements::with_window_state(app, window, |st| {
-                            st.debug_path_for_element(element)
-                        })
+                        phase
+                            .with_window_state(app, window, |st| st.debug_path_for_element(element))
                     })
                 })
             }
@@ -1005,6 +1032,7 @@ impl UiTree {
     fn clean_manual_geometry_subtree_supported_checked(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         bounds: Rect,
@@ -1018,7 +1046,7 @@ impl UiTree {
                 .layout_clean_geometry_proof_nodes
                 .saturating_add(1);
         }
-        if self.clean_geometry_absent_interactivity_gate_leaf(app, window, node) {
+        if self.clean_geometry_absent_interactivity_gate_leaf(app, phase, window, node) {
             let Some(entry) = self.nodes.get(node) else {
                 return Err(CleanGeometrySolveSkipRejection::new(
                     CleanGeometrySolveSkipRejectionReason::MissingNode,
@@ -1033,7 +1061,7 @@ impl UiTree {
             }
             return Ok(());
         }
-        if self.clean_geometry_explicit_zero_driver_leaf(app, window, node) {
+        if self.clean_geometry_explicit_zero_driver_leaf(app, phase, window, node) {
             let Some(entry) = self.nodes.get(node) else {
                 return Err(CleanGeometrySolveSkipRejection::new(
                     CleanGeometrySolveSkipRejectionReason::MissingNode,
@@ -1057,7 +1085,7 @@ impl UiTree {
         self.clean_geometry_node_clean_result(node)?;
         if !is_root
             && self
-                .clean_geometry_boundary_layout_node_kind(app, window, node)
+                .clean_geometry_boundary_layout_node_kind(app, phase, window, node)
                 .is_some()
         {
             if self.debug_enabled {
@@ -1081,6 +1109,7 @@ impl UiTree {
         let child_bounds = self
             .clean_manual_geometry_child_bounds_checked(
                 app,
+                phase,
                 window,
                 node,
                 &children,
@@ -1091,7 +1120,7 @@ impl UiTree {
             .map_err(|rejection| rejection.at_node_if_missing(node))?;
         for (child, child_bounds) in child_bounds {
             if self
-                .clean_geometry_boundary_layout_node_kind(app, window, child)
+                .clean_geometry_boundary_layout_node_kind(app, phase, window, child)
                 .is_some()
             {
                 if self.debug_enabled {
@@ -1114,6 +1143,7 @@ impl UiTree {
                     })?;
             self.clean_manual_geometry_subtree_supported_checked(
                 app,
+                phase,
                 window,
                 child,
                 child_bounds,
@@ -1196,6 +1226,7 @@ impl UiTree {
     fn clean_geometry_boundary_layout_node_kind(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
     ) -> Option<&'static str> {
@@ -1203,26 +1234,29 @@ impl UiTree {
             .nodes
             .get(node)
             .map(|entry| entry.children.as_slice())?;
-        crate::declarative::frame::with_frame_element_record_for_node(app, window, node, |record| {
-            let kind = record.instance.kind_name();
-            let Ok(contract) = Self::clean_geometry_node_contract(record, children, kind) else {
-                return None;
-            };
-            if matches!(
-                contract.layout_effect,
-                CleanGeometryLayoutEffect::SideEffectBoundary
-            ) {
-                Some(kind)
-            } else {
-                None
-            }
-        })
-        .flatten()
+        phase
+            .with_frame_record(app, window, node, |record| {
+                let kind = record.instance.kind_name();
+                let Ok(contract) = Self::clean_geometry_node_contract(record, children, kind)
+                else {
+                    return None;
+                };
+                if matches!(
+                    contract.layout_effect,
+                    CleanGeometryLayoutEffect::SideEffectBoundary
+                ) {
+                    Some(kind)
+                } else {
+                    None
+                }
+            })
+            .flatten()
     }
 
     fn clean_manual_geometry_child_bounds(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -1232,6 +1266,7 @@ impl UiTree {
     ) -> Option<Vec<(NodeId, Rect)>> {
         self.clean_manual_geometry_child_bounds_checked(
             app,
+            phase,
             window,
             node,
             children,
@@ -1245,6 +1280,7 @@ impl UiTree {
     fn clean_manual_geometry_child_bounds_checked(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -1252,7 +1288,8 @@ impl UiTree {
         prev_bounds: Rect,
         scale_factor: f32,
     ) -> Result<Vec<(NodeId, Rect)>, CleanGeometrySolveSkipRejection> {
-        let record = crate::declarative::frame::frame_element_record_for_node(app, window, node)
+        let record = phase
+            .frame_record_for_node(app, window, node)
             .ok_or_else(|| {
                 CleanGeometrySolveSkipRejection::new(
                     CleanGeometrySolveSkipRejectionReason::MissingElementRecord,
@@ -1264,6 +1301,7 @@ impl UiTree {
             .map_err(|rejection| rejection.at_node_if_missing(node))?;
         self.clean_manual_geometry_child_bounds_for_contract_checked(
             app,
+            phase,
             window,
             node,
             children,
@@ -1280,6 +1318,7 @@ impl UiTree {
     fn clean_manual_geometry_child_bounds_for_contract_checked(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -1323,6 +1362,7 @@ impl UiTree {
                 };
                 self.clean_text_cached_metrics_supported(
                     app,
+                    phase,
                     window,
                     node,
                     bounds,
@@ -1338,6 +1378,7 @@ impl UiTree {
                 let child_bounds_started = self.debug_enabled.then(Instant::now);
                 let result = self.clean_preserved_origin_width_delta_child_bounds_checked(
                     app,
+                    phase,
                     window,
                     children,
                     bounds,
@@ -1355,6 +1396,7 @@ impl UiTree {
                 let child_bounds_started = self.debug_enabled.then(Instant::now);
                 let result = self.clean_vertical_flex_width_delta_child_bounds(
                     app,
+                    phase,
                     window,
                     children,
                     bounds,
@@ -1373,6 +1415,7 @@ impl UiTree {
                 let child_bounds_started = self.debug_enabled.then(Instant::now);
                 let result = self.clean_horizontal_fixed_flex_width_delta_child_bounds(
                     app,
+                    phase,
                     window,
                     children,
                     bounds,
@@ -1391,6 +1434,7 @@ impl UiTree {
                 let child_bounds_started = self.debug_enabled.then(Instant::now);
                 let result = self.clean_container_width_delta_child_bounds(
                     app,
+                    phase,
                     window,
                     children,
                     bounds,
@@ -1409,6 +1453,7 @@ impl UiTree {
                 let child_bounds_started = self.debug_enabled.then(Instant::now);
                 let result = self.clean_single_column_auto_rows_grid_width_delta_child_bounds(
                     app,
+                    phase,
                     window,
                     children,
                     bounds,
@@ -1566,6 +1611,7 @@ impl UiTree {
     fn clean_text_cached_metrics_supported(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         bounds: Rect,
@@ -1592,8 +1638,7 @@ impl UiTree {
                 .at_node(node));
             }
             let theme = crate::Theme::global(&*app).snapshot();
-            let inherited_text_style =
-                crate::declarative::frame::inherited_text_style_for_node(app, window, node);
+            let inherited_text_style = phase.inherited_text_style_for_node(app, window, node);
             let font_stack_key = app
                 .global::<fret_runtime::TextFontStackKey>()
                 .map(|k| k.0)
@@ -1866,12 +1911,15 @@ impl UiTree {
     fn clean_geometry_absent_interactivity_gate_leaf(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
     ) -> bool {
-        crate::declarative::frame::frame_element_record_for_node(app, window, node).is_some_and(
-            |record| Self::clean_geometry_absent_interactivity_gate_leaf_for_record(&record),
-        )
+        phase
+            .frame_record_for_node(app, window, node)
+            .is_some_and(|record| {
+                Self::clean_geometry_absent_interactivity_gate_leaf_for_record(&record)
+            })
     }
 
     fn clean_geometry_absent_interactivity_gate_leaf_for_record(
@@ -1887,6 +1935,7 @@ impl UiTree {
     fn clean_geometry_explicit_zero_driver_leaf(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
     ) -> bool {
@@ -1896,9 +1945,11 @@ impl UiTree {
         if !entry.children.is_empty() {
             return false;
         }
-        crate::declarative::frame::frame_element_record_for_node(app, window, node).is_some_and(
-            |record| Self::clean_geometry_explicit_zero_driver_leaf_for_record(&record, true),
-        )
+        phase
+            .frame_record_for_node(app, window, node)
+            .is_some_and(|record| {
+                Self::clean_geometry_explicit_zero_driver_leaf_for_record(&record, true)
+            })
     }
 
     fn clean_geometry_explicit_zero_driver_leaf_for_record(
@@ -2005,6 +2056,7 @@ impl UiTree {
     fn clean_preserved_origin_width_delta_child_bounds_checked(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2014,7 +2066,7 @@ impl UiTree {
         let mut out = Vec::with_capacity(children.len());
         for &child in children {
             let style_started = self.debug_enabled.then(Instant::now);
-            let child_style = crate::declarative::frame::layout_style_for_node(app, window, child);
+            let child_style = Self::layout_style_for_node_in_phase(app, phase, window, child);
             if let Some(style_started) = style_started {
                 self.debug_stats.layout_clean_geometry_proof_child_bounds_preserve_local_origins_style_lookup_time +=
                     style_started.elapsed();
@@ -2039,8 +2091,8 @@ impl UiTree {
             if child_style.position == crate::element::PositionStyle::Absolute {
                 let absolute_started = self.debug_enabled.then(Instant::now);
                 let result = {
-                    let allow_zero_measured_size =
-                        self.clean_geometry_absent_interactivity_gate_leaf(app, window, child);
+                    let allow_zero_measured_size = self
+                        .clean_geometry_absent_interactivity_gate_leaf(app, phase, window, child);
                     Self::clean_absolute_px_inset_child_bounds(
                         child_style,
                         bounds,
@@ -2332,6 +2384,7 @@ impl UiTree {
     fn clean_container_width_delta_child_bounds(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2362,7 +2415,7 @@ impl UiTree {
 
         let mut out = Vec::with_capacity(children.len());
         for &child in children {
-            let child_style = crate::declarative::frame::layout_style_for_node(app, window, child);
+            let child_style = Self::layout_style_for_node_in_phase(app, phase, window, child);
             if child_style.position != crate::element::PositionStyle::Static {
                 return Err(CleanGeometrySolveSkipRejection::for_kind(
                     CleanGeometrySolveSkipRejectionReason::PositionedChild,
@@ -2415,6 +2468,7 @@ impl UiTree {
     fn clean_vertical_flex_width_delta_child_bounds(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2491,7 +2545,7 @@ impl UiTree {
         let next_inner_width = (bounds.size.width.0 - pad_left - pad_right).max(0.0);
         let mut out = Vec::with_capacity(children.len());
         for &child in children {
-            let child_style = crate::declarative::frame::layout_style_for_node(app, window, child);
+            let child_style = Self::layout_style_for_node_in_phase(app, phase, window, child);
             if child_style.position != crate::element::PositionStyle::Static {
                 return Err(CleanGeometrySolveSkipRejection::for_kind(
                     CleanGeometrySolveSkipRejectionReason::PositionedChild,
@@ -2551,8 +2605,8 @@ impl UiTree {
             };
             if (width.0 - prev_child.size.width.0).abs() > 0.01
                 && matches!(child_style.size.height, crate::element::Length::Auto)
-                && let Some(rejection) =
-                    self.clean_width_delta_wrapped_text_auto_height_rejection(app, window, child)
+                && let Some(rejection) = self
+                    .clean_width_delta_wrapped_text_auto_height_rejection(app, phase, window, child)
             {
                 return Err(rejection);
             }
@@ -2635,6 +2689,7 @@ impl UiTree {
     fn clean_horizontal_fixed_flex_width_delta_child_bounds(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2705,7 +2760,7 @@ impl UiTree {
         let mut next_line_extent = 0.0f32;
         let mut all_margins_non_negative = true;
         for &child in children {
-            let child_style = crate::declarative::frame::layout_style_for_node(app, window, child);
+            let child_style = Self::layout_style_for_node_in_phase(app, phase, window, child);
             if child_style.position != crate::element::PositionStyle::Static {
                 return Err(CleanGeometrySolveSkipRejection::for_kind(
                     CleanGeometrySolveSkipRejectionReason::PositionedChild,
@@ -2793,8 +2848,8 @@ impl UiTree {
             };
             if (next_width.0 - prev_child.size.width.0).abs() > 0.01
                 && matches!(child_style.size.height, crate::element::Length::Auto)
-                && let Some(rejection) =
-                    self.clean_width_delta_wrapped_text_auto_height_rejection(app, window, child)
+                && let Some(rejection) = self
+                    .clean_width_delta_wrapped_text_auto_height_rejection(app, phase, window, child)
             {
                 return Err(rejection);
             }
@@ -2822,6 +2877,7 @@ impl UiTree {
     fn clean_single_column_auto_rows_grid_width_delta_child_bounds(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         children: &[NodeId],
         bounds: Rect,
@@ -2916,7 +2972,7 @@ impl UiTree {
 
         let mut out = Vec::with_capacity(children.len());
         for &child in children {
-            let child_style = crate::declarative::frame::layout_style_for_node(app, window, child);
+            let child_style = Self::layout_style_for_node_in_phase(app, phase, window, child);
             if child_style.position != crate::element::PositionStyle::Static {
                 return Err(CleanGeometrySolveSkipRejection::for_kind(
                     CleanGeometrySolveSkipRejectionReason::PositionedChild,
@@ -2963,8 +3019,8 @@ impl UiTree {
             };
             if (width.0 - prev_child.size.width.0).abs() > 0.01
                 && matches!(child_style.size.height, crate::element::Length::Auto)
-                && let Some(rejection) =
-                    self.clean_width_delta_wrapped_text_auto_height_rejection(app, window, child)
+                && let Some(rejection) = self
+                    .clean_width_delta_wrapped_text_auto_height_rejection(app, phase, window, child)
             {
                 return Err(rejection);
             }
@@ -2986,14 +3042,13 @@ impl UiTree {
     fn clean_width_delta_wrapped_text_auto_height_rejection(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         root: NodeId,
     ) -> Option<CleanGeometrySolveSkipRejection> {
         let mut stack = vec![root];
         while let Some(node) = stack.pop() {
-            if let Some(record) =
-                crate::declarative::frame::frame_element_record_for_node(app, window, node)
-            {
+            if let Some(record) = phase.frame_record_for_node(app, window, node) {
                 match &record.instance {
                     crate::declarative::frame::ElementInstance::Text(props)
                         if props.wrap != TextWrap::None
@@ -3429,6 +3484,7 @@ impl UiTree {
     fn clean_engine_geometry_propagation_supported_element(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
         children: &[NodeId],
@@ -3436,49 +3492,50 @@ impl UiTree {
         prev_bounds: Rect,
         scale_factor: f32,
     ) -> Option<GlobalElementId> {
-        let Some(record) =
-            crate::declarative::frame::frame_element_record_for_node(app, window, node)
-        else {
+        let Some(record) = phase.frame_record_for_node(app, window, node) else {
             return None;
         };
 
-        let supported =
-            match &record.instance {
-                crate::declarative::frame::ElementInstance::Stack(_)
-                | crate::declarative::frame::ElementInstance::Pressable(_)
-                | crate::declarative::frame::ElementInstance::Semantics(_)
-                | crate::declarative::frame::ElementInstance::HoverRegion(_)
-                | crate::declarative::frame::ElementInstance::HitTestGate(_) => true,
-                crate::declarative::frame::ElementInstance::Container(_) => true,
-                crate::declarative::frame::ElementInstance::Grid(_) => true,
-                crate::declarative::frame::ElementInstance::Flex(props) => {
-                    self.clean_engine_geometry_flex_margin_supported(app, window, children, *props)
-                }
-                crate::declarative::frame::ElementInstance::SemanticFlex(props) => self
-                    .clean_engine_geometry_flex_margin_supported(app, window, children, props.flex),
-                crate::declarative::frame::ElementInstance::RovingFlex(props) => self
-                    .clean_engine_geometry_flex_margin_supported(app, window, children, props.flex),
-                crate::declarative::frame::ElementInstance::Canvas(_)
-                | crate::declarative::frame::ElementInstance::Spacer(_) => children.is_empty(),
-                crate::declarative::frame::ElementInstance::Text(_)
-                | crate::declarative::frame::ElementInstance::StyledText(_)
-                | crate::declarative::frame::ElementInstance::SelectableText(_) => {
-                    children.is_empty()
-                        && self
-                            .clean_text_cached_metrics_supported(
-                                app,
-                                window,
-                                node,
-                                bounds,
-                                prev_bounds,
-                                &record.instance,
-                                record.instance.kind_name(),
-                                scale_factor,
-                            )
-                            .is_ok()
-                }
-                _ => false,
-            };
+        let supported = match &record.instance {
+            crate::declarative::frame::ElementInstance::Stack(_)
+            | crate::declarative::frame::ElementInstance::Pressable(_)
+            | crate::declarative::frame::ElementInstance::Semantics(_)
+            | crate::declarative::frame::ElementInstance::HoverRegion(_)
+            | crate::declarative::frame::ElementInstance::HitTestGate(_) => true,
+            crate::declarative::frame::ElementInstance::Container(_) => true,
+            crate::declarative::frame::ElementInstance::Grid(_) => true,
+            crate::declarative::frame::ElementInstance::Flex(props) => self
+                .clean_engine_geometry_flex_margin_supported(app, phase, window, children, *props),
+            crate::declarative::frame::ElementInstance::SemanticFlex(props) => self
+                .clean_engine_geometry_flex_margin_supported(
+                    app, phase, window, children, props.flex,
+                ),
+            crate::declarative::frame::ElementInstance::RovingFlex(props) => self
+                .clean_engine_geometry_flex_margin_supported(
+                    app, phase, window, children, props.flex,
+                ),
+            crate::declarative::frame::ElementInstance::Canvas(_)
+            | crate::declarative::frame::ElementInstance::Spacer(_) => children.is_empty(),
+            crate::declarative::frame::ElementInstance::Text(_)
+            | crate::declarative::frame::ElementInstance::StyledText(_)
+            | crate::declarative::frame::ElementInstance::SelectableText(_) => {
+                children.is_empty()
+                    && self
+                        .clean_text_cached_metrics_supported(
+                            app,
+                            phase,
+                            window,
+                            node,
+                            bounds,
+                            prev_bounds,
+                            &record.instance,
+                            record.instance.kind_name(),
+                            scale_factor,
+                        )
+                        .is_ok()
+            }
+            _ => false,
+        };
         supported.then_some(record.element)
     }
 
@@ -3510,12 +3567,13 @@ impl UiTree {
     fn clean_engine_geometry_flex_margin_supported(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         children: &[NodeId],
         props: crate::element::FlexProps,
     ) -> bool {
         children.iter().copied().all(|child| {
-            let style = crate::declarative::frame::layout_style_for_node(app, window, child);
+            let style = Self::layout_style_for_node_in_phase(app, phase, window, child);
             Self::clean_margin_edges_are_px(style.margin)
                 || (props.direction == fret_core::Axis::Vertical
                     && Self::clean_vertical_flex_horizontal_auto_margin_centered(style.margin))
@@ -3525,16 +3583,18 @@ impl UiTree {
     fn clean_engine_geometry_propagation_requires_manual_child_bounds(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         node: NodeId,
     ) -> bool {
-        crate::declarative::frame::with_frame_element_record_for_node(app, window, node, |record| {
-            matches!(
-                record.instance,
-                crate::declarative::frame::ElementInstance::Container(_)
-                    | crate::declarative::frame::ElementInstance::Grid(_)
-            )
-        })
-        .unwrap_or(false)
+        phase
+            .with_frame_record(app, window, node, |record| {
+                matches!(
+                    record.instance,
+                    crate::declarative::frame::ElementInstance::Container(_)
+                        | crate::declarative::frame::ElementInstance::Grid(_)
+                )
+            })
+            .unwrap_or(false)
     }
 }

@@ -40,6 +40,7 @@ impl AccessibilityActionKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AccessibilityActionOperation {
     Focus,
+    TypedActivate(crate::authoring::UiHandlerBinding),
     WidgetInvoke,
     WidgetSetValue(AccessibilityValueKind),
     WidgetDecrement,

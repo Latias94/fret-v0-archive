@@ -127,14 +127,54 @@ impl UiTree {
         bounds: Rect,
         scale_factor: f32,
     ) {
-        self.layout_all_with_pass_kind(app, services, bounds, scale_factor, LayoutPassKind::Final);
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.layout_all_in_phase(app, services, &mut phase, bounds, scale_factor);
     }
 
-    #[stacksafe::stacksafe]
+    pub(crate) fn layout_all_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        bounds: Rect,
+        scale_factor: f32,
+    ) {
+        self.layout_all_with_pass_kind_in_phase(
+            app,
+            services,
+            phase,
+            bounds,
+            scale_factor,
+            LayoutPassKind::Final,
+        );
+    }
+
+    #[cfg(test)]
     pub(crate) fn layout_all_with_pass_kind(
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        bounds: Rect,
+        scale_factor: f32,
+        pass_kind: LayoutPassKind,
+    ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.layout_all_with_pass_kind_in_phase(
+            app,
+            services,
+            &mut phase,
+            bounds,
+            scale_factor,
+            pass_kind,
+        );
+    }
+
+    #[stacksafe::stacksafe]
+    pub(crate) fn layout_all_with_pass_kind_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         bounds: Rect,
         scale_factor: f32,
         pass_kind: LayoutPassKind,
@@ -325,8 +365,8 @@ impl UiTree {
                 )
             },
             || {
-                self.invalidate_scroll_handle_bindings_for_changed_handles(
-                    app, pass_kind, true, true,
+                self.invalidate_scroll_handle_bindings_for_changed_handles_in_phase(
+                    app, phase, pass_kind, true, true,
                 )
             },
         );
@@ -378,6 +418,7 @@ impl UiTree {
             let post_layout_timings = self.run_layout_post_layout_phases(
                 app,
                 services,
+                phase,
                 LayoutPostLayoutPhaseOptions {
                     prepaint: Some(LayoutPrepaintPhase::StableFrame),
                     repair_focus: true,
@@ -396,9 +437,9 @@ impl UiTree {
                     .elapsed()
                     .saturating_sub(self.debug_stats.layout_prepaint_after_layout_time);
             }
-            self.refine_pending_window_runtime_snapshots_after_layout(app);
+            self.refine_pending_window_runtime_snapshots_after_layout(app, phase);
             profile_timings.emit(self, profile_started);
-            self.emit_final_layout_profiles_if_needed(app, pass_kind);
+            self.emit_final_layout_profiles_if_needed(app, phase, pass_kind);
             return;
         }
 
@@ -440,6 +481,7 @@ impl UiTree {
             let post_layout_timings = self.run_layout_post_layout_phases(
                 app,
                 services,
+                phase,
                 LayoutPostLayoutPhaseOptions {
                     prepaint: Some(LayoutPrepaintPhase::AfterLayout { scale_factor }),
                     repair_focus: true,
@@ -462,9 +504,9 @@ impl UiTree {
                     .elapsed()
                     .saturating_sub(self.debug_stats.layout_prepaint_after_layout_time);
             }
-            self.refine_pending_window_runtime_snapshots_after_layout(app);
+            self.refine_pending_window_runtime_snapshots_after_layout(app, phase);
             profile_timings.emit(self, profile_started);
-            self.emit_final_layout_profiles_if_needed(app, pass_kind);
+            self.emit_final_layout_profiles_if_needed(app, phase, pass_kind);
             return;
         }
 
@@ -496,6 +538,7 @@ impl UiTree {
                 self.request_build_window_roots_if_final(
                     app,
                     services,
+                    phase,
                     &roots,
                     bounds,
                     scale_factor,
@@ -550,6 +593,7 @@ impl UiTree {
                         self.apply_clean_geometry_plan(
                             app,
                             services,
+                            phase,
                             plan,
                             scale_factor,
                             pass_kind,
@@ -560,6 +604,7 @@ impl UiTree {
                         let _ = self.layout_in_with_pass_kind(
                             app,
                             services,
+                            phase,
                             root,
                             bounds,
                             scale_factor,
@@ -583,6 +628,7 @@ impl UiTree {
                         if let Some(window) = window {
                             self.debug_record_layout_root_apply_if_enabled(
                                 app,
+                                phase,
                                 window,
                                 "window",
                                 root,
@@ -602,6 +648,7 @@ impl UiTree {
                     self.flush_viewport_roots_after_root(
                         app,
                         services,
+                        phase,
                         scale_factor,
                         pass_kind,
                         &mut viewport_cursor,
@@ -640,6 +687,7 @@ impl UiTree {
                     self.layout_pending_barrier_relayouts_if_needed(
                         app,
                         services,
+                        phase,
                         scale_factor,
                         pass_kind,
                         &mut viewport_cursor,
@@ -707,6 +755,7 @@ impl UiTree {
                             self.layout_contained_view_cache_roots_if_needed(
                                 app,
                                 services,
+                                phase,
                                 scale_factor,
                                 pass_kind,
                                 &mut viewport_cursor,
@@ -733,11 +782,12 @@ impl UiTree {
 
         let final_pass = pass_kind == LayoutPassKind::Final;
         if final_pass {
-            self.flush_layout_bounds_records_if_needed(app);
+            self.flush_layout_bounds_records_if_needed_in_phase(app, phase);
         }
         let post_layout_timings = self.run_layout_post_layout_phases(
             app,
             services,
+            phase,
             LayoutPostLayoutPhaseOptions {
                 prepaint: final_pass.then_some(LayoutPrepaintPhase::AfterLayout { scale_factor }),
                 repair_focus: final_pass,
@@ -761,7 +811,7 @@ impl UiTree {
         }
 
         if pass_kind == LayoutPassKind::Final {
-            self.finish_final_layout_frame(app);
+            self.finish_final_layout_frame(app, phase);
         }
 
         if pass_kind == LayoutPassKind::Final {
@@ -781,13 +831,14 @@ impl UiTree {
         }
 
         profile_timings.emit(self, profile_started);
-        self.emit_final_layout_profiles_if_needed(app, pass_kind);
+        self.emit_final_layout_profiles_if_needed(app, phase, pass_kind);
     }
 
     fn run_layout_post_layout_phases(
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         options: LayoutPostLayoutPhaseOptions,
     ) -> LayoutPostLayoutPhaseTimings {
         let mut timings = LayoutPostLayoutPhaseTimings::default();
@@ -820,8 +871,9 @@ impl UiTree {
                         )
                     },
                     || {
-                        self.prepaint_after_layout(
+                        self.prepaint_after_layout_in_phase(
                             app,
+                            phase,
                             PrepaintAfterLayoutInputs::new(services, scale_factor),
                         )
                     },
@@ -850,9 +902,9 @@ impl UiTree {
                 },
                 || {
                     if options.resolve_pending_focus_target {
-                        self.resolve_pending_focus_target_if_needed(app);
+                        self.resolve_pending_focus_target_if_needed_in_phase(app, phase);
                     }
-                    self.repair_focus_node_from_focused_element_if_needed(app)
+                    self.repair_focus_node_from_focused_element_if_needed(app, phase)
                 },
             );
             timings.focus_repair = elapsed;
@@ -877,7 +929,7 @@ impl UiTree {
                 },
                 || {
                     self.semantics_requested = false;
-                    self.refresh_semantics_snapshot(app);
+                    self.refresh_semantics_snapshot_in_phase(app, phase);
                 },
             );
             timings.refresh_semantics = elapsed;
@@ -914,15 +966,20 @@ impl UiTree {
     fn emit_final_layout_profiles_if_needed(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         pass_kind: LayoutPassKind,
     ) {
         if pass_kind == LayoutPassKind::Final {
-            self.emit_layout_node_profile(app);
-            self.emit_measure_node_profile(app);
+            self.emit_layout_node_profile(app, phase);
+            self.emit_measure_node_profile(app, phase);
         }
     }
 
-    fn emit_layout_node_profile(&mut self, app: &mut fret_runtime::Application) {
+    fn emit_layout_node_profile(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    ) {
         let Some(profile) = self.layout_node_profile.take() else {
             return;
         };
@@ -954,9 +1011,9 @@ impl UiTree {
         };
 
         for (rank, entry) in profile.entries.iter().enumerate() {
-            let kind =
-                crate::declarative::frame::frame_element_record_for_node(app, window, entry.node)
-                    .map(|r| r.instance.kind_name());
+            let kind = phase
+                .frame_record_for_node(app, window, entry.node)
+                .map(|r| r.instance.kind_name());
 
             let element_path: Option<String> = self
                 .nodes
@@ -965,9 +1022,8 @@ impl UiTree {
                 .and_then(|element| {
                     #[cfg(feature = "diagnostics")]
                     {
-                        crate::elements::with_window_state(app, window, |st| {
-                            st.debug_path_for_element(element)
-                        })
+                        phase
+                            .with_window_state(app, window, |st| st.debug_path_for_element(element))
                     }
                     #[cfg(not(feature = "diagnostics"))]
                     {
@@ -996,7 +1052,11 @@ impl UiTree {
         }
     }
 
-    fn emit_measure_node_profile(&mut self, app: &mut fret_runtime::Application) {
+    fn emit_measure_node_profile(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    ) {
         let Some(profile) = self.measure_node_profile.take() else {
             return;
         };
@@ -1028,9 +1088,9 @@ impl UiTree {
         };
 
         for (rank, entry) in profile.entries.iter().enumerate() {
-            let kind =
-                crate::declarative::frame::frame_element_record_for_node(app, window, entry.node)
-                    .map(|r| r.instance.kind_name());
+            let kind = phase
+                .frame_record_for_node(app, window, entry.node)
+                .map(|r| r.instance.kind_name());
 
             let element_path: Option<String> = self
                 .nodes
@@ -1039,9 +1099,8 @@ impl UiTree {
                 .and_then(|element| {
                     #[cfg(feature = "diagnostics")]
                     {
-                        crate::elements::with_window_state(app, window, |st| {
-                            st.debug_path_for_element(element)
-                        })
+                        phase
+                            .with_window_state(app, window, |st| st.debug_path_for_element(element))
                     }
                     #[cfg(not(feature = "diagnostics"))]
                     {
@@ -1074,6 +1133,7 @@ impl UiTree {
     fn repair_focus_node_from_focused_element_if_needed(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
         let Some(window) = self.window else {
             return;
@@ -1089,7 +1149,7 @@ impl UiTree {
             return;
         };
         let Some(canonical) =
-            self.resolve_live_attached_node_for_element(app, Some(window), element)
+            self.resolve_live_attached_node_for_element_in_phase(app, phase, Some(window), element)
         else {
             #[cfg(debug_assertions)]
             if crate::runtime_config::ui_runtime_config().debug_focus_repair {
@@ -1191,6 +1251,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         scale_factor: f32,
         pass_kind: LayoutPassKind,
         viewport_cursor: &mut usize,
@@ -1258,6 +1319,7 @@ impl UiTree {
             self.solve_barrier_flow_roots_if_needed(
                 app,
                 services,
+                phase,
                 &roots_with_bounds,
                 scale_factor,
             );
@@ -1266,6 +1328,7 @@ impl UiTree {
                 let _ = self.layout_in_with_pass_kind(
                     app,
                     services,
+                    phase,
                     root,
                     bounds,
                     scale_factor,
@@ -1296,6 +1359,7 @@ impl UiTree {
                 self.flush_viewport_roots_after_root(
                     app,
                     services,
+                    phase,
                     scale_factor,
                     pass_kind,
                     viewport_cursor,
@@ -1312,6 +1376,7 @@ impl UiTree {
         available: Size,
         scale_factor: f32,
     ) -> Size {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
         let bounds = Rect::new(
             Point::new(fret_core::Px(0.0), fret_core::Px(0.0)),
             available,
@@ -1339,6 +1404,7 @@ impl UiTree {
         let mut clean_geometry_apply_plans = self.request_build_window_roots_if_final(
             app,
             services,
+            &mut phase,
             std::slice::from_ref(&root),
             bounds,
             scale_factor,
@@ -1350,6 +1416,7 @@ impl UiTree {
             self.apply_clean_geometry_plan(
                 app,
                 services,
+                &mut phase,
                 plan,
                 scale_factor,
                 LayoutPassKind::Final,
@@ -1363,6 +1430,7 @@ impl UiTree {
             self.layout_in_with_pass_kind(
                 app,
                 services,
+                &mut phase,
                 root,
                 bounds,
                 scale_factor,
@@ -1373,12 +1441,13 @@ impl UiTree {
         self.flush_viewport_roots_after_root(
             app,
             services,
+            &mut phase,
             scale_factor,
             LayoutPassKind::Final,
             &mut viewport_cursor,
         );
 
-        self.finish_final_layout_frame(app);
+        self.finish_final_layout_frame(app, &mut phase);
         size
     }
 
@@ -1390,6 +1459,7 @@ impl UiTree {
         bounds: Rect,
         scale_factor: f32,
     ) -> Size {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
         self.update_interactive_resize_state_for_layout(app.frame_id(), bounds, scale_factor);
         let force_post_resize_rebuild = self.interactive_resize_requires_full_rebuild();
         if force_post_resize_rebuild {
@@ -1412,6 +1482,7 @@ impl UiTree {
         let mut clean_geometry_apply_plans = self.request_build_window_roots_if_final(
             app,
             services,
+            &mut phase,
             std::slice::from_ref(&root),
             bounds,
             scale_factor,
@@ -1423,6 +1494,7 @@ impl UiTree {
             self.apply_clean_geometry_plan(
                 app,
                 services,
+                &mut phase,
                 plan,
                 scale_factor,
                 LayoutPassKind::Final,
@@ -1436,6 +1508,7 @@ impl UiTree {
             self.layout_in_with_pass_kind(
                 app,
                 services,
+                &mut phase,
                 root,
                 bounds,
                 scale_factor,
@@ -1446,11 +1519,12 @@ impl UiTree {
         self.flush_viewport_roots_after_root(
             app,
             services,
+            &mut phase,
             scale_factor,
             LayoutPassKind::Final,
             &mut viewport_cursor,
         );
-        self.finish_final_layout_frame(app);
+        self.finish_final_layout_frame(app, &mut phase);
         size
     }
 
@@ -1459,6 +1533,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         root: NodeId,
         bounds: Rect,
         scale_factor: f32,
@@ -1468,6 +1543,7 @@ impl UiTree {
         self.layout_node(
             app,
             services,
+            phase,
             root,
             bounds,
             scale_factor,
@@ -1493,7 +1569,11 @@ impl UiTree {
         profiles
     }
 
-    fn sync_element_bounds_cache_after_layout(&mut self, app: &mut fret_runtime::Application) {
+    fn sync_element_bounds_cache_after_layout(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    ) {
         let Some(window) = self.window else {
             return;
         };
@@ -1505,7 +1585,7 @@ impl UiTree {
         let mut prev_element_root_bounds_records =
             std::mem::take(&mut self.scratch_prev_element_root_bounds_records);
 
-        crate::elements::with_window_state(app, window, |st| {
+        phase.with_window_state(app, window, |st| {
             st.element_nodes_copy_into(&mut element_nodes);
             st.element_root_bounds_copy_into(&mut prev_element_root_bounds_records);
         });
@@ -1565,7 +1645,7 @@ impl UiTree {
             element_root_bounds_records.push((element, root, owner, bounds));
         }
 
-        crate::elements::with_window_state(app, window, |st| {
+        phase.with_window_state(app, window, |st| {
             for (element, rect) in bounds_records.iter().copied() {
                 st.record_bounds(element, rect);
             }
@@ -1605,11 +1685,15 @@ impl UiTree {
         self.live_parent_in_layer_forest(root).unwrap_or(root)
     }
 
-    fn finish_final_layout_frame(&mut self, app: &mut fret_runtime::Application) {
+    fn finish_final_layout_frame(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    ) {
         self.layout_engine.end_frame();
         if let Some(window) = self.window {
             let frame_id = app.frame_id();
-            crate::elements::with_window_state(app, window, |st| {
+            phase.with_window_state(app, window, |st| {
                 st.clear_stale_interaction_targets_for_frame(frame_id);
                 st.sync_active_text_selection_node(|element, seeded| {
                     self.resolve_live_attached_node_for_element_seeded(element, seeded)
@@ -1623,13 +1707,13 @@ impl UiTree {
         // Keep cross-frame `bounds_for_element(...)` queries in sync with the latest layout.
         // These bounds are used by component-layer policies (e.g. overlay placement) and are
         // expected to reflect the most recent layout pass.
-        self.sync_element_bounds_cache_after_layout(app);
+        self.sync_element_bounds_cache_after_layout(app, phase);
         self.validate_subtree_layout_dirty_counts_if_enabled();
         if !self.interactive_resize_active() {
             self.interactive_resize_needs_full_rebuild = false;
         }
         self.last_layout_frame_id = Some(app.frame_id());
-        self.refine_pending_window_runtime_snapshots_after_layout(app);
+        self.refine_pending_window_runtime_snapshots_after_layout(app, phase);
     }
 
     pub fn measure_in(
@@ -1640,7 +1724,20 @@ impl UiTree {
         constraints: LayoutConstraints,
         scale_factor: f32,
     ) -> Size {
-        self.measure_node(app, services, node, constraints, scale_factor)
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.measure_in_phase(app, services, &mut phase, node, constraints, scale_factor)
+    }
+
+    pub(crate) fn measure_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        node: NodeId,
+        constraints: LayoutConstraints,
+        scale_factor: f32,
+    ) -> Size {
+        self.measure_node(app, services, phase, node, constraints, scale_factor)
     }
 
     pub(crate) fn node_is_attached_to_layer_tree(&self, node: NodeId) -> bool {
@@ -1696,6 +1793,7 @@ impl UiTree {
     pub(super) fn mark_layout_engine_seen_subtree_from_ui_children(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         engine: &mut crate::layout_engine::TaffyLayoutEngine,
         root: NodeId,
@@ -1713,8 +1811,8 @@ impl UiTree {
                 marked = marked.saturating_add(1);
             }
             if mark_wrapped_text_dirty
-                && crate::declarative::frame::frame_element_record_for_node(app, window, node)
-                    .is_some_and(|record| match &record.instance {
+                && phase.frame_record_for_node(app, window, node).is_some_and(
+                    |record| match &record.instance {
                         crate::declarative::frame::ElementInstance::Text(props) => {
                             props.wrap != fret_core::TextWrap::None
                         }
@@ -1725,7 +1823,8 @@ impl UiTree {
                             props.wrap != fret_core::TextWrap::None
                         }
                         _ => false,
-                    })
+                    },
+                )
             {
                 engine.mark_measured_node_dirty(node);
             }
@@ -1745,6 +1844,7 @@ impl UiTree {
     fn debug_record_layout_request_build_root_if_enabled(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         root_kind: &'static str,
         root: NodeId,
@@ -1765,9 +1865,9 @@ impl UiTree {
             return;
         };
         let (root_element, root_element_kind, root_element_path) =
-            self.debug_resolve_layout_solve_root_label(app, window, root);
+            self.debug_resolve_layout_solve_root_label(app, phase, window, root);
         let dirty_descendants =
-            self.debug_collect_layout_dirty_descendant_samples(app, window, root, 4);
+            self.debug_collect_layout_dirty_descendant_samples(app, phase, window, root, 4);
         self.debug_record_layout_request_build_root(super::UiDebugLayoutRequestBuildRoot {
             root,
             root_kind,
@@ -1793,6 +1893,7 @@ impl UiTree {
     fn debug_record_layout_root_apply_if_enabled(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         root_kind: &'static str,
         root: NodeId,
@@ -1809,7 +1910,7 @@ impl UiTree {
             return;
         }
         let (root_element, root_element_kind, root_element_path) =
-            self.debug_resolve_layout_solve_root_label(app, window, root);
+            self.debug_resolve_layout_solve_root_label(app, phase, window, root);
         let clean_geometry_apply_nodes = self
             .debug_stats
             .layout_clean_geometry_apply_nodes
@@ -1847,6 +1948,7 @@ impl UiTree {
     fn debug_collect_layout_dirty_descendant_samples(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         window: AppWindowId,
         root: NodeId,
         max_samples: usize,
@@ -1888,7 +1990,7 @@ impl UiTree {
             let (source_root, source, detail) =
                 self.debug_layout_invalidation_origin_for_node(node);
             let (element, element_kind, element_path) =
-                self.debug_resolve_layout_solve_root_label(app, window, node);
+                self.debug_resolve_layout_solve_root_label(app, phase, window, node);
             samples.push(super::UiDebugLayoutDirtyDescendant {
                 node,
                 element,
@@ -1952,6 +2054,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         scale_factor: f32,
         pass_kind: LayoutPassKind,
         viewport_cursor: &mut usize,
@@ -2037,7 +2140,7 @@ impl UiTree {
         // Contained cache-root relayouts run as independent solves after the main viewport roots.
         // Pre-solve via the layout engine so cache-root subtrees don't trigger widget-local
         // fallback solves (which create extra solves and jitter within the same frame).
-        self.solve_barrier_flow_roots_if_needed(app, services, &targets, scale_factor);
+        self.solve_barrier_flow_roots_if_needed(app, services, phase, &targets, scale_factor);
 
         for (root, bounds) in targets {
             if self.debug_enabled {
@@ -2050,6 +2153,7 @@ impl UiTree {
             let _ = self.layout_in_with_pass_kind(
                 app,
                 services,
+                phase,
                 root,
                 bounds,
                 scale_factor,
@@ -2059,6 +2163,7 @@ impl UiTree {
             self.flush_viewport_roots_after_root(
                 app,
                 services,
+                phase,
                 scale_factor,
                 pass_kind,
                 viewport_cursor,
@@ -2114,6 +2219,7 @@ impl UiTree {
             self.layout_pending_barrier_relayouts_if_needed(
                 app,
                 services,
+                phase,
                 scale_factor,
                 pass_kind,
                 viewport_cursor,
@@ -2162,6 +2268,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         roots: &[NodeId],
         bounds: Rect,
         scale_factor: f32,
@@ -2242,6 +2349,7 @@ impl UiTree {
             if !has_element {
                 self.debug_record_layout_request_build_root_if_enabled(
                     app,
+                    phase,
                     window,
                     "window",
                     root,
@@ -2261,6 +2369,7 @@ impl UiTree {
             if had_layout_engine_node && (!needs_layout || is_translation_only) {
                 let nodes_marked_seen = self.mark_layout_engine_seen_subtree_from_ui_children(
                     app,
+                    phase,
                     window,
                     &mut engine,
                     root,
@@ -2268,6 +2377,7 @@ impl UiTree {
                 );
                 self.debug_record_layout_request_build_root_if_enabled(
                     app,
+                    phase,
                     window,
                     "window",
                     root,
@@ -2292,6 +2402,7 @@ impl UiTree {
                 self.note_interactive_resize_cached_flow_reuse();
                 let nodes_marked_seen = self.mark_layout_engine_seen_subtree_from_ui_children(
                     app,
+                    phase,
                     window,
                     &mut engine,
                     root,
@@ -2299,6 +2410,7 @@ impl UiTree {
                 );
                 self.debug_record_layout_request_build_root_if_enabled(
                     app,
+                    phase,
                     window,
                     "window",
                     root,
@@ -2316,6 +2428,7 @@ impl UiTree {
                 build_viewport_flow_subtree(
                     &mut engine,
                     app,
+                    phase,
                     &*self,
                     window,
                     sf,
@@ -2324,6 +2437,7 @@ impl UiTree {
                 );
                 self.debug_record_layout_request_build_root_if_enabled(
                     app,
+                    phase,
                     window,
                     "window",
                     root,
@@ -2385,6 +2499,7 @@ impl UiTree {
                     let clean_geometry_proof_started = self.debug_enabled.then(Instant::now);
                     let plan = self.clean_geometry_apply_plan_for_resize(
                         app,
+                        phase,
                         &mut engine,
                         root,
                         bounds,
@@ -2415,7 +2530,7 @@ impl UiTree {
             let solves_before = engine.solve_count();
             let solve_time_before = engine.last_solve_time();
             engine.compute_independent_roots_with_measure_if_needed(&pending_solves, sf, |n, c| {
-                self.measure_in(app, services, n, c, sf)
+                self.measure_in_phase(app, services, phase, n, c, sf)
             });
             if self.debug_enabled
                 && let Some(compute_started) = compute_started
@@ -2432,11 +2547,7 @@ impl UiTree {
                     .map(|h| {
                         let mut element: Option<GlobalElementId> = None;
                         let mut element_kind: Option<&'static str> = None;
-                        if let Some(record) =
-                            crate::declarative::frame::frame_element_record_for_node(
-                                app, window, h.node,
-                            )
-                        {
+                        if let Some(record) = phase.frame_record_for_node(app, window, h.node) {
                             element = Some(record.element);
                             element_kind = Some(record.instance.kind_name());
                         }
@@ -2447,9 +2558,7 @@ impl UiTree {
                                 let mut child_element: Option<GlobalElementId> = None;
                                 let mut child_kind: Option<&'static str> = None;
                                 if let Some(record) =
-                                    crate::declarative::frame::frame_element_record_for_node(
-                                        app, window, child,
-                                    )
+                                    phase.frame_record_for_node(app, window, child)
                                 {
                                     child_element = Some(record.element);
                                     child_kind = Some(record.instance.kind_name());
@@ -2478,7 +2587,7 @@ impl UiTree {
                     .last_solve_root()
                     .unwrap_or_else(|| pending_solves[0].0);
                 let (root_element, root_element_kind, root_element_path) =
-                    self.debug_resolve_layout_solve_root_label(app, window, solve_root);
+                    self.debug_resolve_layout_solve_root_label(app, phase, window, solve_root);
 
                 self.debug_record_layout_engine_solve(
                     solve_root,
@@ -2496,7 +2605,7 @@ impl UiTree {
             }
 
             for &(root, _available) in &pending_solves {
-                self.maybe_dump_taffy_subtree(app, window, &engine, root, bounds, sf);
+                self.maybe_dump_taffy_subtree(app, phase, window, &engine, root, bounds, sf);
             }
         }
         let phase2_elapsed = phase2_started.map(|s| s.elapsed());
@@ -2535,6 +2644,7 @@ impl UiTree {
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         scale_factor: f32,
         pass_kind: LayoutPassKind,
         viewport_cursor: &mut usize,
@@ -2626,6 +2736,7 @@ impl UiTree {
                     if !item.has_element {
                         self.debug_record_layout_request_build_root_if_enabled(
                             app,
+                            phase,
                             window,
                             "viewport",
                             item.root,
@@ -2645,6 +2756,7 @@ impl UiTree {
                         let nodes_marked_seen = self
                             .mark_layout_engine_seen_subtree_from_ui_children(
                                 app,
+                                phase,
                                 window,
                                 &mut engine,
                                 item.root,
@@ -2652,6 +2764,7 @@ impl UiTree {
                             );
                         self.debug_record_layout_request_build_root_if_enabled(
                             app,
+                            phase,
                             window,
                             "viewport",
                             item.root,
@@ -2677,6 +2790,7 @@ impl UiTree {
                         let nodes_marked_seen = self
                             .mark_layout_engine_seen_subtree_from_ui_children(
                                 app,
+                                phase,
                                 window,
                                 &mut engine,
                                 item.root,
@@ -2684,6 +2798,7 @@ impl UiTree {
                             );
                         self.debug_record_layout_request_build_root_if_enabled(
                             app,
+                            phase,
                             window,
                             "viewport",
                             item.root,
@@ -2701,6 +2816,7 @@ impl UiTree {
                         build_viewport_flow_subtree(
                             &mut engine,
                             app,
+                            phase,
                             &*self,
                             window,
                             sf,
@@ -2709,6 +2825,7 @@ impl UiTree {
                         );
                         self.debug_record_layout_request_build_root_if_enabled(
                             app,
+                            phase,
                             window,
                             "viewport",
                             item.root,
@@ -2735,6 +2852,7 @@ impl UiTree {
                         && engine.layout_id_for_node(item.root).is_some()
                         && self.can_skip_clean_geometry_engine_solve_for_resize(
                             app,
+                            phase,
                             item.root,
                             item.bounds,
                             item.prev_bounds,
@@ -2758,7 +2876,7 @@ impl UiTree {
                     engine.compute_independent_roots_with_measure_if_needed(
                         &pending_solves,
                         sf,
-                        |n, c| self.measure_in(app, services, n, c, sf),
+                        |n, c| self.measure_in_phase(app, services, phase, n, c, sf),
                     );
 
                     if self.debug_enabled && engine.solve_count() > solves_before {
@@ -2770,9 +2888,7 @@ impl UiTree {
                                 let mut element: Option<GlobalElementId> = None;
                                 let mut element_kind: Option<&'static str> = None;
                                 if let Some(record) =
-                                    crate::declarative::frame::frame_element_record_for_node(
-                                        app, window, h.node,
-                                    )
+                                    phase.frame_record_for_node(app, window, h.node)
                                 {
                                     element = Some(record.element);
                                     element_kind = Some(record.instance.kind_name());
@@ -2784,9 +2900,7 @@ impl UiTree {
                                         let mut child_element: Option<GlobalElementId> = None;
                                         let mut child_kind: Option<&'static str> = None;
                                         if let Some(record) =
-                                            crate::declarative::frame::frame_element_record_for_node(
-                                                app, window, child,
-                                            )
+                                            phase.frame_record_for_node(app, window, child)
                                         {
                                             child_element = Some(record.element);
                                             child_kind = Some(record.instance.kind_name());
@@ -2814,8 +2928,8 @@ impl UiTree {
                         let solve_root = engine
                             .last_solve_root()
                             .unwrap_or_else(|| pending_solves[0].0);
-                        let (root_element, root_element_kind, root_element_path) =
-                            self.debug_resolve_layout_solve_root_label(app, window, solve_root);
+                        let (root_element, root_element_kind, root_element_path) = self
+                            .debug_resolve_layout_solve_root_label(app, phase, window, solve_root);
 
                         self.debug_record_layout_engine_solve(
                             solve_root,
@@ -2838,6 +2952,7 @@ impl UiTree {
                         }
                         self.maybe_dump_taffy_subtree(
                             app,
+                            phase,
                             window,
                             &engine,
                             item.root,
@@ -2861,6 +2976,7 @@ impl UiTree {
                 let _ = self.layout_in_with_pass_kind(
                     app,
                     services,
+                    phase,
                     item.root,
                     item.bounds,
                     scale_factor,

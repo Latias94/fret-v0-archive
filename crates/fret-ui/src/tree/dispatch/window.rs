@@ -11,6 +11,18 @@ impl UiTree {
         services: &mut dyn UiServices,
         event: &Event,
     ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.dispatch_event_in_phase(app, services, event, &mut phase);
+    }
+
+    #[stacksafe::stacksafe]
+    pub(crate) fn dispatch_event_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        event: &Event,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+    ) {
         let Some(base_root) = self
             .base_layer
             .and_then(|id| self.layers.get(id).map(|l| l.root))
@@ -39,7 +51,7 @@ impl UiTree {
                     kind,
                 )
             },
-            || self.dispatch_event_inner(app, services, event, base_root),
+            || self.dispatch_event_inner(app, services, event, base_root, phase),
         );
         if self.debug_enabled {
             self.debug_stats.dispatch_events = self.debug_stats.dispatch_events.saturating_add(1);
@@ -73,6 +85,7 @@ impl UiTree {
         services: &mut dyn UiServices,
         event: &Event,
         base_root: NodeId,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
         let trace_enabled = tracing::enabled!(tracing::Level::TRACE);
         let terminal_pointer_gesture = matches!(
@@ -85,7 +98,7 @@ impl UiTree {
                     self.debug_enabled,
                     trace_enabled,
                     || tracing::trace_span!("fret.ui.dispatch.inner_body"),
-                    || self.dispatch_event_inner_body(app, services, event, base_root),
+                    || self.dispatch_event_inner_body(app, services, event, base_root, phase),
                 )
             }));
             self.finish_terminal_pointer_gesture(event);
@@ -101,7 +114,7 @@ impl UiTree {
                 self.debug_enabled,
                 trace_enabled,
                 || tracing::trace_span!("fret.ui.dispatch.inner_body"),
-                || self.dispatch_event_inner_body(app, services, event, base_root),
+                || self.dispatch_event_inner_body(app, services, event, base_root, phase),
             )
         };
         if let Some(elapsed) = elapsed {
@@ -115,6 +128,7 @@ impl UiTree {
         services: &mut dyn UiServices,
         event: &Event,
         base_root: NodeId,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
         let trace_enabled = tracing::enabled!(tracing::Level::TRACE);
         let ((), debug_frame_elapsed) = fret_perf::measure_span(
@@ -269,8 +283,9 @@ impl UiTree {
                 trace_enabled,
                 || tracing::trace_span!("fret.ui.dispatch.scroll_handle_invalidation"),
                 || {
-                    self.invalidate_scroll_handle_bindings_for_changed_handles(
+                    self.invalidate_scroll_handle_bindings_for_changed_handles_in_phase(
                         app,
+                        phase,
                         crate::layout_pass::LayoutPassKind::Final,
                         /* consume_deferred_scroll_to_item */ false,
                         /* commit_scroll_handle_baselines */ false,
@@ -343,7 +358,7 @@ impl UiTree {
         #[cfg(debug_assertions)]
         debug_focus_note("after pre-dispatch cleanup", self.focus);
 
-        let focus_is_text_input = self.focus_is_text_input(app);
+        let focus_is_text_input = self.focus_is_text_input_in_phase(app, phase);
         self.update_ime_composing_for_event(focus_is_text_input, event);
         self.set_ime_allowed(app, focus_is_text_input);
 
@@ -367,7 +382,7 @@ impl UiTree {
                 } else {
                     self.publish_window_input_context_snapshot(app, &input_ctx);
                     let next_key_contexts =
-                        self.shortcut_key_context_stack(app, routing_barrier_root);
+                        self.shortcut_key_context_stack_in_phase(app, phase, routing_barrier_root);
                     self.publish_window_key_context_stack_snapshot(app, next_key_contexts);
                 }
                 input_ctx
@@ -422,12 +437,9 @@ impl UiTree {
                             _ => None,
                         };
                         if let Some(pointer_type) = pointer_type {
-                            app.with_global_mut_untracked(
-                                crate::elements::ElementRuntime::new,
-                                |rt, _app| {
-                                    rt.set_window_primary_pointer_type(window, pointer_type);
-                                },
-                            );
+                            phase.with_window_state(app, window, |state| {
+                                state.record_committed_primary_pointer_type(pointer_type);
+                            });
                         }
 
                         let changed = crate::focus_visible::update_for_event(app, window, event);
@@ -475,8 +487,9 @@ impl UiTree {
                         }
                     }
 
-                    self.revalidate_pending_shortcut_for_current_routing_context(
+                    self.revalidate_pending_shortcut_for_current_routing_context_in_phase(
                         app,
+                        phase,
                         routing_barrier_root,
                     );
                     defer_keydown_shortcuts_until_after_dispatch
@@ -496,9 +509,15 @@ impl UiTree {
             if let Some(command) = pending.fallback {
                 self.push_shortcut_command_effect(app, command);
             } else {
-                self.replay_captured_keystrokes(app, services, &input_ctx, pending.keystrokes);
+                self.replay_captured_keystrokes_in_phase(
+                    app,
+                    services,
+                    phase,
+                    &input_ctx,
+                    pending.keystrokes,
+                );
             }
-            self.publish_post_dispatch_runtime_snapshots_for_event(app, event);
+            self.publish_post_dispatch_runtime_snapshots_for_event_in_phase(app, event, phase);
             return;
         }
         if let Event::Timer { token } = event {
@@ -523,128 +542,131 @@ impl UiTree {
             let mut stopped = false;
             let mut broadcast_attempted = false;
 
-            let ((), timer_elapsed) =
-                fret_perf::measure_span(
-                    self.debug_enabled,
-                    trace_enabled,
-                    || {
-                        tracing::trace_span!(
-                            "fret.ui.dispatch.timer",
-                            window = ?window,
-                            frame_id = frame_id.0,
-                            token = token.0,
-                        )
-                    },
-                    || {
-                        if let Some(window) = window {
-                            timer_target = crate::elements::timer_target(app, window, token)
+            let ((), timer_elapsed) = fret_perf::measure_span(
+                self.debug_enabled,
+                trace_enabled,
+                || {
+                    tracing::trace_span!(
+                        "fret.ui.dispatch.timer",
+                        window = ?window,
+                        frame_id = frame_id.0,
+                        token = token.0,
+                    )
+                },
+                || {
+                    if let Some(window) = window {
+                        timer_target =
+                            crate::elements::timer_target_in_phase(phase, app, window, token)
                                 .and_then(|target| match target {
                                     crate::elements::TimerTarget::Element(element) => self
-                                        .resolve_live_attached_node_for_element(
+                                        .resolve_live_attached_node_for_element_in_phase(
                                             app,
+                                            phase,
                                             Some(window),
                                             element,
                                         ),
                                     crate::elements::TimerTarget::Node(node) => Some(node),
                                 });
-                            if let Some(node) = timer_target
-                                && !timer_dispatch_cx.node_in_active_input_layers(node)
-                            {
-                                timer_target = None;
-                            }
+                        if let Some(node) = timer_target
+                            && !timer_dispatch_cx.node_in_active_input_layers(node)
+                        {
+                            timer_target = None;
                         }
-                        if let Some(node) = timer_target {
-                            let (targeted_stopped, _) = fret_perf::measure_span(
-                                self.debug_enabled,
-                                trace_enabled,
-                                || {
-                                    tracing::trace_span!(
-                                        "fret.ui.dispatch.timer.targeted",
-                                        window = ?window,
-                                        frame_id = frame_id.0,
-                                        token = token.0,
-                                        node = ?node,
-                                    )
-                                },
-                                || {
-                                    self.dispatch_event_to_node_chain(
+                    }
+                    if let Some(node) = timer_target {
+                        let (targeted_stopped, _) = fret_perf::measure_span(
+                            self.debug_enabled,
+                            trace_enabled,
+                            || {
+                                tracing::trace_span!(
+                                    "fret.ui.dispatch.timer.targeted",
+                                    window = ?window,
+                                    frame_id = frame_id.0,
+                                    token = token.0,
+                                    node = ?node,
+                                )
+                            },
+                            || {
+                                self.dispatch_event_to_node_chain(
+                                    app,
+                                    services,
+                                    &timer_dispatch_cx,
+                                    &input_ctx,
+                                    node,
+                                    event,
+                                    phase,
+                                    &mut needs_redraw,
+                                    &mut invalidation_visited,
+                                )
+                            },
+                        );
+                        stopped = targeted_stopped;
+                    }
+
+                    if !stopped {
+                        broadcast_attempted = true;
+                        let (layers, rebuild_elapsed) = fret_perf::measure_span(
+                            self.debug_enabled,
+                            trace_enabled,
+                            || {
+                                tracing::trace_span!(
+                                    "fret.ui.dispatch.timer.broadcast.rebuild_visible_layers",
+                                    window = ?window,
+                                    frame_id = frame_id.0,
+                                    token = token.0,
+                                )
+                            },
+                            || {
+                                self.visible_layers_in_paint_order()
+                                    .collect::<Vec<UiLayerId>>()
+                            },
+                        );
+                        broadcast_rebuild_visible_layers_elapsed = rebuild_elapsed;
+
+                        let (broadcast_stopped, loop_elapsed) = fret_perf::measure_span(
+                            self.debug_enabled,
+                            trace_enabled,
+                            || {
+                                tracing::trace_span!(
+                                    "fret.ui.dispatch.timer.broadcast.loop",
+                                    window = ?window,
+                                    frame_id = frame_id.0,
+                                    token = token.0,
+                                )
+                            },
+                            || {
+                                for layer_id in layers.into_iter().rev() {
+                                    broadcast_layers_visited =
+                                        broadcast_layers_visited.saturating_add(1);
+                                    let Some(layer) = self.layers.get(layer_id) else {
+                                        continue;
+                                    };
+                                    if !layer.wants_timer_events || !layer.visible {
+                                        continue;
+                                    }
+                                    let stopped = self.dispatch_event_to_subtree_bubble(
                                         app,
                                         services,
                                         &timer_dispatch_cx,
                                         &input_ctx,
-                                        node,
+                                        layer.root,
                                         event,
+                                        phase,
                                         &mut needs_redraw,
                                         &mut invalidation_visited,
-                                    )
-                                },
-                            );
-                            stopped = targeted_stopped;
-                        }
-
-                        if !stopped {
-                            broadcast_attempted = true;
-                            let (layers, rebuild_elapsed) = fret_perf::measure_span(
-                                self.debug_enabled,
-                                trace_enabled,
-                                || {
-                                    tracing::trace_span!(
-                                        "fret.ui.dispatch.timer.broadcast.rebuild_visible_layers",
-                                        window = ?window,
-                                        frame_id = frame_id.0,
-                                        token = token.0,
-                                    )
-                                },
-                                || {
-                                    self.visible_layers_in_paint_order()
-                                        .collect::<Vec<UiLayerId>>()
-                                },
-                            );
-                            broadcast_rebuild_visible_layers_elapsed = rebuild_elapsed;
-
-                            let (broadcast_stopped, loop_elapsed) = fret_perf::measure_span(
-                                self.debug_enabled,
-                                trace_enabled,
-                                || {
-                                    tracing::trace_span!(
-                                        "fret.ui.dispatch.timer.broadcast.loop",
-                                        window = ?window,
-                                        frame_id = frame_id.0,
-                                        token = token.0,
-                                    )
-                                },
-                                || {
-                                    for layer_id in layers.into_iter().rev() {
-                                        broadcast_layers_visited =
-                                            broadcast_layers_visited.saturating_add(1);
-                                        let Some(layer) = self.layers.get(layer_id) else {
-                                            continue;
-                                        };
-                                        if !layer.wants_timer_events || !layer.visible {
-                                            continue;
-                                        }
-                                        let stopped = self.dispatch_event_to_subtree_bubble(
-                                            app,
-                                            services,
-                                            &timer_dispatch_cx,
-                                            &input_ctx,
-                                            layer.root,
-                                            event,
-                                            &mut needs_redraw,
-                                            &mut invalidation_visited,
-                                        );
-                                        if stopped {
-                                            return true;
-                                        }
+                                    );
+                                    if stopped {
+                                        return true;
                                     }
-                                    false
-                                },
-                            );
-                            broadcast_loop_elapsed = loop_elapsed;
-                            stopped = broadcast_stopped;
-                        }
-                    },
-                );
+                                }
+                                false
+                            },
+                        );
+                        broadcast_loop_elapsed = loop_elapsed;
+                        stopped = broadcast_stopped;
+                    }
+                },
+            );
 
             if self.debug_enabled {
                 let is_targeted = timer_target.is_some();
@@ -695,7 +717,7 @@ impl UiTree {
                 if needs_redraw {
                     self.request_redraw_coalesced(app);
                 }
-                self.publish_post_dispatch_runtime_snapshots_for_event(app, event);
+                self.publish_post_dispatch_runtime_snapshots_for_event_in_phase(app, event, phase);
                 return;
             }
         }
@@ -727,6 +749,7 @@ impl UiTree {
                     &input_ctx,
                     layer_root,
                     event,
+                    phase,
                     &mut needs_redraw,
                     &mut invalidation_visited,
                 ) {
@@ -820,7 +843,7 @@ impl UiTree {
             }
         {
             self.request_redraw_coalesced(app);
-            self.publish_post_dispatch_runtime_snapshots_for_event(app, event);
+            self.publish_post_dispatch_runtime_snapshots_for_event_in_phase(app, event, phase);
             return;
         }
 
@@ -830,9 +853,10 @@ impl UiTree {
             repeat,
         } = event
             && !defer_keydown_shortcuts_until_after_dispatch
-            && self.handle_keydown_shortcuts(
+            && self.handle_keydown_shortcuts_in_phase(
                 app,
                 services,
+                phase,
                 KeydownShortcutParams {
                     input_ctx: &input_ctx,
                     barrier_root: routing_barrier_root,
@@ -1067,15 +1091,17 @@ impl UiTree {
                             });
 
                             if !hit_is_inside_layer && !hit_is_inside_branch {
-                                let observer_outcome = self.dispatch_event_to_node_chain_observer(
-                                    app,
-                                    services,
-                                    &input_ctx,
-                                    candidate.root,
-                                    &candidate.down_event,
-                                    Some(&snapshot),
-                                    &mut invalidation_visited,
-                                );
+                                let observer_outcome = self
+                                    .dispatch_event_to_node_chain_observer_in_phase(
+                                        app,
+                                        services,
+                                        &input_ctx,
+                                        candidate.root,
+                                        &candidate.down_event,
+                                        Some(&snapshot),
+                                        &mut invalidation_visited,
+                                        phase,
+                                    );
                                 let clear_focus =
                                     !observer_outcome.prevented_default_actions.contains(
                                         fret_runtime::DefaultAction::ClearFocusOnOutsidePress,
@@ -1238,6 +1264,7 @@ impl UiTree {
                                 Some(pointer_chain_snapshot),
                                 &mut invalidation_visited,
                                 &mut needs_redraw,
+                                phase,
                             );
                         },
                     );
@@ -1272,8 +1299,9 @@ impl UiTree {
                             .get(pointer_id)
                             .copied()
                             .and_then(|element| {
-                                self.resolve_live_attached_node_for_element(
+                                self.resolve_live_attached_node_for_element_in_phase(
                                     app,
+                                    phase,
                                     self.window,
                                     element,
                                 )
@@ -1295,11 +1323,7 @@ impl UiTree {
                                 let captured_is_pressable = self
                                     .window
                                     .and_then(|window| {
-                                        crate::declarative::frame_element_record_for_node(
-                                            app,
-                                            window,
-                                            captured_node,
-                                        )
+                                        phase.frame_record_for_node(app, window, captured_node)
                                     })
                                     .is_some_and(|record| {
                                         matches!(
@@ -1336,30 +1360,25 @@ impl UiTree {
                         let hit = if matches!(event, Event::InternalDrag(_)) {
                             (|| {
                                 let window = self.window?;
-                                crate::declarative::with_window_frame(
-                                    app,
-                                    window,
-                                    |window_frame| {
-                                        let window_frame = window_frame?;
-                                        let mut node = hit?;
-                                        loop {
-                                            if let Some(record) = window_frame.instances.get(node)
-                                                && matches!(
-                                                    record.instance,
-                                                    crate::declarative::ElementInstance::InternalDragRegion(p)
-                                                        if p.enabled
-                                                )
-                                            {
-                                                return Some(node);
-                                            }
-                                            node = pointer_chain_snapshot
-                                                .parent
-                                                .get(node)
-                                                .copied()
-                                                .flatten()?;
-                                        }
-                                    },
-                                )
+                                let mut node = hit?;
+                                loop {
+                                    if phase.frame_record_for_node(app, window, node).is_some_and(
+                                        |record| {
+                                            matches!(
+                                                record.instance,
+                                                crate::declarative::ElementInstance::InternalDragRegion(p)
+                                                    if p.enabled
+                                            )
+                                        },
+                                    ) {
+                                        return Some(node);
+                                    }
+                                    node = pointer_chain_snapshot
+                                        .parent
+                                        .get(node)
+                                        .copied()
+                                        .flatten()?;
+                                }
                             })()
                             .or(hit)
                         } else {
@@ -1379,9 +1398,7 @@ impl UiTree {
                                         let window = self.window?;
                                         loop {
                                             let record =
-                                                crate::declarative::frame_element_record_for_node(
-                                                    app, window, node,
-                                                );
+                                                phase.frame_record_for_node(app, window, node);
                                             if let Some(record) = record
                                                 && matches!(
                                                     record.instance,
@@ -1470,15 +1487,11 @@ impl UiTree {
                         match event {
                             Event::SetTextSelection { .. } => {
                                 let selection_node = self.window.and_then(|window| {
-                                    crate::elements::with_window_state(
-                                        app,
-                                        window,
-                                        |window_state| {
-                                            window_state
-                                                .active_text_selection()
-                                                .map(|selection| selection.node)
-                                        },
-                                    )
+                                    phase.with_window_state(app, window, |window_state| {
+                                        window_state
+                                            .active_text_selection()
+                                            .map(|selection| selection.node)
+                                    })
                                 });
                                 selection_node.or(self.focus).or(Some(default_root))
                             }
@@ -1523,7 +1536,7 @@ impl UiTree {
             if needs_redraw {
                 self.request_redraw_coalesced(app);
             }
-            self.publish_post_dispatch_runtime_snapshots_for_event(app, event);
+            self.publish_post_dispatch_runtime_snapshots_for_event_in_phase(app, event, phase);
             return;
         }
 
@@ -1533,7 +1546,7 @@ impl UiTree {
             if needs_redraw {
                 self.request_redraw_coalesced(app);
             }
-            self.publish_post_dispatch_runtime_snapshots_for_event(app, event);
+            self.publish_post_dispatch_runtime_snapshots_for_event_in_phase(app, event, phase);
             return;
         }
 
@@ -1550,6 +1563,7 @@ impl UiTree {
                             &input_ctx,
                             barrier_root,
                             event,
+                            phase,
                             &mut needs_redraw,
                             &mut invalidation_visited,
                         );
@@ -1562,7 +1576,7 @@ impl UiTree {
             if needs_redraw {
                 self.request_redraw_coalesced(app);
             }
-            self.publish_post_dispatch_runtime_snapshots_for_event(app, event);
+            self.publish_post_dispatch_runtime_snapshots_for_event_in_phase(app, event, phase);
             return;
         }
 
@@ -1613,7 +1627,8 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
+                        phase
+                            .frame_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -1631,7 +1646,8 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
+                        phase
+                            .frame_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -1650,7 +1666,8 @@ impl UiTree {
                         .iter()
                         .enumerate()
                         .find_map(|(chain_index, (node_id, _))| {
-                            crate::declarative::frame_element_record_for_node(app, window, *node_id)
+                            phase
+                                .frame_record_for_node(app, window, *node_id)
                                 .and_then(|record| {
                                     matches!(
                                         &record.instance,
@@ -1718,6 +1735,7 @@ impl UiTree {
                                     app,
                                     services: &mut *services,
                                     node: node_id,
+                                    phase: phase.reborrow(),
                                     layer_root: tree.node_root(node_id),
                                     window: tree.window,
                                     pointer_id: event_pointer_id_for_capture,
@@ -1777,8 +1795,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_handle_invalidations = Vec::new();
-                            self.extend_live_bound_scroll_handle_invalidations(
+                            self.extend_live_bound_scroll_handle_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_handle_invalidations,
                                 &mut resolved_scroll_handle_invalidations,
                             );
@@ -1786,8 +1805,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_target_invalidations = Vec::new();
-                            self.extend_live_scroll_target_invalidations(
+                            self.extend_live_scroll_target_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_target_invalidations,
                                 &mut resolved_scroll_target_invalidations,
                             );
@@ -1809,16 +1829,18 @@ impl UiTree {
 
                             let focus_requested_now =
                                 requested_focus.is_some() || requested_focus_target.is_some();
-                            if let Some(focus) = self.resolve_requested_focus(
+                            if let Some(focus) = self.resolve_requested_focus_in_phase(
                                 app,
                                 requested_focus,
                                 requested_focus_target,
-                            ) && self.focus_request_is_allowed(
+                                phase,
+                            ) && self.focus_request_is_allowed_in_phase(
                                 app,
                                 self.window,
                                 dispatch_cx.active_focus_roots.as_slice(),
                                 focus,
                                 Some(&dispatch_cx.focus_snapshot),
+                                phase,
                             ) {
                                 focus_requested = true;
                                 if let Some(prev) = self.focus {
@@ -1866,6 +1888,7 @@ impl UiTree {
                                                     &cancel_ctx,
                                                     old_capture,
                                                     &cancel_event,
+                                                    phase,
                                                     &mut needs_redraw,
                                                     &mut invalidation_visited,
                                                 );
@@ -1937,6 +1960,7 @@ impl UiTree {
                                 notify_requested_location,
                                 stop_propagation,
                             ) = self.with_node_kernel_mut(node_id, |widget, tree| {
+                                let activation_handler = tree.activation_handler_for_node(node_id);
                                 let (children, bounds) = tree
                                     .nodes
                                     .get(node_id)
@@ -1946,6 +1970,7 @@ impl UiTree {
                                     app,
                                     services: &mut *services,
                                     node: node_id,
+                                    phase: phase.reborrow(),
                                     layer_root: tree.node_root(node_id),
                                     window: tree.window,
                                     pointer_id: event_pointer_id_for_capture,
@@ -1975,7 +2000,7 @@ impl UiTree {
                                     stop_propagation: false,
                                     pointer_gestures: Some(&mut tree.pointer_gestures),
                                 };
-                                widget.event(&mut cx, event_for_node);
+                                widget.event(&mut cx, event_for_node, activation_handler);
                                 if cx.requested_cursor.is_none()
                                     && matches!(event_for_node, Event::Pointer(_))
                                     && cx.input_ctx.caps.ui.cursor_icons
@@ -2013,8 +2038,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_handle_invalidations = Vec::new();
-                            self.extend_live_bound_scroll_handle_invalidations(
+                            self.extend_live_bound_scroll_handle_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_handle_invalidations,
                                 &mut resolved_scroll_handle_invalidations,
                             );
@@ -2022,8 +2048,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_target_invalidations = Vec::new();
-                            self.extend_live_scroll_target_invalidations(
+                            self.extend_live_scroll_target_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_target_invalidations,
                                 &mut resolved_scroll_target_invalidations,
                             );
@@ -2045,16 +2072,18 @@ impl UiTree {
 
                             let focus_requested_now =
                                 requested_focus.is_some() || requested_focus_target.is_some();
-                            if let Some(focus) = self.resolve_requested_focus(
+                            if let Some(focus) = self.resolve_requested_focus_in_phase(
                                 app,
                                 requested_focus,
                                 requested_focus_target,
-                            ) && self.focus_request_is_allowed(
+                                phase,
+                            ) && self.focus_request_is_allowed_in_phase(
                                 app,
                                 self.window,
                                 dispatch_cx.active_focus_roots.as_slice(),
                                 focus,
                                 Some(&dispatch_cx.focus_snapshot),
+                                phase,
                             ) {
                                 focus_requested = true;
                                 if let Some(prev) = self.focus {
@@ -2105,6 +2134,7 @@ impl UiTree {
                                                     &cancel_ctx,
                                                     old_capture,
                                                     &cancel_event,
+                                                    phase,
                                                     &mut needs_redraw,
                                                     &mut invalidation_visited,
                                                 );
@@ -2207,6 +2237,7 @@ impl UiTree {
                                     app,
                                     services: &mut *services,
                                     node: node_id,
+                                    phase: phase.reborrow(),
                                     layer_root: tree.node_root(node_id),
                                     window: tree.window,
                                     pointer_id: event_pointer_id_for_capture,
@@ -2266,8 +2297,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_handle_invalidations = Vec::new();
-                            self.extend_live_bound_scroll_handle_invalidations(
+                            self.extend_live_bound_scroll_handle_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_handle_invalidations,
                                 &mut resolved_scroll_handle_invalidations,
                             );
@@ -2275,8 +2307,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_target_invalidations = Vec::new();
-                            self.extend_live_scroll_target_invalidations(
+                            self.extend_live_scroll_target_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_target_invalidations,
                                 &mut resolved_scroll_target_invalidations,
                             );
@@ -2298,16 +2331,18 @@ impl UiTree {
 
                             let focus_requested_now =
                                 requested_focus.is_some() || requested_focus_target.is_some();
-                            if let Some(focus) = self.resolve_requested_focus(
+                            if let Some(focus) = self.resolve_requested_focus_in_phase(
                                 app,
                                 requested_focus,
                                 requested_focus_target,
-                            ) && self.focus_request_is_allowed(
+                                phase,
+                            ) && self.focus_request_is_allowed_in_phase(
                                 app,
                                 self.window,
                                 dispatch_cx.active_focus_roots.as_slice(),
                                 focus,
                                 Some(&dispatch_cx.focus_snapshot),
+                                phase,
                             ) {
                                 focus_requested = true;
                                 if let Some(prev) = self.focus {
@@ -2378,6 +2413,7 @@ impl UiTree {
                                 notify_requested_location,
                                 stop_propagation,
                             ) = self.with_node_kernel_mut(node_id, |widget, tree| {
+                                let activation_handler = tree.activation_handler_for_node(node_id);
                                 let (children, bounds) = tree
                                     .nodes
                                     .get(node_id)
@@ -2387,6 +2423,7 @@ impl UiTree {
                                     app,
                                     services: &mut *services,
                                     node: node_id,
+                                    phase: phase.reborrow(),
                                     layer_root: tree.node_root(node_id),
                                     window: tree.window,
                                     pointer_id: event_pointer_id_for_capture,
@@ -2416,7 +2453,7 @@ impl UiTree {
                                     stop_propagation: false,
                                     pointer_gestures: Some(&mut tree.pointer_gestures),
                                 };
-                                widget.event(&mut cx, event);
+                                widget.event(&mut cx, event, activation_handler);
                                 (
                                     cx.invalidations,
                                     cx.scroll_handle_invalidations,
@@ -2446,8 +2483,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_handle_invalidations = Vec::new();
-                            self.extend_live_bound_scroll_handle_invalidations(
+                            self.extend_live_bound_scroll_handle_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_handle_invalidations,
                                 &mut resolved_scroll_handle_invalidations,
                             );
@@ -2455,8 +2493,9 @@ impl UiTree {
                                 self.mark_invalidation(id, inv);
                             }
                             let mut resolved_scroll_target_invalidations = Vec::new();
-                            self.extend_live_scroll_target_invalidations(
+                            self.extend_live_scroll_target_invalidations_in_phase(
                                 app,
+                                phase,
                                 &scroll_target_invalidations,
                                 &mut resolved_scroll_target_invalidations,
                             );
@@ -2478,16 +2517,18 @@ impl UiTree {
 
                             let focus_requested_now =
                                 requested_focus.is_some() || requested_focus_target.is_some();
-                            if let Some(focus) = self.resolve_requested_focus(
+                            if let Some(focus) = self.resolve_requested_focus_in_phase(
                                 app,
                                 requested_focus,
                                 requested_focus_target,
-                            ) && self.focus_request_is_allowed(
+                                phase,
+                            ) && self.focus_request_is_allowed_in_phase(
                                 app,
                                 self.window,
                                 dispatch_cx.active_focus_roots.as_slice(),
                                 focus,
                                 Some(&dispatch_cx.focus_snapshot),
+                                phase,
                             ) {
                                 focus_requested = true;
                                 if let Some(prev) = self.focus {
@@ -2541,7 +2582,7 @@ impl UiTree {
                     stop_propagation_requested_by
                         .and_then(|node| self.nodes.get(node).and_then(|n| n.element))
                         .and_then(|element| {
-                            crate::elements::with_element_state(
+                            phase.with_element_state(
                                 app,
                                 window,
                                 element,
@@ -2561,7 +2602,13 @@ impl UiTree {
                     ..
                 } = event
                 && let Some(window) = self.window
-                && self.dismiss_topmost_overlay_on_escape(app, window, base_root, barrier_root)
+                && self.dismiss_topmost_overlay_on_escape(
+                    app,
+                    window,
+                    base_root,
+                    barrier_root,
+                    phase,
+                )
             {
                 self.request_redraw_coalesced(app);
                 return;
@@ -2580,6 +2627,7 @@ impl UiTree {
                     notify_requested_location,
                     stop_propagation,
                 ) = self.with_node_kernel_mut(node_id, |widget, tree| {
+                    let activation_handler = tree.activation_handler_for_node(node_id);
                     let (children, bounds) = tree
                         .nodes
                         .get(node_id)
@@ -2589,6 +2637,7 @@ impl UiTree {
                         app,
                         services: &mut *services,
                         node: node_id,
+                        phase: phase.reborrow(),
                         layer_root: tree.node_root(node_id),
                         window: tree.window,
                         pointer_id: event_pointer_id_for_capture,
@@ -2618,7 +2667,7 @@ impl UiTree {
                         stop_propagation: false,
                         pointer_gestures: Some(&mut tree.pointer_gestures),
                     };
-                    widget.event(&mut cx, event);
+                    widget.event(&mut cx, event, activation_handler);
                     (
                         cx.invalidations,
                         cx.scroll_handle_invalidations,
@@ -2647,8 +2696,9 @@ impl UiTree {
                     self.mark_invalidation(id, inv);
                 }
                 let mut resolved_scroll_handle_invalidations = Vec::new();
-                self.extend_live_bound_scroll_handle_invalidations(
+                self.extend_live_bound_scroll_handle_invalidations_in_phase(
                     app,
+                    phase,
                     &scroll_handle_invalidations,
                     &mut resolved_scroll_handle_invalidations,
                 );
@@ -2656,8 +2706,9 @@ impl UiTree {
                     self.mark_invalidation(id, inv);
                 }
                 let mut resolved_scroll_target_invalidations = Vec::new();
-                self.extend_live_scroll_target_invalidations(
+                self.extend_live_scroll_target_invalidations_in_phase(
                     app,
+                    phase,
                     &scroll_target_invalidations,
                     &mut resolved_scroll_target_invalidations,
                 );
@@ -2679,16 +2730,19 @@ impl UiTree {
 
                 let focus_requested_now =
                     requested_focus.is_some() || requested_focus_target.is_some();
-                if let Some(focus) =
-                    self.resolve_requested_focus(app, requested_focus, requested_focus_target)
-                    && self.focus_request_is_allowed(
-                        app,
-                        self.window,
-                        dispatch_cx.active_focus_roots.as_slice(),
-                        focus,
-                        Some(&dispatch_cx.focus_snapshot),
-                    )
-                {
+                if let Some(focus) = self.resolve_requested_focus_in_phase(
+                    app,
+                    requested_focus,
+                    requested_focus_target,
+                    phase,
+                ) && self.focus_request_is_allowed_in_phase(
+                    app,
+                    self.window,
+                    dispatch_cx.active_focus_roots.as_slice(),
+                    focus,
+                    Some(&dispatch_cx.focus_snapshot),
+                    phase,
+                ) {
                     focus_requested = true;
                     if let Some(prev) = self.focus {
                         self.mark_invalidation(prev, Invalidation::Paint);
@@ -2789,12 +2843,13 @@ impl UiTree {
                     let candidate =
                         self.first_focusable_ancestor_including_declarative(app, window, hit);
                     if let Some(focus) = candidate
-                        && self.focus_request_is_allowed(
+                        && self.focus_request_is_allowed_in_phase(
                             app,
                             self.window,
                             dispatch_cx.active_focus_roots.as_slice(),
                             focus,
                             Some(&dispatch_cx.focus_snapshot),
+                            phase,
                         )
                     {
                         if let Some(prev) = self.focus {
@@ -2807,7 +2862,7 @@ impl UiTree {
                         // widget, request the virtual keyboard within the same input turn so
                         // platforms that require user activation can comply (ADR 0261).
                         if *pointer_type == fret_core::PointerType::Touch
-                            && self.focus_is_text_input(app)
+                            && self.focus_is_text_input_in_phase(app, phase)
                         {
                             app.push_effect(Effect::ImeRequestVirtualKeyboard {
                                 window,
@@ -2826,17 +2881,15 @@ impl UiTree {
                     && let Some(scroll_target) = wheel_stop_node
                     && let Some(window) = self.window
                 {
-                    let is_scroll_target =
-                        declarative::with_window_frame(app, window, |window_frame| {
-                            let window_frame = window_frame?;
-                            let record = window_frame.instances.get(scroll_target)?;
-                            Some(matches!(
+                    let is_scroll_target = phase
+                        .with_frame_record(app, window, scroll_target, |record| {
+                            matches!(
                                 record.instance,
                                 declarative::ElementInstance::Scroll(_)
                                     | declarative::ElementInstance::VirtualList(_)
                                     | declarative::ElementInstance::WheelRegion(_)
                                     | declarative::ElementInstance::Scrollbar(_)
-                            ))
+                            )
                         })
                         .unwrap_or(false);
 
@@ -2859,8 +2912,9 @@ impl UiTree {
                                 .iter()
                                 .copied()
                                 .filter_map(|element| {
-                                    self.resolve_live_attached_node_for_element(
+                                    self.resolve_live_attached_node_for_element_in_phase(
                                         app,
+                                        phase,
                                         Some(window),
                                         element,
                                     )
@@ -2877,7 +2931,7 @@ impl UiTree {
                             else {
                                 continue;
                             };
-                            let hook = crate::elements::with_element_state(
+                            let hook = phase.with_element_state(
                                 app,
                                 window,
                                 root_element,
@@ -2887,13 +2941,12 @@ impl UiTree {
                             let Some(hook) = hook else {
                                 continue;
                             };
-                            let source_test_id = crate::declarative::frame_element_record_for_node(
-                                app, window, layer_root,
-                            )
-                            .and_then(|record| {
-                                crate::declarative::frame::effective_test_id_for_record(&record)
-                                    .map(std::sync::Arc::from)
-                            });
+                            let source_test_id = phase
+                                .frame_record_for_node(app, window, layer_root)
+                                .and_then(|record| {
+                                    crate::declarative::frame::effective_test_id_for_record(&record)
+                                        .map(std::sync::Arc::from)
+                                });
                             let mut req = crate::action::LayerInteractionRequestCx::new(
                                 crate::action::LayerInteractionReason::Scroll,
                             );
@@ -2926,7 +2979,9 @@ impl UiTree {
                     && pointer_type_supports_hover(e.pointer_type)
                 {
                     let (prev_element, prev_node, _next_element, _next_node) =
-                        crate::elements::update_hovered_pressable(app, window, None);
+                        crate::elements::update_hovered_pressable_in_phase(
+                            phase, app, window, None,
+                        );
                     if prev_node.is_some() {
                         needs_redraw = true;
                         self.debug_record_hover_edge_pressable();
@@ -2941,11 +2996,13 @@ impl UiTree {
                     }
 
                     if let (Some(element), Some(node)) = (prev_element, prev_node) {
-                        Self::run_pressable_hover_hook(app, window, element, node, false);
+                        Self::run_pressable_hover_hook(app, window, element, node, false, phase);
                     }
 
                     let (_prev_element, prev_node, _next_element, _next_node) =
-                        crate::elements::update_hovered_hover_region(app, window, None);
+                        crate::elements::update_hovered_hover_region_in_phase(
+                            phase, app, window, None,
+                        );
                     if prev_node.is_some() {
                         needs_redraw = true;
                         self.debug_record_hover_edge_hover_region();
@@ -2975,7 +3032,7 @@ impl UiTree {
                         repeat,
                     } = event
                 {
-                    let focus_is_text_input = self.focus_is_text_input(app);
+                    let focus_is_text_input = self.focus_is_text_input_in_phase(app, phase);
                     let ime_reserved = self.ime_composing
                         && Self::should_defer_keydown_shortcut_matching_to_text_input(
                             *key,
@@ -2985,7 +3042,7 @@ impl UiTree {
                     let key_contexts = if !self.pending_shortcut.keystrokes.is_empty() {
                         self.pending_shortcut.key_contexts.clone()
                     } else {
-                        self.shortcut_key_context_stack(app, routing_barrier_root)
+                        self.shortcut_key_context_stack_in_phase(app, phase, routing_barrier_root)
                     };
                     app.with_global_mut_untracked(
                         fret_runtime::WindowShortcutRoutingDiagnosticsStore::default,
@@ -3030,7 +3087,7 @@ impl UiTree {
                         repeat,
                     } = event
                 {
-                    let focus_is_text_input = self.focus_is_text_input(app);
+                    let focus_is_text_input = self.focus_is_text_input_in_phase(app, phase);
                     let input_ctx_for_shortcuts = InputContext {
                         focus_is_text_input,
                         ..input_ctx.clone()
@@ -3050,7 +3107,11 @@ impl UiTree {
                         let key_contexts = if !self.pending_shortcut.keystrokes.is_empty() {
                             self.pending_shortcut.key_contexts.clone()
                         } else {
-                            self.shortcut_key_context_stack(app, routing_barrier_root)
+                            self.shortcut_key_context_stack_in_phase(
+                                app,
+                                phase,
+                                routing_barrier_root,
+                            )
                         };
                         app.with_global_mut_untracked(
                             fret_runtime::WindowShortcutRoutingDiagnosticsStore::default,
@@ -3085,9 +3146,10 @@ impl UiTree {
                     }
 
                     if !ime_reserved
-                        && self.handle_keydown_shortcuts(
+                        && self.handle_keydown_shortcuts_in_phase(
                             app,
                             services,
+                            phase,
                             KeydownShortcutParams {
                                 input_ctx: &input_ctx_for_shortcuts,
                                 barrier_root: routing_barrier_root,
@@ -3133,7 +3195,7 @@ impl UiTree {
                 trace_enabled,
                 || tracing::trace_span!("fret.ui.dispatch.synth_hover_observer", node = ?prev),
                 || {
-                    self.dispatch_event_to_node_chain_observer(
+                    self.dispatch_event_to_node_chain_observer_in_phase(
                         app,
                         services,
                         &input_ctx,
@@ -3141,6 +3203,7 @@ impl UiTree {
                         event,
                         Some(&dispatch_cx.input_snapshot),
                         &mut invalidation_visited,
+                        phase,
                     );
                     needs_redraw = true;
                 },
@@ -3163,8 +3226,9 @@ impl UiTree {
         {
             // Capture scroll-handle-driven invalidations triggered by this wheel event, including
             // out-of-band handle mutations that were not routed through a `Scroll` widget.
-            self.invalidate_scroll_handle_bindings_for_changed_handles(
+            self.invalidate_scroll_handle_bindings_for_changed_handles_in_phase(
                 app,
+                phase,
                 crate::layout_pass::LayoutPassKind::Final,
                 /* consume_deferred_scroll_to_item */ false,
                 /* commit_scroll_handle_baselines */ true,
@@ -3224,6 +3288,7 @@ impl UiTree {
                         Some(pointer_chain_snapshot),
                         &mut invalidation_visited,
                         &mut needs_redraw,
+                        phase,
                     );
                 },
             );
@@ -3268,6 +3333,7 @@ impl UiTree {
                     &input_ctx,
                     barrier_root,
                     event,
+                    phase,
                     &mut needs_redraw,
                     &mut invalidation_visited,
                 );
@@ -3286,7 +3352,7 @@ impl UiTree {
             self.debug_enabled,
             trace_enabled,
             || tracing::trace_span!("fret.ui.dispatch.post_dispatch_snapshot"),
-            || self.publish_post_dispatch_runtime_snapshots_for_event(app, event),
+            || self.publish_post_dispatch_runtime_snapshots_for_event_in_phase(app, event, phase),
         );
         if let Some(elapsed) = elapsed {
             self.debug_stats.dispatch_post_dispatch_snapshot_time += elapsed;

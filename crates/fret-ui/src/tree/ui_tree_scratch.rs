@@ -9,9 +9,10 @@ impl UiTree {
         self.scratch_bounds_records.push((element, bounds));
     }
 
-    pub(in crate::tree) fn flush_layout_bounds_records_if_needed(
+    pub(in crate::tree) fn flush_layout_bounds_records_if_needed_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
     ) {
         let Some(window) = self.window else {
             self.scratch_bounds_records.clear();
@@ -22,7 +23,7 @@ impl UiTree {
         }
 
         let mut records = std::mem::take(&mut self.scratch_bounds_records);
-        crate::elements::with_window_state(app, window, |st| {
+        phase.with_window_state(app, window, |st| {
             for (element, bounds) in records.drain(..) {
                 if st
                     .current_bounds(element)

@@ -35,6 +35,7 @@ impl ElementKernelState {
                 app: cx.app,
                 tree: cx.tree,
                 node: cx.node,
+                phase: cx.phase.reborrow(),
                 window: cx.window,
                 focus: cx.focus,
                 children: cx.children,
@@ -54,6 +55,7 @@ impl ElementKernelState {
         if layout_children_from_engine_if_solved(cx).is_none() {
             cx.tree.record_layout_engine_widget_fallback_solve(
                 cx.app,
+                &cx.phase,
                 _window,
                 cx.node,
                 "grid",
@@ -62,6 +64,7 @@ impl ElementKernelState {
             cx.tree.solve_barrier_flow_root(
                 cx.app,
                 cx.services,
+                &mut cx.phase,
                 cx.node,
                 cx.bounds,
                 cx.scale_factor,

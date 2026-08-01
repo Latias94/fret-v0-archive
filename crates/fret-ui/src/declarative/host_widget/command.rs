@@ -2,7 +2,8 @@ use super::super::frame::ElementInstance;
 use super::super::prelude::*;
 use super::super::{KernelCommandRoute, KernelElementKind};
 use super::{
-    ElementKernelState, action_source_test_id_for_node, text_input_text_change_invalidation,
+    ElementKernelState, action_source_test_id_for_node_in_phase,
+    text_input_text_change_invalidation,
 };
 use crate::widget::{CommandAvailability, CommandAvailabilityCx, CommandCx};
 use fret_runtime::CommandId;
@@ -12,7 +13,7 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return false;
         };
-        let managed_surface_command = crate::elements::with_element_state(
+        let managed_surface_command = cx.phase.with_element_state(
             &mut *cx.app,
             window,
             self.record.element(),
@@ -27,14 +28,14 @@ impl ElementKernelState {
             }
         }
 
-        let action_hooks = crate::elements::with_element_state(
+        let action_hooks = cx.phase.with_element_state(
             &mut *cx.app,
             window,
             self.record.element(),
             crate::action::ActionRouteHooks::default,
             |hooks| hooks.on_command_handlers(),
         );
-        let legacy_hook = crate::elements::with_element_state(
+        let legacy_hook = cx.phase.with_element_state(
             &mut *cx.app,
             window,
             self.record.element(),
@@ -42,7 +43,8 @@ impl ElementKernelState {
             |hooks| hooks.on_command.clone(),
         );
         if !action_hooks.is_empty() || legacy_hook.is_some() {
-            let source_test_id = action_source_test_id_for_node(cx.app, window, cx.node);
+            let source_test_id =
+                action_source_test_id_for_node_in_phase(&cx.phase, cx.app, window, cx.node);
             let mut requested_focus_target = None;
             for hook in action_hooks {
                 let handled = {
@@ -59,8 +61,9 @@ impl ElementKernelState {
                     hook(&mut action_cx, command.clone())
                 };
                 if let Some(target) = requested_focus_target.take()
-                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element(
+                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element_in_phase(
                         &mut *cx.app,
+                        &mut cx.phase,
                         Some(window),
                         target,
                     )
@@ -87,8 +90,9 @@ impl ElementKernelState {
                     hook(&mut action_cx, command.clone())
                 };
                 if let Some(target) = requested_focus_target.take()
-                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element(
+                    && let Some(node) = cx.tree.resolve_live_attached_node_for_element_in_phase(
                         &mut *cx.app,
+                        &mut cx.phase,
                         Some(window),
                         target,
                     )
@@ -104,7 +108,8 @@ impl ElementKernelState {
 
         match self.record.kind().command_route() {
             Some(KernelCommandRoute::SelectableText) => {
-                let Some(props) = self.frame_props(
+                let Some(props) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,
@@ -122,27 +127,30 @@ impl ElementKernelState {
                 if command.as_str() == "edit.copy" && !cx.input_ctx.caps.clipboard.text.write {
                     return false;
                 }
-                let (outcome, range) = crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| {
-                        let outcome = crate::text_surface::apply_selectable_text_command(
-                            &props.rich.text,
-                            state,
-                            command.as_str(),
-                            cx.input_ctx.text_boundary_mode,
-                        );
-                        let range = match outcome {
+                let (outcome, range) =
+                    cx.phase
+                        .with_window_state(&mut *cx.app, window, |window_state| {
+                            window_state.with_selectable_text_state(
+                                self.record.element(),
+                                |state| {
+                                    let outcome =
+                                        crate::text_surface::apply_selectable_text_command(
+                                            &props.rich.text,
+                                            state,
+                                            command.as_str(),
+                                            cx.input_ctx.text_boundary_mode,
+                                        );
+                                    let range = match outcome {
                             crate::text_surface::SelectableTextCommandOutcome::Handled {
                                 copy_range: Some(r),
                                 ..
                             } => Some(r),
                             _ => None,
                         };
-                        (outcome, range)
-                    },
-                );
+                                    (outcome, range)
+                                },
+                            )
+                        });
 
                 let crate::text_surface::SelectableTextCommandOutcome::Handled {
                     needs_repaint,
@@ -173,7 +181,8 @@ impl ElementKernelState {
                 true
             }
             Some(KernelCommandRoute::TextInput) => {
-                let Some(props) = self.frame_props(
+                let Some(props) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,
@@ -201,7 +210,8 @@ impl ElementKernelState {
                 crate::text_input::BoundTextInput::command(input, cx, command)
             }
             Some(KernelCommandRoute::TextArea) => {
-                let Some(props) = self.frame_props(
+                let Some(props) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,
@@ -225,7 +235,8 @@ impl ElementKernelState {
                 crate::text_area::BoundTextArea::command(area, cx, command)
             }
             Some(KernelCommandRoute::FocusScope) => {
-                let Some(props) = self.frame_props(
+                let Some(props) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,
@@ -249,8 +260,13 @@ impl ElementKernelState {
                     return false;
                 };
 
-                cx.tree
-                    .focus_traverse_in_roots(cx.app, &[cx.node], forward, Some(cx.node));
+                cx.tree.focus_traverse_in_roots_in_phase(
+                    cx.app,
+                    &mut cx.phase,
+                    &[cx.node],
+                    forward,
+                    Some(cx.node),
+                );
                 cx.stop_propagation();
                 true
             }
@@ -266,15 +282,17 @@ impl ElementKernelState {
         let Some(window) = cx.window else {
             return CommandAvailability::NotHandled;
         };
-        let managed_surface_availability = crate::elements::try_with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |hooks: &mut crate::managed_surface::ManagedSurfaceHooks| {
-                hooks.on_command_availability.clone()
-            },
-        )
-        .flatten();
+        let managed_surface_availability = cx
+            .phase
+            .try_with_element_state(
+                &mut *cx.app,
+                window,
+                self.record.element(),
+                |hooks: &mut crate::managed_surface::ManagedSurfaceHooks| {
+                    hooks.on_command_availability.clone()
+                },
+            )
+            .flatten();
         if let Some(managed_surface_availability) = managed_surface_availability {
             let mut managed_cx =
                 crate::managed_surface::ManagedSurfaceCommandAvailabilityCx::new(cx);
@@ -284,24 +302,28 @@ impl ElementKernelState {
             }
         }
 
-        let action_hooks = crate::elements::try_with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |hooks: &mut crate::action::ActionRouteHooks| {
-                hooks.on_command_availability_handlers_for(command)
-            },
-        )
-        .unwrap_or_default();
-        let legacy_hook = crate::elements::try_with_element_state(
-            &mut *cx.app,
-            window,
-            self.record.element(),
-            |hooks: &mut crate::action::CommandAvailabilityActionHooks| {
-                hooks.on_command_availability.clone()
-            },
-        )
-        .flatten();
+        let action_hooks = cx
+            .phase
+            .try_with_element_state(
+                &mut *cx.app,
+                window,
+                self.record.element(),
+                |hooks: &mut crate::action::ActionRouteHooks| {
+                    hooks.on_command_availability_handlers_for(command)
+                },
+            )
+            .unwrap_or_default();
+        let legacy_hook = cx
+            .phase
+            .try_with_element_state(
+                &mut *cx.app,
+                window,
+                self.record.element(),
+                |hooks: &mut crate::action::CommandAvailabilityActionHooks| {
+                    hooks.on_command_availability.clone()
+                },
+            )
+            .flatten();
         if !action_hooks.is_empty() || legacy_hook.is_some() {
             let focus_in_subtree = cx
                 .focus
@@ -332,7 +354,8 @@ impl ElementKernelState {
 
         match self.record.kind().command_route() {
             Some(KernelCommandRoute::SelectableText) => {
-                let Some(has_any_text) = self.frame_props(
+                let Some(has_any_text) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,
@@ -363,12 +386,14 @@ impl ElementKernelState {
                     }
                     _ => return CommandAvailability::NotHandled,
                 }
-                let has_selection = crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| state.selection_anchor != state.caret,
-                );
+                let has_selection =
+                    cx.phase
+                        .with_window_state(&mut *cx.app, window, |window_state| {
+                            window_state
+                                .with_selectable_text_state(self.record.element(), |state| {
+                                    state.selection_anchor != state.caret
+                                })
+                        });
                 if has_selection {
                     CommandAvailability::Available
                 } else {
@@ -376,7 +401,8 @@ impl ElementKernelState {
                 }
             }
             Some(KernelCommandRoute::TextInput) => {
-                let Some(()) = self.frame_props(
+                let Some(()) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,
@@ -394,7 +420,8 @@ impl ElementKernelState {
                     .unwrap_or(CommandAvailability::NotHandled)
             }
             Some(KernelCommandRoute::TextArea) => {
-                let Some(()) = self.frame_props(
+                let Some(()) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,
@@ -412,7 +439,8 @@ impl ElementKernelState {
                     .unwrap_or(CommandAvailability::NotHandled)
             }
             Some(KernelCommandRoute::FocusScope) => {
-                let Some(props) = self.frame_props(
+                let Some(props) = self.frame_props_in_phase(
+                    &cx.phase,
                     cx.app,
                     window,
                     cx.node,

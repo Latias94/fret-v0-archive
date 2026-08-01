@@ -14,6 +14,7 @@ impl UiTree {
         input_ctx: &InputContext,
         start: NodeId,
         event: &Event,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         needs_redraw: &mut bool,
         invalidation_visited: &mut HashMap<NodeId, u8>,
     ) -> bool {
@@ -44,7 +45,8 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
+                        phase
+                            .frame_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -62,7 +64,8 @@ impl UiTree {
                     && let Some(window) = self.window
                 {
                     chain.iter().any(|(node_id, _)| {
-                        crate::declarative::frame_element_record_for_node(app, window, *node_id)
+                        phase
+                            .frame_record_for_node(app, window, *node_id)
                             .is_some_and(|record| {
                                 matches!(
                                     &record.instance,
@@ -81,7 +84,8 @@ impl UiTree {
                         .iter()
                         .enumerate()
                         .find_map(|(chain_index, (node_id, _))| {
-                            crate::declarative::frame_element_record_for_node(app, window, *node_id)
+                            phase
+                                .frame_record_for_node(app, window, *node_id)
                                 .and_then(|record| {
                                     matches!(
                                         &record.instance,
@@ -111,6 +115,7 @@ impl UiTree {
                     notify_requested_location,
                     stop_propagation,
                 ) = self.with_node_kernel_mut(node_id, |widget, tree| {
+                    let activation_handler = tree.activation_handler_for_node(node_id);
                     let (children, bounds) = tree
                         .nodes
                         .get(node_id)
@@ -120,6 +125,7 @@ impl UiTree {
                         app,
                         services: &mut *services,
                         node: node_id,
+                        phase: phase.reborrow(),
                         layer_root: tree.node_root(node_id),
                         window: tree.window,
                         pointer_id: pointer_id_for_capture,
@@ -149,7 +155,7 @@ impl UiTree {
                         stop_propagation: false,
                         pointer_gestures: Some(&mut tree.pointer_gestures),
                     };
-                    widget.event(&mut cx, &event_for_node);
+                    widget.event(&mut cx, &event_for_node, activation_handler);
                     (
                         cx.invalidations,
                         cx.scroll_handle_invalidations,
@@ -184,8 +190,9 @@ impl UiTree {
                     );
                 }
                 let mut resolved_scroll_handle_invalidations = Vec::new();
-                self.extend_live_bound_scroll_handle_invalidations(
+                self.extend_live_bound_scroll_handle_invalidations_in_phase(
                     app,
+                    phase,
                     &scroll_handle_invalidations,
                     &mut resolved_scroll_handle_invalidations,
                 );
@@ -199,8 +206,9 @@ impl UiTree {
                     );
                 }
                 let mut resolved_scroll_target_invalidations = Vec::new();
-                self.extend_live_scroll_target_invalidations(
+                self.extend_live_scroll_target_invalidations_in_phase(
                     app,
+                    phase,
                     &scroll_target_invalidations,
                     &mut resolved_scroll_target_invalidations,
                 );
@@ -230,16 +238,19 @@ impl UiTree {
                     *needs_redraw = true;
                 }
 
-                if let Some(focus) =
-                    self.resolve_requested_focus(app, requested_focus, requested_focus_target)
-                    && self.focus_request_is_allowed(
-                        app,
-                        self.window,
-                        dispatch_cx.active_focus_roots.as_slice(),
-                        focus,
-                        Some(&dispatch_cx.focus_snapshot),
-                    )
-                {
+                if let Some(focus) = self.resolve_requested_focus_in_phase(
+                    app,
+                    requested_focus,
+                    requested_focus_target,
+                    phase,
+                ) && self.focus_request_is_allowed_in_phase(
+                    app,
+                    self.window,
+                    dispatch_cx.active_focus_roots.as_slice(),
+                    focus,
+                    Some(&dispatch_cx.focus_snapshot),
+                    phase,
+                ) {
                     if let Some(prev) = self.focus {
                         Self::pending_invalidation_merge(
                             &mut pending_invalidations,
@@ -291,6 +302,7 @@ impl UiTree {
                             input_ctx,
                             old_capture,
                             &cancel_event,
+                            phase,
                             needs_redraw,
                             invalidation_visited,
                         );
@@ -336,6 +348,7 @@ impl UiTree {
                 notify_requested_location,
                 stop_propagation,
             ) = self.with_node_kernel_mut(node_id, |widget, tree| {
+                let activation_handler = tree.activation_handler_for_node(node_id);
                 let (children, bounds) = tree
                     .nodes
                     .get(node_id)
@@ -345,6 +358,7 @@ impl UiTree {
                     app,
                     services: &mut *services,
                     node: node_id,
+                    phase: phase.reborrow(),
                     layer_root: tree.node_root(node_id),
                     window: tree.window,
                     pointer_id: pointer_id_for_capture,
@@ -373,7 +387,7 @@ impl UiTree {
                     stop_propagation: false,
                     pointer_gestures: Some(&mut tree.pointer_gestures),
                 };
-                widget.event(&mut cx, event);
+                widget.event(&mut cx, event, activation_handler);
                 (
                     cx.invalidations,
                     cx.scroll_handle_invalidations,
@@ -408,8 +422,9 @@ impl UiTree {
                 );
             }
             let mut resolved_scroll_handle_invalidations = Vec::new();
-            self.extend_live_bound_scroll_handle_invalidations(
+            self.extend_live_bound_scroll_handle_invalidations_in_phase(
                 app,
+                phase,
                 &scroll_handle_invalidations,
                 &mut resolved_scroll_handle_invalidations,
             );
@@ -423,8 +438,9 @@ impl UiTree {
                 );
             }
             let mut resolved_scroll_target_invalidations = Vec::new();
-            self.extend_live_scroll_target_invalidations(
+            self.extend_live_scroll_target_invalidations_in_phase(
                 app,
+                phase,
                 &scroll_target_invalidations,
                 &mut resolved_scroll_target_invalidations,
             );
@@ -454,16 +470,19 @@ impl UiTree {
                 *needs_redraw = true;
             }
 
-            if let Some(focus) =
-                self.resolve_requested_focus(app, requested_focus, requested_focus_target)
-                && self.focus_request_is_allowed(
-                    app,
-                    self.window,
-                    dispatch_cx.active_focus_roots.as_slice(),
-                    focus,
-                    Some(&dispatch_cx.focus_snapshot),
-                )
-            {
+            if let Some(focus) = self.resolve_requested_focus_in_phase(
+                app,
+                requested_focus,
+                requested_focus_target,
+                phase,
+            ) && self.focus_request_is_allowed_in_phase(
+                app,
+                self.window,
+                dispatch_cx.active_focus_roots.as_slice(),
+                focus,
+                Some(&dispatch_cx.focus_snapshot),
+                phase,
+            ) {
                 if let Some(prev) = self.focus {
                     Self::pending_invalidation_merge(
                         &mut pending_invalidations,
@@ -509,6 +528,7 @@ impl UiTree {
                         input_ctx,
                         old_capture,
                         &cancel_event,
+                        phase,
                         needs_redraw,
                         invalidation_visited,
                     );
@@ -570,6 +590,7 @@ impl UiTree {
         input_ctx: &InputContext,
         root: NodeId,
         event: &Event,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         needs_redraw: &mut bool,
         invalidation_visited: &mut HashMap<NodeId, u8>,
     ) -> bool {
@@ -627,6 +648,7 @@ impl UiTree {
                 notify_requested_location,
                 stop_propagation,
             ) = self.with_node_kernel_mut(node_id, |widget, tree| {
+                let activation_handler = tree.activation_handler_for_node(node_id);
                 let (children, bounds) = tree
                     .nodes
                     .get(node_id)
@@ -636,6 +658,7 @@ impl UiTree {
                     app,
                     services: &mut *services,
                     node: node_id,
+                    phase: phase.reborrow(),
                     layer_root: tree.node_root(node_id),
                     window: tree.window,
                     pointer_id: pointer_id_for_capture,
@@ -664,7 +687,7 @@ impl UiTree {
                     stop_propagation: false,
                     pointer_gestures: Some(&mut tree.pointer_gestures),
                 };
-                widget.event(&mut cx, event);
+                widget.event(&mut cx, event, activation_handler);
                 (
                     cx.invalidations,
                     cx.scroll_handle_invalidations,
@@ -699,8 +722,9 @@ impl UiTree {
                 );
             }
             let mut resolved_scroll_handle_invalidations = Vec::new();
-            self.extend_live_bound_scroll_handle_invalidations(
+            self.extend_live_bound_scroll_handle_invalidations_in_phase(
                 app,
+                phase,
                 &scroll_handle_invalidations,
                 &mut resolved_scroll_handle_invalidations,
             );
@@ -714,8 +738,9 @@ impl UiTree {
                 );
             }
             let mut resolved_scroll_target_invalidations = Vec::new();
-            self.extend_live_scroll_target_invalidations(
+            self.extend_live_scroll_target_invalidations_in_phase(
                 app,
+                phase,
                 &scroll_target_invalidations,
                 &mut resolved_scroll_target_invalidations,
             );
@@ -744,16 +769,19 @@ impl UiTree {
                 );
             }
 
-            if let Some(focus) =
-                self.resolve_requested_focus(app, requested_focus, requested_focus_target)
-                && self.focus_request_is_allowed(
-                    app,
-                    self.window,
-                    dispatch_cx.active_focus_roots.as_slice(),
-                    focus,
-                    Some(&dispatch_cx.focus_snapshot),
-                )
-            {
+            if let Some(focus) = self.resolve_requested_focus_in_phase(
+                app,
+                requested_focus,
+                requested_focus_target,
+                phase,
+            ) && self.focus_request_is_allowed_in_phase(
+                app,
+                self.window,
+                dispatch_cx.active_focus_roots.as_slice(),
+                focus,
+                Some(&dispatch_cx.focus_snapshot),
+                phase,
+            ) {
                 if let Some(prev) = self.focus {
                     Self::pending_invalidation_merge(
                         &mut pending_invalidations,
@@ -794,6 +822,7 @@ impl UiTree {
                         input_ctx,
                         old_capture,
                         &cancel_event,
+                        phase,
                         needs_redraw,
                         invalidation_visited,
                     );
