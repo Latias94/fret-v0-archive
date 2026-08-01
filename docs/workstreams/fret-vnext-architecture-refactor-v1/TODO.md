@@ -40,9 +40,9 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [ ] **U9b - Retire the generic element-state generation**
 - [ ] **U25 - Produce trustworthy patch manifests**
 - [ ] **U10b - Add the runtime-owned in-process patch coordinator**
-- [ ] **U11b - Adapt Subsecond behind the final safety gate**
 - [ ] **U20 - Delete the old host stack and aggregate dependents**
 - [ ] **U23 - Delete the old API generation and remaining crates**
+- [ ] **U11b - Adapt Subsecond behind the final safety gate**
 - [ ] **U24b - Validate the final packaged graph before publication**
 - [ ] **U17 - Publish coherent editor-workbench vNext V1 and hand off external validation**
 
@@ -93,9 +93,11 @@ deletion remain open.
 The consumer audit found that the original U9 ordering was impossible without either migrating a
 repository-wide legacy authoring generation early or adding a second implicit Entity/state bridge.
 The plan now separates U9a's fail-closed vNext retention authority from U9b's physical deletion.
-U10a may implement mode-neutral recovery after U9a without patch manifests; U25/U10b may implement
-and fake-test the mandatory disposition for the optional in-process transaction only after U24a
-proves the packaged native product and freezes the final public restart baseline.
+U10a may implement mode-neutral recovery after U9a without patch manifests; after U24a proves the
+packaged native product and records the early public-path restart regression baseline, U25 owns
+manifest authenticity and U10b owns the fake-engine transaction model. U11b alone owns the final
+paired restart-versus-patch R33 disposition campaign, and it runs only after U23 freezes the
+destructive source topology that the campaign measures.
 Production in-process patching remains unavailable while U9b is open. Supervised restart is the
 honest native path throughout that interval.
 

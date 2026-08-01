@@ -203,14 +203,18 @@ Before close, checked-in limits apply to patch count, cumulative bytes, mapped/r
 session age. Exceeding a limit requests planned restart. Restart is the reclamation boundary; this
 ADR does not claim that mapped old code is unloaded.
 
-Subsecond is enabled by default only when repeated same-machine measurements across the supported
-edit corpus achieve both:
+Subsecond becomes eligible for an explicit opt-in profile only when one commit after generic-state
+deletion and destructive topology cleanup is measured with the same `Cargo.lock`, toolchain, build
+profile, machine, harness, and supported edit corpus. The campaign alternates supervised restart
+and in-process patch samples, records zero censored samples, and achieves both:
 
 - save-to-first-committed-frame p50 at most 60% of supervised restart;
 - save-to-first-committed-frame p95 at most 75% of supervised restart.
 
 The same run must pass the retention matrix. Otherwise the coordinator and supervised restart path
-ship while the Subsecond adapter remains disabled by default.
+ship while the Subsecond adapter remains unavailable. Passing this gate records eligibility only;
+the profile remains absent until final packaged-graph validation and, when published, is explicit
+opt-in rather than a default dependency or startup mode.
 
 ### Exact engine adapter
 
@@ -252,7 +256,7 @@ historical evidence does not authorize a direct transport-to-engine path.
 - **Roll back engine apply:** no unload or image/jump-table rollback guarantee exists.
 - **Preserve typed Views across epochs:** layout and vtable changes make this unsound.
 - **Require Subsecond regardless of measured latency:** complexity without a developer-experience win
-  is not a valid default.
+  is not a valid supported capability.
 
 ## Risks and Mitigations
 
@@ -279,5 +283,7 @@ Alignment requires reproducible evidence that:
    while satisfying the full retention matrix and old-epoch-zero proof.
 6. Session budgets force a supervised restart without entering `Closing`.
 7. Exact dependency/source consistency is checked for every adapter build and upgrade.
-8. Native measurements satisfy the p50/p95 thresholds before default enablement; wasm evidence
-   proves atomic build publication, one full reload, and zero in-process engine calls.
+8. A single post-deletion native campaign alternates restart and patch samples on the same source,
+   lockfile, toolchain, profile, machine, and harness; it satisfies the p50/p95 thresholds with zero
+   censored samples before opt-in eligibility. wasm evidence proves atomic build publication, one
+   full reload, and zero in-process engine calls.

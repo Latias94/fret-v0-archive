@@ -1,4 +1,4 @@
-schema_version = 1
+schema_version = 2
 kind = "fret-vnext-live-code-latency-baseline"
 baseline_commit = "2d35b5e84ca5b4a000ac45d8379b7f615797f42a"
 contract_adr = "docs/adr/0337-transactional-live-code-patching.md"
@@ -6,7 +6,8 @@ recorded_date = "2026-07-13"
 measurement_status = "historical-supervisor-proxy-valid"
 measurement_artifact = "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-campaign-2026-07-13.tar.gz"
 measurement_commit = "a4364c4ef437435397fb3be52e4303147404aac6"
-final_vnext_baseline_owner = "U24a"
+early_packaged_restart_baseline_owner = "U24a"
+paired_in_process_disposition_owner = "U11b"
 
 [current_public_loop]
 mode = "supervised-rebuild-restart"
@@ -20,7 +21,7 @@ first_frame_probe_status = "historical-proxy-measured"
 committed_frame_signal_status = "historical-proxy-measured"
 present_call = "crates/fret-launch/src/runner/desktop/runner/window_redraw_present_finish.rs"
 commit_hook = "crates/fret-launch/src/runner/desktop/runner/scheduling_diagnostics.rs"
-notes = "The committed-frame probe is wired after SurfaceTexture::present() and frame bookkeeping. The valid 2026-07-13 awake-display campaign is archived as a historical pre-vNext supervisor proxy. U11a owns the replacement supervisor mechanism and provisional harness evidence; U24a reruns the corpus through the packaged public native startup/restart path and freezes the final baseline before R33 compares Subsecond."
+notes = "The committed-frame probe is wired after SurfaceTexture::present() and frame bookkeeping. The valid 2026-07-13 awake-display campaign is archived as a historical pre-vNext supervisor proxy. U11a owns the replacement supervisor mechanism and provisional harness evidence. U24a records an early packaged-public restart regression baseline. U11b owns the final post-U23 paired restart-versus-patch disposition campaign."
 
 [measurement_contract]
 clock = "single-harness-monotonic-clock"
@@ -33,7 +34,7 @@ edit_method = "atomic-rename"
 run_correlation = "parent-assigned-monotonic-run-id-validated-by-fretboard"
 sample_order = "serial-one-edit-one-matching-run-id"
 edit_values = "alternate-two-values-to-prevent-no-op-builds"
-corpus_model = "Pre-vNext application-tip source-shape proxies. They characterize the historical public supervisor; they are not evidence that vNext RenderOnce, View, handler, or Extension APIs are implemented. U24a must rerun the same IDs against the packaged final public native path before any R33 comparison."
+corpus_model = "Pre-vNext application-tip source-shape proxies. They characterize the historical public supervisor; they are not evidence that vNext RenderOnce, View, handler, or Extension APIs are implemented. U24a reruns the same IDs through the packaged public native path as a restart regression baseline. U11b later alternates restart and patch samples for these IDs on one post-U23 source, lockfile, toolchain, profile, machine, and harness for the final R33 comparison."
 fixed_attempts = true
 censored_attempts_invalidate_campaign = true
 receipt_overhead = "parent-monotonic-receipt-of-the-known-terminal-path-before-decoding; active probes poll at 10 ms and never scan the artifact directory"
@@ -138,7 +139,7 @@ patch_domain = "application-tip"
 
 [results.supervised_restart]
 status = "historical-proxy-valid"
-reason = "The archived campaign has 120 valid samples and zero censored samples on an awake online display. It characterizes the pre-vNext public supervisor only; U24a owns the final packaged-public V1 baseline."
+reason = "The archived campaign has 120 valid samples and zero censored samples on an awake online display. It characterizes the pre-vNext public supervisor only. U24a owns the early packaged-public restart regression baseline; U11b owns the final paired R33 disposition campaign."
 artifact = "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-campaign-2026-07-13.tar.gz"
 attempted_samples = 132
 valid_samples = 120
@@ -178,10 +179,10 @@ reason = "The current worker-thread apply/reset path does not satisfy ADR 0336 o
 valid_samples = []
 censored_samples = []
 
-[default_enablement_gate]
+[in_process_eligibility_gate]
 status = "not-evaluable"
-comparison = "paired-same-machine-same-corpus-same-profile"
+comparison = "paired-same-source-lock-toolchain-profile-machine-harness-corpus"
 p50_patch_to_restart_ratio_max = 0.60
 p95_patch_to_restart_ratio_max = 0.75
-require_all_censored_samples = true
-decision = "Keep Subsecond disabled until U24a records the final packaged public vNext restart baseline, U11b records auditable patch samples for the same corpus, and both relative and absolute gates pass."
+require_zero_censored_samples = true
+decision = "Keep the Subsecond profile absent until U11b records one valid post-U23 paired campaign that passes both relative gates and every safety cap. Passing records eligibility only; U24b must validate the exact final packaged graph before U17 may publish an explicit opt-in profile."

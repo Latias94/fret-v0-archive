@@ -56,18 +56,20 @@ Units: U14a, U15a, U15b, U24a, U14b, U15c, U16, U21, U22.
 Exit when the host-neutral Dialog vertical slice, vNext-only facade/test harness, real native
 startup/restart package preflight, native/web interaction parity, web startup/full reload, cohort
 consumers, apps, scaffolds, and current documentation all use the sole vNext surface. U24a is early
-packaged product evidence and freezes the public restart baseline; it is not final native/web
+packaged product evidence and records the public-path restart regression baseline; it is not final native/web
 ceremony, independent-workbench, or release proof.
 
 ## M5 - Deletion, in-process adapter disposition, and V1 handoff (pending)
 
-Units: U9b, U25, U10b, U11b, U20, U23, U24b, U17.
+Units: U9b, U25, U10b, U20, U23, U11b, U24b, U17.
 
 Exit when the generic element-state generation, old hosts, aggregate crates, old APIs,
 compatibility features, remaining migration surface gates, and obsolete docs are deleted. After
-U24a, U25/U10b must prove the artifact-bound fake-engine disposition for the optional in-process
-profile; only after U9b may U11b record an eligible-pending-final-validation or disabled Subsecond
-disposition. U24b then freezes the exact journey-backed release roots, closes the native/web
-ceremony judgment, and proves the final packaged graph before release
-authority exists, and the coherent editor-workbench 0.2 cohort is handed to an independent external
-consumer and upgrade loop.
+U24a, U25 must prove manifest authenticity and U10b must prove the artifact-bound fake-engine
+transaction model. Only after U23 closes the destructive source topology may U11b run the final
+paired restart-versus-patch campaign and record an eligible-pending-final-validation or disabled
+Subsecond disposition. U24b then removes unproven
+root proposals, admits every remaining journey-backed root, derives the Cargo closure, freezes both,
+closes the native/web ceremony judgment, and proves the final packaged graph before release
+authority exists. The coherent editor-workbench 0.2 cohort is then handed to an independent
+external consumer and upgrade loop.

@@ -233,9 +233,10 @@ state. An early root is admitted only after its packaged TestApp, native, Extens
 journey exists. Later web, recipe, docking, workspace, editor, diagnostics, or workbench roots may
 be proposed only together with a named journey owner and cannot enter an admitted closure until that
 evidence passes. Cargo metadata computes each admitted transitive support closure, so no second
-handwritten package list may silently widen the wave. Final package validation rejects every
-unproven root, freezes the roots and closure before release authority exists, and the release unit
-may consume but not widen them.
+handwritten package list may silently widen the wave. Final package validation performs one
+ledger transition: it removes every unproven proposal, admits every remaining journey-backed root,
+derives the exact support closure from Cargo metadata, and freezes both roots and closure before
+release authority exists. The release unit may consume but not widen that frozen state.
 
 All packages in that frozen closure enter vNext in one coherent `0.2.x` release wave with the same
 wave ID and exact Fret-to-Fret dependency versions. A supported graph cannot mix 0.1, wave IDs, or
