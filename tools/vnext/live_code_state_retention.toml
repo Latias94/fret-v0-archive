@@ -4,7 +4,14 @@ baseline_commit = "2d35b5e84ca5b4a000ac45d8379b7f615797f42a"
 contract_adr = "docs/adr/0337-transactional-live-code-patching.md"
 ownership_adr = "docs/adr/0336-owned-runtime-code-and-code-free-retention.md"
 resource_adr = "docs/adr/0335-scoped-resources-and-transactional-extensions.md"
+publication_adr = "docs/adr/0344-view-placements-and-atomic-window-publication.md"
 current_runtime_status = "unproven"
+
+[mode_contract]
+ordinary_publication = "Restore only eligible code-free InteractionSnapshot data through an atomic InteractionPatch; do not migrate typed Resource values or component-local state."
+in_process_structural_rebuild = "Restore the ordinary interaction patch plus explicitly migratable Resource data into newly constructed values after old-epoch zero."
+native_supervised_restart = "Restore only durable/checkpointed Resource data and explicit attachment reconstruction, then report visible recovery; all other interaction state resets."
+web_full_reload = "Restore only durable/checkpointed Resource data and explicit attachment reconstruction after browser reload; never claim an in-process patch."
 
 [[states]]
 id = "unsaved-domain-data"
@@ -14,7 +21,7 @@ snapshot_carrier = "Kernel-owned versioned bytes or another sealed code-free Res
 invalid_target_fallback = "Reject before Closing when migration support is absent; any post-Closing migration failure requests supervised restart and uses supervisor-owned recovery bytes when available."
 current_status = "not-implemented"
 future_test = "Patch an application with unsaved Resource data, prove old typed values are dropped before apply, and recover byte-identical domain data after first committed rerender."
-owner_unit = "U4/U10/U11"
+owner_unit = "U4/U9a/U10/U11a/U11b"
 owner_adrs = ["0335", "0336", "0337"]
 
 [[states]]
@@ -25,7 +32,7 @@ snapshot_carrier = "Kernel-owned versioned draft bytes"
 invalid_target_fallback = "Reject before Closing when the draft schema has no migrator; after Closing request supervised restart and retain only supervisor-owned recovery bytes."
 current_status = "not-implemented"
 future_test = "Patch while a controlled text draft differs from persisted data and verify the exact draft survives while stale typed payloads fail the census."
-owner_unit = "U4/U10/U11"
+owner_unit = "U4/U9a/U10/U11a/U11b"
 owner_adrs = ["0335", "0336", "0337"]
 
 [[states]]
@@ -36,41 +43,107 @@ snapshot_carrier = "Code-free window-to-workspace attachment table"
 invalid_target_fallback = "Detach the Window from the missing Workspace and attach it to the deterministic application default; never bind a reused generation."
 current_status = "unproven"
 future_test = "Patch a two-window workspace, delete one stale attachment target during rebuild, and verify the valid relation survives while the stale relation takes the deterministic fallback."
-owner_unit = "U3/U10/U13"
-owner_adrs = ["0336", "0337", "0338"]
+owner_unit = "U3/U9a/U10/U11a/U11b/U13/U19"
+owner_adrs = ["0336", "0337", "0338", "0344"]
 
 [[states]]
 id = "focus"
 stable_identity = "WindowId plus stable keyed focus target identity"
-successful_patch_outcome = "Restore focus only when the rebuilt tree contains the same valid keyed target."
+successful_patch_outcome = "Restore the same eligible keyed target; otherwise use a valid closing-overlay trigger, nearest surviving active focus-scope default, Window default, then clear focus."
 snapshot_carrier = "Code-free keyed focus target record"
-invalid_target_fallback = "Focus the deterministic Window default target, or clear focus when no default is focusable."
+invalid_target_fallback = "Follow the ordered fallback without crossing an active modal or inert boundary."
 current_status = "unproven"
-future_test = "Patch with focus on a keyed control, then repeat after removing that control and verify keyed restoration followed by deterministic fallback."
-owner_unit = "U9/U10"
-owner_adrs = ["0336", "0337"]
+future_test = "Rebuild with a keyed target, a removed target with a closing-overlay trigger, a removed trigger with a surviving focus scope, and an active modal; verify ordered restoration and no inert-boundary crossing."
+owner_unit = "U9a/U10/U11b"
+owner_adrs = ["0336", "0337", "0344"]
 
 [[states]]
-id = "selection"
-stable_identity = "Stable keyed editor target plus code-free anchor and extent identifiers"
-successful_patch_outcome = "Restore selection only when the rebuilt target and both endpoints remain legal under the new document state."
-snapshot_carrier = "Code-free selection snapshot owned by a migratable Resource"
-invalid_target_fallback = "Clear the selection and place the caret according to the target's deterministic initial policy."
+id = "kernel-text-selection"
+stable_identity = "Stable keyed text target plus code-free caret or range identifiers"
+successful_patch_outcome = "Restore the caret or range only when the rebuilt kernel text target and endpoints remain legal."
+snapshot_carrier = "Code-free InteractionSnapshot text selection record"
+invalid_target_fallback = "Clear the range and apply the target's deterministic initial caret policy."
 current_status = "unproven"
-future_test = "Patch with a valid range and with a removed endpoint; verify exact restoration in the first case and clear/fallback behavior in the second."
-owner_unit = "U4/U9/U10"
-owner_adrs = ["0335", "0336", "0337"]
+future_test = "Republish and rebuild with a valid range and with a removed endpoint; verify exact restoration in the first case and clear/fallback behavior in the second."
+owner_unit = "U9a/U10/U11b"
+owner_adrs = ["0336", "0337", "0344"]
+
+[[states]]
+id = "controlled-item-selection"
+stable_identity = "Owning Entity identity plus its typed controlled value"
+successful_patch_outcome = "The rebuilt control derives selected state from its Entity; no generic interaction selection is restored."
+snapshot_carrier = "none"
+invalid_target_fallback = "Use the new Entity value or the control's documented initial state."
+current_status = "unproven"
+future_test = "Rebuild two same-type controlled controls and verify each derives its own selected state from the correct Entity without a raw state-key lookup."
+owner_unit = "U9b/U16/U21"
+owner_adrs = ["0334", "0344"]
+
+[[states]]
+id = "editor-document-selection"
+stable_identity = "ResourceId plus document schema/version and code-free anchor and extent identifiers"
+successful_patch_outcome = "Restore selection only when the new Resource/document accepts both endpoints."
+snapshot_carrier = "Single-use migratable Resource snapshot bytes"
+invalid_target_fallback = "Clear the selection and place the caret according to the document's deterministic initial policy."
+current_status = "unproven"
+future_test = "Patch a document selection with valid and removed endpoints; verify Resource migration, legal restoration, and deterministic fallback."
+owner_unit = "U4/U9a/U10/U11b/U21"
+owner_adrs = ["0335", "0336", "0337", "0344"]
+
+[[states]]
+id = "semantics-selection"
+stable_identity = "Derived semantics identity only"
+successful_patch_outcome = "Recompute selected and checked semantics from current Entity, Resource, and kernel state."
+snapshot_carrier = "none"
+invalid_target_fallback = "Expose the newly derived semantics; never replay a stale selected or checked flag."
+current_status = "unproven"
+future_test = "Replace a publication after selected/checked state changes and verify accessibility semantics derive from current owners only."
+owner_unit = "U9a/U16/U21"
+owner_adrs = ["0334", "0344"]
 
 [[states]]
 id = "scroll"
 stable_identity = "Stable keyed scroll target plus logical anchor or code-free offset"
-successful_patch_outcome = "Restore the logical anchor when available, otherwise restore a clamped offset for the same keyed target."
+successful_patch_outcome = "Restore the logical anchor or a clamped offset only for the same compatible keyed target."
 snapshot_carrier = "Code-free keyed scroll snapshot"
 invalid_target_fallback = "Use the rebuilt target's initial scroll position; never transfer an offset to a different or reused target."
 current_status = "unproven"
 future_test = "Patch a keyed list at a non-zero position, then remove its anchor and verify anchor restoration or clamped initial fallback without stale-target reuse."
-owner_unit = "U9/U10"
-owner_adrs = ["0336", "0337"]
+owner_unit = "U9a/U10/U11b"
+owner_adrs = ["0336", "0337", "0344"]
+
+[[states]]
+id = "accessibility-focus-proxy"
+stable_identity = "Framework-owned stable semantics/focus-proxy identity"
+successful_patch_outcome = "Restore a current active-descendant or focus proxy only when its semantics identity and target are valid in the new publication."
+snapshot_carrier = "Code-free semantics-proxy record"
+invalid_target_fallback = "Clear the proxy and announce the current focused/default target; platform screen-reader virtual cursor state is never restored."
+current_status = "unproven"
+future_test = "Replace a publication with a valid and then removed active-descendant target; verify proxy restoration or clear/re-announcement without claiming platform virtual-cursor restoration."
+owner_unit = "U9a/U10/U11b/U19"
+owner_adrs = ["0336", "0337", "0344"]
+
+[[states]]
+id = "ime-preedit"
+stable_identity = "Host-owned active composition session, never a cross-epoch snapshot"
+successful_patch_outcome = "Do not rebuild while preedit is active; wait for explicit host commit or cancel before structural apply."
+snapshot_carrier = "none"
+invalid_target_fallback = "After the bounded policy expires, use supervised restart or web reload; never silently lose or double-commit preedit text."
+current_status = "unproven"
+future_test = "Request a rebuild during active IME preedit and verify host commit/cancel gating, then timeout fallback, without duplicate or lost committed text."
+owner_unit = "U9a/U10/U11a/U11b/U13/U19"
+owner_adrs = ["0336", "0337", "0338", "0344"]
+
+[[states]]
+id = "uncontrolled-component-local-state"
+stable_identity = "none across CodeEpoch"
+successful_patch_outcome = "Reset the component-local value after a structural rebuild, supervised restart, or web reload."
+snapshot_carrier = "none"
+invalid_target_fallback = "Initialize from the new component definition; promote only an intentionally durable draft to a Resource."
+current_status = "unproven"
+future_test = "Rebuild reordered and conditionally mounted same-type controls with local state and verify reset rather than hidden keyed-state resurrection."
+owner_unit = "U9b/U16/U21"
+owner_adrs = ["0334", "0344"]
 
 [[states]]
 id = "overlay"
@@ -80,8 +153,8 @@ snapshot_carrier = "Optional code-free Resource-backed open-intent record; never
 invalid_target_fallback = "Remain closed."
 current_status = "not-implemented"
 future_test = "Patch with a transient overlay and a Resource-backed overlay intent; verify the transient overlay closes and only the valid intent may reopen."
-owner_unit = "U4/U9/U10"
-owner_adrs = ["0335", "0336", "0337"]
+owner_unit = "U4/U9a/U10/U11b"
+owner_adrs = ["0335", "0336", "0337", "0344"]
 
 [[states]]
 id = "hover"
@@ -91,8 +164,8 @@ snapshot_carrier = "none"
 invalid_target_fallback = "Reset to not-hovered."
 current_status = "unproven"
 future_test = "Patch while a control is hovered and verify no hover bit or callback crosses epochs before the next pointer-routing pass recomputes state."
-owner_unit = "U9/U10"
-owner_adrs = ["0336", "0337"]
+owner_unit = "U9a/U10/U11b"
+owner_adrs = ["0336", "0337", "0344"]
 
 [[states]]
 id = "press"
@@ -102,8 +175,8 @@ snapshot_carrier = "none"
 invalid_target_fallback = "Reset to not-pressed and release capture through the kernel-owned host protocol."
 current_status = "unproven"
 future_test = "Patch during an active press/capture and verify release/cancel occurs before apply with no synthetic activation in the new epoch."
-owner_unit = "U9/U10/U13"
-owner_adrs = ["0336", "0337", "0338"]
+owner_unit = "U9a/U10/U11b/U13"
+owner_adrs = ["0336", "0337", "0338", "0344"]
 
 [[states]]
 id = "animation"
@@ -113,5 +186,5 @@ snapshot_carrier = "none"
 invalid_target_fallback = "Reset to the new animation's initial value; do not reuse old futures, callbacks, elapsed state, or frame requests."
 current_status = "unproven"
 future_test = "Patch during an animation and prove cancellation acknowledgement, old-epoch census zero, and restart from the new initial state after rebuild."
-owner_unit = "U6/U9/U10"
-owner_adrs = ["0336", "0337"]
+owner_unit = "U6/U9a/U10/U11b"
+owner_adrs = ["0336", "0337", "0344"]

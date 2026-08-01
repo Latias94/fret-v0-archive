@@ -11,8 +11,9 @@
 
 vNext amendment status (2026-07-19): ADR 0334 preserves element keys for paths, slots, diagnostics,
 and frame staging but forbids treating them as durable dynamic value identity. The implicit lag ring
-has been deleted. Typed element-state maps remain migration-only U9 debt until View/Resource and
-sealed kernel state own every surviving value.
+has been deleted. Typed element-state maps remain migration-only U9b debt until View/Resource and
+sealed kernel state own every surviving value. U9a requires the remaining legacy path to fail
+closed for epoch-zero purposes rather than treating element identity as an owner.
 
 
 ## Upstream references (non-normative)

@@ -61,7 +61,8 @@ Last updated: 2026-07-12
 
 - **Assumption:** packaged cold-consumer preflight remains inside this lane, but formal external
   V1-to-V2 upgrade and final product-positioning evidence move after the coherent vNext V1 release.
-- **Evidence:** R31-R32, U24, U17, the plan supersession table, and the final Definition of Done
+- **Evidence:** R31-R32, U24a, U24b, U17, the plan supersession table, and the final Definition of
+  Done handoff clause.
   handoff clause.
 - **Confidence:** Confident.
 - **Consequence if wrong:** the external workbench could validate the generation this lane deletes,

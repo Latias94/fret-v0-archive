@@ -23,11 +23,11 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-30
+Last amended: 2026-08-01
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
-single-head UI visibility, publication-scoped handler and dependency reachability, and retirement
-failure semantics.
+single-head UI visibility, publication-scoped handler and dependency reachability, code-free
+interaction snapshot/patch semantics, mode-specific recovery, and retirement failure semantics.
 
 Implementation status is maintained only in
 [`IMPLEMENTATION_ALIGNMENT.md`](IMPLEMENTATION_ALIGNMENT.md). Execution state belongs to the
@@ -162,6 +162,33 @@ markers.
 Interaction state needed for rebuild is read as a code-free current snapshot and produces a
 detached patch/replacement. Business state remains Entity/Resource; sealed kernel state uses closed
 types, never generic element-local `Any`.
+
+Four outcomes remain distinct. An ordinary Window republication restores only an eligible
+code-free interaction patch. An in-process structural epoch rebuild also restores explicitly
+migratable Resource data into newly constructed values. A native supervised restart and a web full
+reload restore only durable/checkpointed Resource data plus explicit attachment reconstruction, then
+show the recovery outcome. Uncontrolled component-local state resets across an epoch. A controlled
+draft must be Resource-backed and migratable; it cannot be smuggled through an interaction snapshot.
+
+`InteractionSnapshot` is immutable and addressed by the current Window/publication coordinate.
+The candidate derives one single-use `InteractionPatch` that targets the candidate Window,
+placement generation, and stable target key/role. Prepare validates every referenced target and
+fallback against the sealed candidate; commit applies the validated patch as a facet of the same
+head swap. Focus, selection, scroll, and declared Window/Workspace attachment may restore when the
+stable target reappears. Hover, press, animation, pointer capture, and transient overlays reset
+unless a separate explicit Resource contract owns their durable state. Neither snapshot nor patch
+may contain a callback, trait object, `TypeId`, typed View value, raw element-state payload, or
+cross-epoch drop glue.
+
+Focus restores in this order: the same eligible target, a valid trigger of a closing overlay, the
+nearest surviving active focus-scope default, the Window default, then clear focus. It never crosses
+an active modal or inert boundary. Kernel text caret/range selection belongs to the snapshot;
+controlled item selection belongs to its Entity; editor/document selection belongs to a migratable
+Resource; selected/checked semantics are derived. Scroll restores only to the same compatible keyed
+target and otherwise clamps or resets. A framework-owned active-descendant/focus-proxy may restore
+by stable semantics identity. The platform screen-reader virtual cursor is not restored and requires
+re-announcement. A structural rebuild does not cross active IME preedit: it waits for an explicit
+host commit/cancel outcome or takes the bounded restart-only path.
 
 Sealing ends user rendering and ordinary draft mutation. It validates and normalizes topology,
 keys, unique placements, observations, bindings, membership, session-state projections, resource
@@ -400,5 +427,14 @@ Full alignment requires reproducible evidence that:
 10. Retirement/shutdown panic preserves the new/closed head, continues independent cleanup, names
     the blocker, and never reports rollback or false census zero.
 11. Multi-Window epoch transactions expose no mixed head set to dispatch/presentation.
-12. Source policy finds no independent UI current/building head, live render-time registration,
+12. Ordinary republication restores only an eligible code-free interaction patch; an in-process
+    structural rebuild additionally restores only explicit migratable Resource data; supervised
+    restart and web reload restore only durable/checkpointed Resource data and attachment
+    reconstruction.
+13. Interaction snapshot/patch tests apply the ordered focus fallback without crossing modal/inert
+    boundaries; classify text, controlled-item, document, and semantics selection by their owners;
+    clamp/reset scroll; distinguish semantics proxy from platform virtual cursor; defer active IME
+    preedit for host commit/cancel or restart-only; reset enumerated transient state; reject stale
+    Window/publication/placement coordinates; and retain no typed or callback-bearing payload.
+14. Source policy finds no independent UI current/building head, live render-time registration,
     manual notify correctness path, generic retained typed state, or host-owned mutable UI truth.

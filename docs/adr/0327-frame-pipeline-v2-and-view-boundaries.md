@@ -12,7 +12,7 @@
 
 vNext amendment note (2026-07-12, implementation updated 2026-07-19): ADR 0336 preserves named
 frame phases and boundary products but requires every retained product to be code-free and keeps
-Boundary identity distinct from Entity identity. U9 has removed the generic `Any`/`TypeId`
+Boundary identity distinct from Entity identity. U9a has removed the generic `Any`/`TypeId`
 boundary-output carrier and installed the first sealed scene product, but the retained product
 graph is not yet exhaustively code-free.
 

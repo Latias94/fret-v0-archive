@@ -2,7 +2,7 @@
 
 Status: Active execution lane
 
-Last updated: 2026-07-30
+Last updated: 2026-08-01
 
 Authoritative plan:
 `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
@@ -36,10 +36,14 @@ owner or call path is not permission to change their observable contract.
 
 ## Deferred scope
 
-Plot/chart, Material, AI, node-graph, editor, and other peripheral feature redesign is deferred.
-Those consumers receive only the compile and behavior-preserving migration required by vNext.
-Broader patch domains, transactional wasm patching, non-wgpu renderers, and final general-purpose
-positioning remain follow-up work under the plan's explicit boundaries.
+Plot/chart, Material, AI, node-graph, and other peripheral feature redesign is deferred. The
+editor-workbench cohort remains in scope only to prove the kernel, host, docking, command, table,
+text, and accessibility contracts required by V1; broader editor feature redesign is deferred.
+Only behavior evidence required by the active cohort is extracted from deferred consumers. A
+package that still depends on the retired generation is deleted from active source by U23 and may
+later be reintroduced against vNext from Git/evidence; it is not kept as a hidden non-workspace
+island. Broader patch domains, transactional wasm patching, non-wgpu renderers, and final
+general-purpose positioning remain follow-up work under the plan's explicit boundaries.
 
 ## Execution rules
 

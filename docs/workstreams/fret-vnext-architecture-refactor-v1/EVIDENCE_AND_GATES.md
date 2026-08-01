@@ -2,7 +2,7 @@
 
 Status: Active evidence
 
-Last updated: 2026-07-31
+Last updated: 2026-08-01
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
@@ -25,7 +25,7 @@ memory lives under `docs/knowledge/engineering/`.
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
-| Known U9 retained-state debt | `python3 tools/check_u9_retained_state_debt.py` | Pass: `LegacyTypedValue` remains at or below its current occurrence budget in `runtime.rs` and is absent from other `fret-ui` source files; this proves neither ownership nor safety |
+| Known U9b retained-state debt | `python3 tools/check_u9_retained_state_debt.py` | Pass: `LegacyTypedValue` remains at or below its current occurrence budget in `runtime.rs` and is absent from other `fret-ui` source files; this proves neither ownership nor safety |
 | Legacy delta tests | `python3 tools/test_legacy_surface_policy.py` | Pass: 22 tests |
 | Legacy surface monotonicity | `python3 tools/check_surface_policy.py --compare-ref 7c9c5362d2e275badd59a57f64657204a60c0638` | Pass |
 | Package layering | `python3 tools/check_layering.py` | Pass: all declared edges for 104 package roles |
@@ -66,13 +66,14 @@ candidate-local site joining, inactive preparation, current-head reachability, s
 rejection, census accounting, and panic-isolated retirement. Typed activation invocation is proven
 for root and View-nested `RenderOnce` components. The doc-hidden sibling bridge used to
 construct `ActionCx` still exposes `Application` inside `fret-ui`; real pointer dispatch still uses
-the legacy callback path. Both remain open U9 authority/deletion items.
+the legacy callback path. Both remain open U9a authority and U9b deletion items.
 
 Tooling evidence now follows the same boundary. The authoring harness delegates language semantics
 to rustc and keeps one representative compile-fail case per hard capability/lifetime category;
 source-string pseudo-proofs and the automated GPUI ceremony parser are deleted. The facade fixture
-owns the real downstream Fret journeys, while GPUI/cold-author comparison remains an open U24
-human and external-consumer evaluation. Obsolete examples/IMUI source snapshots and unowned
+owns the real downstream Fret journeys, while GPUI/cold-author comparison remains an open U24a
+human and external-consumer evaluation. U24b later proves the final post-deletion package graph
+before release authority exists. Obsolete examples/IMUI source snapshots and unowned
 one-shot gates are also deleted rather than preserved as historical release policy.
 
 ## Open contract gaps
@@ -81,21 +82,24 @@ one-shot gates are also deleted rather than preserved as historical release poli
   recovery, complete publication products, and its compiler-backed authoring gates remain. Final
   consumer migration, the packaged cold-author workbench and AE14 judgment, and old-facade deletion
   belong to later units and do not block U8 closure.
-- U9 is partial. `WindowElementState.next_state` and `WindowElementState.rendered_state` still retain
-  arbitrary typed values. They must be replaced by Entity-owned state, publication-scoped handler
-  bindings, active-frame carriers, or sealed concrete kernel stores. Erasure is allowed only inside
-  a counted active frame and must not cross publication; another retained erased container is not
-  an acceptable replacement. Legacy pointer dispatch must also move to the current publication
-  before its callback hooks can be deleted. General Entity/Resource/handler carrier teardown still
-  needs the frame path's no-reap unregister and first-fault panic arbitration; the current provider
-  path is closed, but the older shared helper is not.
+- U9a is partial. Legacy pointer dispatch must move to the current publication; every remaining
+  generic state, callback, frozen Window, and external publication must block old-epoch zero; and
+  general Entity/Resource/handler teardown still needs the frame path's no-reap unregister and
+  first-fault panic arbitration. The provider path is closed, but the older shared helper is not.
+- U9b is pending. `WindowElementState.next_state` and `WindowElementState.rendered_state` still
+  retain arbitrary typed values and back old state/model APIs across component, domain, app, and
+  gallery consumers. Those consumers belong to the U14/U16/U21/U22 owner-migration or deletion
+  waves. Do not preserve the doctrine behind a counted Entity binding, retained erased container,
+  compatibility adapter, or raw ID seam. U9b physically deletes the maps, APIs, type registry,
+  generic cache membership, implementation-only tests, and temporary checker after consumer zero.
 - Required Resource absence still needs dependency-aware retry semantics without replacing the
   current Window head on a failed candidate.
-- Automated source analysis no longer claims authoring safety or ergonomics. U24 still must run the
-  packaged cold-author and GPUI comparison with public artifacts and human/external evaluation;
-  the current facade fixture proves compilation only.
+- Automated source analysis no longer claims authoring safety or ergonomics. U24a still must run
+  the packaged cold-author and GPUI comparison with public artifacts and no-assistance external
+  evaluation; the current facade fixture proves compilation only. U24b then exercises the final
+  graph, native restart/conditional in-process disposition, and R34 interaction matrix.
 - The custom retention parser, type graph, policy ledger, mechanism-name sentinels, and synthetic
-  Rust-language tests are deleted. The remaining U9 script reports only the exact two known
+  Rust-language tests are deleted. The remaining U9b script reports only the exact two known
   `LegacyTypedValue` occurrence budget and must be deleted with the legacy type; it recognizes no
   Rust syntax and does not establish ownership, code-free status, or safety. The aggregate
   legacy-surface gate remains a shrinking migration inventory until U23.

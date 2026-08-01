@@ -13,7 +13,8 @@ vNext amendment status (2026-07-19): ADR 0334 preserves per-frame rebuilding and
 moves persistent user state to Entity/Resource, and requires an explicit Fragment for multiple
 roots. Entity/View, RenderOnce/IntoElement, and explicit Fragment lowering are partially
 implemented. The implicit element-state lag described below has been deleted; the remaining typed
-element-state store is migration-only U9 debt.
+element-state store is migration-only U9b debt. U9a makes that legacy path block old-epoch zero;
+it does not preserve the store as a supported vNext state model.
 
 
 ## Upstream references (non-normative)
@@ -180,7 +181,7 @@ During the remaining migration:
 
 Durable user state belongs to an owning Entity/View or scoped Resource. Built-in interaction state
 must migrate to sealed kernel-owned state kinds. The remaining typed element-state maps exist only
-until U9 completes those migrations.
+until the U14/U16/U21/U22 consumer waves make U9b's physical deletion possible.
 
 Focus, capture, hover, and other interaction products have their own explicit membership and
 retirement contracts; they do not inherit an element-state grace period.

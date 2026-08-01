@@ -99,7 +99,8 @@ trait as the default component API.
 - `ecosystem/fret-node/src/surface_policy_tests.rs` locks the retained exit by checking that the
   feature, raw retained transport queue, and retained widget source island stay removed.
 - `docs/workstreams/retained-public-surface-exit-v1/` is the historical record of the
-  feature-gated transition; the vNext amendment and U9 own the current deletion-first exit.
+  feature-gated transition; U9a owns fail-closed retained authority and U9b owns the final generic
+  element-state deletion.
 - The broader six-cut convergence plan is tracked by
   `docs/workstreams/fearless-architecture-convergence-v1/`.
 

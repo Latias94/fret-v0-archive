@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-07-31
+Last updated: 2026-08-01
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -20,23 +20,28 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U6 - Make Task and Subscription quiescent**
 - [x] **U7 - Remove UiHost propagation and merge UI integration**
 - [ ] **U8 - Land the sole View/RenderOnce/IntoElement path** (partial)
-- [ ] **U9 - Make retained products code-free and scan-free** (partial)
+- [ ] **U9a - Close vNext retained-code authority and fail closed on legacy retention** (partial)
+- [ ] **U9c - Close retained UI scan and ready-queue debt**
 - [ ] **U25 - Produce trustworthy patch manifests**
 - [ ] **U10 - Add the runtime patch coordinator**
 - [ ] **U12 - Establish the backend-neutral render contract**
 - [ ] **U13 - Establish the native host**
-- [ ] **U11 - Isolate Subsecond and supervise native restart**
+- [ ] **U11a - Establish supervised native restart**
 - [ ] **U18 - Close normal FlatCompat by render class**
 - [ ] **U19 - Establish the web host and full-reload truth**
 - [ ] **U14 - Establish headless, primitives, and recipe owners**
-- [ ] **U15 - Recompose facade, defaults, diagnostics, and startup**
-- [ ] **U24 - Run packaged cold-author and Extension preflight**
+- [ ] **U15a - Freeze the minimal facade, defaults, diagnostics, and test harness**
+- [ ] **U24a - Run early packaged cold-author and Extension preflight**
+- [ ] **U15b - Compose public native/web startup and developer journeys**
 - [ ] **U16 - Migrate shared component and recipe consumers**
 - [ ] **U21 - Migrate domain ecosystem waves**
 - [ ] **U22 - Migrate apps, scaffolds, gallery, and current docs**
+- [ ] **U9b - Retire the generic element-state generation**
+- [ ] **U11b - Adapt Subsecond behind the final safety gate**
 - [ ] **U20 - Delete the old host stack and aggregate dependents**
 - [ ] **U23 - Delete the old API generation and remaining crates**
-- [ ] **U17 - Publish coherent vNext V1 and hand off external validation**
+- [ ] **U24b - Validate the final packaged graph before publication**
+- [ ] **U17 - Publish coherent editor-workbench vNext V1 and hand off external validation**
 
 ## Current execution
 
@@ -44,11 +49,11 @@ U8 has the production Entity/View/RenderOnce/IntoElement path, scoped authoring 
 Window publication, exact placement identity, owner-bound work, and production-backed compile
 fixtures. It remains open for its own required-missing Resource recovery, complete publication
 products, and compiler-backed authoring/lowering gates. Packaged cold-author judgment belongs to
-U24; complete hosts, consumer migration, and old-facade deletion belong to their later units and do
+U24a; complete hosts, consumer migration, and old-facade deletion belong to their later units and do
 not block U8 closure. Do not close U8 by adding a second prelude, feature-gated vNext facade, or
 old-to-new forwarding layer.
 
-U9 has sealed concrete stores for framework kernel state, and the retained virtual-list host no
+U9a has sealed concrete stores for framework kernel state, and the retained virtual-list host no
 longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
 left retained element state: they now exist only for the lexical callback extent as counted
 `FrameLocal` carriers, unregister after successful destruction, and leave a poisoned census
@@ -61,7 +66,7 @@ Live-runtime destructor, unregister, and owner-reaper failures are isolated and 
 restart arbitration; terminal completion after runtime teardown stays bound to the original ledger.
 The broader `RuntimeInner::drop_carrier_value` helper still lets an `ActiveExecution` lease run the
 owner reaper while a captured value-destructor panic is live. The provider/frame path no longer
-uses that helper, but U9 must give Entity, Resource, handler, and other carrier teardown the same
+uses that helper, but U9a must give Entity, Resource, handler, and other carrier teardown the same
 explicit no-reap unregister and first-fault arbitration before final epoch-zero closure.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
@@ -74,7 +79,14 @@ sibling bridge that exposes `Application` inside `fret-ui`; replace it with seal
 ports before claiming the final capability boundary. This is not the final callback-state deletion
 slice.
 
-The current code contains exactly these two known debts:
+The consumer audit found that the original U9 ordering was impossible without either migrating a
+repository-wide legacy authoring generation early or adding a second implicit Entity/state bridge.
+The plan now separates U9a's fail-closed vNext retention authority from U9b's physical deletion.
+U10 may implement and fake-test the coordinator after U9a, but production in-process patching
+remains unavailable while U9b is open. Supervised restart is the honest native path during that
+interval.
+
+The current code contains exactly these two known U9b debts:
 
 - `crates/fret-ui/src/elements/runtime.rs:WindowElementState.next_state`
 - `crates/fret-ui/src/elements/runtime.rs:WindowElementState.rendered_state`
@@ -87,6 +99,11 @@ state. Split those responsibilities into their final owners before deleting the 
 - advanced element values and phase carriers are frame-local;
 - code-free framework state belongs to sealed concrete stores.
 
+Do not replace those fields with a counted `(element, TypeId) -> EntityId` compatibility arena.
+That would preserve implicit creation, callsite identity, two-frame liveness, cache replay, and
+runtime downcasts as a second component lifecycle. U14/U16/U21/U22 migrate or delete consumers;
+U9b then removes the entire generation atomically.
+
 The former retention parser, generic/universal inventories, policy ledger, and synthetic parser
 tests are deleted. `tools/check_u9_retained_state_debt.py` only enforces a shrinking
 `LegacyTypedValue` occurrence budget in `runtime.rs` and absence from other `fret-ui` source files;
@@ -97,13 +114,14 @@ Authoring evidence is also compiler-owned now. `tools/test_vnext_authoring.py` k
 rustc compile matrix for independent capability and lifetime categories, while the facade-only
 fixture compiles the real stateless, stateful-child, Resource, and owned-work journeys. The former
 source-string pseudo-proofs, automated GPUI ceremony parser, examples/IMUI source snapshots, and
-unowned one-shot gates are deleted. U24 must obtain cold-author and GPUI ergonomics evidence from
-packaged public artifacts and human/external evaluation rather than another source analyzer.
+unowned one-shot gates are deleted. U24a must obtain cold-author and GPUI ergonomics evidence from
+packaged public artifacts and human/external evaluation rather than another source analyzer. U24b
+then proves the final post-deletion package graph before release authority exists.
 
 Registry publication is frozen. The transitional 0.1 package graph has no automated release or
 release-PR workflow, and CI receives no registry credential. `release-plz.toml` remains a migration
-inventory until U17 atomically replaces it with the final package disposition, exact wave, registry
-ledger, and registry-only consumer proof.
+inventory until U24b validates the final graph. U17 then introduces protected release authority,
+exact cohort disposition, provenance, registry ledger, and registry-only consumer proof atomically.
 
 The legacy public and maintainer `new` commands and their embedded 0.1 templates are deleted. U22
 must create the scaffold from the final startup-to-root contract and external compile fixture; it
@@ -116,20 +134,28 @@ into the U14 owners.
 
 ## Next actions
 
-1. Complete U9 by moving real pointer dispatch to current-publication handlers, deleting legacy
-   callback hooks and both generic state maps, replacing the retained virtual-list callback/
-   mini-reconcile path with placement-owned rendering, and unifying general carrier teardown on
-   no-reap unregister plus first-fault panic arbitration. Do not wrap the old containers in leases.
-2. Close the remaining owner/state gaps in the same wave: placement-owned provider carriers,
+1. Complete the next U9a vertical slice by moving real pointer dispatch to current-publication
+   handlers and proving that head replacement makes the old binding stale. Reuse the existing
+   handler registry and behavior tests; do not add a second callback abstraction or repeated test
+   matrix.
+2. Make every remaining legacy generic state/publication path visible to the runtime census so it
+   cannot authenticate false old-epoch zero, add exact Window close/removal, and unify general
+   carrier teardown on no-reap unregister plus first-fault panic arbitration.
+3. Close the remaining owner/state gaps in U9a: placement-owned provider carriers,
    symmetric sealed cache membership, host-owned keep-alive membership, and a code-free interaction
    snapshot applied only during atomic candidate commit.
-3. Add required-missing Resource interest/retry, a single-use runtime-private Resource batch, and
+4. Add required-missing Resource interest/retry, a single-use runtime-private Resource batch, and
    production Extension Subscription activation without replacing a valid Window head on failure.
-4. Finish the remaining U8 publication and compiler-backed authoring evidence, then continue
-   through U25/U10 without beginning broad ecosystem migration early. Keep packaged cold-author and
-   GPUI ceremony judgment in U24 after U15 freezes the complete startup/facade corpus.
-5. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path unless a
-   core owner migration requires a minimal compile fix.
+5. Finish the remaining U8 publication and compiler-backed authoring evidence, then continue
+   through U25/U10 without treating coordinator implementation as production patch enablement.
+   Keep packaged cold-author and GPUI ceremony judgment in U24a after U15a freezes the minimal
+   facade/test corpus. Run U15b startup evidence later, then U24b against the final package graph.
+6. During U14/U16/U21/U22, move retained state to explicit Entity/Resource/headless owners or delete
+   frozen consumers. U9b then deletes the generic APIs, both maps, type registry, obsolete tests,
+   and the temporary debt checker in one zero-consumer cut.
+7. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
+   only behavior evidence required by the active cohort; U23 must delete any deferred package that
+   still depends on the retired generation rather than hiding it outside the workspace.
 
 ## Working rules
 
