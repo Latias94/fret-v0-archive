@@ -2,8 +2,11 @@ schema_version = 1
 kind = "fret-vnext-live-code-latency-baseline"
 baseline_commit = "2d35b5e84ca5b4a000ac45d8379b7f615797f42a"
 contract_adr = "docs/adr/0337-transactional-live-code-patching.md"
-recorded_date = "2026-07-12"
-measurement_status = "blocked-display-asleep"
+recorded_date = "2026-07-13"
+measurement_status = "historical-supervisor-proxy-valid"
+measurement_artifact = "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-campaign-2026-07-13.tar.gz"
+measurement_commit = "a4364c4ef437435397fb3be52e4303147404aac6"
+final_vnext_baseline_owner = "U24a"
 
 [current_public_loop]
 mode = "supervised-rebuild-restart"
@@ -13,11 +16,11 @@ default_poll_interval_ms = 800
 active_probe_poll_interval_ms = 10
 change_action = "terminate-child-build-and-spawn-replacement"
 first_frame_probe = "crates/fret-launch/src/runner/desktop/runner/committed_frame_probe.rs"
-first_frame_probe_status = "implemented-awaiting-valid-display"
-committed_frame_signal_status = "implemented-awaiting-valid-display"
+first_frame_probe_status = "historical-proxy-measured"
+committed_frame_signal_status = "historical-proxy-measured"
 present_call = "crates/fret-launch/src/runner/desktop/runner/window_redraw_present_finish.rs"
 commit_hook = "crates/fret-launch/src/runner/desktop/runner/scheduling_diagnostics.rs"
-notes = "The committed-frame probe is wired after SurfaceTexture::present() and frame bookkeeping. The first smoke was right-censored because the host display was asleep; no latency numbers are accepted until an awake-display run completes."
+notes = "The committed-frame probe is wired after SurfaceTexture::present() and frame bookkeeping. The valid 2026-07-13 awake-display campaign is archived as a historical pre-vNext supervisor proxy. U11a owns the replacement supervisor mechanism and provisional harness evidence; U24a reruns the corpus through the packaged public native startup/restart path and freezes the final baseline before R33 compares Subsecond."
 
 [measurement_contract]
 clock = "single-harness-monotonic-clock"
@@ -30,7 +33,7 @@ edit_method = "atomic-rename"
 run_correlation = "parent-assigned-monotonic-run-id-validated-by-fretboard"
 sample_order = "serial-one-edit-one-matching-run-id"
 edit_values = "alternate-two-values-to-prevent-no-op-builds"
-corpus_model = "Pre-vNext application-tip source-shape proxies. They characterize the public supervisor; they are not evidence that vNext RenderOnce, View, handler, or Extension APIs are implemented. U11 must rerun the same IDs against the final public API before any R33 comparison."
+corpus_model = "Pre-vNext application-tip source-shape proxies. They characterize the historical public supervisor; they are not evidence that vNext RenderOnce, View, handler, or Extension APIs are implemented. U24a must rerun the same IDs against the packaged final public native path before any R33 comparison."
 fixed_attempts = true
 censored_attempts_invalidate_campaign = true
 receipt_overhead = "parent-monotonic-receipt-of-the-known-terminal-path-before-decoding; active probes poll at 10 ms and never scan the artifact directory"
@@ -115,29 +118,59 @@ censored_reasons = [
 
 [[corpora]]
 id = "render-once-body-edit"
-status = "ready-for-awake-display-campaign"
+status = "historical-proxy-valid"
 patch_domain = "application-tip"
 
 [[corpora]]
 id = "view-body-edit"
-status = "ready-for-awake-display-campaign"
+status = "historical-proxy-valid"
 patch_domain = "application-tip"
 
 [[corpora]]
 id = "handler-body-edit"
-status = "ready-for-awake-display-campaign"
+status = "historical-proxy-valid"
 patch_domain = "application-tip"
 
 [[corpora]]
 id = "extension-registration-edit"
-status = "ready-for-awake-display-campaign"
+status = "historical-proxy-valid"
 patch_domain = "application-tip"
 
 [results.supervised_restart]
-status = "unmeasured"
-reason = "The committed-frame probe exists and the first smoke was run, but the host display was asleep and every sample was right-censored as occluded; no numbers are accepted until the display is awake."
-valid_samples = []
-censored_samples = []
+status = "historical-proxy-valid"
+reason = "The archived campaign has 120 valid samples and zero censored samples on an awake online display. It characterizes the pre-vNext public supervisor only; U24a owns the final packaged-public V1 baseline."
+artifact = "docs/workstreams/fret-vnext-architecture-refactor-v1/evidence/u2-live-code-campaign-2026-07-13.tar.gz"
+attempted_samples = 132
+valid_samples = 120
+censored_samples = 0
+
+[results.supervised_restart.corpora."render-once-body-edit"]
+valid_samples = 30
+censored_samples = 0
+p50_ms = 2266.376416
+p95_ms = 3075.755667
+max_ms = 3096.14325
+
+[results.supervised_restart.corpora."view-body-edit"]
+valid_samples = 30
+censored_samples = 0
+p50_ms = 2313.155833
+p95_ms = 3685.627542
+max_ms = 3873.0725
+
+[results.supervised_restart.corpora."handler-body-edit"]
+valid_samples = 30
+censored_samples = 0
+p50_ms = 2280.700875
+p95_ms = 3057.851166
+max_ms = 3096.555
+
+[results.supervised_restart.corpora."extension-registration-edit"]
+valid_samples = 30
+censored_samples = 0
+p50_ms = 2268.2725
+p95_ms = 3049.34075
+max_ms = 3205.283333
 
 [results.subsecond_patch]
 status = "not-implemented"
@@ -151,4 +184,4 @@ comparison = "paired-same-machine-same-corpus-same-profile"
 p50_patch_to_restart_ratio_max = 0.60
 p95_patch_to_restart_ratio_max = 0.75
 require_all_censored_samples = true
-decision = "Keep Subsecond disabled until both modes have auditable raw samples and both ratio gates pass."
+decision = "Keep Subsecond disabled until U24a records the final packaged public vNext restart baseline, U11b records auditable patch samples for the same corpus, and both relative and absolute gates pass."

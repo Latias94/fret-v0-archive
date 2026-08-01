@@ -36,8 +36,9 @@ vNext V1 exists.
   use the 12-name vNext control plane with no unexplained wrapper, derive, host generic, ID, raw
   context, or conversion ceremony beyond pinned GPUI equivalents.
 - **Lifecycle safety** - Every code-bearing value is owner/epoch classified; Extension close,
-  Task/Subscription quiescence, retained code-free zones, patch safe points, stale-origin rejection,
-  and supervised restart outcomes pass deterministic failure-injection gates.
+  Task/Subscription quiescence, retained code-free zones, mode-neutral recovery safe points,
+  stale-origin rejection, supervised restart, and the mandatory disposition for the optional
+  in-process patch transaction pass their independent deterministic failure-injection gates.
 - **Mechanism preservation** - Existing focus, input, layout, text, semantics, docking, renderer,
   and diagnostics behavior remains green; warmed 10k identity operations perform no hidden
   membership repair scan and supported renderer frames avoid normal `FlatCompat` fallback.
@@ -73,8 +74,10 @@ observation, lifetime, extension, and composition semantics rather than aliases 
 
 Keep hosts dependent on backend-neutral render ports, make target lifetime generational and
 acknowledged, isolate wgpu in renderer composition, own browser accessibility in the web host, and
-place Subsecond behind a runtime coordinator plus external supervisor. Never claim in-process code
-rollback or transactional wasm behavior that the engine cannot provide.
+give supervised native restart plus web full reload a mode-neutral recovery coordinator that does
+not depend on patch manifests. Place Subsecond behind a separate runtime patch coordinator and the
+external supervisor. Never claim in-process code rollback or transactional wasm behavior that the
+engine cannot provide.
 
 _Why it serves the approach:_ Target isolation and explicit points of no return are prerequisites for
 both renderer extensibility and a trustworthy edit-observe loop.
@@ -90,9 +93,11 @@ ergonomic and ownership gains of the refactor.
 
 ### External workbench validation
 
-Run packaged cold-author and third-party Extension preflight before broad migration, then freeze the
-first coherent registry vNext release as external V1. Use the separate workbench for the later real
-V1-to-V2 upgrade and final platform, performance, governance, and positioning decision.
+Run packaged cold-author, real native startup/restart, and third-party Extension preflight before
+broad migration or in-process disposition work. Freeze journey-backed release roots, derive their closure
+from Cargo metadata, then publish the first coherent registry vNext release as external V1. Use the
+separate workbench for the later real V1-to-V2 upgrade and final platform, performance, governance,
+and positioning decision.
 
 _Why it serves the approach:_ Independent applications expose packaging, composition, upgrade, and
 maintenance costs that in-repo harnesses cannot prove.

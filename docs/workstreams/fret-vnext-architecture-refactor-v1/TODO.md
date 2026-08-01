@@ -21,22 +21,25 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U7 - Remove UiHost propagation and merge UI integration**
 - [ ] **U8 - Land the sole View/RenderOnce/IntoElement path** (partial)
 - [ ] **U9a - Close vNext retained-code authority and fail closed on legacy retention** (partial)
-- [ ] **U9c - Close retained UI scan and ready-queue debt**
-- [ ] **U25 - Produce trustworthy patch manifests**
-- [ ] **U10 - Add the runtime patch coordinator**
+- [ ] **U9c - Land placement-owned virtual windowing and close retained scan debt**
+- [ ] **U10a - Establish mode-neutral runtime recovery coordination**
 - [ ] **U12 - Establish the backend-neutral render contract**
 - [ ] **U13 - Establish the native host**
 - [ ] **U11a - Establish supervised native restart**
 - [ ] **U18 - Close normal FlatCompat by render class**
 - [ ] **U19 - Establish the web host and full-reload truth**
-- [ ] **U14 - Establish headless, primitives, and recipe owners**
-- [ ] **U15a - Freeze the minimal facade, defaults, diagnostics, and test harness**
-- [ ] **U24a - Run early packaged cold-author and Extension preflight**
-- [ ] **U15b - Compose public native/web startup and developer journeys**
+- [ ] **U14a - Establish one host-neutral headless/primitives vertical slice**
+- [ ] **U15a - Isolate and freeze the minimal facade, defaults, diagnostics, and test harness**
+- [ ] **U15b - Compose public native startup and supervised developer journey**
+- [ ] **U24a - Run early packaged native cold-author and Extension preflight**
+- [ ] **U14b - Close native/web interaction-owner parity**
+- [ ] **U15c - Compose public web startup and full-reload journey**
 - [ ] **U16 - Migrate shared component and recipe consumers**
 - [ ] **U21 - Migrate domain ecosystem waves**
 - [ ] **U22 - Migrate apps, scaffolds, gallery, and current docs**
 - [ ] **U9b - Retire the generic element-state generation**
+- [ ] **U25 - Produce trustworthy patch manifests**
+- [ ] **U10b - Add the runtime-owned in-process patch coordinator**
 - [ ] **U11b - Adapt Subsecond behind the final safety gate**
 - [ ] **U20 - Delete the old host stack and aggregate dependents**
 - [ ] **U23 - Delete the old API generation and remaining crates**
@@ -90,9 +93,11 @@ deletion remain open.
 The consumer audit found that the original U9 ordering was impossible without either migrating a
 repository-wide legacy authoring generation early or adding a second implicit Entity/state bridge.
 The plan now separates U9a's fail-closed vNext retention authority from U9b's physical deletion.
-U10 may implement and fake-test the coordinator after U9a, but production in-process patching
-remains unavailable while U9b is open. Supervised restart is the honest native path during that
-interval.
+U10a may implement mode-neutral recovery after U9a without patch manifests; U25/U10b may implement
+and fake-test the mandatory disposition for the optional in-process transaction only after U24a
+proves the packaged native product and freezes the final public restart baseline.
+Production in-process patching remains unavailable while U9b is open. Supervised restart is the
+honest native path throughout that interval.
 
 The current code contains exactly these two known U9b debts:
 
@@ -109,8 +114,8 @@ state. Split those responsibilities into their final owners before deleting the 
 
 Do not replace those fields with a counted `(element, TypeId) -> EntityId` compatibility arena.
 That would preserve implicit creation, callsite identity, two-frame liveness, cache replay, and
-runtime downcasts as a second component lifecycle. U14/U16/U21/U22 migrate or delete consumers;
-U9b then removes the entire generation atomically.
+runtime downcasts as a second component lifecycle. U14a/U14b/U16/U21/U22 migrate or delete
+consumers; U9b then removes the entire generation atomically.
 
 The former retention parser, generic/universal inventories, policy ledger, and synthetic parser
 tests are deleted. `tools/check_u9_retained_state_debt.py` only enforces a shrinking
@@ -122,14 +127,16 @@ Authoring evidence is also compiler-owned now. `tools/test_vnext_authoring.py` k
 rustc compile matrix for independent capability and lifetime categories, while the facade-only
 fixture compiles the real stateless, stateful-child, Resource, and owned-work journeys. The former
 source-string pseudo-proofs, automated GPUI ceremony parser, examples/IMUI source snapshots, and
-unowned one-shot gates are deleted. U24a must obtain cold-author and GPUI ergonomics evidence from
-packaged public artifacts and human/external evaluation rather than another source analyzer. U24b
-then proves the final post-deletion package graph before release authority exists.
+unowned one-shot gates are deleted. U24a must obtain cold-author, real native startup/restart, and
+GPUI ergonomics evidence from packaged public artifacts and human/external evaluation rather than
+another source analyzer. U24b then proves the final post-deletion package graph and freezes the exact
+release-root closure before release authority exists.
 
 Registry publication is frozen. The transitional 0.1 package graph has no automated release or
 release-PR workflow, and CI receives no registry credential. `release-plz.toml` remains a migration
-inventory until U24b validates the final graph. U17 then introduces protected release authority,
-exact cohort disposition, provenance, registry ledger, and registry-only consumer proof atomically.
+inventory until U24b validates the final graph and freezes the journey-backed release roots. U17 then
+introduces protected release authority, consumes that exact cohort, and adds provenance, registry
+ledger, and registry-only consumer proof atomically.
 
 The legacy public and maintainer `new` commands and their embedded 0.1 templates are deleted. U22
 must create the scaffold from the final startup-to-root contract and external compile fixture; it
@@ -138,30 +145,39 @@ must not restore the deleted template corpus or expose a placeholder command.
 Default docs and skills are also closed against the removed scaffold and frozen authoring APIs.
 The old app-builder recipes and architecture notes were deleted rather than maintained as a second
 doctrine; specialized component-alignment skills may inspect legacy code only to extract behavior
-into the U14 owners.
+into the U14a/U14b owners.
 
 ## Next actions
 
-1. Make every remaining legacy generic state/publication path visible to the runtime census so it
-   cannot authenticate false old-epoch zero, add exact Window close/removal, and unify general
-   carrier teardown on no-reap unregister plus first-fault panic arbitration.
-2. Continue the U9a authority slice with platform text-input ingress, paint/present ownership, and
-   the remaining legacy action ports. Keep `WindowUiRuntime` as normal vNext ingress and quarantine
-   legacy `UiTree` wrappers for deletion at U9b; do not add a second callback abstraction, parser, or
-   repeated test matrix.
-3. Close the remaining owner/state gaps in U9a: placement-owned provider carriers,
-   symmetric sealed cache membership, host-owned keep-alive membership, and a code-free interaction
-   snapshot applied only during atomic candidate commit.
-4. Add required-missing Resource interest/retry, a single-use runtime-private Resource batch, and
-   production Extension Subscription activation without replacing a valid Window head on failure.
-5. Finish the remaining U8 publication and compiler-backed authoring evidence, then continue
-   through U25/U10 without treating coordinator implementation as production patch enablement.
-   Keep packaged cold-author and GPUI ceremony judgment in U24a after U15a freezes the minimal
-   facade/test corpus. Run U15b startup evidence later, then U24b against the final package graph.
-6. During U14/U16/U21/U22, move retained state to explicit Entity/Resource/headless owners or delete
-   frozen consumers. U9b then deletes the generic APIs, both maps, type registry, obsolete tests,
-   and the temporary debt checker in one zero-consumer cut.
-7. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
+1. Complete U9a.1 as the next bounded slice: register every external `WindowUiPublication` and
+   remaining legacy typed-state path as an exact runtime census blocker. Release it only after
+   successful close and destruction; teardown or accounting failure retains the blocker and requests
+   sticky restart. Do not wrap `Box<dyn Any>`, add a public noun, or expand a Python gate.
+2. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
+   the exact current-publication phase, then unify general Entity/Resource/handler carrier teardown on
+   no-reap unregister plus first-fault panic arbitration. Keep legacy `UiTree` wrappers quarantined for
+   U9b deletion rather than adding a second callback abstraction.
+3. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
+   Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
+   replacement policy without replacing a valid Window head on failure.
+4. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
+   exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
+   publication per Window.
+5. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
+   frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
+   placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
+   deletes the migration-only retained path after consumer zero.
+6. Finish U8's remaining publication and compiler-backed authoring evidence, then land U10a, U12,
+   U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated consumers to existing legacy owner
+   crates and removes the old generation from packaged `fret`; U24a then proves TestApp, a real native
+   startup/restart executable, and a third-party Extension from package archives.
+7. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
+   disposition for the optional in-process profile. In parallel, U19/U14b/U15c close web startup and
+   cross-target interaction parity.
+   U16/U21/U22 migrate broad consumers only after the native package proof, and U9b then deletes the
+   generic APIs, both maps, retained mini-reconcile, ownerless keep-alive roots, `fret-ui-kit`, obsolete
+   tests, and the temporary debt checker in one zero-consumer cut.
+8. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
    only behavior evidence required by the active cohort; U23 must delete any deferred package that
    still depends on the retired generation rather than hiding it outside the workspace.
 

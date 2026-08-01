@@ -33,6 +33,7 @@ memory lives under `docs/knowledge/engineering/`.
 | ADR ownership graph | `python3 tools/check_adr_supersession.py` | Pass |
 | vNext authoring fixtures | `python3 tools/test_vnext_authoring.py` | Pass: package identity, downstream `.child`/`.children` runtime publication with exactly-once `RenderOnce` lowering, 3 positive capability cases, and 29 representative rustc compile-fail contracts |
 | Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass: sole direct `fret` dependency with defaults disabled, including stateless, stateful-child, Resource, and owned-work authoring |
+| Historical supervised-restart proxy | `tools/vnext/live_code_latency_baseline.toml` plus archived `u2-live-code-campaign-2026-07-13.tar.gz` | Valid historical pre-vNext campaign: 120 accepted samples, 0 censored across four corpora; U11a owns the replacement supervisor/harness, while U24a freezes the final packaged-public vNext baseline |
 | Headless threshold failure semantics | `python3 tools/perf/test_headless_stress_thresholds.py` | Pass: missing metrics and invalid threshold types fail closed for quad-material and SVG-atlas gates |
 | Skills release version semantics | `python3 tools/test_skills_release_version.py` | Pass: first release, no-op, increase, decrease, malformed version, and safe GitHub output behavior |
 | RenderDoc response propagation | `cargo nextest run -p fret-renderdoc && cargo clippy -p fret-renderdoc --all-targets -- -D warnings` | Pass: explicit script failure is fatal without summary output, the fresh error envelope wins over runner failure, and output directories are exclusive per invocation |
@@ -79,17 +80,18 @@ and the remaining legacy callback generation are open U9a/U9b work.
 Tooling evidence now follows the same boundary. The authoring harness delegates language semantics
 to rustc and keeps one representative compile-fail case per hard capability/lifetime category;
 source-string pseudo-proofs and the automated GPUI ceremony parser are deleted. The facade fixture
-owns the real downstream Fret journeys, while GPUI/cold-author comparison remains an open U24a
-human and external-consumer evaluation. U24b later proves the final post-deletion package graph
-before release authority exists. Obsolete examples/IMUI source snapshots and unowned
+owns the real downstream Fret journeys, while GPUI/cold-author comparison plus a packaged native
+startup/restart executable remain open U24a human and external-consumer evaluation. U24b later
+freezes the exact release-root closure and proves the final post-deletion package graph before
+release authority exists. Obsolete examples/IMUI source snapshots and unowned
 one-shot gates are also deleted rather than preserved as historical release policy.
 
 ## Open contract gaps
 
 - U8 is partial. The sole View/RenderOnce/IntoElement path exists; required-missing Resource
   recovery, complete publication products, and its compiler-backed authoring gates remain. Final
-  consumer migration, the packaged cold-author workbench and AE14 judgment, and old-facade deletion
-  belong to later units and do not block U8 closure.
+  consumer migration, U24a's early packaged ceremony judgment, U24b's final native/web AE14
+  judgment, and old-facade deletion belong to later units and do not block U8 closure.
 - U9a is partial. Current publication layout, recursive measurement, ManagedSurface/virtual-list
   state, pointer/keyboard/timer and accessibility dispatch, semantics, and command snapshots use
   exact borrowed phase authority. Stale typed-state destructor panic now fails closed at the
@@ -101,16 +103,18 @@ one-shot gates are also deleted rather than preserved as historical release poli
   but the older shared helper is not.
 - U9b is pending. `WindowElementState.next_state` and `WindowElementState.rendered_state` still
   retain arbitrary typed values and back old state/model APIs across component, domain, app, and
-  gallery consumers. Those consumers belong to the U14/U16/U21/U22 owner-migration or deletion
+  gallery consumers. Those consumers belong to the U14a/U14b/U16/U21/U22 owner-migration or deletion
   waves. Do not preserve the doctrine behind a counted Entity binding, retained erased container,
   compatibility adapter, or raw ID seam. U9b physically deletes the maps, APIs, type registry,
   generic cache membership, implementation-only tests, and temporary checker after consumer zero.
 - Required Resource absence still needs dependency-aware retry semantics without replacing the
   current Window head on a failed candidate.
 - Automated source analysis no longer claims authoring safety or ergonomics. U24a still must run
-  the packaged cold-author and GPUI comparison with public artifacts and no-assistance external
-  evaluation; the current facade fixture proves compilation only. U24b then exercises the final
-  graph, native restart/conditional in-process disposition, and R34 interaction matrix.
+  the packaged cold-author and GPUI comparison, a real native startup/restart executable, the final
+  public restart baseline, and the third-party Extension with public artifacts and no-assistance
+  external evaluation; the current facade fixture proves compilation only. U24b then closes the
+  final native/web ceremony judgment, freezes the exact release roots, and exercises the final
+  graph, native restart/conditional in-process disposition, web reload, and R34 matrix.
 - The custom retention parser, type graph, policy ledger, mechanism-name sentinels, and synthetic
   Rust-language tests are deleted. The remaining U9b script reports only the exact two known
   `LegacyTypedValue` occurrence budget and must be deleted with the legacy type; it recognizes no
@@ -122,7 +126,7 @@ one-shot gates are also deleted rather than preserved as historical release poli
   command may be added in the meantime.
 - Default skills now refuse the removed scaffold and frozen authoring generation. The app-builder
   corpus retains only API-independent design and verification guidance; owner-specific alignment
-  skills may read legacy components solely as extraction evidence for U14 migration.
+  skills may read legacy components solely as extraction evidence for U14a/U14b migration.
 - Public documentation has one vNext-oriented entry graph. Superseded plans, redundant audits,
   hand-maintained parity ledgers, temporary root plans, and narrative test journals were deleted;
   immutable engineering memory and Git preserve history without placing it in default navigation.

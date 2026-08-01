@@ -45,6 +45,22 @@ Extension migration; ADR 0338 supplies target hosts and supervision.
 
 ## Decision
 
+### Mandatory recovery is below the optional in-process capability
+
+Native supervised rebuild/restart and web full reload are mandatory recovery capabilities, not
+degenerate patch candidates. They consume a code-free runtime recovery request, reach the same
+safe-point and checkpoint/shutdown boundary supplied by ADR 0336, and return typed restart or reload
+outcomes. They do not require an artifact manifest, `PreparedPatch`, `PatchEngine`, root-ABI
+fingerprint, static/TLS classification, or Subsecond.
+
+The in-process patch coordinator composes on top of that recovery substrate. Its safety and latency
+disposition is mandatory work for this plan, while exposing an enabled profile is optional. It may escalate any
+unsupported, timed-out, post-`Closing`, or ambiguous outcome to supervised recovery, but the native
+host, web host, and public restart loop never depend on patch preparation. A failed native or web
+build leaves the current process or page running; only a successful replacement build may request
+the bounded checkpoint/shutdown handoff. This dependency direction remains true even when the
+Subsecond adapter is permanently disabled by the latency or safety disposition.
+
 ### Authoritative producer and private session
 
 Only the published `fretboard` supervisor may produce a candidate accepted by Fret. It launches the

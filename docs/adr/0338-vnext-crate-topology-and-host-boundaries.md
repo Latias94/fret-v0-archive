@@ -228,10 +228,19 @@ do not select hosts; lower layers do not depend upward on `fret`.
 Ordinary profiles exclude Subsecond and diagnostics unless requested. Portable/headless profiles
 cannot acquire target/backend dependencies through defaults.
 
-All retained public crates enter vNext in one coherent `0.2.x` release wave with the same wave ID
-and exact Fret-to-Fret dependency versions. A supported graph cannot mix 0.1, wave IDs, or multiple
-versions. A defective immutable publication is repaired by a complete next-patch wave, not partial
-version skew.
+The package-disposition ledger is the sole owner of candidate V1 release roots and their evidence
+state. An early root is admitted only after its packaged TestApp, native, Extension, or diagnostics
+journey exists. Later web, recipe, docking, workspace, editor, diagnostics, or workbench roots may
+be proposed only together with a named journey owner and cannot enter an admitted closure until that
+evidence passes. Cargo metadata computes each admitted transitive support closure, so no second
+handwritten package list may silently widen the wave. Final package validation rejects every
+unproven root, freezes the roots and closure before release authority exists, and the release unit
+may consume but not widen them.
+
+All packages in that frozen closure enter vNext in one coherent `0.2.x` release wave with the same
+wave ID and exact Fret-to-Fret dependency versions. A supported graph cannot mix 0.1, wave IDs, or
+multiple versions. A defective immutable publication is repaired by a complete next-patch wave,
+not partial version skew.
 
 Until the coherent-wave release unit closes, the repository has no automated release or release-PR
 workflow and no CI job receives registry publication credentials. `release-plz.toml` is a bounded

@@ -25,45 +25,49 @@ enforced.
 
 ## M2 - Authoring and retained execution (active)
 
-Units: U7-U9a, U9c, U25, U10.
+Units: U7, U8, U9a, U9c.
 
 U7 is complete. U8 and U9a are partial. Exit when Fret has one production authoring/lowering path,
 the vNext publication path retains only code-free products or counted carriers, every remaining
-legacy retained path blocks false old-epoch zero, public tooling emits trustworthy patch manifests,
-and the runtime coordinator proves pre-`Closing` rejection/reversible staging plus post-`Closing`
-irreversible commit and supervised-restart behavior. Provider values have moved to counted lexical
-frame carriers, and stateful/stateless listeners now share current-publication handler membership.
+legacy retained path blocks false old-epoch zero, and placement-owned virtual windowing replaces the
+vNext retained row lifecycle while the 10k scan/ready-queue debt closes. Provider values have moved
+to counted lexical frame carriers, and stateful/stateless listeners now share current-publication
+handler membership.
 Current publication layout, recursive measurement, pointer/keyboard/timer and accessibility
 dispatch, semantics, command snapshots, ManagedSurface state, and virtual-list diagnostics now use
 one borrowed exact-product phase; stale typed-state destructor panic fails closed at that boundary.
-Platform
-text-input ingress, paint/present ownership, remaining legacy callback generation, external
+Platform text-input ingress, paint/present ownership, remaining legacy callback generation, external
 publication state, general carrier teardown, and interaction state still block U9a closure.
 Production in-process patching remains disabled until U9b.
 
-## M3 - Renderers, hosts, and mandatory recovery (pending)
+## M3 - Mandatory recovery, renderers, and hosts (pending)
 
-Units: U12, U13, U11a, U18, U19.
+Units: U10a, U12, U13, U11a, U18, U19.
 
-Exit when backend-neutral render contracts, native and web hosts, mandatory supervised restart, and
-render-class closure are proven without the old host stack or hidden fallbacks. These target paths
-must be complete without waiting for Subsecond.
+Exit when the mode-neutral recovery coordinator, backend-neutral render contracts, native and web
+hosts, mandatory supervised rebuild/restart, deterministic web full reload, and render-class closure
+are proven without the old host stack or hidden fallbacks. These target paths must be complete
+without waiting for artifact manifests, a patch engine, or Subsecond.
 
 ## M4 - Public composition, package preflight, and migration (pending)
 
-Units: U14, U15a, U24a, U15b, U16, U21, U22.
+Units: U14a, U15a, U15b, U24a, U14b, U15c, U16, U21, U22.
 
-Exit when headless mechanisms, primitives, the editor-workbench recipe surface, facade/test harness,
-startup, packaged-source external preflight, cohort consumers, apps, scaffolds, and current
-documentation all use the sole vNext surface. U24a is early authoring evidence, not independent
-workbench or release proof.
+Exit when the host-neutral Dialog vertical slice, vNext-only facade/test harness, real native
+startup/restart package preflight, native/web interaction parity, web startup/full reload, cohort
+consumers, apps, scaffolds, and current documentation all use the sole vNext surface. U24a is early
+packaged product evidence and freezes the public restart baseline; it is not final native/web
+ceremony, independent-workbench, or release proof.
 
-## M5 - Deletion, optional adapter disposition, and V1 handoff (pending)
+## M5 - Deletion, in-process adapter disposition, and V1 handoff (pending)
 
-Units: U9b, U11b, U20, U23, U24b, U17.
+Units: U9b, U25, U10b, U11b, U20, U23, U24b, U17.
 
 Exit when the generic element-state generation, old hosts, aggregate crates, old APIs,
-compatibility features, remaining migration surface gates, and obsolete docs are deleted. Only
-after U9b may U11b record an eligible-pending-final-validation or disabled Subsecond disposition.
-U24b then proves the final packaged graph before release authority exists, and the coherent
-editor-workbench 0.2 cohort is handed to an independent external consumer and upgrade loop.
+compatibility features, remaining migration surface gates, and obsolete docs are deleted. After
+U24a, U25/U10b must prove the artifact-bound fake-engine disposition for the optional in-process
+profile; only after U9b may U11b record an eligible-pending-final-validation or disabled Subsecond
+disposition. U24b then freezes the exact journey-backed release roots, closes the native/web
+ceremony judgment, and proves the final packaged graph before release
+authority exists, and the coherent editor-workbench 0.2 cohort is handed to an independent external
+consumer and upgrade loop.
