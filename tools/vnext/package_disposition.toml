@@ -276,7 +276,7 @@ remove_by = "U21"
 [[temporary_external_dependency_groups]]
 sources = ["fret"]
 targets = ["wgpu"]
-remove_by = "U15"
+remove_by = "U15a"
 
 [[temporary_external_dependency_groups]]
 sources = ["fret-launch"]

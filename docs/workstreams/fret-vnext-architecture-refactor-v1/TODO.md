@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-01
+Last updated: 2026-08-02
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -50,11 +50,11 @@ scenario and Verification Contract gate in the plan has an observed result in
 
 U8 has the production Entity/View/RenderOnce/IntoElement path, scoped authoring contexts, atomic
 Window publication, exact placement identity, owner-bound work, and production-backed compile
-fixtures. It remains open for its own required-missing Resource recovery, complete publication
-products, and compiler-backed authoring/lowering gates. Packaged cold-author judgment belongs to
-U24a; complete hosts, consumer migration, and old-facade deletion belong to their later units and do
-not block U8 closure. Do not close U8 by adding a second prelude, feature-gated vNext facade, or
-old-to-new forwarding layer.
+fixtures. It remains open for complete publication products and compiler-backed authoring/lowering
+gates. Required-missing Resource interest and retry belong solely to U9a under R9. Packaged
+cold-author judgment belongs to U24a; complete hosts, consumer migration, and old-facade deletion
+belong to their later units and do not block U8 closure. Do not close U8 by adding a second prelude,
+feature-gated vNext facade, or old-to-new forwarding layer.
 
 U9a has sealed concrete stores for framework kernel state, and the retained virtual-list host no
 longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
@@ -71,6 +71,17 @@ The broader `RuntimeInner::drop_carrier_value` helper still lets an `ActiveExecu
 owner reaper while a captured value-destructor panic is live. The provider/frame path no longer
 uses that helper, but U9a must give Entity, Resource, handler, and other carrier teardown the same
 explicit no-reap unregister and first-fault arbitration before final epoch-zero closure.
+
+External Window publication retention is now counted exactly. The prepared publication guard
+registers one root-owned `ExternalRegistration` with exact Window/publication diagnostics before
+the sibling UI product becomes reachable and returns one non-cloneable receipt that moves into the
+private product. Candidate abort and unconsumed receipt fail closed. Replacement, close, and
+shutdown consume the receipt only after all UI fields are destroyed; a failed retirement keeps the
+new head but aborts unstarted sources before any activator runs. Destructor panic, missing or stale
+accounting, and non-empty `WindowUiRuntime` abandonment poison the root and retain a canonical
+census blocker or ledger poison instead of authenticating false zero. This closes the
+external-publication slice only; it does not close U9a while generic state, frozen Window runtimes,
+legacy action hooks, and broader carrier teardown remain.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -151,35 +162,39 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Complete U9a.1 as the next bounded slice: register every external `WindowUiPublication` and
-   remaining legacy typed-state path as an exact runtime census blocker. Release it only after
-   successful close and destruction; teardown or accounting failure retains the blocker and requests
-   sticky restart. Do not wrap `Box<dyn Any>`, add a public noun, or expand a Python gate.
-2. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
+1. Stabilize and checkpoint the already-started U9a.1 safety slice without claiming U9a complete:
+   bind every external `WindowUiPublication` to one non-cloneable retention receipt before
+   reachability, move it with the product, and consume it only after complete destruction. Candidate
+   abort, teardown failure, missing accounting, and runtime abandonment remain named blockers and
+   request sticky restart; failed retirement must not activate new sources. Do not wrap
+   `Box<dyn Any>`, add a public noun, or expand a Python gate.
+2. Finish U8's remaining publication and compiler-backed authoring evidence, then close U8 before
+   continuing the U9a dependency chain.
+3. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
    the exact current-publication phase, then unify general Entity/Resource/handler carrier teardown on
    no-reap unregister plus first-fault panic arbitration. Keep legacy `UiTree` wrappers quarantined for
    U9b deletion rather than adding a second callback abstraction.
-3. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
+4. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
    Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
    replacement policy without replacing a valid Window head on failure.
-4. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
+5. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window.
-5. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
+6. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
-6. Finish U8's remaining publication and compiler-backed authoring evidence, then land U10a, U12,
-   U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated consumers to existing legacy owner
-   crates and removes the old generation from packaged `fret`; U24a then proves TestApp, a real native
-   startup/restart executable, and a third-party Extension from package archives.
-7. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
+7. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
+   consumers to existing legacy owner crates and removes the old generation from packaged `fret`;
+   U24a then proves TestApp, a real native startup/restart executable, and a third-party Extension
+   from package archives.
+8. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
    disposition for the optional in-process profile. In parallel, U19/U14b/U15c close web startup and
    cross-target interaction parity.
    U16/U21/U22 migrate broad consumers only after the native package proof, and U9b then deletes the
    generic APIs, both maps, retained mini-reconcile, ownerless keep-alive roots, `fret-ui-kit`, obsolete
    tests, and the temporary debt checker in one zero-consumer cut.
-8. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
+9. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
    only behavior evidence required by the active cohort; U23 must delete any deferred package that
    still depends on the retired generation rather than hiding it outside the workspace.
 

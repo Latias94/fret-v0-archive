@@ -74,7 +74,43 @@ EXPECTED_TARGET_ROLES = frozenset(
     }
 )
 EXPECTED_CI_PROFILES = frozenset({"native", "web", "mobile"})
-EXPECTED_IMPLEMENTATION_UNITS = frozenset(f"U{unit}" for unit in range(1, 26))
+EXPECTED_IMPLEMENTATION_UNITS = frozenset(
+    {
+        "U1",
+        "U2",
+        "U3",
+        "U4",
+        "U5",
+        "U6",
+        "U7",
+        "U8",
+        "U9a",
+        "U9b",
+        "U9c",
+        "U10a",
+        "U10b",
+        "U11a",
+        "U11b",
+        "U12",
+        "U13",
+        "U14a",
+        "U14b",
+        "U15a",
+        "U15b",
+        "U15c",
+        "U16",
+        "U17",
+        "U18",
+        "U19",
+        "U20",
+        "U21",
+        "U22",
+        "U23",
+        "U24a",
+        "U24b",
+        "U25",
+    }
+)
 MIGRATION_DISPOSITIONS = frozenset({"merge-into", "rename-to", "delete"})
 SELF_TARGET_DISPOSITIONS = frozenset({"retain", "app-only", "deferred-ecosystem"})
 
@@ -257,7 +293,7 @@ FROZEN_TEMPORARY_WORKSPACE_DEPENDENCIES: dict[
 FROZEN_TEMPORARY_EXTERNAL_DEPENDENCIES: dict[
     str, tuple[str, frozenset[str]]
 ] = {
-    "fret": ("U15", frozenset({"wgpu"})),
+    "fret": ("U15a", frozenset({"wgpu"})),
     "fret-bootstrap": ("U20", frozenset({"subsecond", "windows-sys"})),
     "fret-core": ("U3", frozenset({"web-time"})),
     "fret-executor": ("U21", frozenset({"wasm-bindgen-futures"})),
@@ -607,7 +643,7 @@ def validate_temporary_dependency_groups(
                 add_violation(
                     violations,
                     "temporary-dependency-schema",
-                    f"{label}.remove_by must name one implementation unit from U1 through U25",
+                    f"{label}.remove_by must name one current implementation unit",
                 )
             for source in sources:
                 source_known = source in package_names

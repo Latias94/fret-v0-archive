@@ -138,7 +138,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
                 {
                     "sources": ["fret"],
                     "targets": ["wgpu"],
-                    "remove_by": "U15",
+                    "remove_by": "U15a",
                     "reason": "legacy facade",
                 },
             ),
@@ -165,7 +165,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
                         "targets": ["fret-core"]
                         if field.endswith("workspace_dependency_groups")
                         else ["wgpu"],
-                        "remove_by": "U15",
+                        "remove_by": "U15a",
                     }
                     group[empty_field] = []
                     config[field] = [group]
@@ -187,7 +187,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
                         "targets": ["fret-core"]
                         if field.endswith("workspace_dependency_groups")
                         else ["wgpu"],
-                        "remove_by": "U15",
+                        "remove_by": "U15a",
                     }
                     group[blank_field] = ["   "]
                     config[field] = [group]
@@ -219,7 +219,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
                 {
                     "sources": ["missing-source"],
                     "targets": ["wgpu"],
-                    "remove_by": "U15",
+                    "remove_by": "U15a",
                 },
             ),
             (
@@ -227,7 +227,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
                 {
                     "sources": ["fret"],
                     "targets": ["fret-core"],
-                    "remove_by": "U15",
+                    "remove_by": "U15a",
                 },
             ),
         )
@@ -297,7 +297,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
                     {
                         "sources": ["fret"],
                         "targets": ["wgpu"],
-                        "remove_by": "U15",
+                        "remove_by": "U15a",
                     },
                     {
                         "sources": ["fret", "fret-platform-native"],
@@ -372,7 +372,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
             {
                 "sources": ["fret"],
                 "targets": ["wgpu"],
-                "remove_by": "U15",
+                "remove_by": "U15a",
             }
         ]
 
@@ -423,7 +423,7 @@ class VnextTopologyLedgerTests(unittest.TestCase):
                 "temporary_external_dependency_groups",
                 "fret",
                 "winit",
-                "U15",
+                "U15a",
             ),
         )
         for field, source, target, remove_by in cases:
@@ -441,8 +441,37 @@ class VnextTopologyLedgerTests(unittest.TestCase):
 
                 self.assertIn("temporary-dependency-not-baseline", rules(violations))
 
-    def test_temporary_dependency_remove_by_must_name_a_real_plan_unit(self) -> None:
-        for remove_by in (None, 2, ["U12"], "U0", "U01", "U26"):
+    def test_temporary_dependency_remove_by_accepts_current_plan_units(self) -> None:
+        for remove_by in sorted(ledger.EXPECTED_IMPLEMENTATION_UNITS):
+            with self.subTest(remove_by=remove_by):
+                config = valid_config()
+                config["temporary_external_dependency_groups"] = [
+                    {
+                        "sources": ["fret"],
+                        "targets": ["wgpu"],
+                        "remove_by": remove_by,
+                    }
+                ]
+
+                violations = self.validate_temporary(config)
+
+                self.assertNotIn("temporary-dependency-schema", rules(violations))
+
+    def test_temporary_dependency_remove_by_rejects_invalid_and_retired_unit_names(self) -> None:
+        for remove_by in (
+            None,
+            2,
+            ["U12"],
+            "U0",
+            "U01",
+            "U9",
+            "U10",
+            "U11",
+            "U14",
+            "U15",
+            "U24",
+            "U26",
+        ):
             with self.subTest(remove_by=remove_by):
                 config = valid_config()
                 config["temporary_external_dependency_groups"] = [
