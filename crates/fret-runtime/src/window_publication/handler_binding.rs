@@ -656,7 +656,7 @@ mod tests {
                 .resolve_current_handler(binding, ROOT_HANDLER),
             Err(WindowPublicationError::StaleHandlerBinding { .. })
         ));
-        drop(prepared.publish());
+        drop(unsafe { prepared.publish_code_free_for_test() });
         assert_eq!(
             app.invoke_window_typed_handler::<u32, u32>(binding, ROOT_HANDLER, 4)
                 .unwrap(),

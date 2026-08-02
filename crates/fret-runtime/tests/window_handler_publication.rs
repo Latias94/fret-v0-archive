@@ -1,3 +1,5 @@
+mod support;
+
 use fret_runtime::application::Application;
 use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::handler::{
@@ -8,6 +10,7 @@ use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationErr
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use support::PublishCodeFreeForTest;
 
 const COUNTER: Resource<u64> = Resource::transient(
     ResourceId::from_u128(0x3444_1001),
@@ -83,7 +86,7 @@ fn window_root_handler_publishes_without_forging_a_view_placement() {
         .prepare_window_publication_with_handlers(&authority, draft, Vec::new(), vec![pending])
         .unwrap();
     let binding = prepared.handler_bindings()[0].binding();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     assert_eq!(
         app.invoke_window_typed_handler::<u64, u64>(binding, ACTIVATE, 4)
@@ -151,7 +154,7 @@ fn failed_candidate_preserves_the_current_window_root_binding() {
         )
         .unwrap();
     let first_binding = first_prepared.handler_bindings()[0].binding();
-    drop(first_prepared.publish());
+    drop(unsafe { first_prepared.publish_code_free_for_test() });
     assert_eq!(
         app.invoke_window_typed_handler::<(), u32>(first_binding, ACTIVATE, ())
             .unwrap(),
@@ -206,7 +209,7 @@ fn replacing_a_window_root_handler_makes_the_old_binding_stale() {
         .prepare_window_publication_with_handlers(&authority, first_draft, Vec::new(), vec![first])
         .unwrap();
     let first_binding = first_prepared.handler_bindings()[0].binding();
-    drop(first_prepared.publish());
+    drop(unsafe { first_prepared.publish_code_free_for_test() });
 
     let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second = second_draft
@@ -221,7 +224,7 @@ fn replacing_a_window_root_handler_makes_the_old_binding_stale() {
         )
         .unwrap();
     let second_binding = second_prepared.handler_bindings()[0].binding();
-    drop(second_prepared.publish());
+    drop(unsafe { second_prepared.publish_code_free_for_test() });
 
     assert!(matches!(
         app.invoke_window_typed_handler::<u64, u64>(first_binding, ACTIVATE, 1),
@@ -278,7 +281,7 @@ fn window_root_and_entity_handlers_join_exact_sites_after_reverse_install_order(
         .find(|binding| binding.site_id() == entity_site)
         .unwrap()
         .binding();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     assert_eq!(
         app.invoke_window_typed_handler::<u64, u64>(root_binding, ACTIVATE, 7)
@@ -325,7 +328,7 @@ fn published_handler_uses_window_scope_and_merges_entity_and_resource_invalidati
         )
         .unwrap();
     let binding = prepared.handler_bindings()[0].binding();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);
@@ -396,7 +399,7 @@ fn same_kind_handlers_keep_exact_publication_local_sites_when_install_order_chan
         .find(|binding| binding.site_id() == second_site)
         .unwrap()
         .binding();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     assert_eq!(
         app.invoke_window_typed_handler::<u64, u64>(first_binding, ACTIVATE, 7)
@@ -434,7 +437,7 @@ fn generic_handler_apis_cannot_bypass_window_publication_membership() {
         )
         .unwrap();
     let binding = prepared.handler_bindings()[0].binding();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
     let handler = binding.handler_id();
     let route = route(entity.id());
 
@@ -529,7 +532,7 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
         )
         .unwrap();
     let first_binding = first_prepared.handler_bindings()[0].binding();
-    drop(first_prepared.publish());
+    drop(unsafe { first_prepared.publish_code_free_for_test() });
 
     let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
@@ -548,7 +551,7 @@ fn head_replacement_invalidates_old_binding_before_retired_handler_cleanup() {
         )
         .unwrap();
     let second_binding = second_prepared.handler_bindings()[0].binding();
-    let swap = second_prepared.publish();
+    let swap = unsafe { second_prepared.publish_code_free_for_test() };
 
     drop(swap);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);
@@ -593,7 +596,7 @@ fn one_entity_handler_resolves_resources_from_each_current_window() {
             )
             .unwrap();
         bindings.push(prepared.handler_bindings()[0].binding());
-        drop(prepared.publish());
+        drop(unsafe { prepared.publish_code_free_for_test() });
     }
 
     assert_eq!(
@@ -644,7 +647,7 @@ fn listener_panic_restores_entity_and_window_handler_registry() {
         )
         .unwrap();
     let binding = prepared.handler_bindings()[0].binding();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
     let revision = entity.revision(&app).unwrap();
 
     let panic = catch_unwind(AssertUnwindSafe(|| {
@@ -686,7 +689,7 @@ fn entity_teardown_makes_binding_stale_and_publication_cleanup_tolerates_missing
         )
         .unwrap();
     let binding = prepared.handler_bindings()[0].binding();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     drop(entity);
 
@@ -733,7 +736,7 @@ fn handler_drop_panic_keeps_failed_carrier_and_continues_sibling_cleanup() {
             vec![first, second],
         )
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     app.close_ui_managed_window_scope(&authority, window)
         .unwrap();

@@ -1,3 +1,5 @@
+mod support;
+
 use fret_core::AppWindowId;
 use fret_runtime::application::Application;
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, ScopeKey};
@@ -9,6 +11,7 @@ use slotmap::KeyData;
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
+use support::PublishCodeFreeForTest;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Counter(u64);
@@ -199,7 +202,7 @@ fn publish_new_placements(
     let prepared = app
         .prepare_window_publication(authority, draft, attempts)
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
     (publication, placements)
 }
 
@@ -293,7 +296,7 @@ fn publish_new_placements_reading_counter(
     let prepared = app
         .prepare_window_publication(authority, draft, attempts)
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
     (publication, placements, values)
 }
 
@@ -316,7 +319,7 @@ fn publish_reading_counter(
         .prepare_window_publication(authority, draft, sealed_attempts)
         .unwrap();
     assert_eq!(prepared.id(), publication);
-    let swap = prepared.publish();
+    let swap = unsafe { prepared.publish_code_free_for_test() };
     drop(swap);
     assert_eq!(
         app.window_publication_head(window).unwrap(),
@@ -349,7 +352,7 @@ fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_hea
         .prepare_window_publication(&authority, first_draft, vec![first_attempt.seal()])
         .unwrap();
     assert_eq!(first_prepared.id(), first_publication);
-    let first_swap = first_prepared.publish();
+    let first_swap = unsafe { first_prepared.publish_code_free_for_test() };
     drop(first_swap);
     assert_eq!(
         app.window_publication_head(window).unwrap(),
@@ -371,7 +374,7 @@ fn render_attempts_advance_monotonically_and_only_publish_changes_the_window_hea
     let second_prepared: PreparedWindowPublication<'_, '_> = app
         .prepare_window_publication(&authority, second_draft, vec![second_attempt.seal()])
         .unwrap();
-    let second_swap = second_prepared.publish();
+    let second_swap = unsafe { second_prepared.publish_code_free_for_test() };
     drop(second_swap);
     assert_eq!(
         app.window_publication_head(window).unwrap(),
@@ -393,18 +396,20 @@ fn a_third_publication_can_prepare_after_second_retirement_finishes() {
         .create_view_placement(&first_draft, entity.id())
         .unwrap();
     let first_attempt = app.begin_view_render(&first_draft, placement).unwrap();
-    let first_swap = app
-        .prepare_window_publication(&authority, first_draft, vec![first_attempt.seal()])
-        .unwrap()
-        .publish();
+    let first_swap = unsafe {
+        app.prepare_window_publication(&authority, first_draft, vec![first_attempt.seal()])
+            .unwrap()
+            .publish_code_free_for_test()
+    };
     drop(first_swap);
 
     let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
-    let second_swap = app
-        .prepare_window_publication(&authority, second_draft, vec![second_attempt.seal()])
-        .unwrap()
-        .publish();
+    let second_swap = unsafe {
+        app.prepare_window_publication(&authority, second_draft, vec![second_attempt.seal()])
+            .unwrap()
+            .publish_code_free_for_test()
+    };
     drop(second_swap);
 
     let third_draft = app.begin_window_publication(&authority, window).unwrap();
@@ -468,7 +473,7 @@ fn prepare_reclaims_unretained_candidate_without_closing_the_published_placement
     let prepared = app
         .prepare_window_publication(&authority, draft, vec![attempt])
         .unwrap();
-    let swap = prepared.publish();
+    let swap = unsafe { prepared.publish_code_free_for_test() };
 
     drop(swap);
     assert!(matches!(
@@ -622,7 +627,7 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
             ],
         )
         .unwrap();
-    drop(source_prepared.publish());
+    drop(unsafe { source_prepared.publish_code_free_for_test() });
 
     stationary_weak
         .upgrade()
@@ -662,7 +667,7 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
             vec![target_tearout_attempt.seal()],
         )
         .unwrap();
-    drop(target_prepared.publish());
+    drop(unsafe { target_prepared.publish_code_free_for_test() });
 
     let source_replacement_draft = app
         .begin_window_publication(&authority, source_window)
@@ -684,7 +689,8 @@ fn two_child_parent_tear_out_preserves_entity_identity_and_rebinds_window_resour
             ],
         )
         .unwrap();
-    let source_replacement_swap = source_replacement_prepared.publish();
+    let source_replacement_swap =
+        unsafe { source_replacement_prepared.publish_code_free_for_test() };
     drop(source_replacement_swap);
     assert!(matches!(
         app.view_placement_rank(source_tearout_placement),
@@ -843,7 +849,7 @@ fn invalidation_drain_discards_a_coordinate_superseded_before_drain() {
             vec![replacement_attempt.seal()],
         )
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     assert_ne!(first_publication, replacement_publication);
     assert_invalidations(&mut app, &[]);
@@ -1099,7 +1105,7 @@ fn a_published_swap_pins_a_source_until_retirement_finishes() {
         "prepare must retain every source render pin"
     );
 
-    let swap = prepared.publish();
+    let swap = unsafe { prepared.publish_code_free_for_test() };
     assert_eq!(
         drops.get(),
         0,
@@ -1126,7 +1132,7 @@ fn published_swap_retirement_isolates_a_last_owner_destructor_panic() {
     let prepared = app
         .prepare_window_publication(&authority, draft, vec![attempt])
         .unwrap();
-    let swap = prepared.publish();
+    let swap = unsafe { prepared.publish_code_free_for_test() };
     drop(entity);
 
     let cleanup = catch_unwind(AssertUnwindSafe(|| drop(swap)));
@@ -1161,7 +1167,7 @@ fn source_entity_dependencies_invalidate_every_current_reader_placement() {
     let prepared = app
         .prepare_window_publication(&authority, draft, vec![attempt.seal()])
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     source.update(&mut app, |value, _| *value += 1).unwrap();
     assert_invalidations(&mut app, &[(window, placement, publication)]);
@@ -1212,7 +1218,7 @@ fn a_newer_attempt_makes_an_older_attempt_unpreparable() {
     let prepared = app
         .prepare_window_publication(&authority, newer_draft, vec![newer])
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     let error = app
         .prepare_window_publication(&authority, older_draft, vec![older])
@@ -1441,7 +1447,7 @@ fn reattaching_a_window_invalidates_only_readers_whose_resolved_slot_changes() {
             vec![reader_attempt.seal(), non_reader_attempt.seal()],
         )
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     app.reattach_window_scope(window, Some(second_workspace))
         .unwrap();
@@ -1568,7 +1574,7 @@ fn optional_resource_presence_is_read_and_published_as_a_dependency() {
     let prepared = app
         .prepare_window_publication(&authority, draft, vec![attempt.seal()])
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     app.update_resource(window, COUNTER, |counter, _| counter.0 += 1)
         .unwrap();
@@ -1606,7 +1612,7 @@ fn omitted_current_placement_is_reclaimed_only_after_swap_retirement() {
         .prepare_window_publication(&authority, replacement_draft, vec![replacement_attempt])
         .unwrap();
     let replacement_publication = prepared.id();
-    let swap = prepared.publish();
+    let swap = unsafe { prepared.publish_code_free_for_test() };
     drop(swap);
 
     assert_eq!(

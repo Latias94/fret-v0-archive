@@ -147,10 +147,14 @@ impl WindowUiRetentionRegistration {
         )
     }
 
-    pub(super) fn mark_published(&self) {
+    pub(super) fn mark_published(&self) -> Result<(), WindowPublicationError> {
         if self.state.get() == WindowUiRetentionState::Registered {
             self.state.set(WindowUiRetentionState::Published);
+            return Ok(());
         }
+        Err(WindowPublicationError::PublicationRetentionFailed {
+            publication: self.publication,
+        })
     }
 
     pub(super) fn fail(&self) {
@@ -309,7 +313,7 @@ mod tests {
         let epoch = app.code_epoch();
         let (registration, retention) =
             WindowUiRetentionRegistration::register(app.runtime(), window, publication);
-        registration.mark_published();
+        registration.mark_published().unwrap();
 
         let blocked = app.check_epoch_empty(epoch).unwrap_err();
         assert_eq!(blocked.blockers().len(), 1);
@@ -341,7 +345,7 @@ mod tests {
         let epoch = app.code_epoch();
         let (registration, retention) =
             WindowUiRetentionRegistration::register(app.runtime(), window, publication);
-        registration.mark_published();
+        registration.mark_published().unwrap();
 
         drop(retention);
 
@@ -381,7 +385,7 @@ mod tests {
         let epoch = app.code_epoch();
         let (registration, retention) =
             WindowUiRetentionRegistration::register(app.runtime(), window, publication);
-        registration.mark_published();
+        registration.mark_published().unwrap();
         app.runtime()
             .unregister_carrier(retention.carrier_for_test())
             .unwrap();

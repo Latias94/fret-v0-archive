@@ -41,10 +41,11 @@ fn unbound_window_without_sources_completes_without_a_restart() {
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = unbound_window(&mut app);
     let draft = app.begin_window_publication(&authority, window).unwrap();
-    let swap = app
-        .prepare_window_publication_with_subscriptions(&authority, draft, vec![], vec![])
-        .unwrap()
-        .publish();
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(&authority, draft, vec![], vec![])
+            .unwrap()
+            .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -77,15 +78,16 @@ fn unbound_window_aborts_prepared_sources_before_requesting_restart() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "unbound-source", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -157,15 +159,16 @@ fn window_subscription_activates_only_after_commit_and_dispatches_through_curren
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "workspace-events", 1, 2, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert_eq!(probe.activations.get(), 0);
     let spawner = RetainedDriverSpawner::default();
@@ -197,15 +200,16 @@ fn window_source_wakes_its_exact_window_only_on_empty_to_ready() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "wake-target", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -244,15 +248,16 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
         .unwrap();
     let first_attempt = app.begin_view_render(&first_draft, placement).unwrap();
     let first_pending = test_window_subscription(&first_attempt, "workspace-events", 1, 1, &probe);
-    let first_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let first_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             first_draft,
             vec![first_attempt.seal()],
             vec![first_pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -263,15 +268,16 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
     let second_pending =
         test_window_subscription(&second_attempt, "workspace-events", 1, 10, &probe);
-    let second_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let second_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             second_draft,
             vec![second_attempt.seal()],
             vec![second_pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert!(receiver.submit(Arc::<[u8]>::from([2_u8])).is_ok());
     assert_eq!(
@@ -307,15 +313,16 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
     let placement_origin = app.owner_origin(placement_owner).unwrap();
     let first_attempt = app.begin_view_render(&first_draft, placement).unwrap();
     let first_pending = test_window_subscription(&first_attempt, "workspace-events", 1, 1, &probe);
-    let first_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let first_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             first_draft,
             vec![first_attempt.seal()],
             vec![first_pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -326,15 +333,16 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
     let second_pending =
         test_window_subscription_with_schema(&second_attempt, "workspace-events", 2, 1, 10, &probe);
-    let second_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let second_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             second_draft,
             vec![second_attempt.seal()],
             vec![second_pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert!(old_receiver.submit(Arc::<[u8]>::from([9_u8])).is_ok());
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 0);
@@ -435,15 +443,16 @@ fn reversed_equal_subscription_keys_on_distinct_placements_keep_exact_callbacks(
     let probe = TestSubscriptionProbe::new();
     let first = test_window_subscription(&first_attempt, "shared-key", 1, 1, &probe);
     let second = test_window_subscription(&second_attempt, "shared-key", 1, 10, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![first_attempt.seal(), second_attempt.seal()],
             vec![second, first],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -474,15 +483,16 @@ fn subscription_activation_uses_stable_placement_then_key_order() {
     let first_z = test_window_subscription(&first_attempt, "first-z", 1, 1, &probe);
     let first_a = test_window_subscription(&first_attempt, "first-a", 2, 1, &probe);
     let second_a = test_window_subscription(&second_attempt, "second-a", 3, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![second_attempt.seal(), first_attempt.seal()],
             vec![second_a, first_z, first_a],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert_eq!(
         swap.complete_with_spawner(&RetainedDriverSpawner::default()),
@@ -517,15 +527,16 @@ fn removing_one_window_subscription_retires_only_that_source() {
     let first_attempt = app.begin_view_render(&first_draft, placement).unwrap();
     let keep = test_window_subscription(&first_attempt, "keep", 1, 1, &probe);
     let remove = test_window_subscription(&first_attempt, "remove", 1, 100, &probe);
-    let first_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let first_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             first_draft,
             vec![first_attempt.seal()],
             vec![keep, remove],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -536,15 +547,16 @@ fn removing_one_window_subscription_retires_only_that_source() {
     let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
     let keep = test_window_subscription(&second_attempt, "keep", 1, 10, &probe);
-    let second_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let second_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             second_draft,
             vec![second_attempt.seal()],
             vec![keep],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert!(removed_receiver.submit(Arc::<[u8]>::from([1_u8])).is_ok());
     assert!(keep_receiver.submit(Arc::<[u8]>::from([2_u8])).is_ok());
@@ -606,15 +618,16 @@ fn final_entity_release_reaps_active_window_source_before_publication_replacemen
     let sibling_attempt = app.begin_view_render(&draft, sibling_placement).unwrap();
     let removed = test_window_subscription(&removed_attempt, "entity-release", 1, 1, &probe);
     let sibling = test_window_subscription(&sibling_attempt, "sibling", 1, 10, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![removed_attempt.seal(), sibling_attempt.seal()],
             vec![removed, sibling],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -652,15 +665,16 @@ fn final_entity_release_reaps_active_window_source_before_publication_replacemen
     assert_eq!(sibling_entity.read(&app, |value| *value).unwrap(), 30);
 
     let replacement = app.begin_window_publication(&authority, window).unwrap();
-    let replacement = app
-        .prepare_window_publication_with_subscriptions(
+    let replacement = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             replacement,
             Vec::new(),
             Vec::new(),
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         replacement.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -692,15 +706,16 @@ fn activation_reservation_failure_keeps_committed_head_and_requests_restart() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "workspace-events", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert_eq!(
         swap.complete_with_spawner(&RejectingReservationSpawner),
@@ -729,15 +744,16 @@ fn synchronously_dropped_window_driver_retains_restart_blocker_without_receiver_
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "dropped-driver", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert_eq!(
         swap.complete_with_spawner(&DroppingReservationSpawner),
@@ -770,15 +786,16 @@ fn partial_activation_reservation_failure_abandons_permits_without_activating_an
     let probe = TestSubscriptionProbe::new();
     let first = test_window_subscription(&attempt, "first", 1, 1, &probe);
     let second = test_window_subscription(&attempt, "second", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![first, second],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = PartiallyRejectingReservationSpawner::default();
 
     assert_eq!(
@@ -848,15 +865,16 @@ fn mixed_driver_reservation_failure_abandons_send_before_any_source_activation()
         },
         |_value: &mut u64, _payload, _cx| Ok(()),
     );
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![send, local],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = SendThenRejectLocalReservationSpawner::default();
 
     assert_eq!(
@@ -908,15 +926,16 @@ fn source_activation_error_keeps_committed_head_failed_and_is_not_retried() {
         },
         |_value: &mut u64, _payload, _cx| Ok(()),
     );
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -990,15 +1009,16 @@ fn dropping_activated_window_source_before_finish_cancels_and_acknowledges_it() 
         },
         |_value: &mut u64, _payload, _cx| Ok(()),
     );
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -1063,15 +1083,16 @@ fn decode_failure_retires_only_the_exact_window_source_and_next_publication_rebu
         |_value: &mut u64, _payload, _cx| Err(SourceDecodeError::new("malformed test payload")),
     );
     let sibling = test_window_subscription(&first_attempt, "b-sibling", 2, 1, &probe);
-    let first_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let first_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             first_draft,
             vec![first_attempt.seal()],
             vec![sibling, failing],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -1121,15 +1142,16 @@ fn decode_failure_retires_only_the_exact_window_source_and_next_publication_rebu
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
     let rebuilt = test_window_subscription(&second_attempt, "a-decode-failure", 1, 10, &probe);
     let reused = test_window_subscription(&second_attempt, "b-sibling", 2, 100, &probe);
-    let second_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let second_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             second_draft,
             vec![second_attempt.seal()],
             vec![reused, rebuilt],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         second_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -1174,15 +1196,16 @@ fn middle_activation_failure_aborts_the_unstarted_batch_tail() {
         |_value: &mut u64, _payload, _cx| Ok(()),
     );
     let third = test_window_subscription(&attempt, "c-tail", 3, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![third, second, first],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -1245,15 +1268,16 @@ fn source_activation_panic_is_normalized_after_commit_and_requests_restart() {
         |_activation| panic!("source activator panic"),
         |_value: &mut u64, _payload, _cx| Ok(()),
     );
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     assert_eq!(
         swap.complete_with_spawner(&RetainedDriverSpawner::default()),
@@ -1311,15 +1335,16 @@ fn owner_reap_panic_after_activation_keeps_the_source_cancellation_reachable() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "owner-reap-panic", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     runtime.unregister_carrier(blocker).unwrap();
     let spawner = RetainedDriverSpawner::default();
 
@@ -1364,15 +1389,16 @@ fn application_shutdown_closes_external_window_subscription_receivers() {
         let attempt = app.begin_view_render(&draft, placement).unwrap();
         let probe = TestSubscriptionProbe::new();
         let pending = test_window_subscription(&attempt, "shutdown-source", 1, 1, &probe);
-        let swap = app
-            .prepare_window_publication_with_subscriptions(
+        let swap = unsafe {
+            app.prepare_window_publication_with_subscriptions(
                 &authority,
                 draft,
                 vec![attempt.seal()],
                 vec![pending],
             )
             .unwrap()
-            .publish();
+            .publish_code_free_for_test()
+        };
         let spawner = RetainedDriverSpawner::default();
         assert_eq!(
             swap.complete_with_spawner(&spawner),
@@ -1401,15 +1427,16 @@ fn dropping_committed_activation_plan_never_runs_the_source_activator() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "abandoned", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
 
     drop(swap);
 

@@ -480,7 +480,6 @@ impl Application {
             window,
             attempt_pins: Some(attempt_pins),
             handler_bindings: installed_handler_bindings,
-            external_ui_retention: None,
             active: true,
         })
     }

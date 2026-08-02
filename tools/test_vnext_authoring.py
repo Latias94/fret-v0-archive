@@ -40,6 +40,8 @@ NEGATIVE_CASES = (
         "E0499",
         "cannot borrow",
     ),
+    ("prepared_code_free_requires_unsafe", "E0133", "publish_code_free"),
+    ("prepared_retention_required", "E0599", "publish"),
     ("published_swap_overlap", "E0499", "cannot borrow"),
     ("subscription_detach", "E0599", "detach"),
     ("task_detach", "E0599", "detach"),

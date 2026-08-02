@@ -241,7 +241,7 @@ impl WindowUiRuntime {
         self.publications
             .try_reserve(1)
             .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let mut runtime = app.prepare_window_publication_with_handlers_and_subscriptions(
+        let runtime = app.prepare_window_publication_with_handlers_and_subscriptions(
             authority,
             draft,
             attempts,
@@ -249,7 +249,7 @@ impl WindowUiRuntime {
             pending_subscriptions,
         )?;
         tree.seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
-        let retention = runtime.register_external_ui_retention()?;
+        let (runtime, retention) = runtime.register_external_ui_retention();
         let product = WindowUiPublication {
             id: publication,
             window_scope,
@@ -266,7 +266,7 @@ impl WindowUiRuntime {
             replaced.is_none(),
             "a runtime publication ID must address exactly one UI product"
         );
-        let runtime = runtime.publish();
+        let runtime = runtime.publish()?;
         let retired = runtime.retired_publication_id();
         if let Some(retired_id) = retired {
             let Some(retired) = self.publications.remove(&retired_id) else {
@@ -1293,11 +1293,11 @@ mod tests {
             .begin_window_publication(&authority, window_scope)
             .unwrap();
         let publication = draft.id();
-        let mut prepared = app
+        let prepared = app
             .prepare_window_publication(&authority, draft, Vec::new())
             .unwrap();
-        let retention = prepared.register_external_ui_retention().unwrap();
-        drop(prepared.publish());
+        let (prepared, retention) = prepared.register_external_ui_retention();
+        drop(prepared.publish().unwrap());
         let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
         let mut element_state = WindowElementState::default();
         for (index, (label, panics)) in [("first", true), ("second", true), ("third", false)]
@@ -1556,7 +1556,10 @@ mod tests {
             &bindings,
         )
         .unwrap();
-        drop(prepared.publish());
+        // SAFETY: this local tree contains closed node records and opaque runtime binding IDs;
+        // listener closures remain counted in the runtime, and no sibling code-bearing UI product
+        // exists for this publication.
+        drop(unsafe { prepared.publish_code_free() });
 
         tree.activation_handler_for_node(nodes[&first_element])
             .expect("the first Pressable must retain its sealed binding")

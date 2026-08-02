@@ -194,11 +194,20 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) window: ScopeId,
     pub(super) attempt_pins: Option<PreparedPinBatch>,
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
-    pub(super) external_ui_retention: Option<Rc<WindowUiRetentionRegistration>>,
     pub(super) active: bool,
 }
 
-impl<'app> PreparedWindowPublication<'app, '_> {
+/// A prepared publication whose sibling UI product is already census-visible.
+///
+/// This state is intentionally separate from [`PreparedWindowPublication`]. Safe publication is
+/// available only after the external product has received its linear retention receipt.
+#[doc(hidden)]
+pub struct PreparedWindowPublicationWithUiRetention<'app, 'authority> {
+    prepared: Option<PreparedWindowPublication<'app, 'authority>>,
+    retention: Rc<WindowUiRetentionRegistration>,
+}
+
+impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
     pub const fn id(&self) -> WindowPublicationId {
         self.id
     }
@@ -211,34 +220,58 @@ impl<'app> PreparedWindowPublication<'app, '_> {
     /// Registers the sibling UI product before it becomes reachable outside the runtime.
     #[doc(hidden)]
     pub fn register_external_ui_retention(
-        &mut self,
-    ) -> Result<WindowUiRetention, WindowPublicationError> {
-        if self.external_ui_retention.is_some() {
-            return Err(WindowPublicationError::PublicationRetentionConflict {
-                publication: self.id,
-            });
-        }
+        self,
+    ) -> (
+        PreparedWindowPublicationWithUiRetention<'app, 'authority>,
+        WindowUiRetention,
+    ) {
         let app = self
             .app
             .as_deref()
             .expect("a prepared publication retains its exclusive Application borrow");
         let (registration, retention) =
             WindowUiRetentionRegistration::register(app.runtime(), self.window, self.id);
-        self.external_ui_retention = Some(registration);
-        Ok(retention)
+        (
+            PreparedWindowPublicationWithUiRetention {
+                prepared: Some(self),
+                retention: registration,
+            },
+            retention,
+        )
     }
 
-    /// Performs the sole visibility operation: one infallible current-head swap.
-    pub fn publish(mut self) -> WindowPublicationSwap<'app> {
+    /// Publishes a runtime-only product that has no sibling code-bearing state.
+    ///
+    /// # Safety
+    ///
+    /// No code-bearing value, callback, vtable, drop glue, or code-bearing external UI product
+    /// associated with this publication may remain reachable outside the runtime census. A
+    /// projection containing only closed IDs and value types may remain external. Use
+    /// [`Self::register_external_ui_retention`] whenever a sibling product can retain code-bearing
+    /// state.
+    #[doc(hidden)]
+    pub unsafe fn publish_code_free(self) -> WindowPublicationSwap<'app> {
+        self.publish_inner()
+    }
+
+    #[cfg(test)]
+    /// # Safety
+    ///
+    /// No code-bearing sibling product associated with this publication may remain outside the
+    /// runtime census.
+    pub(crate) unsafe fn publish_code_free_for_test(self) -> WindowPublicationSwap<'app> {
+        // SAFETY: fret-runtime has no dependency on fret-ui, and these crate-local tests construct
+        // runtime products only; no sibling code-bearing UI product can escape the runtime census.
+        unsafe { self.publish_code_free() }
+    }
+
+    fn publish_inner(mut self) -> WindowPublicationSwap<'app> {
         let app = self
             .app
             .take()
             .expect("a prepared publication retains its exclusive Application borrow");
         let runtime = Rc::clone(app.runtime());
         let retired = runtime.publish_window_publication(self.id);
-        if let Some(retention) = self.external_ui_retention.take() {
-            retention.mark_published();
-        }
         self.active = false;
         let attempt_pins = self
             .attempt_pins
@@ -267,15 +300,44 @@ impl std::fmt::Debug for PreparedWindowPublication<'_, '_> {
 impl Drop for PreparedWindowPublication<'_, '_> {
     fn drop(&mut self) {
         if self.active {
-            if let Some(retention) = self.external_ui_retention.take() {
-                retention.fail();
-            }
             if let Some(app) = self.app.as_deref_mut() {
                 app.runtime().abort_window_publication(self.id);
             }
             self.active = false;
         }
         drop(self.attempt_pins.take());
+    }
+}
+
+impl<'app> PreparedWindowPublicationWithUiRetention<'app, '_> {
+    /// Performs the sole visibility operation after validating the linear retention receipt.
+    pub fn publish(mut self) -> Result<WindowPublicationSwap<'app>, WindowPublicationError> {
+        self.retention.mark_published()?;
+        Ok(self
+            .prepared
+            .take()
+            .expect("a registered prepared publication owns its inactive publication")
+            .publish_inner())
+    }
+}
+
+impl std::fmt::Debug for PreparedWindowPublicationWithUiRetention<'_, '_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreparedWindowPublicationWithUiRetention")
+            .field(
+                "id",
+                &self.prepared.as_ref().map(PreparedWindowPublication::id),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for PreparedWindowPublicationWithUiRetention<'_, '_> {
+    fn drop(&mut self) {
+        if self.prepared.is_some() {
+            self.retention.fail();
+        }
     }
 }
 

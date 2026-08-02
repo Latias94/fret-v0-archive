@@ -9,10 +9,31 @@ use std::time::Duration;
 
 use fret_runtime::execution::{DispatchPriority, Dispatcher, Runnable};
 use fret_runtime::task::{TaskCancellation, TaskTicket};
+use fret_runtime::window_publication::{PreparedWindowPublication, WindowPublicationSwap};
 use fret_runtime::{
     Application, Cascade, ExecCapabilities, Extension, ExtensionCommit, ExtensionError,
     ExtensionId, ExtensionTransaction, RejectedExtensions,
 };
+
+/// Test-only publication lane for the backend-free runtime integration suite.
+///
+/// `fret-runtime` has no dependency on `fret-ui`; these tests cannot construct the sibling
+/// code-bearing UI product that requires an external retention receipt.
+pub trait PublishCodeFreeForTest<'app> {
+    /// # Safety
+    ///
+    /// No code-bearing sibling product associated with this publication may remain outside the
+    /// runtime census.
+    unsafe fn publish_code_free_for_test(self) -> WindowPublicationSwap<'app>;
+}
+
+impl<'app> PublishCodeFreeForTest<'app> for PreparedWindowPublication<'app, '_> {
+    unsafe fn publish_code_free_for_test(self) -> WindowPublicationSwap<'app> {
+        // SAFETY: this integration crate constructs runtime products only; it has no sibling
+        // code-bearing UI product outside the runtime census.
+        unsafe { self.publish_code_free() }
+    }
+}
 
 #[derive(Default)]
 struct InlineTaskDispatcher;

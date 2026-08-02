@@ -63,15 +63,16 @@ fn idle_window_subscription_drain_visits_zero_source_records() {
     let first = test_window_subscription(&attempt, "first", 1, 1, &probe);
     let second = test_window_subscription(&attempt, "second", 2, 1, &probe);
     let third = test_window_subscription(&attempt, "third", 3, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![third, first, second],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -102,15 +103,16 @@ fn sparse_window_subscription_drain_visits_only_the_ready_source_once() {
     let first = test_window_subscription(&attempt, "first", 1, 1, &probe);
     let second = test_window_subscription(&attempt, "second", 2, 10, &probe);
     let third = test_window_subscription(&attempt, "third", 3, 100, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![third, first, second],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -147,15 +149,16 @@ fn concurrent_empty_to_ready_transition_enqueues_one_window_source() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "concurrent", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -197,15 +200,16 @@ fn ready_window_sources_drain_in_current_placement_then_key_order() {
     let first_z = test_window_subscription(&first_attempt, "first-z", 1, 1, &probe);
     let first_a = test_window_subscription(&first_attempt, "first-a", 2, 1, &probe);
     let second_a = test_window_subscription(&second_attempt, "second-a", 3, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![second_attempt.seal(), first_attempt.seal()],
             vec![second_a, first_z, first_a],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(
@@ -252,15 +256,16 @@ fn draining_an_idle_window_does_not_consume_another_windows_ready_source() {
         .begin_view_render(&first_draft, first_placement)
         .unwrap();
     let first_pending = test_window_subscription(&first_attempt, "first-window", 1, 1, &probe);
-    let first_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let first_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             first_draft,
             vec![first_attempt.seal()],
             vec![first_pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         first_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -276,15 +281,16 @@ fn draining_an_idle_window_does_not_consume_another_windows_ready_source() {
         .begin_view_render(&second_draft, second_placement)
         .unwrap();
     let second_pending = test_window_subscription(&second_attempt, "second-window", 2, 1, &probe);
-    let second_swap = app
-        .prepare_window_publication_with_subscriptions(
+    let second_swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             second_draft,
             vec![second_attempt.seal()],
             vec![second_pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         second_swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -321,15 +327,16 @@ fn source_failure_restores_only_the_unprocessed_ready_tail() {
     let first = test_window_subscription(&attempt, "a-first", 1, 1, &probe);
     let second = test_window_subscription(&attempt, "b-second", 2, 1, &probe);
     let third = test_window_subscription(&attempt, "c-third", 3, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![third, second, first],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
     assert_eq!(
         swap.complete_with_spawner(&spawner),
@@ -384,15 +391,16 @@ fn late_window_wake_panic_requeues_accounting_failure_after_payload_drain() {
     let attempt = app.begin_view_render(&draft, placement).unwrap();
     let probe = TestSubscriptionProbe::new();
     let pending = test_window_subscription(&attempt, "late-wake-panic", 1, 1, &probe);
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     let spawner = RetainedDriverSpawner::default();
     assert_eq!(
         swap.complete_with_spawner(&spawner),

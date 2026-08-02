@@ -24,7 +24,10 @@ pub use subscription_binding::{
     WindowSubscriptionSourceId,
 };
 #[doc(hidden)]
-pub use transaction::{PreparedWindowPublication, WindowPublicationDraft, WindowPublicationSwap};
+pub use transaction::{
+    PreparedWindowPublication, PreparedWindowPublicationWithUiRetention, WindowPublicationDraft,
+    WindowPublicationSwap,
+};
 
 pub(crate) use store::WindowPublicationStore;
 pub(crate) use subscription_binding::WindowSubscriptionRegistry;

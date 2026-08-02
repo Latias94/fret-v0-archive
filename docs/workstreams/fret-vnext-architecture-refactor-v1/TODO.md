@@ -79,13 +79,15 @@ explicit no-reap unregister and first-fault arbitration before final epoch-zero 
 External Window publication retention is now counted exactly. The prepared publication guard
 registers one root-owned `ExternalRegistration` with exact Window/publication diagnostics before
 the sibling UI product becomes reachable and returns one non-cloneable receipt that moves into the
-private product. Candidate abort and unconsumed receipt fail closed. Replacement, close, and
-shutdown consume the receipt only after all UI fields are destroyed; a failed retirement keeps the
-new head but aborts unstarted sources before any activator runs. Destructor panic, missing or stale
-accounting, and non-empty `WindowUiRuntime` abandonment poison the root and retain a canonical
-census blocker or ledger poison instead of authenticating false zero. This closes the
-external-publication slice only; it does not close U9a while generic state, frozen Window runtimes,
-legacy action hooks, and broader carrier teardown remain.
+private product. Safe publication is available only on the retention-registered prepared typestate;
+the runtime-only code-free lane is explicit `unsafe` integration machinery. Candidate abort,
+unconsumed receipt, and receipt loss before commit fail closed without changing the Window head.
+Replacement, close, and shutdown consume the receipt only after all UI fields are destroyed; a
+failed retirement keeps the new head but aborts unstarted sources before any activator runs.
+Destructor panic, missing or stale accounting, and non-empty `WindowUiRuntime` abandonment poison
+the root and retain a canonical census blocker or ledger poison instead of authenticating false
+zero. This closes the external-publication slice only; it does not close U9a while generic state,
+frozen Window runtimes, legacy action hooks, and broader carrier teardown remain.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,

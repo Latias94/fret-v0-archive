@@ -36,15 +36,10 @@ fn dropping_a_registered_prepared_publication_fails_closed_without_publishing() 
     let draft = app.begin_window_publication(&authority, window).unwrap();
     let publication = draft.id();
     let epoch = app.code_epoch();
-    let mut prepared = app
+    let prepared = app
         .prepare_window_publication(&authority, draft, Vec::new())
         .unwrap();
-    let retention = prepared.register_external_ui_retention().unwrap();
-    assert!(matches!(
-        prepared.register_external_ui_retention(),
-        Err(WindowPublicationError::PublicationRetentionConflict { publication: conflict })
-            if conflict == publication
-    ));
+    let (prepared, retention) = prepared.register_external_ui_retention();
 
     drop(prepared);
 
@@ -76,6 +71,37 @@ fn dropping_a_registered_prepared_publication_fails_closed_without_publishing() 
 }
 
 #[test]
+fn dropping_retention_before_publish_cannot_commit_the_window_head() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let prepared = app
+        .prepare_window_publication(&authority, draft, Vec::new())
+        .unwrap();
+    let (prepared, retention) = prepared.register_external_ui_retention();
+
+    drop(retention);
+    assert!(matches!(
+        prepared.publish(),
+        Err(WindowPublicationError::PublicationRetentionFailed { publication: failed })
+            if failed == publication
+    ));
+
+    assert_eq!(app.window_publication_head(window).unwrap(), None);
+    assert_eq!(
+        app.restart_reason(),
+        Some(
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            }
+        )
+    );
+}
+
+#[test]
 fn last_strong_release_does_not_mutate_the_current_publication_record() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
@@ -88,7 +114,7 @@ fn last_strong_release_does_not_mutate_the_current_publication_record() {
     let prepared = app
         .prepare_window_publication(&authority, draft, vec![attempt.seal()])
         .unwrap();
-    drop(prepared.publish());
+    drop(unsafe { prepared.publish_code_free_for_test() });
 
     drop(entity);
 
@@ -163,11 +189,11 @@ fn poisoned_placement_cancels_async_work_and_platform_close_resumes_after_restar
         .unwrap();
     let placement_origin = app.owner_origin(placement_owner).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
-    drop(
+    drop(unsafe {
         app.prepare_window_publication(&authority, draft, vec![attempt.seal()])
             .unwrap()
-            .publish(),
-    );
+            .publish_code_free_for_test()
+    });
 
     let unregisters = Arc::new(AtomicUsize::new(0));
     let (subscription, ticket) = app
@@ -336,11 +362,11 @@ fn retired_head_isolates_placement_carrier_drop_panic() {
         .unwrap();
     let origin = app.owner_origin(placement_owner).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
-    drop(
+    drop(unsafe {
         app.prepare_window_publication(&authority, draft, vec![attempt.seal()])
             .unwrap()
-            .publish(),
-    );
+            .publish_code_free_for_test()
+    });
     let drops = Rc::new(Cell::new(0));
     let capture = PanickingHandlerCapture(drops.clone());
     app.register_handler(
@@ -352,10 +378,11 @@ fn retired_head_isolates_placement_carrier_drop_panic() {
     )
     .unwrap();
     let replacement = app.begin_window_publication(&authority, window).unwrap();
-    let swap = app
-        .prepare_window_publication(&authority, replacement, Vec::new())
-        .unwrap()
-        .publish();
+    let swap = unsafe {
+        app.prepare_window_publication(&authority, replacement, Vec::new())
+            .unwrap()
+            .publish_code_free_for_test()
+    };
 
     let cleanup = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(swap)));
 
@@ -391,11 +418,11 @@ fn retiring_placement_then_dropping_last_entity_merges_owner_closures() {
         OwnerKind::ViewPlacement
     );
     let first_attempt = app.begin_view_render(&first_draft, placement).unwrap();
-    drop(
+    drop(unsafe {
         app.prepare_window_publication(&authority, first_draft, vec![first_attempt.seal()])
             .unwrap()
-            .publish(),
-    );
+            .publish_code_free_for_test()
+    });
 
     let unregisters = Arc::new(AtomicUsize::new(0));
     let (subscription, ticket) = app
@@ -427,11 +454,11 @@ fn retiring_placement_then_dropping_last_entity_merges_owner_closures() {
 
     let second_draft = app.begin_window_publication(&authority, window).unwrap();
     let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
-    drop(
+    drop(unsafe {
         app.prepare_window_publication(&authority, second_draft, vec![second_attempt.seal()])
             .unwrap()
-            .publish(),
-    );
+            .publish_code_free_for_test()
+    });
     assert_eq!(
         app.runtime()
             .window_publications
@@ -445,10 +472,11 @@ fn retiring_placement_then_dropping_last_entity_merges_owner_closures() {
     app.invoke_subscription(&ingress, |_| {}).unwrap();
 
     let replacement = app.begin_window_publication(&authority, window).unwrap();
-    let swap = app
-        .prepare_window_publication(&authority, replacement, Vec::new())
-        .unwrap()
-        .publish();
+    let swap = unsafe {
+        app.prepare_window_publication(&authority, replacement, Vec::new())
+            .unwrap()
+            .publish_code_free_for_test()
+    };
     drop(swap);
     assert_eq!(
         app.owner_state(placement_owner).unwrap(),
@@ -513,11 +541,11 @@ fn window_close_waits_for_placement_subscription_ack_before_resource_drop() {
         .unwrap();
     let placement_origin = app.owner_origin(placement_owner).unwrap();
     let attempt = app.begin_view_render(&draft, placement).unwrap();
-    drop(
+    drop(unsafe {
         app.prepare_window_publication(&authority, draft, vec![attempt.seal()])
             .unwrap()
-            .publish(),
-    );
+            .publish_code_free_for_test()
+    });
     let (_subscription, ticket) = app
         .register_subscription(placement_origin, "Window close watcher")
         .unwrap();
@@ -589,15 +617,16 @@ fn window_close_waits_for_managed_source_ack_before_resource_drop() {
     };
     let pending = test_window_subscription(&attempt, "managed-source", 1, 1, &probe);
     let spawner = RetainedDriverSpawner::default();
-    let swap = app
-        .prepare_window_publication_with_subscriptions(
+    let swap = unsafe {
+        app.prepare_window_publication_with_subscriptions(
             &authority,
             draft,
             vec![attempt.seal()],
             vec![pending],
         )
         .unwrap()
-        .publish();
+        .publish_code_free_for_test()
+    };
     assert_eq!(
         swap.complete_with_spawner(&spawner),
         WindowSubscriptionActivationOutcome::Activated
@@ -647,15 +676,15 @@ fn window_retirement_fences_every_placement_before_isolating_drop_panics() {
     let second_origin = app.owner_origin(second_owner).unwrap();
     let first_attempt = app.begin_view_render(&draft, first_placement).unwrap();
     let second_attempt = app.begin_view_render(&draft, second_placement).unwrap();
-    drop(
+    drop(unsafe {
         app.prepare_window_publication(
             &authority,
             draft,
             vec![first_attempt.seal(), second_attempt.seal()],
         )
         .unwrap()
-        .publish(),
-    );
+        .publish_code_free_for_test()
+    });
 
     let panicking_drops = Rc::new(Cell::new(0));
     let sibling_drops = Rc::new(Cell::new(0));
