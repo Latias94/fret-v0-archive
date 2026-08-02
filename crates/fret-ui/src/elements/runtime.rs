@@ -1629,7 +1629,7 @@ fn drop_legacy_typed_values_individually(values: impl IntoIterator<Item = Box<dy
     drop_legacy_typed_values_preserving_primary(values).panicked()
 }
 
-fn drop_panic_payload_isolated(payload: Box<dyn Any + Send>) {
+pub(crate) fn drop_panic_payload_isolated(payload: Box<dyn Any + Send>) {
     if let Err(secondary) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(payload)))
     {
         std::mem::forget(secondary);

@@ -471,13 +471,16 @@ impl Application {
             }
         }
         let id = preparation.id();
+        let window = preparation.window();
         let attempt_pins = preparation.finish();
         Ok(PreparedWindowPublication {
             app: Some(self),
             _authority: authority,
             id,
+            window,
             attempt_pins: Some(attempt_pins),
             handler_bindings: installed_handler_bindings,
+            external_ui_retention: None,
             active: true,
         })
     }
@@ -561,6 +564,7 @@ impl RuntimeInner {
             abandoned
         };
         if abandoned {
+            self.poison_owner(self.root_origin().owner());
             self.request_restart(crate::restart::RuntimeRestartReason::UiRuntimeAbandoned);
         }
     }
@@ -571,6 +575,7 @@ impl RuntimeInner {
             publications.fail_close_ui_managed_heads();
             publications.release_ui_authority();
         }
+        self.poison_owner(self.root_origin().owner());
         self.request_restart(crate::restart::RuntimeRestartReason::UiRuntimeAbandoned);
     }
 
@@ -731,7 +736,7 @@ impl RuntimeInner {
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
             let _ = dispose_panic_payload(panic);
             self.request_restart(
-                crate::restart::RuntimeRestartReason::UiPublicationRetirementPanicked {
+                crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
                     window,
                     publication,
                 },

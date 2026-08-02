@@ -522,7 +522,7 @@ impl Application {
         resource: Resource<T>,
         value: T,
     ) -> ResourceSlot<T> {
-        let carrier = self.runtime().register_static_carrier(
+        let carrier = self.runtime().register_carrier(
             origin,
             CodeCarrierKind::TypedState,
             resource.diagnostic_name(),

@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
@@ -7,7 +6,7 @@ use fret_runtime::Application;
 use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
     WindowPublicationError, WindowPublicationId, WindowSubscriptionActivationOutcome,
-    WindowUiAuthority,
+    WindowUiAuthority, WindowUiRetention, WindowUiRetentionFinish,
 };
 
 use crate::authoring::{
@@ -29,6 +28,7 @@ struct WindowUiPublication {
     _frame: WindowFrame,
     _element_state: WindowElementState,
     _scroll_bindings: Vec<ScrollHandleBinding>,
+    retention: WindowUiRetention,
 }
 
 /// Owned, code-free inspection data for one current Window publication.
@@ -241,7 +241,7 @@ impl WindowUiRuntime {
         self.publications
             .try_reserve(1)
             .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let runtime = app.prepare_window_publication_with_handlers_and_subscriptions(
+        let mut runtime = app.prepare_window_publication_with_handlers_and_subscriptions(
             authority,
             draft,
             attempts,
@@ -249,6 +249,7 @@ impl WindowUiRuntime {
             pending_subscriptions,
         )?;
         tree.seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+        let retention = runtime.register_external_ui_retention()?;
         let product = WindowUiPublication {
             id: publication,
             window_scope,
@@ -258,6 +259,7 @@ impl WindowUiRuntime {
             _frame: frame,
             _element_state: element_state,
             _scroll_bindings: scroll_bindings,
+            retention,
         };
         let replaced = self.publications.insert(publication, product);
         debug_assert!(
@@ -266,23 +268,26 @@ impl WindowUiRuntime {
         );
         let runtime = runtime.publish();
         let retired = runtime.retired_publication_id();
-        let mut retirement_panicked = None;
         if let Some(retired_id) = retired {
-            let retired = self.publications.remove(&retired_id);
-            debug_assert!(
-                retired.is_some(),
-                "a retired runtime publication must address one UI product"
-            );
-            if let Some(retired) = retired
-                && drop_ui_publication(retired)
-            {
-                retirement_panicked = Some(retired_id);
+            let Some(retired) = self.publications.remove(&retired_id) else {
+                runtime.fail_missing_external_ui_retirement();
+                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                    publication,
+                    retired: retired_id,
+                });
+            };
+            if matches!(
+                drop_ui_publication(retired),
+                WindowUiRetentionFinish::RestartRequired
+            ) {
+                drop(runtime);
+                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                    publication,
+                    retired: retired_id,
+                });
             }
         }
         let activation = runtime.complete();
-        if let Some(retired) = retirement_panicked {
-            authority.request_retirement_restart(app, window_scope, retired)?;
-        }
         if matches!(
             activation,
             WindowSubscriptionActivationOutcome::RestartRequired
@@ -567,7 +572,7 @@ impl WindowUiRuntime {
                             "failed to fence the runtime after Window UI execution panicked"
                         );
                     }
-                    Err(secondary) => dispose_ui_panic_payload(secondary),
+                    Err(secondary) => crate::elements::drop_panic_payload_isolated(secondary),
                 }
                 resume_unwind(primary)
             }
@@ -598,9 +603,7 @@ impl WindowUiRuntime {
                 .publications
                 .remove(publication)
                 .expect("a collected Window UI publication must remain installed until close");
-            if drop_ui_publication(product) {
-                authority.request_retirement_restart(app, window_scope, *publication)?;
-            }
+            let _ = drop_ui_publication(product);
         }
         Ok(WindowCloseStatus {
             retired_publications: publications.len(),
@@ -639,15 +642,13 @@ impl WindowUiRuntime {
         app.shutdown_ui_managed_window_scopes(authority, &scopes)?;
 
         let mut retired_publications = 0;
-        for (scope, publications) in retirements {
+        for (_scope, publications) in retirements {
             for publication in &publications {
                 let product = self
                     .publications
                     .remove(publication)
                     .expect("a planned Window UI publication must remain installed until shutdown");
-                if drop_ui_publication(product) {
-                    let _ = authority.request_retirement_restart(app, scope, *publication);
-                }
+                let _ = drop_ui_publication(product);
             }
             retired_publications += publications.len();
         }
@@ -673,7 +674,7 @@ impl Drop for WindowUiRuntime {
     }
 }
 
-fn drop_ui_publication(publication: WindowUiPublication) -> bool {
+fn drop_ui_publication(publication: WindowUiPublication) -> WindowUiRetentionFinish {
     let WindowUiPublication {
         id: _,
         window_scope: _,
@@ -683,6 +684,7 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
         _frame,
         mut _element_state,
         _scroll_bindings,
+        retention,
     } = publication;
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
@@ -691,19 +693,19 @@ fn drop_ui_publication(publication: WindowUiPublication) -> bool {
     panicked |= _element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(_element_state, &mut panicked);
     drop_ui_publication_field(_scroll_bindings, &mut panicked);
-    panicked
+    if panicked {
+        drop(retention);
+        WindowUiRetentionFinish::RestartRequired
+    } else {
+        // SAFETY: every code-bearing field in the publication was consumed above.
+        unsafe { retention.release_after_cleanup() }
+    }
 }
 
 fn drop_ui_publication_field<T>(value: T, panicked: &mut bool) {
     if let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
         *panicked = true;
-        dispose_ui_panic_payload(payload);
-    }
-}
-
-fn dispose_ui_panic_payload(payload: Box<dyn Any + Send + 'static>) {
-    if let Err(secondary) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
-        std::mem::forget(secondary);
+        crate::elements::drop_panic_payload_isolated(payload);
     }
 }
 
@@ -721,9 +723,17 @@ mod tests {
         TextBlobId, TextConstraints, TextInput, TextMetrics,
     };
     use fret_runtime::Application;
+    use fret_runtime::census::CodeCarrierKind;
+    use fret_runtime::execution::{
+        DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+        FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+    };
     use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
+    use fret_runtime::owner::OwnerState;
     use fret_runtime::resource::ScopeKey;
     use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason, UiWindowExecutionPhase};
+    use fret_runtime::subscription::SubscriptionUnregisterError;
+    use fret_runtime::subscription::source::{SourceActivationReceipt, SourceDecodeError};
     use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationError};
 
     use crate::action::ActivateReason;
@@ -739,10 +749,15 @@ mod tests {
     use crate::elements::{ElementRuntime, WindowElementState};
     use crate::managed_surface::ManagedSurfaceHooks;
     use crate::scroll::VirtualListScrollHandle;
-    use crate::{GlobalElementId, UiTree};
+    use crate::window_subscription::{
+        SourceActivationError, SourceCodec, SourceDriverKind, SourceKindId,
+        WindowSubscriptionActivation, WindowSubscriptionSource,
+    };
+    use crate::{GlobalElementId, IntoElement, UiTree, View, ViewCx};
 
     use super::{
-        WindowUiPublication, WindowUiRuntime, drop_ui_publication, drop_ui_publication_field,
+        WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication,
+        drop_ui_publication_field,
     };
 
     fn handler_tree(
@@ -775,6 +790,103 @@ mod tests {
             if self.panics {
                 panic!("isolated publication field destructor panic");
             }
+        }
+    }
+
+    #[derive(Default)]
+    struct InlineDispatcher;
+
+    unsafe impl Dispatcher for InlineDispatcher {
+        fn dispatch_on_main_thread(&self, task: Runnable) {
+            task();
+        }
+
+        fn dispatch_background(&self, task: Runnable, _priority: DispatchPriority) {
+            task();
+        }
+
+        fn dispatch_after(&self, _delay: std::time::Duration, task: Runnable) {
+            task();
+        }
+
+        fn wake(&self, _window: Option<AppWindowId>) {}
+
+        fn exec_capabilities(&self) -> fret_runtime::ExecCapabilities {
+            fret_runtime::ExecCapabilities::default()
+        }
+    }
+
+    struct DropDriverSpawner;
+
+    unsafe impl FutureSpawner for DropDriverSpawner {
+        fn spawn_send(&self, _driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            Ok(unsafe { SendDriverPermit::new(|_driver| {}, || {}) })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    const ACTIVATION_PROBE_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_5008);
+
+    #[derive(Clone)]
+    struct ActivationProbeSource {
+        activations: Rc<Cell<u32>>,
+    }
+
+    impl SourceCodec for ActivationProbeSource {
+        type Event = u8;
+        const KIND: SourceKindId = ACTIVATION_PROBE_SOURCE;
+        const SCHEMA: u32 = 1;
+
+        fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            payload
+                .first()
+                .copied()
+                .ok_or_else(|| SourceDecodeError::new("expected one activation-probe byte"))
+        }
+    }
+
+    unsafe impl WindowSubscriptionSource for ActivationProbeSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            activation: WindowSubscriptionActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            self.activations.set(self.activations.get() + 1);
+            let activated = activation
+                .into_send()?
+                .submit_unregister(|| async { Ok::<_, SubscriptionUnregisterError>(()) })?;
+            Ok(activated.finish())
+        }
+    }
+
+    struct ActivationProbeView {
+        activations: Rc<Cell<u32>>,
+    }
+
+    impl View for ActivationProbeView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            cx.subscribe(
+                "retirement-order-probe",
+                ActivationProbeSource {
+                    activations: self.activations.clone(),
+                },
+                |_view, _event, _cx| {},
+            );
+            TextProps::new("activation probe")
         }
     }
 
@@ -1180,6 +1292,12 @@ mod tests {
         let draft = app
             .begin_window_publication(&authority, window_scope)
             .unwrap();
+        let publication = draft.id();
+        let mut prepared = app
+            .prepare_window_publication(&authority, draft, Vec::new())
+            .unwrap();
+        let retention = prepared.register_external_ui_retention().unwrap();
+        drop(prepared.publish());
         let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
         let mut element_state = WindowElementState::default();
         for (index, (label, panics)) in [("first", true), ("second", true), ("third", false)]
@@ -1198,7 +1316,7 @@ mod tests {
             );
         }
         let product = WindowUiPublication {
-            id: draft.id(),
+            id: publication,
             window_scope,
             tree: UiTree::new(),
             root: NodeId::default(),
@@ -1206,12 +1324,175 @@ mod tests {
             _frame: WindowFrame::default(),
             _element_state: element_state,
             _scroll_bindings: Vec::new(),
+            retention,
         };
 
-        assert!(drop_ui_publication(product));
+        assert_eq!(
+            drop_ui_publication(product),
+            WindowUiRetentionFinish::RestartRequired
+        );
         let mut observed = drops.borrow().clone();
         observed.sort_unstable();
         assert_eq!(observed, ["first", "second", "third"]);
+    }
+
+    #[test]
+    fn typed_state_retirement_panic_keeps_publication_blocker_and_continues_cleanup() {
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let window_scope = app
+            .create_window_scope(ScopeKey::from_u128(0x3444_5007), "retirement blocker", None)
+            .unwrap();
+        app.bind_platform_window(window, window_scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "retirement-blocker-root",
+                ElementNode::new(ElementKind::Stack(StackProps::default())),
+            )
+            .unwrap();
+        let epoch = app.code_epoch();
+        let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+        for (index, (label, panics)) in [("panicking", true), ("ordinary", false)]
+            .into_iter()
+            .enumerate()
+        {
+            product._element_state.with_state_mut(
+                GlobalElementId(index as u64 + 1),
+                kind,
+                || FieldDropProbe {
+                    label,
+                    drops: drops.clone(),
+                    panics,
+                },
+                |_| {},
+            );
+        }
+
+        let close = catch_unwind(AssertUnwindSafe(|| windows.close_window(&mut app, window)));
+        let status = close
+            .expect("publication cleanup must isolate typed-state destructor panic")
+            .expect("publication cleanup must complete after isolating the panic");
+
+        assert_eq!(status.retired_publications(), 1);
+        let mut observed = drops.borrow().clone();
+        observed.sort_unstable();
+        assert_eq!(observed, ["ordinary", "panicking"]);
+        assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationRetirementFailed {
+                window: window_scope,
+                publication,
+            })
+        );
+        let error = app.check_epoch_empty(epoch).unwrap_err();
+        let blockers = error.blockers();
+        assert_eq!(blockers.len(), 1);
+        assert_eq!(blockers[0].owner(), app.owner());
+        assert_eq!(blockers[0].kind(), CodeCarrierKind::ExternalRegistration);
+        assert!(blockers[0].label().contains(&format!("{window_scope:?}")));
+        assert!(blockers[0].label().contains(&format!("{publication:?}")));
+    }
+
+    #[test]
+    fn retirement_failure_skips_new_source_activation_and_preserves_first_restart_reason() {
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            Arc::new(InlineDispatcher),
+            Arc::new(DropDriverSpawner),
+        );
+        let window = AppWindowId::default();
+        let window_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5009),
+                "retirement activation ordering",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, window_scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let retired = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "retired-root",
+                TextProps::new("retired"),
+            )
+            .unwrap();
+        let epoch = app.code_epoch();
+        let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        windows
+            .current_product_mut(&app, window)
+            .unwrap()
+            .unwrap()
+            ._element_state
+            .with_state_mut(
+                GlobalElementId(1),
+                kind,
+                || FieldDropProbe {
+                    label: "retired panic",
+                    drops: Rc::new(RefCell::new(Vec::new())),
+                    panics: true,
+                },
+                |_| {},
+            );
+        let activations = Rc::new(Cell::new(0));
+        let replacement = app
+            .new_entity(ActivationProbeView {
+                activations: activations.clone(),
+            })
+            .unwrap();
+
+        let error = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "replacement-root",
+                replacement.clone(),
+            )
+            .unwrap_err();
+        let AuthoringError::WindowPublicationRetirementRestartRequired {
+            publication,
+            retired: failed_retirement,
+        } = error
+        else {
+            panic!("retirement failure returned the wrong authoring error: {error:?}");
+        };
+
+        assert_eq!(failed_retirement, retired);
+        assert_eq!(activations.get(), 0);
+        assert_eq!(
+            app.window_publication_head(window_scope).unwrap(),
+            Some(publication)
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationRetirementFailed {
+                window: window_scope,
+                publication: retired,
+            })
+        );
+        let blockers = app.check_epoch_empty(epoch).unwrap_err();
+        assert!(blockers.blockers().iter().any(|blocker| {
+            blocker.kind() == CodeCarrierKind::ExternalRegistration
+                && blocker.label().contains(&format!("{window_scope:?}"))
+                && blocker.label().contains(&format!("{retired:?}"))
+        }));
     }
 
     #[derive(Default)]

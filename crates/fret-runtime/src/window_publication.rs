@@ -10,7 +10,7 @@ mod transaction;
 #[doc(hidden)]
 pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 #[doc(hidden)]
-pub use authority::WindowUiAuthority;
+pub use authority::{WindowUiAuthority, WindowUiRetention, WindowUiRetentionFinish};
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,
     RenderAttemptId, ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId,

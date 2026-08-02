@@ -49,7 +49,7 @@ impl Application {
 
         let carrier = self
             .inner
-            .register_static_carrier(origin, CodeCarrierKind::AsyncWork, label);
+            .register_carrier(origin, CodeCarrierKind::AsyncWork, label);
         let completion = EntityTaskCompletionRoute::new::<V, O, C>(entity, complete);
         let (task, ticket) = self.inner.tasks.borrow_mut().register_entity(
             origin,
@@ -103,7 +103,7 @@ impl Application {
 
         let carrier = self
             .inner
-            .register_static_carrier(origin, CodeCarrierKind::AsyncWork, label);
+            .register_carrier(origin, CodeCarrierKind::AsyncWork, label);
         let completion = EntityTaskCompletionRoute::new::<V, O, C>(entity, complete);
         let (task, ticket) = self.inner.tasks.borrow_mut().register_entity(
             origin,

@@ -55,11 +55,9 @@ impl Application {
             return Err(EntityError::Stale { entity }.into());
         }
 
-        let carrier = self.inner.register_static_carrier(
-            origin,
-            CodeCarrierKind::ExternalRegistration,
-            label,
-        );
+        let carrier =
+            self.inner
+                .register_carrier(origin, CodeCarrierKind::ExternalRegistration, label);
         let route = EntitySubscriptionRoute::new::<V, S, C>(entity, callback);
         let (subscription, ticket, inbox) = self
             .inner

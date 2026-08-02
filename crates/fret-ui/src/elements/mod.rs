@@ -44,4 +44,5 @@ pub(crate) use access::{
 pub(crate) use queries::{record_bounds_for_element, record_visual_bounds_for_element};
 pub(crate) use runtime::{
     ActiveTextSelection, NodeEntry, TimerTarget, WindowCommandActionAvailabilityDemand,
+    drop_panic_payload_isolated,
 };

@@ -2,7 +2,7 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-01
+Last updated: 2026-08-02
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
@@ -12,15 +12,16 @@ memory lives under `docs/knowledge/engineering/`.
 
 | Area | Command | Observed result |
 | --- | --- | --- |
-| Format | `cargo fmt --all --check` | Pass |
+| Format | `cargo fmt --all -- --check` | Pass |
 | Runtime View publication | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 38 tests |
 | Runtime handler publication | `cargo nextest run -p fret-runtime --test window_handler_publication --no-fail-fast` | Pass: 16 tests |
-| Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 23 tests |
+| Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 24 tests |
 | Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 11 tests |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
 | Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/) or test(/frame_value/)' --no-fail-fast` | Pass: 10 tests |
-| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=2 --no-fail-fast` | Pass: 1,954 tests |
+| External Window publication census | `cargo nextest run -p fret-ui --test window_ui_publication`; `cargo nextest run -p fret-ui publication::tests::`; `cargo nextest run -p fret-runtime 'window_publication::authority::tests'`; `cargo nextest run -p fret-runtime dropping_a_registered_prepared_publication_fails_closed_without_publishing`; `cargo nextest run -p fret-runtime dropping_the_authority_after_managing_a_window_poisons_the_root_owner`; `cargo nextest run -p fret-runtime --test view_publication` | Pass: 24 + 10 + 3 + 1 + 1 + 38 tests. One linear receipt follows each product from pre-visibility registration through teardown. Prepared abort, unconsumed receipt, destructor/accounting failure, and runtime abandonment remain fail-closed; failed retirement skips new source activation |
+| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=2 --no-fail-fast` | Pass: 1,962 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -60,6 +61,16 @@ restart instead of reporting successful cleanup. Runtime-terminated completion u
 original ledger and never claims cleanup after a destructor panic. The original callback panic
 remains primary when provider cleanup also fails.
 
+Every externally retained `WindowUiPublication` now registers one root-owned
+`ExternalRegistration` before the product enters the sibling UI store or becomes the Window head.
+Its owned diagnostic label contains the exact Window scope and publication ID; ordinary static
+carrier labels remain borrowed. Replacement, close, and shutdown unregister only after every UI
+field has been destroyed. A typed-state destructor panic, duplicate-unregister/accounting fault, or
+non-empty `WindowUiRuntime` abandonment poisons the runtime root, retains a ledger blocker or poison,
+requests sticky supervised restart, and continues independent cleanup. The carrier is deliberately
+not attributed to Window or placement owners because their preflight teardown would self-block, and
+legacy typed state has no honest placement provenance.
+
 `ComponentCx::listener` now produces a publication-owned stateless handler rather than a retained
 callback. Runtime membership is exhaustively `WindowRoot | Placement`; both variants share exact
 candidate-local site joining, inactive preparation, current-head reachability, stale-binding
@@ -88,17 +99,19 @@ one-shot gates are also deleted rather than preserved as historical release poli
 
 ## Open contract gaps
 
-- U8 is partial. The sole View/RenderOnce/IntoElement path exists; required-missing Resource
-  recovery, complete publication products, and its compiler-backed authoring gates remain. Final
-  consumer migration, U24a's early packaged ceremony judgment, U24b's final native/web AE14
+- U8 is partial. The sole View/RenderOnce/IntoElement path exists; complete publication products
+  and its compiler-backed authoring gates remain. Required-missing Resource recovery belongs solely
+  to U9a under R9. Final consumer migration, U24a's early packaged ceremony judgment, U24b's final
+  native/web AE14
   judgment, and old-facade deletion belong to later units and do not block U8 closure.
 - U9a is partial. Current publication layout, recursive measurement, ManagedSurface/virtual-list
   state, pointer/keyboard/timer and accessibility dispatch, semantics, and command snapshots use
   exact borrowed phase authority. Stale typed-state destructor panic now fails closed at the
-  current-head boundary, but the maps remain U9b deletion debt.
+  current-head boundary, and external Window publications now block old-epoch zero until complete
+  teardown. The maps remain U9b deletion debt.
   Platform text-input ingress, paint/present ownership, and remaining legacy action hooks have not
-  completed that migration. Every remaining generic state, callback, frozen Window, and external
-  publication must block old-epoch zero; general Entity/Resource/handler teardown still needs the
+  completed that migration. Every remaining generic state, callback, and frozen Window must block
+  old-epoch zero; general Entity/Resource/handler teardown still needs the
   frame path's no-reap unregister and first-fault panic arbitration. The provider path is closed,
   but the older shared helper is not.
 - U9b is pending. `WindowElementState.next_state` and `WindowElementState.rendered_state` still

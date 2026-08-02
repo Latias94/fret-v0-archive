@@ -29,6 +29,53 @@ fn prepare_failure_aborts_the_candidate_before_releasing_render_pins() {
 }
 
 #[test]
+fn dropping_a_registered_prepared_publication_fails_closed_without_publishing() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = draft.id();
+    let epoch = app.code_epoch();
+    let mut prepared = app
+        .prepare_window_publication(&authority, draft, Vec::new())
+        .unwrap();
+    let retention = prepared.register_external_ui_retention().unwrap();
+    assert!(matches!(
+        prepared.register_external_ui_retention(),
+        Err(WindowPublicationError::PublicationRetentionConflict { publication: conflict })
+            if conflict == publication
+    ));
+
+    drop(prepared);
+
+    assert_eq!(app.window_publication_head(window).unwrap(), None);
+    assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
+    assert_eq!(
+        app.restart_reason(),
+        Some(
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            }
+        )
+    );
+    let first = app.check_epoch_empty(epoch).unwrap_err();
+    assert_eq!(first.blockers().len(), 1);
+    assert!(first.blockers()[0].label().contains(&format!("{window:?}")));
+    assert!(
+        first.blockers()[0]
+            .label()
+            .contains(&format!("{publication:?}"))
+    );
+
+    drop(retention);
+    assert_eq!(
+        app.check_epoch_empty(epoch).unwrap_err().blockers().len(),
+        1
+    );
+}
+
+#[test]
 fn last_strong_release_does_not_mutate_the_current_publication_record() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
@@ -70,6 +117,23 @@ fn beginning_a_publication_enrolls_the_window_in_authority_managed_lifecycle() {
     drop(draft);
     app.close_ui_managed_window_scope(&authority, window)
         .unwrap();
+}
+
+#[test]
+fn dropping_the_authority_after_managing_a_window_poisons_the_root_owner() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    drop(app.begin_window_publication(&authority, window).unwrap());
+
+    drop(authority);
+
+    assert_eq!(app.window_publication_head(window).unwrap(), None);
+    assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
+    assert_eq!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::UiRuntimeAbandoned)
+    );
 }
 
 #[test]

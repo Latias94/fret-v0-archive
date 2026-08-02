@@ -668,7 +668,7 @@ impl Application {
             Err(error) => return Err(Box::new(RejectedEntity::new(error.into(), value))),
         };
         let origin = CodeOrigin::new(owner, self.code_epoch());
-        let carrier = self.inner.register_static_carrier(
+        let carrier = self.inner.register_carrier(
             origin,
             CodeCarrierKind::TypedState,
             std::any::type_name::<T>(),
@@ -773,9 +773,9 @@ impl Application {
             .validate_user_origin(origin, self.code_epoch())?;
         self.inner.validate_handler_target(route.target())?;
 
-        let carrier =
-            self.inner
-                .register_static_carrier(origin, CodeCarrierKind::CodeRegistry, "handler");
+        let carrier = self
+            .inner
+            .register_carrier(origin, CodeCarrierKind::CodeRegistry, "handler");
         let slot = self.inner.handlers.borrow_mut().insert(
             handler,
             origin,
@@ -825,9 +825,9 @@ impl Application {
         Self::validate_handler_route(old_metadata.route(), route)?;
         old_metadata.validate_signature::<P, R>()?;
 
-        let carrier =
-            self.inner
-                .register_static_carrier(origin, CodeCarrierKind::CodeRegistry, "handler");
+        let carrier = self
+            .inner
+            .register_carrier(origin, CodeCarrierKind::CodeRegistry, "handler");
         let replacement = typed_handler_fn(handler);
         let removed = self.inner.handlers.borrow_mut().remove(old_handler.slot);
         let old_entry = match removed {
@@ -1174,7 +1174,7 @@ impl Application {
         self.validate_origin(origin)?;
         let carrier = self
             .inner
-            .register_static_carrier(origin, CodeCarrierKind::AsyncWork, label);
+            .register_carrier(origin, CodeCarrierKind::AsyncWork, label);
         Ok(self
             .inner
             .tasks
@@ -1256,11 +1256,9 @@ impl Application {
     ) -> Result<(Subscription, SubscriptionTicket), SubscriptionError> {
         self.require_user_dispatch_open()?;
         self.validate_origin(origin)?;
-        let carrier = self.inner.register_static_carrier(
-            origin,
-            CodeCarrierKind::ExternalRegistration,
-            label,
-        );
+        let carrier =
+            self.inner
+                .register_carrier(origin, CodeCarrierKind::ExternalRegistration, label);
         Ok(self
             .inner
             .subscriptions
@@ -1281,7 +1279,7 @@ impl Application {
     > {
         self.require_user_dispatch_open()?;
         self.validate_origin(origin)?;
-        let carrier = self.inner.register_static_carrier(
+        let carrier = self.inner.register_carrier(
             origin,
             CodeCarrierKind::ExternalRegistration,
             "Window publication Subscription source",
@@ -1632,15 +1630,13 @@ impl RuntimeInner {
         transitioned
     }
 
-    pub(crate) fn register_static_carrier(
+    pub(crate) fn register_carrier(
         &self,
         origin: CodeOrigin,
         kind: CodeCarrierKind,
-        label: &'static str,
+        label: impl Into<std::borrow::Cow<'static, str>>,
     ) -> CarrierId {
-        self.census
-            .borrow_mut()
-            .register_static(origin, kind, label)
+        self.census.borrow_mut().register(origin, kind, label)
     }
 
     pub(crate) fn reclassify_static_carrier(
@@ -1656,11 +1652,18 @@ impl RuntimeInner {
             .reclassify(carrier, origin, expected, replacement, label)
     }
 
-    pub(crate) fn unregister_static_carrier(
+    pub(crate) fn unregister_carrier(
         &self,
         carrier: CarrierId,
     ) -> Result<(), crate::census::CarrierLedgerFault> {
         self.census.borrow_mut().unregister(carrier)
+    }
+
+    pub(crate) fn require_carrier_registered(
+        &self,
+        carrier: CarrierId,
+    ) -> Result<(), crate::census::CarrierLedgerFault> {
+        self.census.borrow_mut().require_registered(carrier)
     }
 
     pub(crate) fn register_static_code(
@@ -1669,7 +1672,7 @@ impl RuntimeInner {
         kind: CodeCarrierKind,
         label: &'static str,
     ) -> CodeLease {
-        let carrier = self.register_static_carrier(origin, kind, label);
+        let carrier = self.register_carrier(origin, kind, label);
         CodeLease::new(&self.census, carrier, origin, self.self_weak.clone())
     }
 

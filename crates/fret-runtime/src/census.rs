@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -42,7 +43,7 @@ pub(crate) enum FrameCarrierFinish {
 struct CarrierRecord {
     origin: CodeOrigin,
     kind: CodeCarrierKind,
-    label: &'static str,
+    label: Cow<'static, str>,
 }
 
 #[derive(Default)]
@@ -53,16 +54,16 @@ pub(crate) struct CarrierLedger {
 }
 
 impl CarrierLedger {
-    pub(crate) fn register_static(
+    pub(crate) fn register(
         &mut self,
         origin: CodeOrigin,
         kind: CodeCarrierKind,
-        label: &'static str,
+        label: impl Into<Cow<'static, str>>,
     ) -> CarrierId {
         self.insert(CarrierRecord {
             origin,
             kind,
-            label,
+            label: label.into(),
         })
     }
 
@@ -84,6 +85,17 @@ impl CarrierLedger {
         Ok(())
     }
 
+    pub(crate) fn require_registered(
+        &mut self,
+        carrier: CarrierId,
+    ) -> Result<(), CarrierLedgerFault> {
+        if self.carriers.contains_key(carrier) {
+            Ok(())
+        } else {
+            Err(self.poison(CarrierLedgerFault::MissingExpectedCarrier))
+        }
+    }
+
     pub(crate) fn reclassify(
         &mut self,
         carrier: CarrierId,
@@ -103,7 +115,7 @@ impl CarrierLedger {
             .get_mut(carrier)
             .expect("a validated carrier must remain live during reclassification");
         record.kind = replacement;
-        record.label = label;
+        record.label = Cow::Borrowed(label);
         Ok(())
     }
 
@@ -172,6 +184,8 @@ impl CarrierLedger {
 pub(crate) enum CarrierLedgerFault {
     #[error("a code carrier was unregistered more than once or after becoming stale")]
     DuplicateUnregister,
+    #[error("an expected code carrier was missing or stale")]
+    MissingExpectedCarrier,
     #[error("owner {owner:?} has a carrier but no owner-count entry")]
     OwnerCountMissing { owner: OwnerId },
     #[error("owner {owner:?} carrier count underflowed")]
@@ -233,7 +247,7 @@ impl From<&CarrierRecord> for CensusBlocker {
             owner: record.origin.owner(),
             epoch: record.origin.epoch(),
             kind: record.kind,
-            label: Arc::from(record.label),
+            label: Arc::from(record.label.as_ref()),
         }
     }
 }
@@ -475,7 +489,7 @@ mod tests {
         let owners = OwnerArena::new(RuntimeId::allocate(), epoch);
         let origin = owners.origin(owners.root()).unwrap();
         let mut ledger = CarrierLedger::default();
-        let carrier = ledger.register_static(origin, CodeCarrierKind::FrameLocal, "test");
+        let carrier = ledger.register(origin, CodeCarrierKind::FrameLocal, "test");
 
         assert!(ledger.unregister(carrier).is_ok());
         assert!(ledger.unregister(carrier).is_err());

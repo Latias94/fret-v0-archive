@@ -414,7 +414,7 @@ impl ViewRenderAttempt {
             .entity_origin(self.owner)
             .expect("an active render attempt must retain its owner Entity");
         let site = reserve_handler_site(&self.handler_site_sequence);
-        let carrier = runtime.register_static_carrier(
+        let carrier = runtime.register_carrier(
             origin,
             CodeCarrierKind::FrameLocal,
             "pending Window handler",
@@ -455,7 +455,7 @@ impl WindowPublicationDraft {
             .expect("an active Window publication must retain its Application runtime");
         let origin = runtime.root_origin();
         let site = reserve_handler_site(&self.handler_site_sequence);
-        let carrier = runtime.register_static_carrier(
+        let carrier = runtime.register_carrier(
             origin,
             CodeCarrierKind::FrameLocal,
             "pending Window-root handler",

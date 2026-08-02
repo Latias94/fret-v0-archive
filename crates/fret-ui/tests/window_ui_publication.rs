@@ -13,6 +13,7 @@ use fret_runtime::{
     Application, ContributionId, ExtensionActivationError, ExtensionError, ExtensionId,
     ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
 };
+use fret_runtime::{census::CodeCarrierKind, owner::OwnerState};
 use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput};
 use fret_ui::element::{AnyElement, ElementKind, StackProps, TextProps};
 use fret_ui::publication::WindowUiRuntime;
@@ -990,10 +991,66 @@ fn shutdown_closes_every_managed_window_and_releases_authority() {
 }
 
 #[test]
+fn publication_is_a_named_epoch_blocker_until_replaced_and_closed() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let epoch = app.code_epoch();
+    let owner = app.owner();
+    let window_scope = app.window_scope_for_platform_window(window).unwrap();
+    assert!(app.check_epoch_empty(epoch).is_ok());
+
+    let first = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "first-blocker",
+            TextProps::new("first"),
+        )
+        .unwrap();
+    let first_error = app.check_epoch_empty(epoch).unwrap_err();
+    let first_blockers = first_error.blockers();
+    assert_eq!(first_blockers.len(), 1);
+    let first_blocker = &first_blockers[0];
+    assert_eq!(first_blocker.owner(), owner);
+    assert_eq!(first_blocker.epoch(), epoch);
+    assert_eq!(first_blocker.kind(), CodeCarrierKind::ExternalRegistration);
+    assert!(first_blocker.label().contains(&format!("{window_scope:?}")));
+    assert!(first_blocker.label().contains(&format!("{first:?}")));
+
+    let second = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "second-blocker",
+            TextProps::new("second"),
+        )
+        .unwrap();
+    let second_error = app.check_epoch_empty(epoch).unwrap_err();
+    let second_blockers = second_error.blockers();
+    assert_eq!(second_blockers.len(), 1);
+    let second_blocker = &second_blockers[0];
+    assert_eq!(second_blocker.owner(), owner);
+    assert_eq!(second_blocker.epoch(), epoch);
+    assert_eq!(second_blocker.kind(), CodeCarrierKind::ExternalRegistration);
+    assert!(
+        second_blocker
+            .label()
+            .contains(&format!("{window_scope:?}"))
+    );
+    assert!(second_blocker.label().contains(&format!("{second:?}")));
+    assert!(!second_blocker.label().contains(&format!("{first:?}")));
+
+    windows.close_window(&mut app, window).unwrap();
+    assert!(app.check_epoch_empty(epoch).is_ok());
+}
+
+#[test]
 fn dropping_a_nonempty_window_ui_runtime_fails_closed_without_running_user_dispatch() {
     let (mut app, window, mut windows, bounds) = setup();
     let scope = app.window_scope_for_platform_window(window).unwrap();
-    windows
+    let epoch = app.code_epoch();
+    let publication = windows
         .publish_window(
             &mut app,
             window,
@@ -1011,4 +1068,11 @@ fn dropping_a_nonempty_window_ui_runtime_fails_closed_without_running_user_dispa
     );
     assert!(!app.user_dispatch_open());
     assert_eq!(app.window_publication_head(scope).unwrap(), None);
+    assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
+    let error = app.check_epoch_empty(epoch).unwrap_err();
+    let blockers = error.blockers();
+    assert_eq!(blockers.len(), 1);
+    assert_eq!(blockers[0].kind(), CodeCarrierKind::ExternalRegistration);
+    assert!(blockers[0].label().contains(&format!("{scope:?}")));
+    assert!(blockers[0].label().contains(&format!("{publication:?}")));
 }

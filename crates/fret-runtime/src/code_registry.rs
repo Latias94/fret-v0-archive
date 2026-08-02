@@ -212,8 +212,7 @@ mod tests {
         let owners = OwnerArena::new(RuntimeId::allocate(), epoch);
         let origin = owners.origin(owners.root()).unwrap();
         let mut ledger = CarrierLedger::default();
-        let carrier =
-            ledger.register_static(origin, CodeCarrierKind::CodeRegistry, "test registry");
+        let carrier = ledger.register(origin, CodeCarrierKind::CodeRegistry, "test registry");
         let mut registry = CodeRegistry::default();
         let slot = registry.insert(1_u32, origin, (), carrier);
 

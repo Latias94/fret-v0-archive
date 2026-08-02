@@ -8,10 +8,11 @@ use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
+use super::authority::WindowUiRetentionRegistration;
 use super::store::PreparedPlacementProduct;
 use super::{
     PreparedWindowHandlerBinding, WindowPublicationError, WindowPublicationId,
-    WindowSubscriptionActivationOutcome, WindowUiAuthority,
+    WindowSubscriptionActivationOutcome, WindowUiAuthority, WindowUiRetention,
 };
 
 /// A detached Window candidate. Dropping it aborts the candidate.
@@ -190,8 +191,10 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) app: Option<&'app mut Application>,
     pub(super) _authority: &'authority WindowUiAuthority,
     pub(super) id: WindowPublicationId,
+    pub(super) window: ScopeId,
     pub(super) attempt_pins: Option<PreparedPinBatch>,
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
+    pub(super) external_ui_retention: Option<Rc<WindowUiRetentionRegistration>>,
     pub(super) active: bool,
 }
 
@@ -205,6 +208,26 @@ impl<'app> PreparedWindowPublication<'app, '_> {
         &self.handler_bindings
     }
 
+    /// Registers the sibling UI product before it becomes reachable outside the runtime.
+    #[doc(hidden)]
+    pub fn register_external_ui_retention(
+        &mut self,
+    ) -> Result<WindowUiRetention, WindowPublicationError> {
+        if self.external_ui_retention.is_some() {
+            return Err(WindowPublicationError::PublicationRetentionConflict {
+                publication: self.id,
+            });
+        }
+        let app = self
+            .app
+            .as_deref()
+            .expect("a prepared publication retains its exclusive Application borrow");
+        let (registration, retention) =
+            WindowUiRetentionRegistration::register(app.runtime(), self.window, self.id);
+        self.external_ui_retention = Some(registration);
+        Ok(retention)
+    }
+
     /// Performs the sole visibility operation: one infallible current-head swap.
     pub fn publish(mut self) -> WindowPublicationSwap<'app> {
         let app = self
@@ -213,6 +236,9 @@ impl<'app> PreparedWindowPublication<'app, '_> {
             .expect("a prepared publication retains its exclusive Application borrow");
         let runtime = Rc::clone(app.runtime());
         let retired = runtime.publish_window_publication(self.id);
+        if let Some(retention) = self.external_ui_retention.take() {
+            retention.mark_published();
+        }
         self.active = false;
         let attempt_pins = self
             .attempt_pins
@@ -220,6 +246,7 @@ impl<'app> PreparedWindowPublication<'app, '_> {
             .expect("a prepared publication must own its render pins until publish");
         WindowPublicationSwap {
             app,
+            window: self.window,
             publication: self.id,
             retired,
             attempt_pins: Some(attempt_pins),
@@ -239,10 +266,13 @@ impl std::fmt::Debug for PreparedWindowPublication<'_, '_> {
 
 impl Drop for PreparedWindowPublication<'_, '_> {
     fn drop(&mut self) {
-        if self.active
-            && let Some(app) = self.app.as_deref_mut()
-        {
-            app.runtime().abort_window_publication(self.id);
+        if self.active {
+            if let Some(retention) = self.external_ui_retention.take() {
+                retention.fail();
+            }
+            if let Some(app) = self.app.as_deref_mut() {
+                app.runtime().abort_window_publication(self.id);
+            }
             self.active = false;
         }
         drop(self.attempt_pins.take());
@@ -253,6 +283,7 @@ impl Drop for PreparedWindowPublication<'_, '_> {
 #[doc(hidden)]
 pub struct WindowPublicationSwap<'app> {
     app: &'app mut Application,
+    window: ScopeId,
     publication: WindowPublicationId,
     retired: Option<WindowPublicationId>,
     attempt_pins: Option<PreparedPinBatch>,
@@ -263,6 +294,7 @@ impl std::fmt::Debug for WindowPublicationSwap<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
             .debug_struct("WindowPublicationSwap")
+            .field("window", &self.window)
             .field("publication", &self.publication)
             .field("retired", &self.retired)
             .finish_non_exhaustive()
@@ -288,6 +320,20 @@ impl WindowPublicationSwap<'_> {
 
     pub const fn retired_publication_id(&self) -> Option<WindowPublicationId> {
         self.retired
+    }
+
+    /// Fails closed when the sibling UI store lost the product named by the retired runtime head.
+    ///
+    /// The new head stays committed. Dropping this swap aborts every unstarted source and completes
+    /// internal retirement without executing source activators.
+    #[doc(hidden)]
+    pub fn fail_missing_external_ui_retirement(self) {
+        let retired = self
+            .retired
+            .expect("missing external retirement requires one retired publication");
+        self.app
+            .runtime()
+            .fail_missing_window_ui_retention(self.window, retired);
     }
 
     /// Finish post-commit source activation and deferred retirement.

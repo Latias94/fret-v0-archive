@@ -297,6 +297,9 @@ pub enum WindowPublicationError {
     UiAuthorityAlreadyAttached,
     #[error("the Window UI authority is stale or belongs to another Application")]
     InvalidUiAuthority,
+    #[error("publication {publication:?} already has an external UI retention registration")]
+    #[doc(hidden)]
+    PublicationRetentionConflict { publication: WindowPublicationId },
     #[error("unable to reserve Window UI management state for scope {window:?}")]
     UiManagementCapacity { window: ScopeId },
     #[error("Window scope {window:?} is not managed by this Window UI authority")]

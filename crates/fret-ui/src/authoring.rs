@@ -65,6 +65,13 @@ pub enum AuthoringError {
         "Window UI publication {publication:?} committed, but Window Subscription activation requires a supervised restart"
     )]
     WindowSubscriptionActivationRestartRequired { publication: WindowPublicationId },
+    #[error(
+        "Window UI publication {publication:?} committed, but retired publication {retired:?} failed cleanup and requires a supervised restart"
+    )]
+    WindowPublicationRetirementRestartRequired {
+        publication: WindowPublicationId,
+        retired: WindowPublicationId,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

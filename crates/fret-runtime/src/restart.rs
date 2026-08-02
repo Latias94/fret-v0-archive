@@ -52,7 +52,7 @@ pub enum RuntimeRestartReason {
         owner: OwnerId,
     },
     UiPlacementWorkFailed,
-    UiPublicationRetirementPanicked {
+    UiPublicationRetirementFailed {
         window: ScopeId,
         publication: WindowPublicationId,
     },
@@ -95,7 +95,7 @@ impl RuntimeRestartReason {
             | Self::UiFrameCarrierDropPanicked { owner } => Some(*owner),
             Self::Extension(_)
             | Self::UiPlacementWorkFailed
-            | Self::UiPublicationRetirementPanicked { .. }
+            | Self::UiPublicationRetirementFailed { .. }
             | Self::UiPublicationPinReleasePanicked { .. }
             | Self::UiPublicationHandlerCleanupPanicked { .. }
             | Self::UiPublicationSubscriptionCleanupPanicked { .. }

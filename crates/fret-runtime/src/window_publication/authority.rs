@@ -1,7 +1,11 @@
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use crate::application::{Application, RuntimeInner};
+use crate::census::{CarrierId, CodeCarrierKind};
 use crate::resource::ScopeId;
+use crate::task::dispose_panic_payload;
 
 use super::{WindowPublicationError, WindowPublicationId};
 
@@ -14,6 +18,41 @@ pub struct WindowUiAuthority {
 pub(super) struct WindowUiAuthorityLease {
     pub(super) runtime: Weak<RuntimeInner>,
     pub(super) active: bool,
+}
+
+pub(super) struct WindowUiRetentionRegistration {
+    runtime: Weak<RuntimeInner>,
+    window: ScopeId,
+    publication: WindowPublicationId,
+    carrier: CarrierId,
+    state: Cell<WindowUiRetentionState>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WindowUiRetentionState {
+    Registered,
+    Published,
+    Failed,
+    Released,
+}
+
+/// Linear proof that one sibling-owned Window UI product remains counted by the runtime census.
+///
+/// The receipt is intentionally opaque and non-cloneable. It must live inside the external UI
+/// product and can release its carrier only after the runtime head was published and every field of
+/// that product was destroyed. Dropping it at any other point fails closed.
+#[doc(hidden)]
+#[must_use = "an external Window UI product must retain this receipt until complete destruction"]
+pub struct WindowUiRetention {
+    registration: Option<Rc<WindowUiRetentionRegistration>>,
+}
+
+/// Outcome of consuming one external Window UI retention receipt after product cleanup.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowUiRetentionFinish {
+    Released,
+    RestartRequired,
 }
 
 impl WindowUiAuthority {
@@ -47,22 +86,6 @@ impl WindowUiAuthority {
             .managed_window_scopes())
     }
 
-    pub fn request_retirement_restart(
-        &self,
-        app: &Application,
-        window: ScopeId,
-        publication: WindowPublicationId,
-    ) -> Result<(), WindowPublicationError> {
-        self.validate(app)?;
-        app.runtime().request_restart(
-            crate::restart::RuntimeRestartReason::UiPublicationRetirementPanicked {
-                window,
-                publication,
-            },
-        );
-        Ok(())
-    }
-
     /// Fence ordinary runtime work after current-head UI execution panics.
     #[doc(hidden)]
     pub fn request_execution_restart(
@@ -93,6 +116,152 @@ impl WindowUiAuthority {
     }
 }
 
+impl WindowUiRetentionRegistration {
+    /// Registers one external Window UI product before it becomes reachable from a publication
+    /// head or the sibling UI product store.
+    pub(super) fn register(
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> (Rc<Self>, WindowUiRetention) {
+        let origin = runtime.root_origin();
+        let carrier = runtime.register_carrier(
+            origin,
+            CodeCarrierKind::ExternalRegistration,
+            format!(
+                "external WindowUiPublication retention: window={window:?} publication={publication:?}"
+            ),
+        );
+        let registration = Rc::new(Self {
+            runtime: Rc::downgrade(runtime),
+            window,
+            publication,
+            carrier,
+            state: Cell::new(WindowUiRetentionState::Registered),
+        });
+        (
+            Rc::clone(&registration),
+            WindowUiRetention {
+                registration: Some(registration),
+            },
+        )
+    }
+
+    pub(super) fn mark_published(&self) {
+        if self.state.get() == WindowUiRetentionState::Registered {
+            self.state.set(WindowUiRetentionState::Published);
+        }
+    }
+
+    pub(super) fn fail(&self) {
+        if matches!(
+            self.state.get(),
+            WindowUiRetentionState::Failed | WindowUiRetentionState::Released
+        ) {
+            return;
+        }
+        self.state.set(WindowUiRetentionState::Failed);
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+            runtime.require_carrier_registered(self.carrier)
+        })) {
+            let _ = dispose_panic_payload(payload);
+        }
+        Self::fence_runtime(&runtime, self.window, self.publication);
+    }
+
+    fn release(&self) -> WindowUiRetentionFinish {
+        if self.state.get() != WindowUiRetentionState::Published {
+            self.fail();
+            return WindowUiRetentionFinish::RestartRequired;
+        }
+        let Some(runtime) = self.runtime.upgrade() else {
+            self.state.set(WindowUiRetentionState::Released);
+            return WindowUiRetentionFinish::Released;
+        };
+        let unregister = catch_unwind(AssertUnwindSafe(|| {
+            runtime.unregister_carrier(self.carrier)
+        }));
+        match unregister {
+            Ok(Ok(())) => {
+                self.state.set(WindowUiRetentionState::Released);
+                WindowUiRetentionFinish::Released
+            }
+            Ok(Err(_)) => {
+                self.fail();
+                WindowUiRetentionFinish::RestartRequired
+            }
+            Err(payload) => {
+                let _ = dispose_panic_payload(payload);
+                self.fail();
+                WindowUiRetentionFinish::RestartRequired
+            }
+        }
+    }
+
+    fn fence_runtime(runtime: &RuntimeInner, window: ScopeId, publication: WindowPublicationId) {
+        runtime.poison_owner(runtime.root_origin().owner());
+        runtime.request_restart(
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            },
+        );
+    }
+}
+
+impl WindowUiRetention {
+    /// Releases the receipt after every field in the external UI product was destroyed.
+    ///
+    /// # Safety
+    ///
+    /// The caller must have destroyed every code-bearing field associated with this receipt. If
+    /// any field failed cleanup, dropping the receipt is the required fail-closed path.
+    #[doc(hidden)]
+    pub unsafe fn release_after_cleanup(mut self) -> WindowUiRetentionFinish {
+        self.registration
+            .take()
+            .expect("a live Window UI retention receipt owns one registration")
+            .release()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn carrier_for_test(&self) -> CarrierId {
+        self.registration
+            .as_ref()
+            .expect("a live Window UI retention receipt owns one registration")
+            .carrier
+    }
+}
+
+impl RuntimeInner {
+    pub(super) fn fail_missing_window_ui_retention(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) {
+        let origin = self.root_origin();
+        self.register_carrier(
+            origin,
+            CodeCarrierKind::ExternalRegistration,
+            format!(
+                "missing WindowUiPublication retention accounting: window={window:?} publication={publication:?}"
+            ),
+        );
+        WindowUiRetentionRegistration::fence_runtime(self, window, publication);
+    }
+}
+
+impl Drop for WindowUiRetention {
+    fn drop(&mut self) {
+        if let Some(registration) = self.registration.take() {
+            registration.fail();
+        }
+    }
+}
+
 impl std::fmt::Debug for WindowUiAuthority {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -112,5 +281,128 @@ impl Drop for WindowUiAuthorityLease {
         {
             runtime.release_or_abandon_window_ui_authority();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::census::EpochCensusError;
+    use crate::owner::OwnerState;
+    use crate::resource::ScopeKey;
+    use crate::restart::RuntimeRestartReason;
+
+    use super::*;
+
+    #[test]
+    fn published_retention_releases_only_when_its_receipt_is_consumed() {
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_6001),
+                "publication retention release",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let epoch = app.code_epoch();
+        let (registration, retention) =
+            WindowUiRetentionRegistration::register(app.runtime(), window, publication);
+        registration.mark_published();
+
+        let blocked = app.check_epoch_empty(epoch).unwrap_err();
+        assert_eq!(blocked.blockers().len(), 1);
+        assert_eq!(
+            // SAFETY: this unit test registered no external UI product fields.
+            unsafe { retention.release_after_cleanup() },
+            WindowUiRetentionFinish::Released
+        );
+
+        app.check_epoch_empty(epoch).unwrap();
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn unconsumed_publication_retention_fails_closed_and_stays_blocking() {
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_6002),
+                "unconsumed publication retention",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let publication = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        let epoch = app.code_epoch();
+        let (registration, retention) =
+            WindowUiRetentionRegistration::register(app.runtime(), window, publication);
+        registration.mark_published();
+
+        drop(retention);
+
+        let error = app.check_epoch_empty(epoch).unwrap_err();
+        assert_eq!(error.blockers().len(), 1);
+        assert!(error.blockers()[0].label().contains(&format!("{window:?}")));
+        assert!(
+            error.blockers()[0]
+                .label()
+                .contains(&format!("{publication:?}"))
+        );
+        assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            })
+        );
+    }
+
+    #[test]
+    fn cleanup_failure_after_carrier_loss_poisons_the_census_ledger() {
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_6003),
+                "publication accounting fault",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let publication = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        let epoch = app.code_epoch();
+        let (registration, retention) =
+            WindowUiRetentionRegistration::register(app.runtime(), window, publication);
+        registration.mark_published();
+        app.runtime()
+            .unregister_carrier(retention.carrier_for_test())
+            .unwrap();
+
+        assert_eq!(
+            // SAFETY: this unit test registered no external UI product fields.
+            unsafe { retention.release_after_cleanup() },
+            WindowUiRetentionFinish::RestartRequired
+        );
+
+        assert!(matches!(
+            app.check_epoch_empty(epoch),
+            Err(EpochCensusError::LedgerPoisoned { .. })
+        ));
+        assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            })
+        );
     }
 }

@@ -1293,7 +1293,7 @@ fn owner_reap_panic_after_activation_keeps_the_source_cancellation_reachable() {
         .unwrap();
     let blocked_origin = app.entity_origin(blocked.id()).unwrap();
     let runtime = Rc::clone(app.runtime());
-    let blocker = runtime.register_static_carrier(
+    let blocker = runtime.register_carrier(
         blocked_origin,
         CodeCarrierKind::FrameLocal,
         "owner reaper panic blocker",
@@ -1320,7 +1320,7 @@ fn owner_reap_panic_after_activation_keeps_the_source_cancellation_reachable() {
         )
         .unwrap()
         .publish();
-    runtime.unregister_static_carrier(blocker).unwrap();
+    runtime.unregister_carrier(blocker).unwrap();
     let spawner = RetainedDriverSpawner::default();
 
     assert_eq!(

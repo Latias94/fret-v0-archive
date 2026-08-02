@@ -83,7 +83,7 @@ impl PendingWindowSourceActivator {
             .take()
             .expect("a source activation can run exactly once");
         let result = catch_unwind(AssertUnwindSafe(|| activation(activation_capability)));
-        let accounting_failed = runtime.unregister_static_carrier(carrier).is_err();
+        let accounting_failed = runtime.unregister_carrier(carrier).is_err();
         if accounting_failed {
             runtime.poison_owner(self.origin.owner());
             runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
@@ -272,7 +272,7 @@ impl ViewRenderAttempt {
         let origin = runtime
             .owner_origin(placement_owner)
             .expect("an active placement retains its code origin");
-        let carrier = runtime.register_static_carrier(
+        let carrier = runtime.register_carrier(
             origin,
             CodeCarrierKind::FrameLocal,
             "pending Window Subscription source activator",

@@ -805,7 +805,7 @@ impl Application {
         origin: crate::owner::CodeOrigin,
         resource: StagedResource,
     ) {
-        let carrier = self.runtime().register_static_carrier(
+        let carrier = self.runtime().register_carrier(
             origin,
             CodeCarrierKind::TypedState,
             resource.carrier_label,
