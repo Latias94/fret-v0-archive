@@ -6,5 +6,3 @@ mod app_render_actions_surface;
 mod app_render_data_surface;
 #[path = "surface_policy/raw_state_advanced_surface_docs.rs"]
 mod raw_state_advanced_surface_docs;
-#[path = "surface_policy/render_authoring_capability_surface.rs"]
-mod render_authoring_capability_surface;

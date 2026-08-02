@@ -3,7 +3,7 @@
   "slug": "fret-vnext-architecture-refactor-v1",
   "title": "Fret vNext Architecture Refactor v1",
   "status": "active",
-  "updated": "2026-08-01",
+  "updated": "2026-08-02",
   "scope_kind": "execution",
   "problem": "Fret's proven UI mechanisms are split across competing authoring, state, extension, host, and live-code models. This lane converges them on one vNext contract and deletes the superseded generation without a compatibility product.",
   "authoritative_docs": [
@@ -53,6 +53,10 @@
     {
       "name": "vnext-authoring",
       "command": "python3 tools/test_vnext_authoring.py"
+    },
+    {
+      "name": "vnext-facade-authoring",
+      "command": "python3 tools/test_vnext_facade_authoring.py"
     },
     {
       "name": "known-u9b-retained-state-debt",

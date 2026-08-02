@@ -28,6 +28,21 @@ const OPTIONAL: Resource<Counter> = Resource::transient(
     "tests.optional",
     ResourceScopes::ALL,
 );
+const APP_COMPONENT: Resource<Counter> = Resource::transient(
+    ResourceId::from_u128(0x8310),
+    "tests.component-app",
+    ResourceScopes::APP,
+);
+const WORKSPACE_COMPONENT: Resource<Counter> = Resource::transient(
+    ResourceId::from_u128(0x8311),
+    "tests.component-workspace",
+    ResourceScopes::WORKSPACE,
+);
+const WINDOW_COMPONENT: Resource<Counter> = Resource::transient(
+    ResourceId::from_u128(0x8312),
+    "tests.component-window",
+    ResourceScopes::WINDOW,
+);
 
 fn platform_window(raw: u64) -> AppWindowId {
     AppWindowId::from(KeyData::from_ffi(raw))
@@ -66,6 +81,41 @@ struct OuterBadge {
     optional_seen: Rc<Cell<Option<u32>>>,
 }
 
+fn read_component_scope_matrix(
+    cx: &mut ComponentCx<'_>,
+) -> Result<(u32, u32, u32), AuthoringError> {
+    Ok((
+        cx.read_resource(APP_COMPONENT, |counter| counter.0)?,
+        cx.read_resource(WORKSPACE_COMPONENT, |counter| counter.0)?,
+        cx.read_resource(WINDOW_COMPONENT, |counter| counter.0)?,
+    ))
+}
+
+struct NestedScopeBadge {
+    seen: Rc<Cell<(u32, u32, u32)>>,
+}
+
+impl RenderOnce for NestedScopeBadge {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        self.seen.set(read_component_scope_matrix(cx)?);
+        Ok(TextProps::new("nested scopes"))
+    }
+}
+
+struct DirectScopeBadge {
+    direct_seen: Rc<Cell<(u32, u32, u32)>>,
+    nested_seen: Rc<Cell<(u32, u32, u32)>>,
+}
+
+impl RenderOnce for DirectScopeBadge {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        self.direct_seen.set(read_component_scope_matrix(cx)?);
+        Ok(NestedScopeBadge {
+            seen: self.nested_seen,
+        })
+    }
+}
+
 impl RenderOnce for OuterBadge {
     fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
         let optional = cx.read_optional_resource(OPTIONAL, |counter| counter.0)?;
@@ -80,6 +130,11 @@ struct ResourceView {
     view_required_seen: Rc<Cell<u32>>,
     nested_required_seen: Rc<Cell<u32>>,
     optional_seen: Rc<Cell<Option<u32>>>,
+}
+
+struct ScopedComponentView {
+    direct_seen: Rc<Cell<(u32, u32, u32)>>,
+    nested_seen: Rc<Cell<(u32, u32, u32)>>,
 }
 
 struct FallibleResourceView {
@@ -102,6 +157,15 @@ impl View for ResourceView {
             required_seen: self.nested_required_seen.clone(),
             optional_seen: self.optional_seen.clone(),
         })
+    }
+}
+
+impl View for ScopedComponentView {
+    fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+        DirectScopeBadge {
+            direct_seen: self.direct_seen.clone(),
+            nested_seen: self.nested_seen.clone(),
+        }
     }
 }
 
@@ -150,6 +214,76 @@ fn nested_components_aggregate_required_and_optional_reads_into_the_view_attempt
     assert_eq!(optional_invalidations.len(), 1);
     assert_eq!(optional_invalidations[0].window_scope(), scope);
     windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn direct_and_nested_components_observe_app_workspace_and_window_resources() {
+    let mut app = Application::new();
+    let app_scope = app.app_scope();
+    let workspace = app
+        .create_workspace_scope(ScopeKey::from_u128(0x8310), "component workspace")
+        .unwrap();
+    let window = platform_window(0x8310);
+    let window_scope = app
+        .create_window_scope(
+            ScopeKey::from_u128(0x8311),
+            "component window",
+            Some(workspace),
+        )
+        .unwrap();
+    app.bind_platform_window(window, window_scope).unwrap();
+    app.provide_resource(app_scope, APP_COMPONENT, Counter(3))
+        .unwrap();
+    app.provide_resource(workspace, WORKSPACE_COMPONENT, Counter(5))
+        .unwrap();
+    app.provide_resource(window_scope, WINDOW_COMPONENT, Counter(7))
+        .unwrap();
+
+    let direct_seen = Rc::new(Cell::new((0, 0, 0)));
+    let nested_seen = Rc::new(Cell::new((0, 0, 0)));
+    let view = app
+        .new_entity(ScopedComponentView {
+            direct_seen: direct_seen.clone(),
+            nested_seen: nested_seen.clone(),
+        })
+        .unwrap();
+    let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+    let publication = windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds(),
+            "component-scope-root",
+            view.clone(),
+        )
+        .unwrap();
+
+    assert_eq!(direct_seen.get(), (3, 5, 7));
+    assert_eq!(nested_seen.get(), (3, 5, 7));
+    app.take_invalidated_view_placements();
+
+    let updates = [
+        (app_scope, APP_COMPONENT, 13),
+        (workspace, WORKSPACE_COMPONENT, 15),
+        (window_scope, WINDOW_COMPONENT, 17),
+    ];
+    let mut placement = None;
+    for (scope, resource, value) in updates {
+        app.update_resource(scope, resource, |counter, _| counter.0 = value)
+            .unwrap();
+        let invalidated = app.take_invalidated_view_placements();
+        assert_eq!(invalidated.len(), 1);
+        assert_eq!(invalidated[0].window_scope(), window_scope);
+        assert_eq!(invalidated[0].publication_id(), publication);
+        if let Some(expected) = placement {
+            assert_eq!(invalidated[0].placement_id(), expected);
+        } else {
+            placement = Some(invalidated[0].placement_id());
+        }
+    }
+
+    windows.shutdown(&mut app).unwrap();
+    drop(view);
 }
 
 #[test]

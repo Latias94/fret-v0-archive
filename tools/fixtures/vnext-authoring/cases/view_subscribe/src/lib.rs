@@ -1,5 +1,5 @@
-use fret_ui::window_subscription::WindowSubscriptionSource;
 use fret_ui::ViewCx;
+use fret_ui::window_subscription::WindowSubscriptionSource;
 
 pub struct ExampleView;
 

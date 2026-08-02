@@ -34,6 +34,8 @@ mod component_subscribe;
 #[cfg(feature = "case-component-task")]
 #[path = "../cases/component_task/src/lib.rs"]
 mod component_task;
+#[cfg(feature = "case-update-subscribe")]
+mod entity_source_adapter;
 #[cfg(feature = "case-local-driver-construction")]
 #[path = "../cases/local_driver_construction/src/lib.rs"]
 mod local_driver_construction;
@@ -70,14 +72,12 @@ mod ui_action_host;
 #[cfg(feature = "case-ui-host")]
 #[path = "../cases/ui_host/src/lib.rs"]
 mod ui_host;
-#[cfg(feature = "case-update-subscribe")]
-mod entity_source_adapter;
-#[cfg(feature = "case-update-subscribe")]
-#[path = "../cases/update_subscribe/src/lib.rs"]
-mod update_subscribe;
 #[cfg(feature = "case-update-context-app-mut")]
 #[path = "../cases/update_context_app_mut/src/lib.rs"]
 mod update_context_app_mut;
+#[cfg(feature = "case-update-subscribe")]
+#[path = "../cases/update_subscribe/src/lib.rs"]
+mod update_subscribe;
 #[cfg(feature = "case-update-task")]
 #[path = "../cases/update_task/src/lib.rs"]
 mod update_task;

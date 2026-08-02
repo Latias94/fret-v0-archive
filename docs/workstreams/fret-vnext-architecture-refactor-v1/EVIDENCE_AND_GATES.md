@@ -17,11 +17,12 @@ memory lives under `docs/knowledge/engineering/`.
 | Runtime handler publication | `cargo nextest run -p fret-runtime --test window_handler_publication --no-fail-fast` | Pass: 16 tests |
 | Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 24 tests |
 | Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 11 tests |
+| Component Resource publication | `cargo nextest run -p fret-ui --test component_resource_observation --no-fail-fast` | Pass: 7 tests. Direct and nested components observe App, Workspace, and Window scopes, and each committed scoped update invalidates only the exact publication placement |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
 | Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/) or test(/frame_value/)' --no-fail-fast` | Pass: 10 tests |
 | External Window publication census | `cargo nextest run -p fret-ui --test window_ui_publication`; `cargo nextest run -p fret-ui publication::tests::`; `cargo nextest run -p fret-runtime 'window_publication::authority::tests'`; `cargo nextest run -p fret-runtime dropping_a_registered_prepared_publication_fails_closed_without_publishing`; `cargo nextest run -p fret-runtime dropping_the_authority_after_managing_a_window_poisons_the_root_owner`; `cargo nextest run -p fret-runtime --test view_publication` | Pass: 24 + 10 + 3 + 1 + 1 + 38 tests. One linear receipt follows each product from pre-visibility registration through teardown. Prepared abort, unconsumed receipt, destructor/accounting failure, and runtime abandonment remain fail-closed; failed retirement skips new source activation |
-| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=2 --no-fail-fast` | Pass: 1,962 tests |
+| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=2 --no-fail-fast` | Pass: 1,963 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -32,8 +33,8 @@ memory lives under `docs/knowledge/engineering/`.
 | vNext topology | `python3 tools/check_vnext_topology.py` | Pass: 105 classified packages and 22 explicit app-only CI profiles |
 | Workstream metadata | `python3 tools/check_workstream_state.py` | Pass |
 | ADR ownership graph | `python3 tools/check_adr_supersession.py` | Pass |
-| vNext authoring fixtures | `python3 tools/test_vnext_authoring.py` | Pass: package identity, downstream `.child`/`.children` runtime publication with exactly-once `RenderOnce` lowering, 3 positive capability cases, and 29 representative rustc compile-fail contracts |
-| Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass: sole direct `fret` dependency with defaults disabled, including stateless, stateful-child, Resource, and owned-work authoring |
+| vNext authoring fixtures | `python3 tools/test_vnext_authoring.py` | Pass: package identity; one downstream publication containing a primitive, direct advanced `IntoElement`, and `.child`/`.children` `RenderOnce` values; exactly-once lowering; 3 positive capability cases; and 29 representative rustc compile-fail contracts |
+| Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass: sole direct `fret` dependency with defaults disabled, including stateless, stateful-child, Resource, and owned-work authoring; rustc rejects ordinary-facade access to `Element`, raw source internals, `ElementContext`, `WeakEntity`, and `WindowUiRuntime` |
 | Historical supervised-restart proxy | `tools/vnext/live_code_latency_baseline.toml` plus archived `u2-live-code-campaign-2026-07-13.tar.gz` | Valid historical pre-vNext campaign: 120 accepted samples, 0 censored across four corpora; U11a owns the replacement supervisor/harness, U24a records the early packaged-public restart regression baseline, and U11b owns the final paired R33 disposition campaign |
 | Headless threshold failure semantics | `python3 tools/perf/test_headless_stress_thresholds.py` | Pass: missing metrics and invalid threshold types fail closed for quad-material and SVG-atlas gates |
 | Skills release version semantics | `python3 tools/test_skills_release_version.py` | Pass: first release, no-op, increase, decrease, malformed version, and safe GitHub output behavior |
@@ -88,10 +89,11 @@ and leaves authority-driven shutdown available. The doc-hidden sibling bridge us
 still exposes `Application` inside `fret-ui`; platform text-input ingress, paint/present ownership,
 and the remaining legacy callback generation are open U9a/U9b work.
 
-Tooling evidence now follows the same boundary. The authoring harness delegates language semantics
-to rustc and keeps one representative compile-fail case per hard capability/lifetime category;
-source-string pseudo-proofs and the automated GPUI ceremony parser are deleted. The facade fixture
-owns the real downstream Fret journeys, while GPUI/cold-author comparison plus a packaged native
+Tooling evidence now follows the same boundary. The authoring and facade harnesses delegate
+language semantics to rustc through compact positive and compile-fail crates; they do not parse Rust
+source, infer receiver types, or reconstruct call graphs. Frozen source snapshots, source-string
+pseudo-proofs, a hand-written brace parser, and the automated GPUI ceremony parser are deleted. The
+facade fixture owns the real downstream Fret journeys, while GPUI/cold-author comparison plus a packaged native
 startup/restart executable remain open U24a human and external-consumer evaluation. U24b later
 freezes the exact release-root closure and proves the final post-deletion package graph before
 release authority exists. Obsolete examples/IMUI source snapshots and unowned
@@ -99,11 +101,12 @@ one-shot gates are also deleted rather than preserved as historical release poli
 
 ## Open contract gaps
 
-- U8 is partial. The sole View/RenderOnce/IntoElement path exists; complete publication products
-  and its compiler-backed authoring gates remain. Required-missing Resource recovery belongs solely
-  to U9a under R9. Final consumer migration, U24a's early packaged ceremony judgment, U24b's final
-  native/web AE14
-  judgment, and old-facade deletion belong to later units and do not block U8 closure.
+- U8 is complete. The sole View/RenderOnce/IntoElement path, primitive/direct-advanced/stateless
+  coexistence, scoped component Resource observation, publication products, and compiler-backed
+  vNext root-vocabulary/raw-integration boundaries have reproducible evidence. Exact removal of the
+  frozen 0.1 root aliases belongs to U15a. Required-missing Resource recovery belongs
+  solely to U9a under R9. Final consumer migration, U24a's early packaged ceremony judgment, U24b's
+  final native/web AE14 judgment, and old-facade deletion belong to later units.
 - U9a is partial. Current publication layout, recursive measurement, ManagedSurface/virtual-list
   state, pointer/keyboard/timer and accessibility dispatch, semantics, and command snapshots use
   exact borrowed phase authority. Stale typed-state destructor panic now fails closed at the
@@ -158,6 +161,7 @@ python3 tools/check_adr_supersession.py
 python3 tools/check_layering.py
 python3 tools/check_vnext_topology.py
 python3 tools/test_vnext_authoring.py
+python3 tools/test_vnext_facade_authoring.py
 python3 tools/gate_default_teaching_surfaces.py
 python3 tools/test_legacy_surface_policy.py
 python3 tools/check_u9_retained_state_debt.py

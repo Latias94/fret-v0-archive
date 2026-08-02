@@ -17,12 +17,13 @@ pub struct MixedTaskState {
     pub tasks: Vec<Task>,
 }
 
-pub fn start(state: &mut ExampleState, cx: &mut UpdateCx<'_, ExampleState>) -> Result<(), TaskError> {
-    let task = cx.task(
-        "load value",
-        async { 42 },
-        |state, value, _cx| state.value = value,
-    )?;
+pub fn start(
+    state: &mut ExampleState,
+    cx: &mut UpdateCx<'_, ExampleState>,
+) -> Result<(), TaskError> {
+    let task = cx.task("load value", async { 42 }, |state, value, _cx| {
+        state.value = value
+    })?;
     state.task = Some(task);
     Ok(())
 }

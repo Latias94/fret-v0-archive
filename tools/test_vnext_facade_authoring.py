@@ -13,6 +13,18 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 FIXTURE_ROOT = REPO_ROOT / "tools" / "fixtures" / "vnext-facade-authoring"
 MANIFEST = FIXTURE_ROOT / "Cargo.toml"
 FRET_MANIFEST = (REPO_ROOT / "ecosystem" / "fret" / "Cargo.toml").resolve()
+ROOT_LEAK_CASE = (FIXTURE_ROOT / "cases" / "root_leaks.rs").resolve()
+FORBIDDEN_IMPORTS = (
+    "fret::Element",
+    "fret::WeakEntity",
+    "fret::WindowUiRuntime",
+    "fret::authoring::ElementContext",
+    "fret::sources::SourceActivation",
+    "fret::sources::SourceDescriptor",
+    "fret::sources::SourceReceiver",
+    "fret::sources::SubscriptionIngress",
+    "fret::sources::SubscriptionTicket",
+)
 
 
 def run_cargo(*args: str) -> subprocess.CompletedProcess[str]:
@@ -37,6 +49,31 @@ def fail(message: str, result: subprocess.CompletedProcess[str] | None = None) -
         if result.stderr:
             print(result.stderr, file=sys.stderr)
     raise SystemExit(1)
+
+
+def unresolved_import_messages(result: subprocess.CompletedProcess[str]) -> str:
+    messages = []
+    for line in result.stdout.splitlines():
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if message.get("reason") != "compiler-message":
+            continue
+        diagnostic = message.get("message")
+        if not isinstance(diagnostic, dict):
+            continue
+        if (diagnostic.get("code") or {}).get("code") != "E0432":
+            continue
+        spans = diagnostic.get("spans", [])
+        if any(
+            span.get("is_primary")
+            and (FIXTURE_ROOT / span["file_name"]).resolve() == ROOT_LEAK_CASE
+            for span in spans
+            if isinstance(span, dict) and isinstance(span.get("file_name"), str)
+        ):
+            messages.append(str(diagnostic.get("message", "")))
+    return "\n".join(messages)
 
 
 def main() -> None:
@@ -79,6 +116,26 @@ def main() -> None:
     check = run_cargo("check", "--offline")
     if check.returncode != 0:
         fail("facade-only downstream authoring contract failed", check)
+
+    root_leaks = run_cargo(
+        "check",
+        "--offline",
+        "--message-format=json",
+        "--features",
+        "case-root-leaks",
+        "--bin",
+        "root_leaks",
+    )
+    if root_leaks.returncode == 0:
+        fail("advanced integration names leaked from the ordinary facade", root_leaks)
+    diagnostics = unresolved_import_messages(root_leaks)
+    missing = [path for path in FORBIDDEN_IMPORTS if f"`{path}`" not in diagnostics]
+    if missing:
+        fail(
+            "facade leak fixture did not reject every advanced integration name; "
+            f"missing diagnostics for {missing}",
+            root_leaks,
+        )
 
     print("vNext facade-only downstream authoring contract passed")
 

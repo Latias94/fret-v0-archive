@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
+use fret_runtime::subscription::SubscriptionUnregisterError;
 use fret_runtime::subscription::source::{
     Source, SourceActivation, SourceActivationError, SourceActivationReceipt, SourceCodec,
     SourceDecodeError, SourceDriverKind, SourceKindId,
 };
-use fret_runtime::subscription::SubscriptionUnregisterError;
 
 const EXAMPLE_SOURCE: SourceKindId =
     SourceKindId::from_u128(0xf27d_c24a_0925_4b85_bf34_f102_07f2_5e28);

@@ -1,5 +1,5 @@
-use fret_runtime::subscription::{Subscription, SubscriptionError};
 use fret_runtime::UpdateCx;
+use fret_runtime::subscription::{Subscription, SubscriptionError};
 
 use crate::entity_source_adapter::ExampleSource;
 

@@ -8,5 +8,14 @@ publish = false
 [dependencies]
 fret = { path = "../../../ecosystem/fret", default-features = false }
 
+[features]
+default = []
+case-root-leaks = []
+
+[[bin]]
+name = "root_leaks"
+path = "cases/root_leaks.rs"
+required-features = ["case-root-leaks"]
+
 [workspace]
 resolver = "3"

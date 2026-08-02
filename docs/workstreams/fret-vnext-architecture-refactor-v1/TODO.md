@@ -19,7 +19,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U5 - Implement transactional Extensions**
 - [x] **U6 - Make Task and Subscription quiescent**
 - [x] **U7 - Remove UiHost propagation and merge UI integration**
-- [ ] **U8 - Land the sole View/RenderOnce/IntoElement path** (partial)
+- [x] **U8 - Land the sole View/RenderOnce/IntoElement path**
 - [ ] **U9a - Close vNext retained-code authority and fail closed on legacy retention** (partial)
 - [ ] **U9c - Land placement-owned virtual windowing and close retained scan debt**
 - [ ] **U10a - Establish mode-neutral runtime recovery coordination**
@@ -48,13 +48,17 @@ scenario and Verification Contract gate in the plan has an observed result in
 
 ## Current execution
 
-U8 has the production Entity/View/RenderOnce/IntoElement path, scoped authoring contexts, atomic
-Window publication, exact placement identity, owner-bound work, and production-backed compile
-fixtures. It remains open for complete publication products and compiler-backed authoring/lowering
-gates. Required-missing Resource interest and retry belong solely to U9a under R9. Packaged
+U8 is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
+downstream direct advanced, and RenderOnce children through one publication contract. Direct and
+nested components observe App, Workspace, and Window Resources through the same render attempt,
+and exact placement invalidation follows every committed scoped update. Compiler-owned fixtures
+prove root availability of the 12-noun vNext vocabulary, representative capability and raw-integration exclusions, and downstream
+coherence without parsing Rust source. Complete Window publication products, exact placement
+identity, atomic head replacement, owner-bound work, and tear-out identity already have runtime
+evidence. Required-missing Resource interest and retry belong solely to U9a under R9. Packaged
 cold-author judgment belongs to U24a; complete hosts, consumer migration, and old-facade deletion
-belong to their later units and do not block U8 closure. Do not close U8 by adding a second prelude,
-feature-gated vNext facade, or old-to-new forwarding layer.
+belong to their later units and did not block U8 closure. No second prelude, feature-gated vNext
+facade, or old-to-new forwarding layer was added.
 
 U9a has sealed concrete stores for framework kernel state, and the retained virtual-list host no
 longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
@@ -162,39 +166,31 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Stabilize and checkpoint the already-started U9a.1 safety slice without claiming U9a complete:
-   bind every external `WindowUiPublication` to one non-cloneable retention receipt before
-   reachability, move it with the product, and consume it only after complete destruction. Candidate
-   abort, teardown failure, missing accounting, and runtime abandonment remain named blockers and
-   request sticky restart; failed retirement must not activate new sources. Do not wrap
-   `Box<dyn Any>`, add a public noun, or expand a Python gate.
-2. Finish U8's remaining publication and compiler-backed authoring evidence, then close U8 before
-   continuing the U9a dependency chain.
-3. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
+1. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
    the exact current-publication phase, then unify general Entity/Resource/handler carrier teardown on
    no-reap unregister plus first-fault panic arbitration. Keep legacy `UiTree` wrappers quarantined for
    U9b deletion rather than adding a second callback abstraction.
-4. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
+2. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
    Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
    replacement policy without replacing a valid Window head on failure.
-5. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
+3. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window.
-6. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
+4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
-7. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
+5. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
    consumers to existing legacy owner crates and removes the old generation from packaged `fret`;
    U24a then proves TestApp, a real native startup/restart executable, and a third-party Extension
    from package archives.
-8. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
+6. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
    disposition for the optional in-process profile. In parallel, U19/U14b/U15c close web startup and
    cross-target interaction parity.
    U16/U21/U22 migrate broad consumers only after the native package proof, and U9b then deletes the
    generic APIs, both maps, retained mini-reconcile, ownerless keep-alive roots, `fret-ui-kit`, obsolete
    tests, and the temporary debt checker in one zero-consumer cut.
-9. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
+7. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
    only behavior evidence required by the active cohort; U23 must delete any deferred package that
    still depends on the retired generation rather than hiding it outside the workspace.
 

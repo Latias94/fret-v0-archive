@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-01
+Last updated: 2026-08-02
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -27,7 +27,7 @@ enforced.
 
 Units: U7, U8, U9a, U9c.
 
-U7 is complete. U8 and U9a are partial. Exit when Fret has one production authoring/lowering path,
+U7 and U8 are complete. U9a is partial. Exit when Fret has one production authoring/lowering path,
 the vNext publication path retains only code-free products or counted carriers, every remaining
 legacy retained path blocks false old-epoch zero, and placement-owned virtual windowing replaces the
 vNext retained row lifecycle while the 10k scan/ready-queue debt closes. Provider values have moved
@@ -36,8 +36,8 @@ handler membership.
 Current publication layout, recursive measurement, pointer/keyboard/timer and accessibility
 dispatch, semantics, command snapshots, ManagedSurface state, and virtual-list diagnostics now use
 one borrowed exact-product phase; stale typed-state destructor panic fails closed at that boundary.
-Platform text-input ingress, paint/present ownership, remaining legacy callback generation, external
-publication state, general carrier teardown, and interaction state still block U9a closure.
+Platform text-input ingress, paint/present ownership, remaining legacy callback generation, general
+carrier teardown, and interaction state still block U9a closure.
 Production in-process patching remains disabled until U9b.
 
 ## M3 - Mandatory recovery, renderers, and hosts (pending)

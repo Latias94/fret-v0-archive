@@ -1070,6 +1070,3 @@ impl Error {
 mod builder;
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 pub use builder::{UiAppBuilder, UiAppDriver};
-
-#[cfg(test)]
-mod authoring_surface_policy_tests;
