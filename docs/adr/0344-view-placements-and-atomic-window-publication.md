@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-01
+Last amended: 2026-08-03
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, code-free
@@ -233,6 +233,13 @@ activation and retirement finish or its fail-closed drop path runs. Safe code ca
 competing publication, Window close, or Entity/Resource mutation with that transition. Dependency
 batch publication is an internal facet, not another commit boundary.
 
+Replacement has a second linear protocol after the head swap. New source activation requires a
+single-use retirement proof that binds the runtime, Window, retired publication, and swap nonce and
+is produced only after every external product of the retired publication has finished destruction
+and accounting. Safe sibling integrations cannot call completion directly after retaining an old UI
+product. A retirement failure keeps the new head, closes ordinary admission, and skips all unstarted
+activators.
+
 Any pre-commit error or panic leaves the entire previous head authoritative; no mutation-journal
 rollback is needed because partial visibility never occurs.
 
@@ -342,6 +349,13 @@ leases, applies code-free release batches, and destroys carriers under census ac
 Failure or destructor panic keeps the new head, isolates remaining cleanup, poisons admission,
 retains a named census blocker, and requests supervised restart. It never claims rollback. Window
 close uses the same entry-gate, closed-head, quiescence, retirement, and Resource-scope ordering.
+
+The composition root owns `Application` and every `WindowUiRuntime` under one lifetime anchor that
+guarantees UI retirement before runtime accounting authority is destroyed. Leaking typed UI products
+when the runtime can no longer be upgraded is an emergency fail-closed fallback, not a normal Drop
+protocol. Until external product receipts can attribute every retained callback to its exact
+Extension owner, Extension replace or unload with live external UI products is restart-only; a
+root-owned receipt is insufficient evidence that a departing Extension owner reached zero.
 
 ### Multi-Window epoch rebuild is coordinated
 

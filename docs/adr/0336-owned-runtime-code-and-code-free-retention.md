@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-31
+Last amended: 2026-08-03
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -162,6 +162,21 @@ carrier unregister, and owner reaping are separate panic-isolated phases with su
 After the runtime has terminated, completion is a terminal fallback: it isolates value destruction
 and unregisters only the original standalone ledger after successful destruction. A
 value-destructor panic keeps that carrier registered rather than claiming false zero.
+
+Every live-runtime value teardown that catches a destructor panic must end its temporary
+`ActiveExecution` lease through an explicit no-reap unregister. Its result distinguishes clean
+release, value-destructor panic, carrier-accounting fault, and a later owner-reaper panic. Batch and
+compound teardown defer owner reaping until every sibling cleanup succeeds; a single-value boundary
+may reap only after both its execution lease and value carrier unregister successfully. A normal
+`CodeLease` destructor never starts owner reaping during Rust unwind. These rules preserve the first
+panic payload, keep failed value carriers counted, and prevent a secondary or unrelated owner close
+from being attributed to the carrier that merely triggered the reaper.
+
+A pending handler, source activator, or other frame declaration must own its value and accounting
+lease as one transferable carrier, or remain lifetime-borrowed from the runtime authority that
+created it. A final implementation cannot store a weak runtime, raw `CarrierId`, and user value as
+three independently droppable fields: that shape permits user drop glue to outlive the owner arena,
+restart gate, and census authority.
 
 ADR 0342 defines the Element arena and sealed-node shape. A cache cannot hide or extend a frame
 lease; if replay needs user code, the owning placement renders again.

@@ -71,10 +71,15 @@ payload or finish through an unrelated `Application`. It intentionally avoids st
 the full runtime, which would permit retained cycles and relocate shutdown into carrier drop.
 Live-runtime destructor, unregister, and owner-reaper failures are isolated and preserve first-fault
 restart arbitration; terminal completion after runtime teardown stays bound to the original ledger.
-The broader `RuntimeInner::drop_carrier_value` helper still lets an `ActiveExecution` lease run the
-owner reaper while a captured value-destructor panic is live. The provider/frame path no longer
-uses that helper, but U9a must give Entity, Resource, handler, and other carrier teardown the same
-explicit no-reap unregister and first-fault arbitration before final epoch-zero closure.
+Live-runtime direct carrier teardown now has an explicit `Deferred | AfterSuccessfulRelease` reaper
+policy and a closed outcome for clean release, value panic, accounting fault, or reaper panic. It
+unregisters the temporary `ActiveExecution` without reaping, keeps the main carrier on value or
+accounting failure, and never starts a reaper from `CodeLease::drop` during Rust unwind. Entity owner
+close, handler/resource batches, shutdown, handler replacement, and live-runtime pending Window
+handler/source cleanup use the appropriate boundary. Pending declarations still hold a weak runtime,
+raw carrier ID, and user value separately, and compound Entity, Resource, Task, and Entity-Task
+callback paths still release an outer execution lease after a caught panic. Both shapes remain U9a
+work before final epoch-zero closure.
 
 External Window publication retention is now counted exactly. The prepared publication guard
 registers one root-owned `ExternalRegistration` with exact Window/publication diagnostics before
@@ -87,7 +92,7 @@ failed retirement keeps the new head but aborts unstarted sources before any act
 Destructor panic, missing or stale accounting, and non-empty `WindowUiRuntime` abandonment poison
 the root and retain a canonical census blocker or ledger poison instead of authenticating false
 zero. This closes the external-publication slice only; it does not close U9a while generic state,
-frozen Window runtimes, legacy action hooks, and broader carrier teardown remain.
+frozen Window runtimes, legacy action hooks, and compound callback-lease teardown remain.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -169,15 +174,19 @@ into the U14a/U14b owners.
 ## Next actions
 
 1. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
-   the exact current-publication phase, then unify general Entity/Resource/handler carrier teardown on
-   no-reap unregister plus first-fault panic arbitration. Keep legacy `UiTree` wrappers quarantined for
+   the exact current-publication phase, then finish compound Entity, Resource, Task, and Entity-Task
+   callback teardown so outer execution leases also use no-reap unregister while a captured panic is
+   live. Replace pending handler/source `(Weak<RuntimeInner>, CarrierId, value)` triples with one
+   transferable carrier or a runtime-borrowed lifetime. Keep legacy `UiTree` wrappers quarantined for
    U9b deletion rather than adding a second callback abstraction.
 2. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
    Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
    replacement policy without replacing a valid Window head on failure.
 3. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
-   publication per Window.
+   publication per Window. Add the post-swap retired-product proof before source activation, give
+   `Application` and every `WindowUiRuntime` one lifetime anchor, and keep Extension replacement
+   restart-only until retained products have exact Extension-owner attribution.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later

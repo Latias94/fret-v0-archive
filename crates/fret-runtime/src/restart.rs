@@ -51,6 +51,9 @@ pub enum RuntimeRestartReason {
     AsyncWorkAccounting {
         owner: OwnerId,
     },
+    CarrierValueDropPanicked {
+        owner: OwnerId,
+    },
     UiPlacementWorkFailed,
     UiPublicationRetirementFailed {
         window: ScopeId,
@@ -92,6 +95,7 @@ impl RuntimeRestartReason {
             | Self::SubscriptionDriverFailed { owner, .. }
             | Self::PlatformCompletionDispatchPanicked { owner }
             | Self::AsyncWorkAccounting { owner }
+            | Self::CarrierValueDropPanicked { owner }
             | Self::UiFrameCarrierDropPanicked { owner } => Some(*owner),
             Self::Extension(_)
             | Self::UiPlacementWorkFailed

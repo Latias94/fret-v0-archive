@@ -2,7 +2,7 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-02
+Last updated: 2026-08-03
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
@@ -21,8 +21,9 @@ memory lives under `docs/knowledge/engineering/`.
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
 | Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/) or test(/frame_value/)' --no-fail-fast` | Pass: 10 tests |
+| Runtime carrier teardown arbitration | `cargo nextest run -p fret-runtime application::panic_tests::` | Pass: 19 tests. Clean release unregisters the main carrier before optional owner reaping; value panic, accounting fault, reaper panic, and actual Rust unwind remain distinct and fail closed |
 | External Window publication census | `cargo nextest run -p fret-ui --test window_ui_publication`; `cargo nextest run -p fret-ui publication::tests::`; `cargo nextest run -p fret-runtime 'window_publication::authority::tests'`; `cargo nextest run -p fret-runtime dropping_a_registered_prepared_publication_fails_closed_without_publishing`; `cargo nextest run -p fret-runtime dropping_retention_before_publish_cannot_commit_the_window_head`; `cargo nextest run -p fret-runtime dropping_the_authority_after_managing_a_window_poisons_the_root_owner`; `cargo nextest run -p fret-runtime --test view_publication` | Pass. Safe external-product publication requires the retention-registered prepared typestate; one linear receipt follows each product from pre-visibility registration through teardown. Prepared abort, unconsumed or prematurely lost receipt, destructor/accounting failure, and runtime abandonment remain fail-closed; failed retirement skips new source activation |
-| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 1,964 tests |
+| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 1,976 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -61,6 +62,15 @@ value-destructor panic keeps the carrier registered, while accounting faults req
 restart instead of reporting successful cleanup. Runtime-terminated completion uses only the
 original ledger and never claims cleanup after a destructor panic. The original callback panic
 remains primary when provider cleanup also fails.
+
+Live-runtime direct carrier cleanup now uses the same no-reap execution unregister and typed
+teardown outcome. Handler/Resource batches and shutdown defer owner closure; a single pending Window
+handler/source cleanup may reap only after complete carrier release. A `CodeLease` dropped during
+Rust unwind unregisters but does not start the owner reaper, and a reaper panic retains its
+already-attributed owner instead of poisoning the unrelated carrier that triggered the sweep.
+Pending declarations still separate a weak runtime, raw carrier ID, and user value; compound Entity,
+Resource, Task, and Entity-Task callback paths that hold an outer execution lease across a caught
+panic also remain open U9a work.
 
 Every externally retained `WindowUiPublication` now registers one root-owned
 `ExternalRegistration` before the product enters the sibling UI store or becomes the Window head.
@@ -114,9 +124,9 @@ one-shot gates are also deleted rather than preserved as historical release poli
   teardown. The maps remain U9b deletion debt.
   Platform text-input ingress, paint/present ownership, and remaining legacy action hooks have not
   completed that migration. Every remaining generic state, callback, and frozen Window must block
-  old-epoch zero; general Entity/Resource/handler teardown still needs the
-  frame path's no-reap unregister and first-fault panic arbitration. The provider path is closed,
-  but the older shared helper is not.
+  old-epoch zero. General value-carrier teardown now has the frame path's no-reap unregister and
+  first-fault arbitration; outer callback execution leases in Entity, Resource, Task, and
+  Entity-Task compound paths still require the same conversion.
 - U9b is pending. `WindowElementState.next_state` and `WindowElementState.rendered_state` still
   retain arbitrary typed values and back old state/model APIs across component, domain, app, and
   gallery consumers. Those consumers belong to the U14a/U14b/U16/U21/U22 owner-migration or deletion

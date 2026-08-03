@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
-use crate::application::RuntimeInner;
+use crate::application::{OwnerReapPolicy, RuntimeInner};
 use crate::census::{CarrierId, CodeCarrierKind};
 use crate::code_registry::TakeCodeError;
 use crate::entity::{EntityId, UpdateCx};
@@ -80,19 +80,27 @@ impl PendingHandlerCore {
             return;
         };
         let cleanup = catch_unwind(AssertUnwindSafe(|| {
-            let panic = runtime.drop_carrier_value(self.origin, carrier, handler);
-            if panic.is_none() {
-                // This carrier may have been the final blocker for its owning lifetime domain.
-                runtime.reap_pending_owner_closures();
-            }
-            panic
+            runtime.drop_carrier_value(
+                self.origin,
+                carrier,
+                handler,
+                OwnerReapPolicy::AfterSuccessfulRelease,
+            )
         }));
-        let panic = match cleanup {
-            Ok(panic) => panic,
-            Err(panic) => Some(panic),
+        let failed = match cleanup {
+            Ok(outcome) if outcome.is_released() => false,
+            Ok(outcome) => {
+                if let Some(panic) = outcome.into_panic() {
+                    let _ = dispose_panic_payload(panic);
+                }
+                true
+            }
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                true
+            }
         };
-        if let Some(panic) = panic {
-            let _ = dispose_panic_payload(panic);
+        if failed {
             runtime.request_restart(
                 crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
                     window: self.window,
@@ -553,6 +561,7 @@ impl RuntimeInner {
         publication: WindowPublicationId,
         handlers: impl IntoIterator<Item = HandlerId>,
     ) {
+        let mut cleanup_failed = false;
         for handler in handlers {
             let entry = match self.handlers.borrow_mut().remove(handler.slot) {
                 Ok(entry) => entry,
@@ -565,6 +574,7 @@ impl RuntimeInner {
                             publication,
                         },
                     );
+                    cleanup_failed = true;
                     continue;
                 }
             };
@@ -577,10 +587,19 @@ impl RuntimeInner {
                         publication,
                     },
                 );
+                cleanup_failed = true;
             }
-            if let Some(payload) = self.drop_carrier_value(entry.origin, entry.carrier, entry.value)
-            {
-                let _ = dispose_panic_payload(payload);
+            let outcome = self.drop_carrier_value(
+                entry.origin,
+                entry.carrier,
+                entry.value,
+                OwnerReapPolicy::Deferred,
+            );
+            if !outcome.is_released() {
+                cleanup_failed = true;
+                if let Some(payload) = outcome.into_panic() {
+                    let _ = dispose_panic_payload(payload);
+                }
                 self.request_restart(
                     crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
                         window,
@@ -588,6 +607,18 @@ impl RuntimeInner {
                     },
                 );
             }
+        }
+        if !cleanup_failed
+            && let Err(panic) =
+                catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures()))
+        {
+            let _ = dispose_panic_payload(panic);
+            self.request_restart(
+                crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                    window,
+                    publication,
+                },
+            );
         }
     }
 }

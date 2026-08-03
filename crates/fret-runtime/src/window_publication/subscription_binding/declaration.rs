@@ -2,7 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
-use crate::application::RuntimeInner;
+use crate::application::{OwnerReapPolicy, RuntimeInner};
 use crate::census::{CarrierId, CodeCarrierKind};
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
@@ -116,19 +116,16 @@ impl Drop for PendingWindowSourceActivator {
                 catch_unwind(AssertUnwindSafe(|| drop(activation))).map_err(dispose_panic_payload);
             return;
         };
-        let panic = runtime.drop_carrier_value(self.origin, carrier, activation);
-        if let Some(panic) = panic {
-            let _ = dispose_panic_payload(panic);
-            runtime.request_restart(
-                crate::restart::RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
-                    window: self.window,
-                    publication: self.publication,
-                },
-            );
-        } else if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
-            runtime.reap_pending_owner_closures();
-        })) {
-            let _ = dispose_panic_payload(panic);
+        let outcome = runtime.drop_carrier_value(
+            self.origin,
+            carrier,
+            activation,
+            OwnerReapPolicy::AfterSuccessfulRelease,
+        );
+        if !outcome.is_released() {
+            if let Some(panic) = outcome.into_panic() {
+                let _ = dispose_panic_payload(panic);
+            }
             runtime.request_restart(
                 crate::restart::RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
                     window: self.window,

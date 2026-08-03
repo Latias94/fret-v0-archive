@@ -339,7 +339,7 @@ impl Application {
                 .poll_immediate_owner_quiescence_internal(target.scope_owner)
                 .expect("a preflighted Resource scope owner cannot gain asynchronous work");
             let teardown = catch_unwind(AssertUnwindSafe(|| {
-                self.runtime().teardown_resource_scopes(
+                self.runtime().teardown_resource_scopes_for_ui_shutdown(
                     target.scope_owner,
                     &target.teardown_owners,
                     target.close.close_order(),

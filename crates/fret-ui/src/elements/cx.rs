@@ -5486,7 +5486,8 @@ mod tests {
         assert_eq!(reaper_drops.get(), 1);
         assert_eq!(
             cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
-            1
+            0,
+            "the provider carrier must release before the unrelated owner reaper runs",
         );
         assert_eq!(
             cx.app.restart_reason(),

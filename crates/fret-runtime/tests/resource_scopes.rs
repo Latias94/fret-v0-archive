@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
@@ -8,6 +8,7 @@ use fret_runtime::resource::{
     Resource, ResourceError, ResourceId, ResourceScopes, ScopeError, ScopeKey, ScopeKind,
     WorkspaceClosePolicy,
 };
+use fret_runtime::{Entity, RuntimeEntryError, RuntimeRestartReason};
 
 #[derive(Debug, PartialEq, Eq)]
 struct Label(&'static str);
@@ -65,6 +66,24 @@ const PANIC_DROP_ORDER: Resource<PanicDropOrder> = Resource::transient(
     ResourceScopes::ALL,
 );
 
+struct CountEntityDrop(Rc<Cell<usize>>);
+
+impl Drop for CountEntityDrop {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+struct EntityHoldingResource {
+    _entity: Entity<CountEntityDrop>,
+}
+
+const ENTITY_HOLDING_RESOURCE: Resource<EntityHoldingResource> = Resource::transient(
+    ResourceId::from_u128(0x1004),
+    "tests.entity-holding-resource",
+    ResourceScopes::ALL,
+);
+
 fn workspace_key(index: u128) -> ScopeKey {
     ScopeKey::from_u128(0x2000 + index)
 }
@@ -118,6 +137,37 @@ fn app_workspace_and_window_slots_are_distinct_and_resolve_nearest() {
 
     app.reattach_window_scope(window, None).unwrap();
     assert_eq!(read_label(&app, window), "app");
+}
+
+#[test]
+fn removing_the_final_resource_reaps_an_entity_released_by_its_value() {
+    let mut app = Application::new();
+    let app_scope = app.app_scope();
+    let entity_drops = Rc::new(Cell::new(0));
+    let entity = app
+        .new_entity(CountEntityDrop(entity_drops.clone()))
+        .unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let owner = origin.owner();
+
+    app.provide_resource(
+        app_scope,
+        ENTITY_HOLDING_RESOURCE,
+        EntityHoldingResource {
+            _entity: entity.clone(),
+        },
+    )
+    .unwrap();
+    drop(entity);
+
+    app.remove_resource(app_scope, ENTITY_HOLDING_RESOURCE)
+        .unwrap();
+
+    assert_eq!(entity_drops.get(), 1);
+    assert!(matches!(
+        app.owner_state(owner),
+        Err(OwnerError::Stale { .. })
+    ));
 }
 
 #[test]
@@ -300,21 +350,27 @@ fn scope_close_drop_panic_is_destructive_and_fail_closed() {
     assert_eq!(app.scope_kind(window).unwrap(), ScopeKind::Window);
     assert!(matches!(
         app.read_optional_resource(window, PANIC_DROP_ORDER, |_| ()),
-        Err(ResourceError::Scope(ScopeError::Closing { scope })) if scope == window
+        Err(ResourceError::Runtime(RuntimeEntryError::RestartPending {
+            reason: RuntimeRestartReason::CarrierValueDropPanicked { owner },
+        })) if owner == app.owner()
+    ));
+    assert!(matches!(
+        app.close_window_scope(window),
+        Err(ResourceError::Runtime(RuntimeEntryError::RestartPending {
+            reason: RuntimeRestartReason::CarrierValueDropPanicked { owner },
+        })) if owner == app.owner()
     ));
     assert_eq!(app.owner_state(app.owner()).unwrap(), OwnerState::Poisoned);
+    assert!(app.check_epoch_empty(app.code_epoch()).is_err());
 
-    app.close_window_scope(window).unwrap();
-    assert!(matches!(
-        app.scope_kind(window),
-        Err(ScopeError::Stale { scope }) if scope == window
-    ));
     let rejected = app
         .provide_resource(app_scope, LABEL, Label("rejected"))
-        .expect_err("the poisoned application owner must reject new Resources");
+        .expect_err("the restart-only runtime must reject new Resources");
     assert!(matches!(
         rejected.reason(),
-        ResourceError::Owner(OwnerError::Poisoned { owner }) if *owner == app.owner()
+        ResourceError::Runtime(RuntimeEntryError::RestartPending {
+            reason: RuntimeRestartReason::CarrierValueDropPanicked { owner },
+        }) if *owner == app.owner()
     ));
     assert_eq!(&*log.borrow(), &["window"]);
 }

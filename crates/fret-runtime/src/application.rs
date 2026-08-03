@@ -124,6 +124,39 @@ enum OwnerReapState {
     RerunRequested,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum OwnerReapPolicy {
+    Deferred,
+    AfterSuccessfulRelease,
+}
+
+#[derive(Clone, Copy)]
+enum CarrierDropFaultPolicy {
+    RequestRestart,
+    DeferToBoundary,
+}
+
+#[must_use = "carrier teardown outcomes must be arbitrated or explicitly disposed"]
+pub(crate) enum CarrierTeardownOutcome {
+    Released,
+    ValueDropPanicked(PanicPayload),
+    OwnerReapPanicked(PanicPayload),
+    AccountingFault,
+}
+
+impl CarrierTeardownOutcome {
+    pub(crate) fn into_panic(self) -> Option<PanicPayload> {
+        match self {
+            Self::ValueDropPanicked(panic) | Self::OwnerReapPanicked(panic) => Some(panic),
+            Self::Released | Self::AccountingFault => None,
+        }
+    }
+
+    pub(crate) const fn is_released(&self) -> bool {
+        matches!(self, Self::Released)
+    }
+}
+
 struct OwnerReapGuard<'a> {
     state: &'a Cell<OwnerReapState>,
 }
@@ -131,6 +164,21 @@ struct OwnerReapGuard<'a> {
 impl Drop for OwnerReapGuard<'_> {
     fn drop(&mut self) {
         self.state.set(OwnerReapState::Idle);
+    }
+}
+
+struct OwnerReapDeferralGuard<'a> {
+    depth: &'a Cell<usize>,
+}
+
+impl Drop for OwnerReapDeferralGuard<'_> {
+    fn drop(&mut self) {
+        let depth = self
+            .depth
+            .get()
+            .checked_sub(1)
+            .expect("an owner-reap deferral guard must be balanced");
+        self.depth.set(depth);
     }
 }
 
@@ -239,6 +287,7 @@ pub(crate) struct RuntimeInner {
     effects: RefCell<Vec<OriginatedEffect>>,
     pending_owner_reaps: RefCell<Vec<PendingOwnerClose>>,
     owner_reap_state: Cell<OwnerReapState>,
+    owner_reap_deferrals: Cell<usize>,
     runtime_gate: RefCell<RuntimeGate>,
 }
 
@@ -337,6 +386,7 @@ impl Application {
                 effects: RefCell::new(Vec::new()),
                 pending_owner_reaps: RefCell::new(Vec::new()),
                 owner_reap_state: Cell::new(OwnerReapState::Idle),
+                owner_reap_deferrals: Cell::new(0),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
             }),
         }
@@ -833,8 +883,20 @@ impl Application {
         let old_entry = match removed {
             Ok(old_entry) => old_entry,
             Err(source_error) => {
-                let panic = self.inner.drop_carrier_value(origin, carrier, replacement);
-                resume_first_panic(panic);
+                let mut first_panic = None;
+                let outcome = self.inner.drop_carrier_value(
+                    origin,
+                    carrier,
+                    replacement,
+                    OwnerReapPolicy::AfterSuccessfulRelease,
+                );
+                self.inner.remember_carrier_teardown(
+                    origin,
+                    outcome,
+                    CarrierDropFaultPolicy::RequestRestart,
+                    &mut first_panic,
+                );
+                resume_first_panic(first_panic);
                 return Err(match source_error {
                     TakeCodeError::Stale => HandlerError::Stale {
                         handler: old_handler,
@@ -844,23 +906,70 @@ impl Application {
             }
         };
 
-        let old_drop_panic =
-            self.inner
-                .drop_carrier_value(old_entry.origin, old_entry.carrier, old_entry.value);
-        let reap_panic = if old_drop_panic.is_none() {
-            catch_unwind(AssertUnwindSafe(|| {
-                self.inner.reap_pending_owner_closures()
-            }))
-            .err()
-        } else {
-            None
-        };
-        if let Some(primary_panic) = old_drop_panic.or(reap_panic) {
-            if let Some(cleanup_panic) = self.inner.drop_carrier_value(origin, carrier, replacement)
-            {
-                std::mem::forget(cleanup_panic);
+        let old_drop = self.inner.drop_carrier_value(
+            old_entry.origin,
+            old_entry.carrier,
+            old_entry.value,
+            OwnerReapPolicy::Deferred,
+        );
+        if !old_drop.is_released() {
+            let old_had_panic = matches!(
+                old_drop,
+                CarrierTeardownOutcome::ValueDropPanicked(_)
+                    | CarrierTeardownOutcome::OwnerReapPanicked(_)
+            );
+            let mut first_panic = None;
+            self.inner.remember_carrier_teardown(
+                old_entry.origin,
+                old_drop,
+                CarrierDropFaultPolicy::RequestRestart,
+                &mut first_panic,
+            );
+            let cleanup = self.inner.drop_carrier_value(
+                origin,
+                carrier,
+                replacement,
+                OwnerReapPolicy::Deferred,
+            );
+            self.inner.remember_carrier_teardown(
+                origin,
+                cleanup,
+                CarrierDropFaultPolicy::RequestRestart,
+                &mut first_panic,
+            );
+            if old_had_panic {
+                resume_first_panic(first_panic);
+                unreachable!("a captured carrier panic must resume unwinding");
             }
-            resume_unwind(primary_panic);
+            if let Some(cleanup_panic) = first_panic {
+                let _ = dispose_panic_payload(cleanup_panic);
+            }
+            let error = self
+                .require_user_dispatch_open()
+                .expect_err("a carrier accounting fault must close user dispatch");
+            return Err(error.into());
+        }
+
+        if let Err(primary_panic) = catch_unwind(AssertUnwindSafe(|| {
+            self.inner.reap_pending_owner_closures()
+        })) {
+            self.inner
+                .record_unattributed_owner_reap_fault(old_entry.origin.owner());
+            let mut first_panic = Some(primary_panic);
+            let cleanup = self.inner.drop_carrier_value(
+                origin,
+                carrier,
+                replacement,
+                OwnerReapPolicy::Deferred,
+            );
+            self.inner.remember_carrier_teardown(
+                origin,
+                cleanup,
+                CarrierDropFaultPolicy::RequestRestart,
+                &mut first_panic,
+            );
+            resume_first_panic(first_panic);
+            unreachable!("the owner-reaper panic must remain the replacement primary");
         }
 
         let commit_validation = (|| -> Result<(), HandlerError> {
@@ -876,8 +985,20 @@ impl Application {
             Ok(())
         })();
         if let Err(error) = commit_validation {
-            let panic = self.inner.drop_carrier_value(origin, carrier, replacement);
-            resume_first_panic(panic);
+            let mut first_panic = None;
+            let outcome = self.inner.drop_carrier_value(
+                origin,
+                carrier,
+                replacement,
+                OwnerReapPolicy::AfterSuccessfulRelease,
+            );
+            self.inner.remember_carrier_teardown(
+                origin,
+                outcome,
+                CarrierDropFaultPolicy::RequestRestart,
+                &mut first_panic,
+            );
+            resume_first_panic(first_panic);
             return Err(error);
         }
 
@@ -993,8 +1114,10 @@ impl Application {
             return Err(error);
         }
 
+        let runtime = Rc::clone(&self.inner);
+        let reap_deferral = runtime.defer_owner_reaping();
         let mut invocation = HandlerInvocation::new::<P, R>(route.protocol(), payload);
-        let active = self.inner.register_static_code(
+        let active = runtime.register_static_code(
             origin,
             CodeCarrierKind::ActiveExecution,
             "handler invocation",
@@ -1007,21 +1130,51 @@ impl Application {
         let restored = catch_unwind(AssertUnwindSafe(|| {
             self.inner.restore_handler(handler, entry)
         }));
-        match (result, restored) {
-            (Ok(result), Ok(restored)) => {
-                restored?;
-                result?;
-            }
-            (Ok(_), Err(panic)) => resume_unwind(panic),
-            (Err(panic), Ok(_)) => resume_unwind(panic),
+        let (response, primary_panic) = match (result, restored) {
+            (Ok(result), Ok(restored)) => (
+                Some(
+                    restored
+                        .and(result)
+                        .and_then(|()| invocation.take_response::<R>()),
+                ),
+                None,
+            ),
+            (Ok(_), Err(panic)) | (Err(panic), Ok(_)) => (None, Some(panic)),
             (Err(panic), Err(cleanup_panic)) => {
                 // Preserve the callback panic as the primary failure. Dropping an arbitrary
                 // secondary panic payload could itself panic and abort the process.
                 std::mem::forget(cleanup_panic);
+                (None, Some(panic))
+            }
+        };
+        drop(reap_deferral);
+
+        let reap = if runtime.require_user_dispatch_open().is_ok() {
+            catch_unwind(AssertUnwindSafe(|| runtime.reap_pending_owner_closures()))
+        } else {
+            Ok(false)
+        };
+        if let Some(primary_panic) = primary_panic {
+            if let Err(reaper_panic) = reap {
+                runtime.record_unattributed_owner_reap_fault(origin.owner());
+                let _ = dispose_panic_payload(reaper_panic);
+            }
+            resume_unwind(primary_panic);
+        }
+        let response = response.expect("a non-panicking handler invocation must return a response");
+        match (response, reap) {
+            (Ok(response), Ok(_)) => Ok(response),
+            (Ok(_), Err(panic)) => {
+                runtime.record_unattributed_owner_reap_fault(origin.owner());
                 resume_unwind(panic)
             }
+            (Err(error), Ok(_)) => Err(error),
+            (Err(error), Err(panic)) => {
+                runtime.record_unattributed_owner_reap_fault(origin.owner());
+                let _ = dispose_panic_payload(panic);
+                Err(error)
+            }
         }
-        invocation.take_response::<R>()
     }
 
     fn require_handler_protocol(
@@ -1783,9 +1936,17 @@ impl RuntimeInner {
         let mut first_panic = None;
         for entity in entities.drain(..) {
             self.resource_dependencies.borrow_mut().remove(entity.id);
-            remember_first_panic(
+            let outcome = self.drop_carrier_value(
+                entity.origin,
+                entity.carrier,
+                entity.value,
+                OwnerReapPolicy::Deferred,
+            );
+            self.remember_carrier_teardown(
+                entity.origin,
+                outcome,
+                CarrierDropFaultPolicy::DeferToBoundary,
                 &mut first_panic,
-                self.drop_carrier_value(entity.origin, entity.carrier, entity.value),
             );
         }
         resume_first_panic(first_panic);
@@ -1884,7 +2045,8 @@ impl RuntimeInner {
         self.prepare_task_record_drop(&record);
         let origin = record.origin;
         let carrier = record.carrier;
-        let panic = self.drop_carrier_value(origin, carrier, record);
+        let outcome = self.drop_carrier_value(origin, carrier, record, OwnerReapPolicy::Deferred);
+        let panic = outcome.into_panic();
         if panic.is_some() {
             self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
                 owner: origin.owner(),
@@ -1920,7 +2082,8 @@ impl RuntimeInner {
         }
         let origin = record.origin;
         let carrier = record.carrier;
-        let panic = self.drop_carrier_value(origin, carrier, record);
+        let outcome = self.drop_carrier_value(origin, carrier, record, OwnerReapPolicy::Deferred);
+        let panic = outcome.into_panic();
         if panic.is_some() {
             self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
                 owner: origin.owner(),
@@ -2167,6 +2330,18 @@ impl RuntimeInner {
         self.reap_pending_owner_closures();
     }
 
+    fn defer_owner_reaping(&self) -> OwnerReapDeferralGuard<'_> {
+        let depth = self
+            .owner_reap_deferrals
+            .get()
+            .checked_add(1)
+            .expect("owner-reap deferral depth overflow");
+        self.owner_reap_deferrals.set(depth);
+        OwnerReapDeferralGuard {
+            depth: &self.owner_reap_deferrals,
+        }
+    }
+
     pub(crate) fn reap_pending_owner_closures(&self) -> bool {
         self.reap_pending_owner_closures_inner(false)
     }
@@ -2186,6 +2361,15 @@ impl RuntimeInner {
     }
 
     fn reap_pending_owner_closures_inner(&self, mut async_reaped: bool) -> bool {
+        if self.owner_reap_deferrals.get() != 0 {
+            if matches!(
+                self.owner_reap_state.get(),
+                OwnerReapState::Reaping | OwnerReapState::RerunRequested
+            ) {
+                self.owner_reap_state.set(OwnerReapState::RerunRequested);
+            }
+            return false;
+        }
         match self.owner_reap_state.get() {
             OwnerReapState::Idle if self.pending_owner_reaps.borrow().is_empty() => return false,
             OwnerReapState::Idle => self.owner_reap_state.set(OwnerReapState::Reaping),
@@ -2390,9 +2574,7 @@ impl RuntimeInner {
             .borrow_mut()
             .remove(handler.slot)
             .expect("a restored handler must be removable");
-        let panic = self.drop_carrier_value(removed.origin, removed.carrier, removed.value);
-        self.reap_pending_owner_closures();
-        resume_first_panic(panic);
+        self.drop_handler_entries(std::iter::once(removed));
         Err(error)
     }
 
@@ -2406,8 +2588,20 @@ impl RuntimeInner {
         let restored = self.handlers.borrow_mut().restore(handler.slot, value);
         if let Err(error) = restored {
             self.owners.borrow_mut().poison(origin.owner());
-            let panic = self.drop_carrier_value(origin, carrier, error.into_value());
-            resume_first_panic(panic);
+            let outcome = self.drop_carrier_value(
+                origin,
+                carrier,
+                error.into_value(),
+                OwnerReapPolicy::AfterSuccessfulRelease,
+            );
+            let mut first_panic = None;
+            self.remember_carrier_teardown(
+                origin,
+                outcome,
+                CarrierDropFaultPolicy::RequestRestart,
+                &mut first_panic,
+            );
+            resume_first_panic(first_panic);
             return Err(HandlerError::Stale { handler });
         }
         Ok(())
@@ -2420,7 +2614,17 @@ impl RuntimeInner {
 
     fn drop_handler_entries(&self, entries: impl IntoIterator<Item = HandlerEntry>) {
         let mut first_panic = None;
-        self.collect_handler_panics(entries, &mut first_panic);
+        let (all_released, fallback_owner) = self.collect_handler_panics(
+            entries,
+            CarrierDropFaultPolicy::RequestRestart,
+            &mut first_panic,
+        );
+        self.remember_owner_reap_after_clean_batch(
+            all_released,
+            fallback_owner,
+            CarrierDropFaultPolicy::RequestRestart,
+            &mut first_panic,
+        );
         resume_first_panic(first_panic);
     }
 
@@ -2429,6 +2633,35 @@ impl RuntimeInner {
         failure_owner: OwnerId,
         owners: &[OwnerId],
         scopes: &[ScopeId],
+    ) -> Result<(), ResourceError> {
+        self.teardown_resource_scopes_with_fault_policy(
+            failure_owner,
+            owners,
+            scopes,
+            CarrierDropFaultPolicy::RequestRestart,
+        )
+    }
+
+    pub(crate) fn teardown_resource_scopes_for_ui_shutdown(
+        &self,
+        failure_owner: OwnerId,
+        owners: &[OwnerId],
+        scopes: &[ScopeId],
+    ) -> Result<(), ResourceError> {
+        self.teardown_resource_scopes_with_fault_policy(
+            failure_owner,
+            owners,
+            scopes,
+            CarrierDropFaultPolicy::DeferToBoundary,
+        )
+    }
+
+    fn teardown_resource_scopes_with_fault_policy(
+        &self,
+        failure_owner: OwnerId,
+        owners: &[OwnerId],
+        scopes: &[ScopeId],
+        fault_policy: CarrierDropFaultPolicy,
     ) -> Result<(), ResourceError> {
         self.resources
             .borrow()
@@ -2453,7 +2686,13 @@ impl RuntimeInner {
                 Ok(resources) => resources,
                 Err(error) => {
                     drop(store);
-                    self.drop_scope_entries_in_order(owners, &scope_owners, handlers, Vec::new());
+                    self.drop_scope_entries_in_order(
+                        owners,
+                        &scope_owners,
+                        handlers,
+                        Vec::new(),
+                        fault_policy,
+                    );
                     return Err(error);
                 }
             };
@@ -2461,14 +2700,20 @@ impl RuntimeInner {
                 Ok(owned) => resources.extend(owned),
                 Err(error) => {
                     drop(store);
-                    self.drop_scope_entries_in_order(owners, &scope_owners, handlers, resources);
+                    self.drop_scope_entries_in_order(
+                        owners,
+                        &scope_owners,
+                        handlers,
+                        resources,
+                        fault_policy,
+                    );
                     return Err(error);
                 }
             }
             resources
         };
         self.invalidate_resource_dependencies_for_slots(resources.iter().map(|entry| entry.slot));
-        self.drop_scope_entries_in_order(owners, &scope_owners, handlers, resources);
+        self.drop_scope_entries_in_order(owners, &scope_owners, handlers, resources, fault_policy);
         Ok(())
     }
 
@@ -2479,7 +2724,20 @@ impl RuntimeInner {
         resources: Vec<RemovedResource>,
     ) {
         let mut first_panic = None;
-        self.collect_owner_entry_panics(owners, None, handlers, resources, &mut first_panic);
+        let (all_released, fallback_owner) = self.collect_owner_entry_panics(
+            owners,
+            None,
+            handlers,
+            resources,
+            CarrierDropFaultPolicy::DeferToBoundary,
+            &mut first_panic,
+        );
+        self.remember_owner_reap_after_clean_batch(
+            all_released,
+            fallback_owner,
+            CarrierDropFaultPolicy::DeferToBoundary,
+            &mut first_panic,
+        );
         resume_first_panic(first_panic);
     }
 
@@ -2489,13 +2747,21 @@ impl RuntimeInner {
         scope_owners: &HashMap<ScopeId, OwnerId>,
         handlers: Vec<HandlerEntry>,
         resources: Vec<RemovedResource>,
+        fault_policy: CarrierDropFaultPolicy,
     ) {
         let mut first_panic = None;
-        self.collect_owner_entry_panics(
+        let (all_released, fallback_owner) = self.collect_owner_entry_panics(
             owners,
             Some(scope_owners),
             handlers,
             resources,
+            fault_policy,
+            &mut first_panic,
+        );
+        self.remember_owner_reap_after_clean_batch(
+            all_released,
+            fallback_owner,
+            fault_policy,
             &mut first_panic,
         );
         resume_first_panic(first_panic);
@@ -2507,8 +2773,9 @@ impl RuntimeInner {
         scope_owners: Option<&HashMap<ScopeId, OwnerId>>,
         handlers: Vec<HandlerEntry>,
         resources: Vec<RemovedResource>,
+        fault_policy: CarrierDropFaultPolicy,
         first_panic: &mut Option<PanicPayload>,
-    ) {
+    ) -> (bool, Option<OwnerId>) {
         let positions: HashMap<_, _> = owners
             .iter()
             .copied()
@@ -2545,38 +2812,68 @@ impl RuntimeInner {
             }
         }
 
+        let mut all_released = true;
+        let mut fallback_owner = None;
         for entry in entries {
-            self.collect_handler_panics(entry.handlers, first_panic);
-            self.collect_resource_panics(entry.resources, first_panic);
+            let handlers = self.collect_handler_panics(entry.handlers, fault_policy, first_panic);
+            all_released &= handlers.0;
+            fallback_owner = fallback_owner.or(handlers.1);
+            let resources =
+                self.collect_resource_panics(entry.resources, fault_policy, first_panic);
+            all_released &= resources.0;
+            fallback_owner = fallback_owner.or(resources.1);
         }
-        self.collect_handler_panics(residual_handlers, first_panic);
-        self.collect_resource_panics(residual_resources, first_panic);
+        let handlers = self.collect_handler_panics(residual_handlers, fault_policy, first_panic);
+        all_released &= handlers.0;
+        fallback_owner = fallback_owner.or(handlers.1);
+        let resources = self.collect_resource_panics(residual_resources, fault_policy, first_panic);
+        all_released &= resources.0;
+        fallback_owner = fallback_owner.or(resources.1);
+        (all_released, fallback_owner)
     }
 
     fn collect_handler_panics(
         &self,
         entries: impl IntoIterator<Item = HandlerEntry>,
+        fault_policy: CarrierDropFaultPolicy,
         first_panic: &mut Option<PanicPayload>,
-    ) {
+    ) -> (bool, Option<OwnerId>) {
+        let mut all_released = true;
+        let mut fallback_owner = None;
         for entry in entries {
-            remember_first_panic(
-                first_panic,
-                self.drop_carrier_value(entry.origin, entry.carrier, entry.value),
+            fallback_owner.get_or_insert(entry.origin.owner());
+            let outcome = self.drop_carrier_value(
+                entry.origin,
+                entry.carrier,
+                entry.value,
+                OwnerReapPolicy::Deferred,
             );
+            all_released &=
+                self.remember_carrier_teardown(entry.origin, outcome, fault_policy, first_panic);
         }
+        (all_released, fallback_owner)
     }
 
     fn collect_resource_panics(
         &self,
         resources: impl IntoIterator<Item = RemovedResource>,
+        fault_policy: CarrierDropFaultPolicy,
         first_panic: &mut Option<PanicPayload>,
-    ) {
+    ) -> (bool, Option<OwnerId>) {
+        let mut all_released = true;
+        let mut fallback_owner = None;
         for resource in resources {
-            remember_first_panic(
-                first_panic,
-                self.drop_carrier_value(resource.origin, resource.carrier, resource.value),
+            fallback_owner.get_or_insert(resource.origin.owner());
+            let outcome = self.drop_carrier_value(
+                resource.origin,
+                resource.carrier,
+                resource.value,
+                OwnerReapPolicy::Deferred,
             );
+            all_released &=
+                self.remember_carrier_teardown(resource.origin, outcome, fault_policy, first_panic);
         }
+        (all_released, fallback_owner)
     }
 
     pub(crate) fn drop_resource_entries(
@@ -2584,7 +2881,17 @@ impl RuntimeInner {
         resources: impl IntoIterator<Item = RemovedResource>,
     ) {
         let mut first_panic = None;
-        self.collect_resource_panics(resources, &mut first_panic);
+        let (all_released, fallback_owner) = self.collect_resource_panics(
+            resources,
+            CarrierDropFaultPolicy::RequestRestart,
+            &mut first_panic,
+        );
+        self.remember_owner_reap_after_clean_batch(
+            all_released,
+            fallback_owner,
+            CarrierDropFaultPolicy::RequestRestart,
+            &mut first_panic,
+        );
         resume_first_panic(first_panic);
     }
 
@@ -2594,7 +2901,77 @@ impl RuntimeInner {
         carrier: crate::census::CarrierId,
         value: T,
     ) {
-        resume_first_panic(self.drop_carrier_value(origin, carrier, value));
+        let outcome = self.drop_carrier_value(
+            origin,
+            carrier,
+            value,
+            OwnerReapPolicy::AfterSuccessfulRelease,
+        );
+        let mut first_panic = None;
+        self.remember_carrier_teardown(
+            origin,
+            outcome,
+            CarrierDropFaultPolicy::RequestRestart,
+            &mut first_panic,
+        );
+        resume_first_panic(first_panic);
+    }
+
+    fn remember_carrier_teardown(
+        &self,
+        origin: CodeOrigin,
+        outcome: CarrierTeardownOutcome,
+        fault_policy: CarrierDropFaultPolicy,
+        first_panic: &mut Option<PanicPayload>,
+    ) -> bool {
+        match outcome {
+            CarrierTeardownOutcome::Released => true,
+            CarrierTeardownOutcome::ValueDropPanicked(panic) => {
+                if matches!(fault_policy, CarrierDropFaultPolicy::RequestRestart) {
+                    self.request_restart(RuntimeRestartReason::CarrierValueDropPanicked {
+                        owner: origin.owner(),
+                    });
+                }
+                remember_first_panic(first_panic, Some(panic));
+                false
+            }
+            CarrierTeardownOutcome::OwnerReapPanicked(panic) => {
+                remember_first_panic(first_panic, Some(panic));
+                false
+            }
+            CarrierTeardownOutcome::AccountingFault => false,
+        }
+    }
+
+    fn remember_owner_reap_after_clean_batch(
+        &self,
+        all_released: bool,
+        fallback_owner: Option<OwnerId>,
+        fault_policy: CarrierDropFaultPolicy,
+        first_panic: &mut Option<PanicPayload>,
+    ) {
+        let Some(fallback_owner) = fallback_owner.filter(|_| all_released) else {
+            return;
+        };
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
+            if matches!(fault_policy, CarrierDropFaultPolicy::RequestRestart) {
+                self.record_unattributed_owner_reap_fault(fallback_owner);
+            }
+            remember_first_panic(first_panic, Some(panic));
+        }
+    }
+
+    pub(crate) fn record_carrier_accounting_fault(&self, owner: OwnerId) {
+        self.poison_owner(owner);
+        self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
+    }
+
+    fn record_unattributed_owner_reap_fault(&self, fallback_owner: OwnerId) {
+        let already_attributed =
+            matches!(&*self.runtime_gate.borrow(), RuntimeGate::RestartPending(_));
+        if !already_attributed {
+            self.record_carrier_accounting_fault(fallback_owner);
+        }
     }
 
     /// Destroys one frame-local carrier under the accounting authority that created its lease.
@@ -2608,6 +2985,7 @@ impl RuntimeInner {
         carrier: CarrierId,
         value: T,
     ) -> FrameCarrierFinish {
+        let reap_deferral = self.defer_owner_reaping();
         let active = match catch_unwind(AssertUnwindSafe(|| {
             self.register_static_code(
                 origin,
@@ -2617,10 +2995,7 @@ impl RuntimeInner {
         })) {
             Ok(active) => active,
             Err(panic) => {
-                self.poison_owner(origin.owner());
-                self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                    owner: origin.owner(),
-                });
+                self.record_carrier_accounting_fault(origin.owner());
                 let _ = dispose_panic_payload(panic);
                 if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
                     let _ = dispose_panic_payload(panic);
@@ -2637,16 +3012,12 @@ impl RuntimeInner {
                 owner: origin.owner(),
             });
             match active_unregister {
-                Ok(true) => {}
-                Ok(false) => {
-                    self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                        owner: origin.owner(),
-                    });
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => {
+                    self.record_carrier_accounting_fault(origin.owner());
                 }
                 Err(accounting_panic) => {
-                    self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                        owner: origin.owner(),
-                    });
+                    self.record_carrier_accounting_fault(origin.owner());
                     let _ = dispose_panic_payload(accounting_panic);
                 }
             }
@@ -2655,52 +3026,36 @@ impl RuntimeInner {
         }
 
         match active_unregister {
-            Ok(true) => {}
-            Ok(false) => {
-                self.poison_owner(origin.owner());
-                self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                    owner: origin.owner(),
-                });
-                return FrameCarrierFinish::AccountingFault;
-            }
-            Err(panic) => {
-                self.poison_owner(origin.owner());
-                self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                    owner: origin.owner(),
-                });
-                let _ = dispose_panic_payload(panic);
-                return FrameCarrierFinish::AccountingFault;
-            }
-        }
-
-        match catch_unwind(AssertUnwindSafe(|| {
-            self.census.borrow_mut().unregister(carrier)
-        })) {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
-                self.poison_owner(origin.owner());
-                self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                    owner: origin.owner(),
-                });
+                self.record_carrier_accounting_fault(origin.owner());
                 return FrameCarrierFinish::AccountingFault;
             }
             Err(panic) => {
-                self.poison_owner(origin.owner());
-                self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                    owner: origin.owner(),
-                });
+                self.record_carrier_accounting_fault(origin.owner());
                 let _ = dispose_panic_payload(panic);
                 return FrameCarrierFinish::AccountingFault;
             }
         }
 
+        match catch_unwind(AssertUnwindSafe(|| self.unregister_carrier(carrier))) {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
+                self.record_carrier_accounting_fault(origin.owner());
+                return FrameCarrierFinish::AccountingFault;
+            }
+            Err(panic) => {
+                self.record_carrier_accounting_fault(origin.owner());
+                let _ = dispose_panic_payload(panic);
+                return FrameCarrierFinish::AccountingFault;
+            }
+        }
+
+        drop(reap_deferral);
         match catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
             Ok(_) => FrameCarrierFinish::Dropped,
             Err(panic) => {
-                self.poison_owner(origin.owner());
-                self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                    owner: origin.owner(),
-                });
+                self.record_unattributed_owner_reap_fault(origin.owner());
                 let _ = dispose_panic_payload(panic);
                 FrameCarrierFinish::AccountingFault
             }
@@ -2712,21 +3067,79 @@ impl RuntimeInner {
         origin: CodeOrigin,
         carrier: crate::census::CarrierId,
         value: T,
-    ) -> Option<PanicPayload> {
-        let active =
-            self.register_static_code(origin, CodeCarrierKind::ActiveExecution, "carrier teardown");
-        let result = catch_unwind(AssertUnwindSafe(|| drop(value)));
-        drop(active);
-        match result {
-            Ok(()) => {
-                if self.census.borrow_mut().unregister(carrier).is_err() {
-                    self.owners.borrow_mut().poison(origin.owner());
+        reap: OwnerReapPolicy,
+    ) -> CarrierTeardownOutcome {
+        let reap_deferral = self.defer_owner_reaping();
+        let active = match catch_unwind(AssertUnwindSafe(|| {
+            self.register_static_code(origin, CodeCarrierKind::ActiveExecution, "carrier teardown")
+        })) {
+            Ok(active) => active,
+            Err(accounting_panic) => {
+                self.record_carrier_accounting_fault(origin.owner());
+                if let Err(value_panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+                    self.poison_owner(origin.owner());
+                    let _ = dispose_panic_payload(value_panic);
                 }
-                None
+                let _ = dispose_panic_payload(accounting_panic);
+                return CarrierTeardownOutcome::AccountingFault;
             }
-            Err(panic) => {
-                self.owners.borrow_mut().poison(origin.owner());
-                Some(panic)
+        };
+
+        let value_panic = catch_unwind(AssertUnwindSafe(|| drop(value))).err();
+        let active_unregister = catch_unwind(AssertUnwindSafe(|| active.unregister_without_reap()));
+
+        if let Some(primary_panic) = value_panic {
+            self.poison_owner(origin.owner());
+            match active_unregister {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => self.record_carrier_accounting_fault(origin.owner()),
+                Err(accounting_panic) => {
+                    self.record_carrier_accounting_fault(origin.owner());
+                    let _ = dispose_panic_payload(accounting_panic);
+                }
+            }
+            return CarrierTeardownOutcome::ValueDropPanicked(primary_panic);
+        }
+
+        match active_unregister {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
+                self.record_carrier_accounting_fault(origin.owner());
+                return CarrierTeardownOutcome::AccountingFault;
+            }
+            Err(accounting_panic) => {
+                self.record_carrier_accounting_fault(origin.owner());
+                let _ = dispose_panic_payload(accounting_panic);
+                return CarrierTeardownOutcome::AccountingFault;
+            }
+        }
+
+        match catch_unwind(AssertUnwindSafe(|| {
+            self.census.borrow_mut().unregister(carrier)
+        })) {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => {
+                self.record_carrier_accounting_fault(origin.owner());
+                return CarrierTeardownOutcome::AccountingFault;
+            }
+            Err(accounting_panic) => {
+                self.record_carrier_accounting_fault(origin.owner());
+                let _ = dispose_panic_payload(accounting_panic);
+                return CarrierTeardownOutcome::AccountingFault;
+            }
+        }
+
+        drop(reap_deferral);
+        match reap {
+            OwnerReapPolicy::Deferred => CarrierTeardownOutcome::Released,
+            OwnerReapPolicy::AfterSuccessfulRelease => {
+                match catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
+                    Ok(_) => CarrierTeardownOutcome::Released,
+                    Err(panic) => {
+                        self.record_unattributed_owner_reap_fault(origin.owner());
+                        CarrierTeardownOutcome::OwnerReapPanicked(panic)
+                    }
+                }
             }
         }
     }
@@ -2991,15 +3404,24 @@ impl RuntimeInner {
             Some(&scope_owners),
             handlers,
             resources,
+            CarrierDropFaultPolicy::DeferToBoundary,
             &mut first_panic,
         );
 
         let mut entities = self.entities.get_mut().remove_all();
         entities.append(&mut pending_entities);
         for entity in entities {
-            remember_first_panic(
+            let outcome = self.drop_carrier_value(
+                entity.origin,
+                entity.carrier,
+                entity.value,
+                OwnerReapPolicy::Deferred,
+            );
+            self.remember_carrier_teardown(
+                entity.origin,
+                outcome,
+                CarrierDropFaultPolicy::DeferToBoundary,
                 &mut first_panic,
-                self.drop_carrier_value(entity.origin, entity.carrier, entity.value),
             );
         }
         first_panic
@@ -3013,7 +3435,7 @@ impl Drop for RuntimeInner {
     }
 }
 
-type PanicPayload = Box<dyn Any + Send + 'static>;
+pub(crate) type PanicPayload = Box<dyn Any + Send + 'static>;
 
 fn remember_first_panic(first: &mut Option<PanicPayload>, candidate: Option<PanicPayload>) {
     let Some(candidate) = candidate else {
@@ -3047,7 +3469,7 @@ mod panic_tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::{Application, resume_first_panic};
+    use super::{Application, CarrierTeardownOutcome, OwnerReapPolicy, resume_first_panic};
     use crate::census::{CodeCarrierKind, FrameCarrierFinish};
     use crate::owner::{OwnerError, OwnerState};
     use crate::restart::RuntimeRestartReason;
@@ -3099,6 +3521,387 @@ mod panic_tests {
             self.0.set(self.0.get() + 1);
             panic!("intentional frame carrier drop panic");
         }
+    }
+
+    struct PrimaryCarrierDropPanic;
+    struct PrimaryLeaseUnwindPanic;
+    struct PendingOwnerReaperPanic;
+
+    struct DropEntityThenPanic<T: 'static> {
+        entity: Option<crate::entity::Entity<T>>,
+    }
+
+    impl<T: 'static> Drop for DropEntityThenPanic<T> {
+        fn drop(&mut self) {
+            drop(self.entity.take());
+            panic_any(PrimaryCarrierDropPanic);
+        }
+    }
+
+    struct PanicPayloadOnDrop<P: Send + 'static> {
+        drops: Rc<Cell<usize>>,
+        payload: Option<P>,
+    }
+
+    impl<P: Send + 'static> Drop for PanicPayloadOnDrop<P> {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            panic_any(
+                self.payload
+                    .take()
+                    .expect("a panicking drop probe owns one payload"),
+            );
+        }
+    }
+
+    fn prepare_pending_owner<T: 'static>(
+        app: &mut Application,
+        value: T,
+    ) -> crate::owner::CodeOrigin {
+        let entity = app.new_entity(value).unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let blocker = app
+            .begin_frame(origin, "pending owner reaper blocker")
+            .unwrap();
+
+        drop(entity);
+        let (_, blocker_carrier) = blocker.into_registered_carrier_for_test();
+        app.inner.unregister_carrier(blocker_carrier).unwrap();
+        assert_eq!(app.owner_state(origin.owner()), Ok(OwnerState::Closing));
+        origin
+    }
+
+    fn prepare_pending_panicking_owner(
+        app: &mut Application,
+        drops: Rc<Cell<usize>>,
+    ) -> crate::owner::CodeOrigin {
+        prepare_pending_owner(
+            app,
+            PanicPayloadOnDrop {
+                drops,
+                payload: Some(PendingOwnerReaperPanic),
+            },
+        )
+    }
+
+    #[test]
+    fn successful_general_carrier_drop_reaps_its_owner_after_main_unregister() {
+        let mut app = Application::new();
+        let drops = Rc::new(Cell::new(0));
+        let entity = app.new_entity(CountOnlyDrop(Rc::clone(&drops))).unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let carrier = app.inner.register_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            "final general carrier blocker",
+        );
+
+        drop(entity);
+        assert_eq!(app.owner_state(origin.owner()), Ok(OwnerState::Closing));
+
+        let outcome = app.inner.drop_carrier_value(
+            origin,
+            carrier,
+            (),
+            OwnerReapPolicy::AfterSuccessfulRelease,
+        );
+        assert!(matches!(outcome, CarrierTeardownOutcome::Released));
+
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.owner_state(origin.owner()),
+            Err(OwnerError::Stale {
+                owner: origin.owner(),
+            })
+        );
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn deferred_general_carrier_release_waits_for_the_explicit_reap_boundary() {
+        let mut app = Application::new();
+        let pending_drops = Rc::new(Cell::new(0));
+        let pending_origin =
+            prepare_pending_owner(&mut app, CountOnlyDrop(Rc::clone(&pending_drops)));
+        let origin = app.origin();
+        let carrier = app.inner.register_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            "deferred general carrier",
+        );
+
+        let outcome = app
+            .inner
+            .drop_carrier_value(origin, carrier, (), OwnerReapPolicy::Deferred);
+
+        assert!(matches!(outcome, CarrierTeardownOutcome::Released));
+        assert_eq!(pending_drops.get(), 0);
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Ok(OwnerState::Closing)
+        );
+
+        assert!(app.inner.reap_pending_owner_closures());
+        assert_eq!(pending_drops.get(), 1);
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Err(OwnerError::Stale {
+                owner: pending_origin.owner(),
+            })
+        );
+    }
+
+    #[test]
+    fn general_value_drop_defers_entity_triggered_reaping_until_primary_is_captured() {
+        let mut app = Application::new();
+        let pending_drops = Rc::new(Cell::new(0));
+        let pending_entity = app
+            .new_entity(PanicPayloadOnDrop {
+                drops: Rc::clone(&pending_drops),
+                payload: Some(PendingOwnerReaperPanic),
+            })
+            .unwrap();
+        let pending_origin = app.entity_origin(pending_entity.id()).unwrap();
+        let origin = app.origin();
+        let carrier = app.inner.register_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            "entity-releasing general carrier",
+        );
+
+        let outcome = app.inner.drop_carrier_value(
+            origin,
+            carrier,
+            DropEntityThenPanic {
+                entity: Some(pending_entity),
+            },
+            OwnerReapPolicy::AfterSuccessfulRelease,
+        );
+
+        let CarrierTeardownOutcome::ValueDropPanicked(panic) = outcome else {
+            panic!("the outer value panic must remain the teardown primary")
+        };
+        assert!(panic.is::<PrimaryCarrierDropPanic>());
+        assert_eq!(pending_drops.get(), 0);
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Ok(OwnerState::Closing)
+        );
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::TypedState),
+            1,
+            "the failed outer value must keep its own carrier registered",
+        );
+
+        let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+        assert!(shutdown.is_err());
+        assert_eq!(pending_drops.get(), 1);
+        drop(panic);
+    }
+
+    #[test]
+    fn general_carrier_value_panic_preserves_primary_and_defers_pending_owner_reaper() {
+        let mut app = Application::new();
+        let reaper_drops = Rc::new(Cell::new(0));
+        let pending_origin = prepare_pending_panicking_owner(&mut app, Rc::clone(&reaper_drops));
+        let origin = app.origin();
+        let carrier = app.inner.register_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            "panicking general carrier",
+        );
+        let value_drops = Rc::new(Cell::new(0));
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.inner.drop_carrier_value(
+                origin,
+                carrier,
+                PanicPayloadOnDrop {
+                    drops: Rc::clone(&value_drops),
+                    payload: Some(PrimaryCarrierDropPanic),
+                },
+                OwnerReapPolicy::AfterSuccessfulRelease,
+            )
+        }));
+
+        let CarrierTeardownOutcome::ValueDropPanicked(panic) =
+            result.expect("general carrier teardown must isolate its captured primary panic")
+        else {
+            panic!("the carrier value must report its destruction panic")
+        };
+        assert!(panic.is::<PrimaryCarrierDropPanic>());
+        assert_eq!(value_drops.get(), 1);
+        assert_eq!(reaper_drops.get(), 0);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::TypedState),
+            1,
+            "a failed value destruction must keep its main carrier blocking epoch zero",
+        );
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Ok(OwnerState::Closing)
+        );
+
+        let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+        assert!(shutdown.is_err());
+        assert_eq!(reaper_drops.get(), 1);
+    }
+
+    #[test]
+    fn general_carrier_accounting_fault_skips_pending_reaper_and_requests_restart() {
+        let mut app = Application::new();
+        let reaper_drops = Rc::new(Cell::new(0));
+        let pending_origin = prepare_pending_panicking_owner(&mut app, Rc::clone(&reaper_drops));
+        let origin = app.origin();
+        let carrier = app.inner.register_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            "stale general carrier accounting",
+        );
+        app.inner.unregister_carrier(carrier).unwrap();
+        let value_drops = Rc::new(Cell::new(0));
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.inner.drop_carrier_value(
+                origin,
+                carrier,
+                CountOnlyDrop(Rc::clone(&value_drops)),
+                OwnerReapPolicy::AfterSuccessfulRelease,
+            )
+        }));
+
+        assert!(matches!(
+            result.expect("an accounting fault must be isolated from the caller"),
+            CarrierTeardownOutcome::AccountingFault,
+        ));
+        assert_eq!(value_drops.get(), 1);
+        assert_eq!(reaper_drops.get(), 0);
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Ok(OwnerState::Closing)
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: origin.owner(),
+            })
+        );
+        assert!(app.check_epoch_empty(origin.epoch()).is_err());
+
+        let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+        assert!(shutdown.is_err());
+        assert_eq!(reaper_drops.get(), 1);
+    }
+
+    #[test]
+    fn general_carrier_reaper_panic_is_distinct_from_clean_value_release() {
+        let mut app = Application::new();
+        let reaper_drops = Rc::new(Cell::new(0));
+        let pending_origin = prepare_pending_panicking_owner(&mut app, Rc::clone(&reaper_drops));
+        let origin = app.origin();
+        let carrier = app.inner.register_carrier(
+            origin,
+            CodeCarrierKind::TypedState,
+            "general carrier before panicking reaper",
+        );
+
+        let outcome = app.inner.drop_carrier_value(
+            origin,
+            carrier,
+            (),
+            OwnerReapPolicy::AfterSuccessfulRelease,
+        );
+        let CarrierTeardownOutcome::OwnerReapPanicked(panic) = outcome else {
+            panic!("a clean carrier release must report the following owner-reaper panic")
+        };
+
+        assert!(panic.is::<PendingOwnerReaperPanic>());
+        assert_eq!(reaper_drops.get(), 1);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::TypedState),
+            0,
+            "the triggering carrier must release before the owner reaper runs",
+        );
+        assert_eq!(
+            app.census()
+                .count(pending_origin, CodeCarrierKind::TypedState),
+            1,
+            "the reaper's failed value carrier must remain as an epoch-zero blocker",
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: pending_origin.owner(),
+            })
+        );
+        assert_eq!(app.owner_state(origin.owner()), Ok(OwnerState::Open));
+        drop(panic);
+    }
+
+    #[test]
+    fn code_lease_drop_during_unwind_does_not_run_pending_owner_reaper() {
+        let mut app = Application::new();
+        let pending_drops = Rc::new(Cell::new(0));
+        let pending_origin =
+            prepare_pending_owner(&mut app, CountOnlyDrop(Rc::clone(&pending_drops)));
+        let active = app
+            .begin_frame(app.origin(), "active lease dropped during unwind")
+            .unwrap();
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _active = active;
+            panic_any(PrimaryLeaseUnwindPanic);
+        }));
+
+        let panic = result.expect_err("the primary unwind probe must panic");
+        assert!(panic.is::<PrimaryLeaseUnwindPanic>());
+        assert_eq!(
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            0,
+            "the active lease must still unregister during unwind",
+        );
+        assert_eq!(pending_drops.get(), 0);
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Ok(OwnerState::Closing)
+        );
+
+        assert!(app.inner.reap_pending_owner_closures());
+        assert_eq!(pending_drops.get(), 1);
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Err(OwnerError::Stale {
+                owner: pending_origin.owner(),
+            })
+        );
+    }
+
+    #[test]
+    fn code_lease_unregister_fault_during_unwind_preserves_primary_and_requests_restart() {
+        let app = Application::new();
+        let origin = app.origin();
+        let active = app
+            .begin_frame(origin, "stale active lease dropped during unwind")
+            .unwrap();
+        app.inner
+            .unregister_carrier(active.carrier_for_test())
+            .unwrap();
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let _active = active;
+            panic_any(PrimaryLeaseUnwindPanic);
+        }));
+
+        let panic = result.expect_err("the primary unwind probe must panic");
+        assert!(panic.is::<PrimaryLeaseUnwindPanic>());
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: origin.owner(),
+            })
+        );
+        assert!(app.check_epoch_empty(origin.epoch()).is_err());
     }
 
     #[test]
@@ -3239,20 +4042,7 @@ mod panic_tests {
     fn frame_carrier_finish_isolates_a_pending_owner_reaper_panic() {
         let mut app = Application::new();
         let drops = Rc::new(Cell::new(0));
-        let entity = app.new_entity(PanicOnDrop(Rc::clone(&drops))).unwrap();
-        let entity_id = entity.id();
-        let entity_origin = app.entity_origin(entity_id).unwrap();
-        let blocker = app
-            .begin_frame(entity_origin, "pending owner reaper blocker")
-            .unwrap();
-
-        drop(entity);
-        let (blocker_origin, blocker_carrier) = blocker.into_registered_carrier_for_test();
-        assert!(
-            app.inner
-                .drop_carrier_value(blocker_origin, blocker_carrier, ())
-                .is_none()
-        );
+        let entity_origin = prepare_pending_owner(&mut app, PanicOnDrop(Rc::clone(&drops)));
         let frame = app
             .bind_frame_carrier(app.origin(), "frame carrier triggering owner reap", ())
             .unwrap();
@@ -3277,6 +4067,7 @@ mod panic_tests {
                 .count(app.origin(), CodeCarrierKind::FrameLocal),
             0
         );
+        assert_eq!(app.owner_state(app.origin().owner()), Ok(OwnerState::Open));
     }
 
     #[test]
@@ -3284,20 +4075,7 @@ mod panic_tests {
         struct CallbackPanic;
 
         let mut app = Application::new();
-        let entity = app.new_entity(PanicOnDrop(Rc::new(Cell::new(0)))).unwrap();
-        let entity_id = entity.id();
-        let entity_origin = app.entity_origin(entity_id).unwrap();
-        let blocker = app
-            .begin_frame(entity_origin, "pending reaper callback blocker")
-            .unwrap();
-
-        drop(entity);
-        let (blocker_origin, blocker_carrier) = blocker.into_registered_carrier_for_test();
-        assert!(
-            app.inner
-                .drop_carrier_value(blocker_origin, blocker_carrier, ())
-                .is_none()
-        );
+        prepare_pending_owner(&mut app, PanicOnDrop(Rc::new(Cell::new(0))));
         let frame = app
             .bind_frame_carrier(app.origin(), "frame carrier after callback panic", ())
             .unwrap();
@@ -3319,21 +4097,7 @@ mod panic_tests {
     fn frame_value_panic_does_not_run_a_pending_owner_reaper() {
         let mut app = Application::new();
         let reaper_drops = Rc::new(Cell::new(0));
-        let entity = app
-            .new_entity(PanicOnDrop(Rc::clone(&reaper_drops)))
-            .unwrap();
-        let entity_origin = app.entity_origin(entity.id()).unwrap();
-        let blocker = app
-            .begin_frame(entity_origin, "pending reaper value-panic blocker")
-            .unwrap();
-
-        drop(entity);
-        let (blocker_origin, blocker_carrier) = blocker.into_registered_carrier_for_test();
-        assert!(
-            app.inner
-                .drop_carrier_value(blocker_origin, blocker_carrier, ())
-                .is_none()
-        );
+        prepare_pending_owner(&mut app, PanicOnDrop(Rc::clone(&reaper_drops)));
         let value_drops = Rc::new(Cell::new(0));
         let frame = app
             .bind_frame_carrier(

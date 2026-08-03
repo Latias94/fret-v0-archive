@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::rc::Rc;
 
 use fret_runtime::application::Application;
@@ -9,7 +9,9 @@ use fret_runtime::handler::{
 };
 use fret_runtime::owner::{OwnerError, OwnerState};
 use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
-use fret_runtime::{ClipboardToken, Entity, ShareSheetToken, TimerToken};
+use fret_runtime::{
+    ClipboardToken, Entity, RuntimeEntryError, RuntimeRestartReason, ShareSheetToken, TimerToken,
+};
 
 const TYPED_PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x7465_7374_2d74_7970_6564);
 const OTHER_PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x7465_7374_2d6f_7468_6572);
@@ -22,6 +24,14 @@ const HANDLER_RESOURCE: Resource<HandlerResource> = Resource::transient(
     "tests.handler-resource",
     ResourceScopes::ALL,
 );
+
+struct CountDrop(Rc<Cell<usize>>);
+
+impl Drop for CountDrop {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
 
 #[test]
 fn handler_context_reads_entities_and_scoped_resources_without_application_access() {
@@ -401,6 +411,49 @@ fn typed_handler_is_restored_after_callback_panic() {
         2
     );
     assert_eq!(calls.get(), 2);
+}
+
+#[test]
+fn typed_handler_callback_panic_reaps_an_entity_released_by_the_callback() {
+    struct CallbackPanic;
+
+    let mut app = Application::new();
+    let entity_drops = Rc::new(Cell::new(0));
+    let entity = app.new_entity(CountDrop(entity_drops.clone())).unwrap();
+    let weak = entity.downgrade();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let owner = origin.owner();
+    let retained = Rc::new(RefCell::new(Some(entity.clone())));
+    let retained_in_handler = retained.clone();
+    let route = HandlerRoute::new(HandlerCategory::Action, HandlerTarget::Application)
+        .with_protocol(TYPED_PROTOCOL);
+    let handler = app
+        .register_typed_handler::<(), ()>(origin, route, move |_, ()| {
+            let released = retained_in_handler.borrow_mut().take();
+            drop(released);
+            panic_any(CallbackPanic);
+        })
+        .unwrap();
+    drop(entity);
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = app.invoke_typed_handler::<(), ()>(handler, route, ());
+    }))
+    .expect_err("the callback must panic");
+
+    assert!(panic.is::<CallbackPanic>());
+    assert!(weak.upgrade().is_none());
+    assert_eq!(entity_drops.get(), 1);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 0);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+    assert_eq!(
+        app.census().count(origin, CodeCarrierKind::ActiveExecution),
+        0
+    );
+    assert!(matches!(
+        app.owner_state(owner),
+        Err(OwnerError::Stale { .. })
+    ));
 }
 
 #[test]
@@ -791,6 +844,32 @@ fn handler_closing_its_owner_discards_the_taken_handler_and_reaps_the_owner() {
 }
 
 #[test]
+fn unregistering_the_final_handler_reaps_an_entity_released_by_its_capture() {
+    let mut app = Application::new();
+    let entity_drops = Rc::new(Cell::new(0));
+    let entity = app.new_entity(CountDrop(entity_drops.clone())).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let owner = origin.owner();
+    let captured = entity.clone();
+    let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
+    let handler = app
+        .register_handler(origin, route, move |_| {
+            let _ = &captured;
+        })
+        .unwrap();
+    drop(entity);
+
+    app.unregister_handler(handler).unwrap();
+
+    assert_eq!(entity_drops.get(), 1);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+    assert!(matches!(
+        app.owner_state(owner),
+        Err(OwnerError::Stale { .. })
+    ));
+}
+
+#[test]
 fn handler_drop_panic_keeps_its_carrier_and_poisons_the_owner() {
     struct PanicOnDrop;
 
@@ -822,19 +901,12 @@ fn handler_drop_panic_keeps_its_carrier_and_poisons_the_owner() {
 }
 
 #[test]
-fn typed_handler_replacement_drop_panic_keeps_failed_carrier_and_poisons_owner() {
+fn typed_handler_replacement_drop_panic_keeps_failed_carrier_and_requires_restart() {
     struct PanicOnDrop;
-    struct CountDrop(Rc<Cell<usize>>);
 
     impl Drop for PanicOnDrop {
         fn drop(&mut self) {
             panic!("intentional replaced handler capture drop panic");
-        }
-    }
-
-    impl Drop for CountDrop {
-        fn drop(&mut self) {
-            self.0.set(self.0.get() + 1);
         }
     }
 
@@ -880,15 +952,73 @@ fn typed_handler_replacement_drop_panic_keeps_failed_carrier_and_poisons_owner()
         app.census().count(origin, CodeCarrierKind::ActiveExecution),
         0
     );
-
-    let reachable = app
-        .register_typed_handler::<u32, u32>(replacement_origin, route, |_, payload| payload + 3)
-        .unwrap();
     assert_eq!(
-        app.invoke_typed_handler::<u32, u32>(reachable, route, 39)
-            .unwrap(),
-        42
+        app.restart_reason(),
+        Some(RuntimeRestartReason::CarrierValueDropPanicked { owner })
     );
+
+    assert!(matches!(
+        app.register_typed_handler::<u32, u32>(replacement_origin, route, |_, payload| payload + 3),
+        Err(HandlerError::Runtime(RuntimeEntryError::RestartPending {
+            reason: RuntimeRestartReason::CarrierValueDropPanicked { owner: actual },
+        })) if actual == owner
+    ));
+}
+
+#[test]
+fn replacement_owner_reaper_panic_does_not_commit_an_unreturned_handler() {
+    struct PanicOnDrop(Rc<Cell<usize>>);
+
+    impl Drop for PanicOnDrop {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional replacement owner reaper panic");
+        }
+    }
+
+    let mut app = Application::new();
+    let entity_drops = Rc::new(Cell::new(0));
+    let entity = app.new_entity(PanicOnDrop(entity_drops.clone())).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let owner = origin.owner();
+    let captured = entity.clone();
+    let route = HandlerRoute::new(HandlerCategory::Action, HandlerTarget::Application)
+        .with_protocol(TYPED_PROTOCOL);
+    let old = app
+        .register_typed_handler::<u32, u32>(origin, route, move |_, payload| {
+            let _ = &captured;
+            payload + 1
+        })
+        .unwrap();
+    drop(entity);
+
+    let replacement_origin = app.origin();
+    let replacement_drops = Rc::new(Cell::new(0));
+    let replacement_capture = CountDrop(replacement_drops.clone());
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = app.replace_typed_handler::<u32, u32>(
+            old,
+            replacement_origin,
+            route,
+            move |_, payload| {
+                let _ = &replacement_capture;
+                payload + 2
+            },
+        );
+    }));
+
+    assert!(panic.is_err());
+    assert_eq!(entity_drops.get(), 1);
+    assert_eq!(replacement_drops.get(), 1);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+    assert_eq!(
+        app.census()
+            .count(replacement_origin, CodeCarrierKind::CodeRegistry),
+        0,
+        "a replacement that was never returned must not remain installed",
+    );
+    assert_eq!(app.owner_state(owner).unwrap(), OwnerState::Poisoned);
+    assert!(app.restart_reason().is_some());
 }
 
 #[test]

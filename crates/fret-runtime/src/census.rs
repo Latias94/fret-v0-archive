@@ -354,12 +354,12 @@ impl CodeLease {
         }
     }
 
-    pub(crate) fn unregister_without_reap(mut self) -> bool {
+    pub(crate) fn unregister_without_reap(mut self) -> Result<(), CarrierLedgerFault> {
         let carrier = self
             .carrier
             .take()
             .expect("a live code lease owns one registered carrier");
-        self.ledger.borrow_mut().unregister(carrier).is_ok()
+        self.ledger.borrow_mut().unregister(carrier)
     }
 
     fn finish_frame_value<T>(mut self, value: T) -> FrameCarrierFinish {
@@ -397,6 +397,12 @@ impl CodeLease {
             .take()
             .expect("a live code lease owns one registered carrier");
         (self.origin, carrier)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn carrier_for_test(&self) -> CarrierId {
+        self.carrier
+            .expect("a live code lease owns one registered carrier")
     }
 }
 
@@ -471,9 +477,35 @@ impl Drop for CodeLease {
         let Some(carrier) = self.carrier.take() else {
             return;
         };
-        let unregistered = self.ledger.borrow_mut().unregister(carrier).is_ok();
-        if unregistered && let Some(runtime) = self.runtime.upgrade() {
-            runtime.reap_pending_owner_closures();
+        let was_panicking = std::thread::panicking();
+        let unregister = catch_unwind(AssertUnwindSafe(|| {
+            self.ledger.borrow_mut().unregister(carrier)
+        }));
+        match unregister {
+            Ok(Ok(())) => {
+                if !was_panicking && let Some(runtime) = self.runtime.upgrade() {
+                    runtime.reap_pending_owner_closures();
+                }
+            }
+            Ok(Err(_)) => {
+                if let Some(runtime) = self.runtime.upgrade()
+                    && let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+                        runtime.record_carrier_accounting_fault(self.origin.owner())
+                    }))
+                {
+                    let _ = dispose_panic_payload(panic);
+                }
+            }
+            Err(panic) => {
+                if let Some(runtime) = self.runtime.upgrade()
+                    && let Err(accounting_panic) = catch_unwind(AssertUnwindSafe(|| {
+                        runtime.record_carrier_accounting_fault(self.origin.owner())
+                    }))
+                {
+                    let _ = dispose_panic_payload(accounting_panic);
+                }
+                let _ = dispose_panic_payload(panic);
+            }
         }
     }
 }
