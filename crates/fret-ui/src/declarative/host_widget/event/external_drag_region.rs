@@ -28,8 +28,9 @@ pub(super) fn handle_external_drag_region(
         return;
     };
 
-    let mut action_cx = action::ExternalDragActionCx::new(
+    let mut action_cx = action::ExternalDragActionCx::new_in_phase(
         &mut *cx.app,
+        cx.phase.reborrow(),
         window,
         this.record.element(),
         None,

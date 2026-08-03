@@ -18,6 +18,7 @@ pub(crate) enum RuntimeGate {
 #[non_exhaustive]
 pub enum UiWindowExecutionPhase {
     Layout,
+    Paint,
     Dispatch,
     PlatformTextInput,
 }

@@ -18,7 +18,13 @@ fn invoke_pressable_activation(
 ) {
     let element = this.record.element();
     if let Some(binding) = activation_handler {
-        if let Err(error) = binding.invoke_activate(&mut *cx.app, window, element, reason) {
+        if let Err(error) = binding.invoke_activate_in_phase(
+            &mut *cx.app,
+            cx.phase.reborrow(),
+            window,
+            element,
+            reason,
+        ) {
             cx.phase.reject_dispatch(error);
             cx.stop_propagation();
         }
@@ -34,8 +40,9 @@ fn invoke_pressable_activation(
     );
 
     if let Some(hook) = hook {
-        let mut action_cx = action::ActionCx::new(
+        let mut action_cx = action::ActionCx::new_in_phase(
             &mut *cx.app,
+            cx.phase.reborrow(),
             window,
             element,
             props.a11y.test_id.clone(),
@@ -45,8 +52,9 @@ fn invoke_pressable_activation(
         hook(&mut action_cx, reason);
     }
     if let Some(hook) = focus_hook {
-        let mut action_cx = action::FocusActionCx::new(
+        let mut action_cx = action::FocusActionCx::new_in_phase(
             &mut *cx.app,
+            cx.phase.reborrow(),
             window,
             element,
             props.a11y.test_id.clone(),
@@ -140,8 +148,9 @@ pub(super) fn handle_pressable(
                         pointer_type: *pointer_type,
                     };
 
-                    let mut action_cx = action::PointerActionCx::new(
+                    let mut action_cx = action::PointerActionCx::new_in_phase(
                         &mut *cx.app,
+                        cx.phase.reborrow(),
                         window,
                         this.record.element(),
                         props.a11y.test_id.clone(),
@@ -197,8 +206,9 @@ pub(super) fn handle_pressable(
                 };
 
                 if let Some(h) = hook {
-                    let mut action_cx = action::PointerActionCx::new(
+                    let mut action_cx = action::PointerActionCx::new_in_phase(
                         &mut *cx.app,
+                        cx.phase.reborrow(),
                         window,
                         this.record.element(),
                         props.a11y.test_id.clone(),
@@ -292,8 +302,9 @@ pub(super) fn handle_pressable(
                         down_hit_is_pressable: down.is_some_and(|down| down.hit_is_pressable),
                     };
 
-                    let mut action_cx = action::PointerActionCx::new(
+                    let mut action_cx = action::PointerActionCx::new_in_phase(
                         &mut *cx.app,
+                        cx.phase.reborrow(),
                         window,
                         this.record.element(),
                         props.a11y.test_id.clone(),
@@ -485,8 +496,9 @@ pub(super) fn handle_pressable(
                 return;
             };
 
-            let mut action_cx = action::ActionCx::new(
+            let mut action_cx = action::ActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 props.a11y.test_id.clone(),

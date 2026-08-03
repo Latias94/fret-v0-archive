@@ -1080,7 +1080,7 @@ impl Application {
         scope: ScopeId,
         payload: P,
     ) -> Result<R, HandlerError> {
-        self.invoke_typed_handler_in_scope_with_binding(handler, route, scope, None, payload)
+        self.invoke_typed_handler_in_scope_with_binding(handler, route, scope, None, None, payload)
     }
 
     pub(crate) fn invoke_window_typed_handler_admitted<P: 'static, R: 'static>(
@@ -1096,16 +1096,41 @@ impl Application {
             route,
             scope,
             Some(binding),
+            None,
             payload,
         )
     }
 
-    fn invoke_typed_handler_in_scope_with_binding<P: 'static, R: 'static>(
-        &mut self,
+    pub(crate) fn invoke_window_typed_handler_admitted_with_action_port<
+        'a,
+        P: 'static,
+        R: 'static,
+    >(
+        &'a mut self,
+        handler: HandlerId,
+        route: HandlerRoute,
+        scope: ScopeId,
+        binding: crate::window_publication::WindowHandlerBinding,
+        action_port: crate::ui_integration::HandlerActionPort<'a>,
+        payload: P,
+    ) -> Result<R, HandlerError> {
+        self.invoke_typed_handler_in_scope_with_binding(
+            handler,
+            route,
+            scope,
+            Some(binding),
+            Some(action_port),
+            payload,
+        )
+    }
+
+    fn invoke_typed_handler_in_scope_with_binding<'a, P: 'static, R: 'static>(
+        &'a mut self,
         handler: HandlerId,
         route: HandlerRoute,
         scope: ScopeId,
         binding: Option<crate::window_publication::WindowHandlerBinding>,
+        action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
         payload: P,
     ) -> Result<R, HandlerError> {
         self.require_user_dispatch_open()?;
@@ -1156,12 +1181,10 @@ impl Application {
         );
         let result = catch_unwind(AssertUnwindSafe(|| {
             let _active = active;
-            let mut cx = HandlerCx::new(self, route, scope);
+            let mut cx = HandlerCx::new(self, route, scope, action_port);
             (entry.value)(&mut cx, &mut invocation)
         }));
-        let restored = catch_unwind(AssertUnwindSafe(|| {
-            self.inner.restore_handler(handler, entry)
-        }));
+        let restored = catch_unwind(AssertUnwindSafe(|| runtime.restore_handler(handler, entry)));
         let (response, primary_panic) = match (result, restored) {
             (Ok(result), Ok(restored)) => (
                 Some(

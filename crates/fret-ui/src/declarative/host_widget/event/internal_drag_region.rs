@@ -37,8 +37,9 @@ pub(super) fn handle_internal_drag_region(
         modifiers: e.modifiers,
     };
 
-    let mut action_cx = action::DragActionCx::new(
+    let mut action_cx = action::DragActionCx::new_in_phase(
         &mut *cx.app,
+        cx.phase.reborrow(),
         window,
         this.record.element(),
         None,

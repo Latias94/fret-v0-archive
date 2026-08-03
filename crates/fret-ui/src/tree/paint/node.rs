@@ -3,10 +3,11 @@ use super::super::*;
 impl UiTree {
     #[stacksafe::stacksafe]
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn paint_node(
+    pub(crate) fn paint_node_in_phase(
         &mut self,
         app: &mut fret_runtime::Application,
         services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
         bounds: Rect,
         scene: &mut Scene,
@@ -167,11 +168,10 @@ impl UiTree {
                     );
                     let delta_visual = if let Some(window) = self.window
                         && let Some(element) = self.nodes.get(node).and_then(|n| n.element)
-                        && let Some(prev_visual) =
-                            crate::elements::with_window_state(app, window, |st| {
-                                st.last_visual_bounds(element)
-                                    .or_else(|| st.last_bounds(element))
-                            }) {
+                        && let Some(prev_visual) = phase.with_window_state(app, window, |st| {
+                            st.last_visual_bounds(element)
+                                .or_else(|| st.last_bounds(element))
+                        }) {
                         let current_visual = if current_transform == Transform2D::IDENTITY {
                             bounds
                         } else {
@@ -273,7 +273,7 @@ impl UiTree {
                     self.update_invalidation_counters(prev, next);
                 }
 
-                self.touch_paint_cache_replay_state_for_subtree(app, node);
+                self.touch_paint_cache_replay_state_for_subtree(app, phase, node);
 
                 if delta.x.0 != 0.0 || delta.y.0 != 0.0 {
                     // Paint-cache replay translates recorded draw ops by `delta` without visiting
@@ -332,12 +332,9 @@ impl UiTree {
                                 if let Some(window) = window
                                     && let Some(element) = element
                                 {
-                                    crate::elements::record_bounds_for_element(
-                                        app,
-                                        window,
-                                        element,
-                                        node_bounds,
-                                    );
+                                    phase.with_window_state(app, window, |state| {
+                                        state.record_bounds(element, node_bounds);
+                                    });
                                 }
                                 let mut i = 0usize;
                                 loop {
@@ -394,11 +391,10 @@ impl UiTree {
                         };
                         if let Some(window) = window
                             && let Some(element) = n.element
-                            && let Some(prev_visual) =
-                                crate::elements::with_window_state(app, window, |st| {
-                                    st.last_visual_bounds(element)
-                                        .or_else(|| st.last_bounds(element))
-                                })
+                            && let Some(prev_visual) = phase.with_window_state(app, window, |st| {
+                                st.last_visual_bounds(element)
+                                    .or_else(|| st.last_bounds(element))
+                            })
                         {
                             let visual = Rect::new(
                                 Point::new(
@@ -407,9 +403,9 @@ impl UiTree {
                                 ),
                                 prev_visual.size,
                             );
-                            crate::elements::record_visual_bounds_for_element(
-                                app, window, element, visual,
-                            );
+                            phase.with_window_state(app, window, |state| {
+                                state.record_visual_bounds(element, visual);
+                            });
                         }
                         for &child in &n.children {
                             stack.push(child);
@@ -494,8 +490,8 @@ impl UiTree {
                     {
                         let debug_enabled = self.debug_enabled;
                         let total_started = debug_enabled.then(Instant::now);
-                        let (models_len, models_loop, globals_len, globals_loop) =
-                            crate::elements::with_observed_deps_for_element(
+                        let (models_len, models_loop, globals_len, globals_loop) = phase
+                            .with_observed_deps_for_element(
                                 app,
                                 window,
                                 element,
@@ -578,9 +574,10 @@ impl UiTree {
                         let accumulated = children_render_transform
                             .map(|t| current_transform.compose(t))
                             .unwrap_or(current_transform);
-                        self.paint_node(
+                        self.paint_node_in_phase(
                             app,
                             services,
+                            phase,
                             child,
                             child_bounds,
                             scene,
@@ -631,6 +628,7 @@ impl UiTree {
                         let mut cx = PaintCx {
                             app,
                             node,
+                            phase: phase.reborrow(),
                             window,
                             focus,
                             children: children_buf.as_slice(),
@@ -703,15 +701,14 @@ impl UiTree {
             if record_widget_hotspot && should_record_hotspot {
                 let element = self.nodes.get(node).and_then(|n| n.element);
                 let element_kind = self.window.and_then(|window| {
-                    crate::declarative::frame::frame_element_record_for_node(app, window, node)
-                        .map(|record| record.instance.kind_name())
+                    phase.with_frame_record(app, window, node, |record| record.instance.kind_name())
                 });
                 let element_path = if self.debug_enabled {
                     #[cfg(feature = "diagnostics")]
                     {
                         self.window.and_then(|window| {
                             element.and_then(|element| {
-                                crate::elements::with_window_state(app, window, |st| {
+                                phase.with_window_state(app, window, |st| {
                                     st.debug_path_for_element(element)
                                 })
                             })
@@ -813,6 +810,7 @@ impl UiTree {
     fn touch_paint_cache_replay_state_for_subtree(
         &mut self,
         app: &mut fret_runtime::Application,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
         node: NodeId,
     ) {
         let Some(window) = self.window else {
@@ -823,7 +821,7 @@ impl UiTree {
         stack.clear();
         stack.push(node);
 
-        crate::elements::with_window_state(app, window, |st| {
+        phase.with_window_state(app, window, |st| {
             while let Some(id) = stack.pop() {
                 let Some(n) = self.nodes.get(id) else {
                     continue;

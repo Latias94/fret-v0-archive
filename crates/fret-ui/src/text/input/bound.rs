@@ -673,7 +673,7 @@ impl BoundTextInput {
             cx.observe_model_id(self.model, Invalidation::Paint);
         }
         let force = cx.focus != Some(cx.node) || !self.dirty_since_sync;
-        self.sync_from_model(cx.app, cx.window, force);
+        self.sync_from_model_with_phase(cx.app, cx.window, Some(&mut cx.phase), force);
         self.input.paint(cx);
     }
 }

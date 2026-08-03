@@ -221,8 +221,9 @@ impl<'a> AccessibilityActionCx<'a> {
         target: GlobalElementId,
         invoke: impl FnOnce(&mut ActionCx<'_>) -> R,
     ) -> R {
-        let mut action_cx = ActionCx::new(
+        let mut action_cx = ActionCx::new_in_phase(
             self.app,
+            self.phase.reborrow(),
             self.window,
             target,
             None,
@@ -237,8 +238,9 @@ impl<'a> AccessibilityActionCx<'a> {
         target: GlobalElementId,
         invoke: impl FnOnce(&mut FocusActionCx<'_>) -> R,
     ) -> R {
-        let mut action_cx = FocusActionCx::new(
+        let mut action_cx = FocusActionCx::new_in_phase(
             self.app,
+            self.phase.reborrow(),
             self.window,
             target,
             None,

@@ -141,13 +141,24 @@ pub enum HandlerError {
 
 pub struct HandlerCx<'a> {
     pub(crate) app: &'a mut Application,
+    pub(crate) action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
     route: HandlerRoute,
     scope: ScopeId,
 }
 
 impl<'a> HandlerCx<'a> {
-    pub(crate) fn new(app: &'a mut Application, route: HandlerRoute, scope: ScopeId) -> Self {
-        Self { app, route, scope }
+    pub(crate) fn new(
+        app: &'a mut Application,
+        route: HandlerRoute,
+        scope: ScopeId,
+        action_port: Option<crate::ui_integration::HandlerActionPort<'a>>,
+    ) -> Self {
+        Self {
+            app,
+            action_port,
+            route,
+            scope,
+        }
     }
 
     pub fn read<T: 'static, R>(

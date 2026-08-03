@@ -1,12 +1,14 @@
-use std::any::Any;
-use std::collections::HashSet;
-
 use fret_core::{AppWindowId, NodeId};
+#[cfg(test)]
+use std::any::Any;
 
 use crate::action::LayerInteractionActionHooks;
+#[cfg(test)]
 use crate::widget::Invalidation;
 
-use fret_runtime::{Application, LegacyGlobalId, ModelId, TimerToken};
+use fret_runtime::{Application, TimerToken};
+#[cfg(test)]
+use fret_runtime::{LegacyGlobalId, ModelId};
 
 use super::{ElementRuntime, GlobalElementId, WindowElementState};
 
@@ -34,6 +36,7 @@ fn update_element_target(
     (prev_element, prev_node, next_element, next_node)
 }
 
+#[cfg(test)]
 pub(crate) fn with_observed_deps_for_element<R>(
     app: &mut Application,
     window: AppWindowId,
@@ -49,21 +52,7 @@ pub(crate) fn with_observed_deps_for_element<R>(
     })
 }
 
-pub(crate) fn observed_deps_presence_copy_into(
-    app: &mut Application,
-    window: AppWindowId,
-    out: &mut HashSet<GlobalElementId>,
-) {
-    let frame_id = app.frame_id();
-    app.with_global_mut_untracked(ElementRuntime::new, |runtime, _app| {
-        runtime.prepare_window_for_frame(window, frame_id);
-        runtime
-            .for_window(window)
-            .map(|state| state.observed_deps_presence_copy_into(out))
-            .unwrap_or_else(|| out.clear());
-    });
-}
-
+#[cfg(test)]
 pub(crate) fn with_element_state<S: Any, R>(
     app: &mut Application,
     window: AppWindowId,
@@ -80,6 +69,7 @@ pub(crate) fn with_element_state<S: Any, R>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn with_selectable_text_state<R>(
     app: &mut Application,
     window: AppWindowId,
@@ -91,6 +81,7 @@ pub(crate) fn with_selectable_text_state<R>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn with_virtual_list_state<R>(
     app: &mut Application,
     window: AppWindowId,
@@ -102,6 +93,7 @@ pub(crate) fn with_virtual_list_state<R>(
     })
 }
 
+#[cfg(test)]
 pub(crate) fn with_scroll_state<R>(
     app: &mut Application,
     window: AppWindowId,
@@ -109,15 +101,6 @@ pub(crate) fn with_scroll_state<R>(
     f: impl FnOnce(&mut crate::scroll::ScrollState) -> R,
 ) -> R {
     with_window_state(app, window, |state| state.with_scroll_state(element, f))
-}
-
-pub(crate) fn with_scrollbar_state<R>(
-    app: &mut Application,
-    window: AppWindowId,
-    element: GlobalElementId,
-    f: impl FnOnce(&mut crate::element::ScrollbarState) -> R,
-) -> R {
-    with_window_state(app, window, |state| state.with_scrollbar_state(element, f))
 }
 
 #[cfg(test)]
@@ -185,6 +168,7 @@ pub(crate) fn action_route_fallback_roots(
     with_window_state(app, window, |st| st.action_route_fallback_roots())
 }
 
+#[cfg(test)]
 pub(crate) fn record_timer_target(
     app: &mut Application,
     window: AppWindowId,
@@ -210,6 +194,7 @@ pub(crate) fn record_timer_target_in_phase(
     });
 }
 
+#[cfg(test)]
 pub(crate) fn record_timer_target_node(
     app: &mut Application,
     window: AppWindowId,
@@ -246,17 +231,6 @@ pub(crate) fn clear_timer_target_in_phase(
 ) {
     phase.with_window_state(app, window, |st| {
         st.timer_targets.remove(&token);
-    });
-}
-
-pub(crate) fn record_transient_event(
-    app: &mut Application,
-    window: AppWindowId,
-    element: GlobalElementId,
-    key: u64,
-) {
-    with_window_state(app, window, |st| {
-        st.record_transient_event(element, key);
     });
 }
 

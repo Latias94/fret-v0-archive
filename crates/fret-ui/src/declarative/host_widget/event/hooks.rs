@@ -20,8 +20,9 @@ pub(super) fn handle_timer_event(
     );
 
     if let Some(h) = hook {
-        let mut action_cx = action::FocusActionCx::new(
+        let mut action_cx = action::FocusActionCx::new_in_phase(
             &mut *cx.app,
+            cx.phase.reborrow(),
             window,
             this.record.element(),
             None,
@@ -78,8 +79,9 @@ pub(super) fn try_key_hook(
             .and_then(|service| service.snapshot(window))
             .map(|snapshot| snapshot.is_composing)
             .unwrap_or(false);
-        let mut action_cx = action::FocusActionCx::new(
+        let mut action_cx = action::FocusActionCx::new_in_phase(
             &mut *cx.app,
+            cx.phase.reborrow(),
             window,
             this.record.element(),
             None,

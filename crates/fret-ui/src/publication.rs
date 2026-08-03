@@ -342,6 +342,28 @@ impl WindowUiRuntime {
         Ok(())
     }
 
+    /// Paint the product addressed by the current Window publication head.
+    #[doc(hidden)]
+    pub fn paint_window(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        bounds: Rect,
+        scene: &mut fret_core::Scene,
+        scale_factor: f32,
+    ) -> Result<(), AuthoringError> {
+        self.with_current_product_phase(
+            app,
+            window,
+            UiWindowExecutionPhase::Paint,
+            |tree, app, phase| {
+                tree.paint_all_in_phase(app, services, phase, bounds, scene, scale_factor);
+            },
+        )?;
+        Ok(())
+    }
+
     /// Dispatch one event only through the product at the current Window publication head.
     #[doc(hidden)]
     pub fn dispatch_window_event(
@@ -825,11 +847,13 @@ mod tests {
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
     use std::rc::Rc;
     use std::sync::{Arc, Mutex};
+    use std::time::Duration;
 
     use fret_core::{
-        AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, NodeId,
-        PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, Px, Rect, Size, SvgId,
-        TextBlobId, TextConstraints, TextInput, TextMetrics,
+        AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, MouseButton,
+        NodeId, PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, PointerEvent,
+        PointerId, PointerType, Px, Rect, Scene, Size, SvgId, TextBlobId, TextConstraints,
+        TextInput, TextMetrics, TimerToken,
     };
     use fret_runtime::census::CodeCarrierKind;
     use fret_runtime::execution::{
@@ -849,14 +873,15 @@ mod tests {
 
     use crate::action::{ActivateReason, TextInputRegionActionHooks};
     use crate::authoring::{
-        AuthoringError, ElementNode, Listener, UiHandlerAdvertisement, UiHandlerKind,
+        AuthoringError, ElementNode, Listener, UiHandlerAdvertisement, UiHandlerKind, pressable,
     };
+    use crate::canvas::CanvasPaintHooks;
     use crate::declarative::frame::WindowFrame;
     use crate::declarative::{ElementRecord, KernelElementKind};
     use crate::element::{
-        ElementKind, LayoutStyle, Length, ManagedSurfaceProps, SizeStyle, StackProps,
-        TextInputProps, TextInputRegionProps, TextProps, VirtualListKeyCacheMode,
-        VirtualListMeasureMode, VirtualListProps,
+        CanvasProps, ElementKind, LayoutStyle, Length, ManagedSurfaceProps, PressableProps,
+        SizeStyle, StackProps, TextInputProps, TextInputRegionProps, TextProps,
+        VirtualListKeyCacheMode, VirtualListMeasureMode, VirtualListProps,
     };
     use crate::elements::{ElementRuntime, WindowElementState};
     use crate::managed_surface::ManagedSurfaceHooks;
@@ -865,7 +890,7 @@ mod tests {
         SourceActivationError, SourceCodec, SourceDriverKind, SourceKindId,
         WindowSubscriptionActivation, WindowSubscriptionSource,
     };
-    use crate::{GlobalElementId, IntoElement, UiTree, View, ViewCx};
+    use crate::{ComponentCx, GlobalElementId, IntoElement, RenderOnce, UiTree, View, ViewCx};
 
     use super::{
         WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication,
@@ -1028,6 +1053,34 @@ mod tests {
         order: Option<Rc<RefCell<Vec<&'static str>>>>,
     }
 
+    struct PublishedActionStateButton {
+        calls: Rc<Cell<u32>>,
+        timer: Rc<Cell<Option<TimerToken>>>,
+    }
+
+    impl RenderOnce for PublishedActionStateButton {
+        fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+            let calls = self.calls;
+            let timer = self.timer;
+            pressable(PressableProps {
+                layout: LayoutStyle {
+                    size: SizeStyle {
+                        width: Length::Px(Px(120.0)),
+                        height: Length::Px(Px(48.0)),
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                },
+                ..Default::default()
+            })
+            .on_activate(cx.listener(move |_reason, action_cx| {
+                calls.set(calls.get() + 1);
+                timer.set(Some(action_cx.set_timer(Duration::from_millis(10), None)));
+                action_cx.record_transient_event(0x3444_501a);
+            }))
+        }
+    }
+
     impl View for ActivationProbeView {
         fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             cx.subscribe(
@@ -1044,6 +1097,9 @@ mod tests {
 
     #[derive(Debug)]
     struct LayoutPanicMarker;
+
+    #[derive(Debug)]
+    struct PaintPanicMarker;
 
     #[derive(Debug)]
     struct PlatformTextInputPanicMarker;
@@ -1140,6 +1196,20 @@ mod tests {
         )
     }
 
+    fn is_paint_restart_pending(error: AuthoringError) -> bool {
+        matches!(
+            error,
+            AuthoringError::WindowPublication(WindowPublicationError::Runtime(
+                RuntimeEntryError::RestartPending {
+                    reason: RuntimeRestartReason::UiWindowExecutionPanicked {
+                        phase: UiWindowExecutionPhase::Paint,
+                        ..
+                    },
+                },
+            ))
+        )
+    }
+
     #[test]
     fn current_head_layout_panic_fences_runtime_and_resumes_primary_payload() {
         let mut app = Application::new();
@@ -1201,6 +1271,319 @@ mod tests {
                 .unwrap_err()
         ));
         assert!(is_layout_restart_pending(
+            windows.close_window(&mut app, window).unwrap_err()
+        ));
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+
+    #[test]
+    fn current_head_paint_uses_only_the_published_product_after_replacement() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5018),
+                "current-head paint replacement",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let root = || ElementNode::new(ElementKind::Canvas(CanvasProps::default()));
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        windows
+            .publish_window(&mut app, window, bounds, "paint-replacement-root", root())
+            .unwrap();
+        let old_calls = Rc::new(Cell::new(0));
+        let new_calls = Rc::new(Cell::new(0));
+        let hooks_kind = app.legacy_element_state_kind_id::<CanvasPaintHooks>();
+        let old_element;
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let node = product.tree.children_ref(product.root)[0];
+            let element = product.tree.node_element(node).expect("published canvas");
+            old_element = element;
+            let old_calls = old_calls.clone();
+            product._element_state.with_state_mut(
+                element,
+                hooks_kind,
+                CanvasPaintHooks::default,
+                |hooks| {
+                    hooks.on_paint = Some(Arc::new(move |_| {
+                        old_calls.set(old_calls.get() + 1);
+                    }));
+                },
+            );
+        }
+        let mut services = LayoutPanicServices;
+        windows
+            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .unwrap();
+        let mut scene = Scene::default();
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows
+                .paint_window(app, window, &mut services, bounds, &mut scene, 1.0)
+                .unwrap();
+        });
+        assert_eq!(old_calls.get(), 1);
+
+        windows
+            .publish_window(&mut app, window, bounds, "paint-replacement-root", root())
+            .unwrap();
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let node = product.tree.children_ref(product.root)[0];
+            let element = product.tree.node_element(node).expect("replacement canvas");
+            assert_eq!(element, old_element);
+            let new_calls = new_calls.clone();
+            product._element_state.with_state_mut(
+                element,
+                hooks_kind,
+                CanvasPaintHooks::default,
+                |hooks| {
+                    hooks.on_paint = Some(Arc::new(move |_| {
+                        new_calls.set(new_calls.get() + 1);
+                    }));
+                },
+            );
+        }
+        windows
+            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .unwrap();
+        let mut scene = Scene::default();
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows
+                .paint_window(app, window, &mut services, bounds, &mut scene, 1.0)
+                .unwrap();
+        });
+        assert_eq!(old_calls.get(), 1);
+        assert_eq!(new_calls.get(), 1);
+
+        windows.close_window(&mut app, window).unwrap();
+    }
+
+    #[test]
+    fn current_head_stateless_action_writes_only_published_product_state() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_501a),
+                "current-head stateless action state",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let calls = Rc::new(Cell::new(0));
+        let timer = Rc::new(Cell::new(None));
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "stateless-action-state-root",
+                PublishedActionStateButton {
+                    calls: calls.clone(),
+                    timer: timer.clone(),
+                },
+            )
+            .unwrap();
+        let element = windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .child_elements()[0]
+            .expect("published Pressable element");
+        let mut services = LayoutPanicServices;
+        let position = Point::new(Px(24.0), Px(24.0));
+
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows
+                .layout_window(app, window, &mut services, bounds, 1.0)
+                .unwrap();
+            windows
+                .dispatch_window_event(
+                    app,
+                    window,
+                    &mut services,
+                    &fret_core::Event::Pointer(PointerEvent::Down {
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Default::default(),
+                        click_count: 1,
+                        pointer_id: PointerId(1),
+                        pointer_type: PointerType::Mouse,
+                    }),
+                )
+                .unwrap();
+            windows
+                .dispatch_window_event(
+                    app,
+                    window,
+                    &mut services,
+                    &fret_core::Event::Pointer(PointerEvent::Up {
+                        position,
+                        button: MouseButton::Left,
+                        modifiers: Default::default(),
+                        is_click: true,
+                        click_count: 1,
+                        pointer_id: PointerId(1),
+                        pointer_type: PointerType::Mouse,
+                    }),
+                )
+                .unwrap();
+        });
+
+        assert_eq!(calls.get(), 1);
+        let timer = timer.get().expect("listener timer");
+        let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+        assert!(
+            product
+                ._element_state
+                .take_transient_event(element, 0x3444_501a)
+        );
+        let mut dispatch_error = None;
+        let mut phase = crate::window_phase::WindowUiPhase::published(
+            window,
+            product.id,
+            &product._frame,
+            &mut product._element_state,
+            &mut dispatch_error,
+        );
+        assert_eq!(
+            crate::elements::timer_target_in_phase(&mut phase, &mut app, window, timer),
+            Some(crate::elements::TimerTarget::Element(element))
+        );
+        assert!(dispatch_error.is_none());
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "stateless-action-state-root",
+                PublishedActionStateButton {
+                    calls: Rc::new(Cell::new(0)),
+                    timer: Rc::new(Cell::new(None)),
+                },
+            )
+            .unwrap();
+        let replacement_element = windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .child_elements()[0]
+            .expect("replacement Pressable element");
+        assert_eq!(replacement_element, element);
+        let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+        let mut dispatch_error = None;
+        let mut phase = crate::window_phase::WindowUiPhase::published(
+            window,
+            product.id,
+            &product._frame,
+            &mut product._element_state,
+            &mut dispatch_error,
+        );
+        assert_eq!(
+            crate::elements::timer_target_in_phase(&mut phase, &mut app, window, timer),
+            None
+        );
+        assert!(dispatch_error.is_none());
+
+        windows.close_window(&mut app, window).unwrap();
+    }
+
+    #[test]
+    fn current_head_paint_panic_fences_runtime_and_resumes_primary_payload() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5019),
+                "current-head paint panic",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "paint-panic-root",
+                ElementNode::new(ElementKind::Canvas(CanvasProps::default())),
+            )
+            .unwrap();
+        let hooks_kind = app.legacy_element_state_kind_id::<CanvasPaintHooks>();
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let node = product.tree.children_ref(product.root)[0];
+            let element = product.tree.node_element(node).expect("published canvas");
+            product._element_state.with_state_mut(
+                element,
+                hooks_kind,
+                CanvasPaintHooks::default,
+                |hooks| {
+                    hooks.on_paint = Some(Arc::new(|_| panic_any(PaintPanicMarker)));
+                },
+            );
+        }
+        let mut services = LayoutPanicServices;
+        windows
+            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .unwrap();
+        let mut scene = Scene::default();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.paint_window(&mut app, window, &mut services, bounds, &mut scene, 1.0);
+        }))
+        .expect_err("the current-head boundary must resume the primary panic");
+        assert!(panic.downcast_ref::<PaintPanicMarker>().is_some());
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiWindowExecutionPanicked {
+                window: scope,
+                publication,
+                phase: UiWindowExecutionPhase::Paint,
+            })
+        );
+
+        assert!(is_paint_restart_pending(
+            windows
+                .paint_window(&mut app, window, &mut services, bounds, &mut scene, 1.0)
+                .unwrap_err()
+        ));
+        assert!(is_paint_restart_pending(
+            windows.current_snapshot(&app, window).unwrap_err()
+        ));
+        assert!(is_paint_restart_pending(
+            windows
+                .publish_window(
+                    &mut app,
+                    window,
+                    bounds,
+                    "rejected-after-paint-panic",
+                    TextProps::new("rejected"),
+                )
+                .unwrap_err()
+        ));
+        assert!(is_paint_restart_pending(
             windows.close_window(&mut app, window).unwrap_err()
         ));
 

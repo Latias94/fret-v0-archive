@@ -251,13 +251,20 @@ rollback is needed because partial visibility never occurs.
 
 ### Current-head execution is borrowed and fail-closed
 
-Layout, event dispatch, accessibility ingress, semantics, command-snapshot publication, and
+Layout, paint, event dispatch, accessibility ingress, semantics, command-snapshot publication, and
 platform text-input query/edit receive one stack-borrowed phase capability for the exact product
 addressed by the runtime Window head. Nested execution reborrows that capability. It is never boxed,
 retained, or implemented by installing or swapping the product through `Application` global state.
 A phase cannot access a different Window or publication, and legacy global storage is not an
 authority for a current-head operation. Bound text model rejection and stale-model cleanup also
-clear timer targets through that exact phase rather than re-entering global state.
+clear timer targets through that exact phase rather than re-entering global state. Stateless
+Window-root handlers may mutate timer and transient-event state only through a stack-borrowed port
+derived from the admitting phase; the handler bridge does not expose an `Application`-only fallback.
+
+Painting borrows the current product and appends its output to a caller-owned `Scene`. The target
+host owns renderer submission, surface acquisition, and presentation, and may present only the
+scene produced for the admitted frame. Those target implementations remain U12/U13/U19 work; this
+ADR does not treat a host's present scheduling as a second UI publication head.
 
 Current-head execution is not a detached candidate and does not promise generic rollback. If user
 or mechanism code panics after entry, the outer Window boundary records the first exact

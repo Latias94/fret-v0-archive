@@ -105,8 +105,9 @@ pub(super) fn handle_roving_flex(
             .and_then(|service| service.snapshot(window))
             .map(|snapshot| snapshot.is_composing)
             .unwrap_or(false);
-        let mut action_cx = action::FocusActionCx::new(
+        let mut action_cx = action::FocusActionCx::new_in_phase(
             &mut *cx.app,
+            cx.phase.reborrow(),
             window,
             this.record.element(),
             None,
@@ -180,8 +181,9 @@ pub(super) fn handle_roving_flex(
     let mut handled = false;
 
     if let Some(h) = navigate_hook {
-        let mut action_cx = action::ActionCx::new(
+        let mut action_cx = action::ActionCx::new_in_phase(
             &mut *cx.app,
+            cx.phase.reborrow(),
             window,
             this.record.element(),
             None,
@@ -225,8 +227,9 @@ pub(super) fn handle_roving_flex(
 
         if let Some(h) = hook {
             let tick = cx.app.tick_id().0;
-            let mut action_cx = action::ActionCx::new(
+            let mut action_cx = action::ActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 None,
@@ -276,8 +279,9 @@ pub(super) fn handle_roving_flex(
     );
 
     if let Some(h) = hook {
-        let mut action_cx = action::ActionCx::new(
+        let mut action_cx = action::ActionCx::new_in_phase(
             &mut *cx.app,
+            cx.phase.reborrow(),
             window,
             this.record.element(),
             None,

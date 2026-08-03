@@ -10,6 +10,19 @@ impl UiTree {
         scene: &mut Scene,
         scale_factor: f32,
     ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.paint_all_in_phase(app, services, &mut phase, bounds, scene, scale_factor);
+    }
+
+    pub(crate) fn paint_all_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        bounds: Rect,
+        scene: &mut Scene,
+        scale_factor: f32,
+    ) {
         let trace_paint = tracing::enabled!(tracing::Level::TRACE);
         let window = self.window;
         let frame_id = app.frame_id();
@@ -97,7 +110,7 @@ impl UiTree {
 
                 // Keep IME enabled state in sync even if focus is set programmatically and no input event
                 // has been dispatched yet (ADR 0012).
-                let focus_is_text_input = self.focus_is_text_input(app);
+                let focus_is_text_input = self.focus_is_text_input_in_phase(app, phase);
                 self.set_ime_allowed(app, focus_is_text_input);
                 let (_, input_ctx_elapsed) = fret_perf::measure_span(
                     self.debug_enabled,
@@ -144,8 +157,9 @@ impl UiTree {
                         )
                     },
                     || {
-                        self.invalidate_scroll_handle_bindings_for_changed_handles(
+                        self.invalidate_scroll_handle_bindings_for_changed_handles_in_phase(
                             app,
+                            phase,
                             crate::layout_pass::LayoutPassKind::Final,
                             false,
                             true,
@@ -167,11 +181,11 @@ impl UiTree {
                 }
 
                 if let Some(window) = self.window {
-                    crate::elements::observed_deps_presence_copy_into(
-                        app,
-                        window,
-                        &mut self.scratch_paint_observed_deps_presence,
-                    );
+                    phase.with_window_state(app, window, |state| {
+                        state.observed_deps_presence_copy_into(
+                            &mut self.scratch_paint_observed_deps_presence,
+                        );
+                    });
                     self.scratch_paint_observed_deps_presence_active = true;
                 } else {
                     self.scratch_paint_observed_deps_presence.clear();
@@ -203,7 +217,7 @@ impl UiTree {
                         .saturating_add(roots_elapsed);
                 }
                 for root in roots {
-                    self.paint(app, services, root, bounds, scene, scale_factor);
+                    self.paint_in_phase(app, services, phase, root, bounds, scene, scale_factor);
                 }
 
                 if let Some(window) = self.window
@@ -224,7 +238,7 @@ impl UiTree {
                             )
                         },
                         || {
-                            crate::elements::with_window_state(app, window, |st| {
+                            phase.with_window_state(app, window, |st| {
                                 for (element, visual) in records.drain(..) {
                                     if st
                                         .current_bounds(element)
@@ -263,7 +277,7 @@ impl UiTree {
                         },
                         || {
                             let mut next = if focus_is_text_input {
-                                self.focused_platform_text_input_snapshot(app)
+                                self.focused_platform_text_input_snapshot_in_phase(app, phase)
                                     .unwrap_or_else(|| fret_runtime::WindowTextInputSnapshot {
                                         focus_is_text_input: true,
                                         ..Default::default()
@@ -322,23 +336,38 @@ impl UiTree {
         scene: &mut Scene,
         scale_factor: f32,
     ) {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.paint_in_phase(app, services, &mut phase, root, bounds, scene, scale_factor);
+    }
+
+    pub(crate) fn paint_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        root: NodeId,
+        bounds: Rect,
+        scene: &mut Scene,
+        scale_factor: f32,
+    ) {
         let was_presence_active = self.scratch_paint_observed_deps_presence_active;
         if !was_presence_active {
             if let Some(window) = self.window {
-                crate::elements::observed_deps_presence_copy_into(
-                    app,
-                    window,
-                    &mut self.scratch_paint_observed_deps_presence,
-                );
+                phase.with_window_state(app, window, |state| {
+                    state.observed_deps_presence_copy_into(
+                        &mut self.scratch_paint_observed_deps_presence,
+                    );
+                });
                 self.scratch_paint_observed_deps_presence_active = true;
             } else {
                 self.scratch_paint_observed_deps_presence.clear();
                 self.scratch_paint_observed_deps_presence_active = false;
             }
         }
-        self.paint_node(
+        self.paint_node_in_phase(
             app,
             services,
+            phase,
             root,
             bounds,
             scene,

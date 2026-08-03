@@ -52,6 +52,7 @@ impl UiTree {
         }
     }
 
+    #[cfg(test)]
     pub(in crate::tree) fn focus_is_text_input(
         &mut self,
         app: &mut fret_runtime::Application,
@@ -79,14 +80,6 @@ impl UiTree {
             #[cfg(test)]
             NodeKernel::TestBehavior(behavior) => behavior.is_text_input(),
         }
-    }
-
-    pub(in crate::tree) fn focused_platform_text_input_snapshot(
-        &self,
-        app: &mut fret_runtime::Application,
-    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
-        let phase = crate::window_phase::WindowUiPhase::legacy(self.window);
-        self.focused_platform_text_input_snapshot_in_phase(app, &phase)
     }
 
     pub(in crate::tree) fn focused_platform_text_input_snapshot_in_phase(

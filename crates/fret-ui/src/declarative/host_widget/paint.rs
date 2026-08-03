@@ -135,7 +135,7 @@ impl ElementKernelState {
             .paint_observed_deps_presence_contains(self.record.element());
         let should_query_observed_deps = observed_deps_presence.unwrap_or(true);
         let (models_len, models_loop, globals_len, globals_loop) = if should_query_observed_deps {
-            crate::elements::with_observed_deps_for_element(
+            cx.phase.with_observed_deps_for_element(
                 cx.app,
                 window,
                 self.record.element(),
@@ -187,19 +187,21 @@ impl ElementKernelState {
         }
 
         let instance_started = cx.tree.debug_enabled().then(Instant::now);
-        let record = with_frame_element_record_for_node(cx.app, window, cx.node, |record| {
-            let inherited_text_style = match &record.instance {
-                ElementInstance::Text(_)
-                | ElementInstance::StyledText(_)
-                | ElementInstance::SelectableText(_) => record.inherited_text_style.clone(),
-                _ => None,
-            };
-            (
-                record.inherited_foreground,
-                inherited_text_style,
-                record.instance.clone(),
-            )
-        });
+        let record = cx
+            .phase
+            .with_frame_record(cx.app, window, cx.node, |record| {
+                let inherited_text_style = match &record.instance {
+                    ElementInstance::Text(_)
+                    | ElementInstance::StyledText(_)
+                    | ElementInstance::SelectableText(_) => record.inherited_text_style.clone(),
+                    _ => None,
+                };
+                (
+                    record.inherited_foreground,
+                    inherited_text_style,
+                    record.instance.clone(),
+                )
+            });
         if let Some(instance_started) = instance_started {
             cx.tree
                 .debug_record_paint_host_widget_instance_lookup(instance_started.elapsed());
@@ -1404,18 +1406,15 @@ impl ElementKernelState {
                 );
 
                 // Ensure any persisted selection state remains valid for this frame's text buffer.
-                crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| {
+                cx.phase.with_window_state(cx.app, window, |state| {
+                    state.with_selectable_text_state(self.record.element(), |state| {
                         crate::text_edit::utf8::clamp_selection_to_grapheme_boundaries(
                             &props.rich.text,
                             &mut state.selection_anchor,
                             &mut state.caret,
                         );
-                    },
-                );
+                    });
+                });
 
                 let (pad_top, pad_bottom) =
                     crate::text::coords::clamp_text_ink_overflow_padding_to_bounds(
@@ -1442,30 +1441,27 @@ impl ElementKernelState {
                     );
 
                 let focused = cx.focus == Some(cx.node);
-                let (dragging, last_pointer_pos) = crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| (state.dragging, state.last_pointer_pos),
-                );
+                let (dragging, last_pointer_pos) =
+                    cx.phase.with_window_state(cx.app, window, |state| {
+                        state.with_selectable_text_state(self.record.element(), |state| {
+                            (state.dragging, state.last_pointer_pos)
+                        })
+                    });
                 if focused
                     && dragging
                     && let Some(pointer_pos) = last_pointer_pos
                 {
                     let local = mapping.window_to_text_local(pointer_pos);
                     let hit = cx.services.hit_test_point(blob, local);
-                    crate::elements::with_selectable_text_state(
-                        &mut *cx.app,
-                        window,
-                        self.record.element(),
-                        |state| {
+                    cx.phase.with_window_state(cx.app, window, |state| {
+                        state.with_selectable_text_state(self.record.element(), |state| {
                             state.caret = crate::text_edit::utf8::clamp_to_grapheme_boundary(
                                 &props.rich.text,
                                 hit.index,
                             );
                             state.affinity = hit.affinity;
-                        },
-                    );
+                        });
+                    });
                 }
                 let clip = fret_core::Rect::new(
                     fret_core::Point::new(fret_core::Px(0.0), fret_core::Px(0.0)),
@@ -1531,14 +1527,11 @@ impl ElementKernelState {
                         );
                     }
                 }
-                crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| {
+                cx.phase.with_window_state(cx.app, window, |state| {
+                    state.with_selectable_text_state(self.record.element(), |state| {
                         state.interactive_span_bounds = interactive_span_bounds;
-                    },
-                );
+                    });
+                });
 
                 push_attributed_span_background_quads(
                     cx.scene,
@@ -1550,12 +1543,11 @@ impl ElementKernelState {
                     vertical_offset,
                 );
 
-                let (anchor, caret) = crate::elements::with_selectable_text_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| (state.selection_anchor, state.caret),
-                );
+                let (anchor, caret) = cx.phase.with_window_state(cx.app, window, |state| {
+                    state.with_selectable_text_state(self.record.element(), |state| {
+                        (state.selection_anchor, state.caret)
+                    })
+                });
                 let start = anchor.min(caret);
                 let end = anchor.max(caret);
                 if start < end {
@@ -1614,9 +1606,8 @@ impl ElementKernelState {
                     let mut node = cx.node;
                     while let Some(parent) = cx.tree.node_parent_in_layer_tree(node) {
                         node = parent;
-                        let Some(record) = crate::declarative::frame::frame_element_record_for_node(
-                            cx.app, window, node,
-                        ) else {
+                        let Some(record) = cx.phase.frame_record_for_node(cx.app, window, node)
+                        else {
                             continue;
                         };
 
@@ -1625,12 +1616,11 @@ impl ElementKernelState {
                                 let handle = if let Some(handle) = props.scroll_handle.as_ref() {
                                     handle.clone()
                                 } else {
-                                    crate::elements::with_scroll_state(
-                                        &mut *cx.app,
-                                        window,
-                                        record.element,
-                                        |state| state.scroll_handle.clone(),
-                                    )
+                                    cx.phase.with_window_state(cx.app, window, |state| {
+                                        state.with_scroll_state(record.element, |state| {
+                                            state.scroll_handle.clone()
+                                        })
+                                    })
                                 };
                                 let key = props.scroll_handle.as_ref().map(|h| h.binding_key());
                                 (handle, key, props.axis.scroll_x(), props.axis.scroll_y())
@@ -1765,11 +1755,8 @@ impl ElementKernelState {
                     && !cx.tree.inspection_active()
                     && let Some(window) = cx.window
                 {
-                    let requested_refresh = crate::elements::with_virtual_list_state(
-                        &mut *cx.app,
-                        window,
-                        self.record.element(),
-                        |state| {
+                    let requested_refresh = cx.phase.with_window_state(cx.app, window, |state| {
+                        state.with_virtual_list_state(self.record.element(), |state| {
                             let axis = props.axis;
                             state.metrics.ensure_with_mode(
                                 props.measure_mode,
@@ -1802,8 +1789,8 @@ impl ElementKernelState {
                                 &props.visible_items,
                                 range,
                             )
-                        },
-                    );
+                        })
+                    });
                     cx.tree
                         .debug_record_virtual_list_visible_range_check(requested_refresh);
                 }
@@ -1828,9 +1815,10 @@ impl ElementKernelState {
                     // `child_bounds`.
                     let clip_rect = child_bounds;
                     cx.scene.push(SceneOp::PushClipRect { rect: clip_rect });
-                    cx.tree.paint_node(
+                    cx.tree.paint_node_in_phase(
                         cx.app,
                         cx.services,
+                        &mut cx.phase,
                         child,
                         child_bounds,
                         cx.scene,
@@ -1870,7 +1858,7 @@ impl ElementKernelState {
                 }
             }
             ElementInstance::Canvas(props) => {
-                let on_paint = crate::elements::with_element_state(
+                let on_paint = cx.phase.with_element_state(
                     cx.app,
                     window,
                     self.record.element(),
@@ -1904,7 +1892,7 @@ impl ElementKernelState {
                 for blob in self.products.deferred_paint_text_blobs.drain(..) {
                     cx.services.text().release(blob);
                 }
-                let on_paint = crate::elements::with_element_state(
+                let on_paint = cx.phase.with_element_state(
                     cx.app,
                     window,
                     self.record.element(),
@@ -2149,12 +2137,11 @@ impl ElementKernelState {
             }
             ElementInstance::Scrollbar(props) => {
                 let handle = props.scroll_handle.clone();
-                let (hovered, dragging) = crate::elements::with_scrollbar_state(
-                    &mut *cx.app,
-                    window,
-                    self.record.element(),
-                    |state| (state.hovered, state.dragging_thumb),
-                );
+                let (hovered, dragging) = cx.phase.with_window_state(cx.app, window, |state| {
+                    state.with_scrollbar_state(self.record.element(), |state| {
+                        (state.hovered, state.dragging_thumb)
+                    })
+                });
 
                 let is_horizontal = matches!(props.axis, crate::element::ScrollbarAxis::Horizontal);
                 let offset = handle.offset();

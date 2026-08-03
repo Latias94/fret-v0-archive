@@ -533,6 +533,47 @@ impl Application {
             .map_err(WindowPublicationError::from)
     }
 
+    /// Invoke one current Window handler with a stack-borrowed UI action-state port.
+    #[doc(hidden)]
+    pub fn invoke_window_typed_handler_with_action_port<'a, P: 'static, R: 'static>(
+        &'a mut self,
+        binding: WindowHandlerBinding,
+        expected_kind: WindowHandlerKindId,
+        action_port: crate::ui_integration::HandlerActionPort<'a>,
+        payload: P,
+    ) -> Result<R, WindowPublicationError> {
+        self.require_user_dispatch_open()?;
+        let (handler, scope) = self
+            .runtime()
+            .window_publications
+            .borrow()
+            .resolve_current_handler(binding, expected_kind)?;
+        let route = {
+            let handlers = self.runtime().handlers.borrow();
+            let (origin, metadata) =
+                handlers
+                    .resolve(handler.slot)
+                    .map_err(|error| match error {
+                        TakeCodeError::Stale => HandlerError::Stale { handler },
+                        TakeCodeError::Busy => HandlerError::Busy,
+                    })?;
+            if origin != handler.origin() {
+                return Err(HandlerError::Stale { handler }.into());
+            }
+            metadata.require_window_binding(binding)?;
+            metadata.route()
+        };
+        self.invoke_window_typed_handler_admitted_with_action_port(
+            handler,
+            route,
+            scope,
+            binding,
+            action_port,
+            payload,
+        )
+        .map_err(WindowPublicationError::from)
+    }
+
     #[doc(hidden)]
     pub fn take_invalidated_view_placements(&mut self) -> Vec<InvalidatedViewPlacement> {
         self.runtime()

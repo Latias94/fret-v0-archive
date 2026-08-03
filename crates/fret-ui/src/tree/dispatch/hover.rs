@@ -108,8 +108,15 @@ impl UiTree {
                 crate::declarative::frame::effective_test_id_for_record(&record)
                     .map(std::sync::Arc::from)
             });
-        let mut action_cx =
-            crate::action::ActionCx::new(app, window, element, source_test_id, None, None);
+        let mut action_cx = crate::action::ActionCx::new_in_phase(
+            app,
+            phase.reborrow(),
+            window,
+            element,
+            source_test_id,
+            None,
+            None,
+        );
         hook(&mut action_cx, is_hovered);
     }
 

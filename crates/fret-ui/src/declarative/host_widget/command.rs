@@ -48,8 +48,9 @@ impl ElementKernelState {
             let mut requested_focus_target = None;
             for hook in action_hooks {
                 let handled = {
-                    let mut action_cx = crate::action::FocusActionCx::new(
+                    let mut action_cx = crate::action::FocusActionCx::new_in_phase(
                         &mut *cx.app,
+                        cx.phase.reborrow(),
                         window,
                         self.record.element(),
                         source_test_id.clone(),
@@ -77,8 +78,9 @@ impl ElementKernelState {
             }
             if let Some(hook) = legacy_hook {
                 let handled = {
-                    let mut action_cx = crate::action::FocusActionCx::new(
+                    let mut action_cx = crate::action::FocusActionCx::new_in_phase(
                         &mut *cx.app,
+                        cx.phase.reborrow(),
                         window,
                         self.record.element(),
                         source_test_id,

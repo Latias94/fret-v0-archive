@@ -998,7 +998,12 @@ impl TextArea {
                     self.last_pointer_pos = None;
                     if let Some(token) = self.selection_autoscroll_timer.take() {
                         if let Some(window) = cx.window {
-                            crate::elements::clear_timer_target(cx.app, window, token);
+                            crate::elements::clear_timer_target_in_phase(
+                                &mut cx.phase,
+                                cx.app,
+                                window,
+                                token,
+                            );
                         }
                         cx.app.push_effect(Effect::CancelTimer { token });
                     }
@@ -1036,7 +1041,12 @@ impl TextArea {
                     self.last_pointer_pos = None;
                     if let Some(token) = self.selection_autoscroll_timer.take() {
                         if let Some(window) = cx.window {
-                            crate::elements::clear_timer_target(cx.app, window, token);
+                            crate::elements::clear_timer_target_in_phase(
+                                &mut cx.phase,
+                                cx.app,
+                                window,
+                                token,
+                            );
                         }
                         cx.app.push_effect(Effect::CancelTimer { token });
                     }
@@ -1313,7 +1323,12 @@ impl TextArea {
                     self.caret_blink_visible = !self.caret_blink_visible;
 
                     if let Some(window) = cx.window {
-                        crate::elements::clear_timer_target(cx.app, window, *token);
+                        crate::elements::clear_timer_target_in_phase(
+                            &mut cx.phase,
+                            cx.app,
+                            window,
+                            *token,
+                        );
                         cx.app.push_effect(Effect::CancelTimer { token: *token });
                     }
 
@@ -1328,7 +1343,12 @@ impl TextArea {
                 }
                 self.selection_autoscroll_timer = None;
                 if let Some(window) = cx.window {
-                    crate::elements::clear_timer_target(cx.app, window, *token);
+                    crate::elements::clear_timer_target_in_phase(
+                        &mut cx.phase,
+                        cx.app,
+                        window,
+                        *token,
+                    );
                 }
                 if !self.selection_dragging {
                     return;
@@ -1900,7 +1920,13 @@ impl TextArea {
             };
             let token = cx.app.next_timer_token();
             self.caret_blink_timer = Some(token);
-            crate::elements::record_timer_target_node(cx.app, window, token, cx.node);
+            crate::elements::record_timer_target_node_in_phase(
+                &mut cx.phase,
+                cx.app,
+                window,
+                token,
+                cx.node,
+            );
             cx.app.push_effect(Effect::SetTimer {
                 window: Some(window),
                 token,
@@ -1912,7 +1938,7 @@ impl TextArea {
             && let Some(window) = cx.window
         {
             let token = self.caret_blink_timer.take().expect("checked is_some");
-            crate::elements::clear_timer_target(cx.app, window, token);
+            crate::elements::clear_timer_target_in_phase(&mut cx.phase, cx.app, window, token);
             cx.app.push_effect(Effect::CancelTimer { token });
             self.caret_blink_visible = true;
         }
@@ -2254,14 +2280,20 @@ impl TextArea {
         }
 
         if let Some(token) = self.caret_blink_timer.take() {
-            crate::elements::clear_timer_target(cx.app, window, token);
+            crate::elements::clear_timer_target_in_phase(&mut cx.phase, cx.app, window, token);
             cx.app.push_effect(Effect::CancelTimer { token });
         }
 
         let interval = Duration::from_millis(u64::from(settings.caret_blink_interval_ms.max(16)));
         let token = cx.app.next_timer_token();
         self.caret_blink_timer = Some(token);
-        crate::elements::record_timer_target_node(cx.app, window, token, cx.node);
+        crate::elements::record_timer_target_node_in_phase(
+            &mut cx.phase,
+            cx.app,
+            window,
+            token,
+            cx.node,
+        );
         cx.app.push_effect(Effect::SetTimer {
             window: Some(window),
             token,
@@ -2286,7 +2318,13 @@ impl TextArea {
 
         let token = cx.app.next_timer_token();
         self.selection_autoscroll_timer = Some(token);
-        crate::elements::record_timer_target_node(cx.app, window, token, cx.node);
+        crate::elements::record_timer_target_node_in_phase(
+            &mut cx.phase,
+            cx.app,
+            window,
+            token,
+            cx.node,
+        );
         cx.app.push_effect(Effect::SetTimer {
             window: Some(window),
             token,

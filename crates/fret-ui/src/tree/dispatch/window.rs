@@ -2950,8 +2950,9 @@ impl UiTree {
                             let mut req = crate::action::LayerInteractionRequestCx::new(
                                 crate::action::LayerInteractionReason::Scroll,
                             );
-                            let mut action_cx = crate::action::ActionCx::new(
+                            let mut action_cx = crate::action::ActionCx::new_in_phase(
                                 app,
+                                phase.reborrow(),
                                 window,
                                 root_element,
                                 source_test_id,

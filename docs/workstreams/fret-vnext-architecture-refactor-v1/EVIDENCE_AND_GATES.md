@@ -16,8 +16,9 @@ memory lives under `docs/knowledge/engineering/`.
 | Runtime View publication | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 38 tests |
 | Runtime handler publication | `cargo nextest run -p fret-runtime --test window_handler_publication --no-fail-fast` | Pass: 16 tests |
 | Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 25 tests |
-| Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 11 tests |
+| Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 13 tests |
 | Current-head platform text input | `cargo nextest run -p fret-ui -E 'test(/current_head_.*platform_text_input/) or test(/platform_phase_unavailable_models/)' --test-threads=1 --no-fail-fast` | Pass: 4 tests. Query and both edit paths use the exact publication product while the legacy runtime is borrowed; bound queries synchronize current model revisions, and leased or stale model cleanup removes only publication-local timer targets; same-ID replacement cannot reach retired hook state; panic preserves the primary payload and records the exact Window/publication/platform-text-input phase |
+| Current-head paint and action state | `cargo nextest run -p fret-ui -E 'test(/current_head_.*paint/) or test(/action_state_writes/) or test(/current_head_stateless_action/)' --test-threads=1 --no-fail-fast` | Pass: 4 tests. Paint reads only the current product and appends to the caller-owned Scene; same-ID replacement cannot reach retired paint or action state. Paint panic records the exact Window/publication/paint phase and resumes the primary payload. Stateless Window-root handlers mutate timer/transient state through the admitting phase even while the legacy `ElementRuntime` is borrowed |
 | Component Resource publication | `cargo nextest run -p fret-ui --test component_resource_observation --no-fail-fast` | Pass: 7 tests. Direct and nested components observe App, Workspace, and Window scopes, and each committed scoped update invalidates only the exact publication placement |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
@@ -25,9 +26,9 @@ memory lives under `docs/knowledge/engineering/`.
 | Runtime carrier teardown arbitration | `cargo nextest run -p fret-runtime application::panic_tests::` | Pass: 20 tests. Clean release unregisters the main carrier before optional owner reaping; value panic, accounting fault, reaper panic, actual Rust unwind, and compound outer-lease accounting remain distinct and fail closed |
 | Pending Window declaration carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/census::tests::/) or test(/handler_binding::tests::/) or test(/subscription_binding::declaration::tests::/)' --no-fail-fast` | Pass: 8 tests. Pending Handler and source activator values move with their exact lease, terminal cleanup uses the original ledger, and a source destructor panic keeps its blocker plus exact restart reason |
 | External Window publication census | `cargo nextest run -p fret-ui --test window_ui_publication`; `cargo nextest run -p fret-ui publication::tests::`; `cargo nextest run -p fret-runtime window_publication --test-threads=1 --no-fail-fast`; `python3 tools/test_vnext_authoring.py` | Safe publication requires the retention-registered prepared typestate. Complete attribution is non-cloneable and safe code cannot attach it to a prepared product; incomplete registration remains the ordinary path. Replacement produces one exact old-product proof before activation. Partial multi-origin cleanup and index-removal panic keep named blockers, poison admission, and run no new activator |
-| Application/UI lifetime and Extension departure | `cargo nextest run -p fret-runtime -E 'test(/extension::transaction::tests/) or test(/window_publication::authority::tests/)' --test-threads=1 --no-fail-fast`; `cargo nextest run -p fret-ui -E 'test(/publication::tests::/) or binary(window_ui_publication)' --test-threads=1 --no-fail-fast` | Pass: 19 runtime and 40 UI tests. One strong anchor keeps accounting alive through Application-first drop and UI abandonment. Per-publication inventories validate Extension/origin pairs and exact generations before registration; complete disjoint products do not block departure, while exact intersections and incomplete production products request restart before owner close. Two-Extension/one-Window and one-Extension/two-Window tests preserve graph, revision, and departing owners; fresh install stays available |
+| Application/UI lifetime and Extension departure | `cargo nextest run -p fret-runtime -E 'test(/extension::transaction::tests/) or test(/window_publication::authority::tests/)' --test-threads=1 --no-fail-fast`; `cargo nextest run -p fret-ui -E 'test(/publication::tests::/) or binary(window_ui_publication)' --test-threads=1 --no-fail-fast` | Pass: 19 runtime and 43 UI tests. One strong anchor keeps accounting alive through Application-first drop and UI abandonment. Per-publication inventories validate Extension/origin pairs and exact generations before registration; complete disjoint products do not block departure, while exact intersections and incomplete production products request restart before owner close. Two-Extension/one-Window and one-Extension/two-Window tests preserve graph, revision, and departing owners; fresh install stays available |
 | Compound callback teardown | `cargo nextest run -p fret-runtime --test resource_epoch_migration --test resource_observation --test entity_lifecycle --test task_lifecycle --test entity_task_authoring --test-threads=1 --no-fail-fast`; `cargo nextest run -p fret-runtime application::panic_tests::compound_execution_accounting_fault_preserves_primary_and_skips_reaper --test-threads=1` | Pass: 84 integration tests plus the focused accounting test. Entity and Resource preserve callback panic across a final reaper fault; Task and Entity-Task no-reap unregister their outer lease, retain incomplete Task records, skip reaping, and keep the precise callback restart reason |
-| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 2,010 tests |
+| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 2,014 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -96,20 +97,22 @@ legacy typed state has no honest placement provenance.
 callback. Runtime membership is exhaustively `WindowRoot | Placement`; both variants share exact
 candidate-local site joining, inactive preparation, current-head reachability, stale-binding
 rejection, census accounting, and panic-isolated retirement. Typed activation invocation is proven
-for root and View-nested `RenderOnce` components. Current publication layout—including recursive
-measurement, ManagedSurface/debug-virtual-list state, and post-layout runtime-snapshot
-refinement—pointer/keyboard/timer dispatch, accessibility ingress, semantics, and command snapshots
+for root and View-nested `RenderOnce` components. Current publication layout and paint—including
+recursive measurement, ManagedSurface/debug-virtual-list state, and post-layout runtime-snapshot
+refinement—pointer/keyboard/timer dispatch, accessibility ingress, semantics, command snapshots,
 and platform text-input query/edit use one borrowed exact-product phase. Holding the legacy
-`ElementRuntime` lease cannot redirect those paths. Same-ID replacement cannot reach retired text
-hooks, and bound-model rejection clears only publication-local timers. Published frame preparation
+`ElementRuntime` lease cannot redirect those paths. Same-ID replacement cannot reach retired
+paint/action/text state, and bound-model rejection clears only publication-local timers. Published
+frame preparation
 isolates every stale typed-state destructor, preserves its first panic payload, and fences execution
 instead of reporting a healthy frame. Pointer, keyboard, and accessibility typed activation resolve
-only the current handler; old semantics requests are rejected after head replacement. A layout,
-dispatch, platform text-input, or stale-state destructor panic records the first exact
+only the current handler; old semantics requests are rejected after head replacement. Stateless
+Window-root handlers receive only the admitting phase's stack-borrowed action-state port. A layout,
+paint, dispatch, platform text-input, or stale-state destructor panic records the first exact
 Window/publication/phase fault, closes ordinary admission, resumes the original payload, and leaves
-authority-driven shutdown available. The doc-hidden sibling bridge used to construct `ActionCx`
-still exposes `Application` inside `fret-ui`; paint/present ownership and the remaining legacy
-callback generation are open U9a/U9b work.
+authority-driven shutdown available. Paint appends to the caller-owned Scene; actual renderer
+submission/presentation remains target-host work in U12/U13/U19. The remaining legacy callback
+generation is quarantined U9b deletion debt.
 
 Tooling evidence now follows the same boundary. The authoring and facade harnesses delegate
 language semantics to rustc through compact positive and compile-fail crates; they do not parse Rust
@@ -135,14 +138,16 @@ one-shot gates are also deleted rather than preserved as historical release poli
   satisfy it. Exact removal of the frozen 0.1 root aliases belongs to U15a. Required-missing Resource
   recovery belongs solely to U9a under R9. Final consumer migration, U24a's packaged ceremony
   judgment, U24b's final native/web AE14 judgment, and old-facade deletion belong to later units.
-- U9a is partial. Current publication layout, recursive measurement, ManagedSurface/virtual-list
-  state, pointer/keyboard/timer and accessibility dispatch, semantics, and command snapshots use
-  exact borrowed phase authority. Platform text-input query/edit, hook state, and bound-model timer
-  cleanup now use the same current-head boundary. Stale typed-state destructor panic now fails closed
+- U9a is partial. Current publication layout and paint, recursive measurement,
+  ManagedSurface/virtual-list state, pointer/keyboard/timer and accessibility dispatch, semantics,
+  command snapshots, and platform text-input query/edit use exact borrowed phase authority.
+  Stateless action-state mutation, hook state, and bound-model timer cleanup use the same
+  current-head boundary. Stale typed-state destructor panic now fails closed
   at the current-head boundary, and external Window publications now block old-epoch zero until complete
   teardown. Replacement requires one exact single-use old-product proof, retires old runtime products,
-  and only then exposes new source activation. The maps remain U9b deletion debt.
-  Paint/present ownership and remaining legacy action hooks have not completed that migration.
+  and only then exposes new source activation. Paint appends to a caller-owned Scene; host
+  submission/presentation remains U12/U13/U19 work rather than an open UI-head authority. The maps
+  and legacy `UiTree` action hooks remain U9b deletion debt.
   Every remaining generic state, callback, and frozen Window must block
   old-epoch zero. General value-carrier teardown now has the frame path's no-reap unregister and
   first-fault arbitration, and pending Handler/source declarations now transfer one value-plus-lease

@@ -119,9 +119,31 @@ impl UiHandlerBinding {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn invoke_activate(
         self,
         app: &mut Application,
+        _window: AppWindowId,
+        _target: GlobalElementId,
+        reason: ActivateReason,
+    ) -> Result<(), WindowPublicationError> {
+        match self.invocation {
+            PreparedWindowHandlerInvocation::Entity => app
+                .invoke_window_typed_handler::<ActivateReason, ()>(
+                    self.runtime,
+                    ACTIVATE_HANDLER_KIND,
+                    reason,
+                ),
+            PreparedWindowHandlerInvocation::WindowRoot => {
+                Err(fret_runtime::handler::HandlerError::WindowPublicationCapabilityRequired.into())
+            }
+        }
+    }
+
+    pub(crate) fn invoke_activate_in_phase<'a>(
+        self,
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
         window: AppWindowId,
         target: GlobalElementId,
         reason: ActivateReason,
@@ -133,12 +155,44 @@ impl UiHandlerBinding {
                     ACTIVATE_HANDLER_KIND,
                     reason,
                 ),
-            PreparedWindowHandlerInvocation::WindowRoot => app
-                .invoke_window_typed_handler::<StatelessActionInvocation<ActivateReason>, ()>(
+            PreparedWindowHandlerInvocation::WindowRoot => {
+                use fret_runtime::ui_integration::HandlerActionStateMutation as Mutation;
+
+                let mut phase = phase;
+                let mut apply = |app: &mut Application, mutation| match mutation {
+                    Mutation::RecordTimerTarget {
+                        window,
+                        token,
+                        target,
+                    } => crate::elements::record_timer_target_in_phase(
+                        &mut phase,
+                        app,
+                        window,
+                        token,
+                        GlobalElementId(target),
+                    ),
+                    Mutation::ClearTimerTarget { window, token } => {
+                        crate::elements::clear_timer_target_in_phase(&mut phase, app, window, token)
+                    }
+                    Mutation::RecordTransientEvent {
+                        window,
+                        target,
+                        key,
+                    } => phase.with_window_state(app, window, |state| {
+                        state.record_transient_event(GlobalElementId(target), key);
+                    }),
+                };
+                let port = fret_runtime::ui_integration::HandlerActionPort::new(&mut apply);
+                app.invoke_window_typed_handler_with_action_port::<
+                    StatelessActionInvocation<ActivateReason>,
+                    (),
+                >(
                     self.runtime,
                     ACTIVATE_HANDLER_KIND,
+                    port,
                     StatelessActionInvocation::new(reason, window, target),
-                ),
+                )
+            }
         }
     }
 }

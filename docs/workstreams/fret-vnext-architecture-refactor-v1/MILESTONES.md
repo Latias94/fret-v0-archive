@@ -33,13 +33,16 @@ legacy retained path blocks false old-epoch zero, and placement-owned virtual wi
 vNext retained row lifecycle while the 10k scan/ready-queue debt closes. Provider values have moved
 to counted lexical frame carriers, and stateful/stateless listeners now share current-publication
 handler membership.
-Current publication layout, recursive measurement, pointer/keyboard/timer and accessibility
-dispatch, semantics, command snapshots, ManagedSurface state, and virtual-list diagnostics now use
-one borrowed exact-product phase; stale typed-state destructor panic fails closed at that boundary.
-Pending Handler and source declarations now transfer their user value with the exact accounting
-lease. Platform text-input ingress, paint/present ownership, remaining legacy callback generation,
-compound callback teardown, retired-product proof, lifetime anchors, and interaction state still
-block U9a closure.
+Current publication layout and paint, recursive measurement, pointer/keyboard/timer and
+accessibility dispatch, stateless action-state mutation, semantics, command snapshots, platform
+text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product
+phase; stale typed-state destructor panic fails closed at that boundary. Pending Handler and source
+declarations transfer their user value with the exact accounting lease, compound callback teardown
+uses first-fault arbitration, and retired-product proof plus lifetime anchoring are established.
+Required-Resource retry, production Extension subscription/replacement policy, complete attribution
+with pre-close retirement, interaction state, and final old-epoch-zero coordination still block U9a
+closure. Legacy callback generation remains quarantined U9b debt. Target-host renderer submission
+and presentation belong to M3 rather than the UI publication head.
 Production in-process patching remains disabled until U9b.
 
 ## M3 - Mandatory recovery, renderers, and hosts (pending)

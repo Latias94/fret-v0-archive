@@ -130,9 +130,9 @@ membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-
 install inactive, become reachable only with the current Window head, and retire through the same
 census and panic-isolated cleanup as Entity listeners. Typed Pressable activation exercises this
 path through `ComponentCx::listener`. Current Window publication layout, recursive measurement,
-post-layout runtime-snapshot refinement, pointer/keyboard/timer dispatch, accessibility ingress,
-semantics, command snapshots, and platform text-input query/edit now share one borrowed
-exact-publication phase. Typed Pressable
+paint into a caller-owned Scene, post-layout runtime-snapshot refinement,
+pointer/keyboard/timer dispatch, accessibility ingress, semantics, command snapshots, and platform
+text-input query/edit now share one borrowed exact-publication phase. Typed Pressable
 pointer, keyboard, and accessibility activation reject stale publication membership. Execution
 panic—including stale typed-state destruction during frame preparation—records the first exact
 Window/publication/phase fault, closes ordinary admission, resumes the primary payload, and leaves
@@ -141,10 +141,11 @@ publication-owned state while the legacy runtime is borrowed. Platform TextInput
 bound TextInput/TextArea model-failure timer cleanup also remain publication-local; same-identity
 replacement cannot reach retired hook state, and a platform callback panic records the exact phase.
 Legacy `UiTree` wrappers and callback hooks remain migration-only until U9b consumer zero; they are
-not vNext authority and may not gain new callers. `ActionCx` construction also still crosses a
-doc-hidden sibling bridge that exposes `Application` inside `fret-ui`; replace it with sealed runtime
-action ports before claiming the final capability boundary. Paint/present ownership and final
-callback-state deletion remain open.
+not vNext authority and may not gain new callers. Stateless Window-root handlers now receive a
+stack-borrowed runtime action-state port from the admitting publication phase, so timer and
+transient-event mutations cannot fall back to the legacy `ElementRuntime` or recover publication
+authority from `Application` alone. Target-host renderer submission and presentation remain
+U12/U13/U19 work; final legacy callback-state deletion remains U9b work.
 
 The consumer audit found that the original U9 ordering was impossible without either migrating a
 repository-wide legacy authoring generation early or adding a second implicit Entity/state bridge.
@@ -207,39 +208,35 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Complete U9a.2 by moving paint/present and remaining legacy action ports onto the exact
-   current-publication phase while preserving the completed platform text-input and
-   old-product-proof boundaries. Keep legacy `UiTree` wrappers quarantined for U9b deletion rather
-   than adding a second callback abstraction.
-2. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
+1. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
    Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
    replacement policy without replacing a valid Window head on failure.
-3. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
+2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,
    and validated single-use product index. Close the production retained-field/provenance inventory,
    then add all-Window pre-close retirement so exact intersecting products can retire before Extension
    owner close; incomplete products must keep the conservative restart-only gate.
-4. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
+3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact
    Extension attribution is a U9a exit gate: the current branch remains restart-only until U9a
    closes, and U8a cannot treat that conservative path as completed replace/unload authoring.
-5. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
+4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
-6. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
+5. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
    consumers to existing legacy owner crates and removes the old generation from packaged `fret`;
    U24a then proves TestApp, a real native startup/restart executable, and a third-party Extension
    from package archives.
-7. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
+6. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
    disposition for the optional in-process profile. In parallel, U19/U14b/U15c close web startup and
    cross-target interaction parity.
    U16/U21/U22 migrate broad consumers only after the native package proof, and U9b then deletes the
    generic APIs, both maps, retained mini-reconcile, ownerless keep-alive roots, `fret-ui-kit`, obsolete
    tests, and the temporary debt checker in one zero-consumer cut.
-8. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
+7. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
    only behavior evidence required by the active cohort; U23 must delete any deferred package that
    still depends on the retired generation rather than hiding it outside the workspace.
 

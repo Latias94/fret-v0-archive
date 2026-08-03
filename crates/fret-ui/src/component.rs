@@ -74,10 +74,15 @@ impl<'a> ComponentCx<'a> {
         Listener::window_root(self.draft.stateless_handler(
             move |handler_cx, invocation: StatelessActionInvocation<P>| {
                 let (payload, window, target) = invocation.into_parts();
-                fret_runtime::ui_integration::with_handler_application(handler_cx, |app| {
-                    let mut action_cx = ActionCx::new(app, window, target, None, None, None);
-                    listener(payload, &mut action_cx)
-                })
+                fret_runtime::ui_integration::with_handler_application_and_action_port(
+                    handler_cx,
+                    |app, port| {
+                        let mut action_cx = ActionCx::new_with_handler_port(
+                            app, port, window, target, None, None, None,
+                        );
+                        listener(payload, &mut action_cx)
+                    },
+                )
             },
         ))
     }

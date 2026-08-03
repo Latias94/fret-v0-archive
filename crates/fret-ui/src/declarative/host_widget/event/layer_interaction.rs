@@ -31,8 +31,9 @@ pub(super) fn handle_layer_interaction_root_observer(
             );
 
             if let Some(h) = hook {
-                let mut action_cx = action::ActionCx::new(
+                let mut action_cx = action::ActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     None,
@@ -104,8 +105,9 @@ pub(super) fn handle_layer_interaction_root_observer(
                 pointer_type: *pointer_type,
             };
 
-            let mut action_cx = action::ActionCx::new(
+            let mut action_cx = action::ActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 None,
@@ -149,8 +151,9 @@ pub(super) fn handle_layer_interaction_root(
             );
 
             if let Some(h) = hook {
-                let mut action_cx = action::ActionCx::new(
+                let mut action_cx = action::ActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     None,
@@ -211,8 +214,9 @@ pub(super) fn handle_layer_interaction_root(
                 pointer_type: *pointer_type,
             };
 
-            let mut action_cx = action::ActionCx::new(
+            let mut action_cx = action::ActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 None,

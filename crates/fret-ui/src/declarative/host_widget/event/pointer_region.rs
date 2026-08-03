@@ -86,8 +86,9 @@ pub(super) fn handle_pointer_region(
                 return;
             };
 
-            let mut action_cx = action::PointerActionCx::new(
+            let mut action_cx = action::PointerActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 None,
@@ -171,8 +172,9 @@ pub(super) fn handle_pointer_region(
                 );
             }
 
-            let mut action_cx = action::PointerActionCx::new(
+            let mut action_cx = action::PointerActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 None,
@@ -226,8 +228,9 @@ pub(super) fn handle_pointer_region(
                 pointer_type: *pointer_type,
             };
 
-            let mut action_cx = action::PointerActionCx::new(
+            let mut action_cx = action::PointerActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 None,
@@ -280,8 +283,9 @@ pub(super) fn handle_pointer_region(
                 pointer_type: *pointer_type,
             };
 
-            let mut action_cx = action::PointerActionCx::new(
+            let mut action_cx = action::PointerActionCx::new_in_phase(
                 &mut *cx.app,
+                cx.phase.reborrow(),
                 window,
                 this.record.element(),
                 None,
@@ -347,8 +351,9 @@ pub(super) fn handle_pointer_region(
             };
 
             if let Some(h) = hook {
-                let mut action_cx = action::PointerActionCx::new(
+                let mut action_cx = action::PointerActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     None,
@@ -399,8 +404,9 @@ pub(super) fn handle_pointer_region(
                     reason: e.reason,
                 };
 
-                let mut action_cx = action::PointerActionCx::new(
+                let mut action_cx = action::PointerActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     None,

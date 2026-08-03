@@ -1855,6 +1855,7 @@ fn ime_cursor_area_reflects_scroll_offset_in_paint_space() {
             app,
             tree: &mut tree,
             node,
+            phase: crate::window_phase::WindowUiPhase::legacy(Some(window)),
             window: Some(window),
             focus: Some(node),
             children: &[],

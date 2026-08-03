@@ -1263,6 +1263,7 @@ pub struct PaintCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub tree: &'a mut crate::tree::UiTree,
     pub node: NodeId,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub focus: Option<NodeId>,
     pub children: &'a [NodeId],
@@ -1300,6 +1301,7 @@ impl<'a> PaintCx<'a> {
             app,
             tree,
             node,
+            phase: crate::window_phase::WindowUiPhase::legacy(window),
             window,
             focus,
             children,
@@ -1499,9 +1501,10 @@ impl<'a> PaintCx<'a> {
             .map(|t| self.accumulated_transform.compose(t))
             .unwrap_or(self.accumulated_transform);
 
-        self.tree.paint_node(
+        self.tree.paint_node_in_phase(
             self.app,
             self.services,
+            &mut self.phase,
             child,
             bounds,
             self.scene,

@@ -169,8 +169,80 @@ pub(crate) fn mark_notify_requested(
     }
 }
 
+enum ActionStatePort<'a> {
+    Phase(crate::window_phase::WindowUiPhase<'a>),
+    Handler(fret_runtime::ui_integration::HandlerActionPort<'a>),
+}
+
+impl ActionStatePort<'_> {
+    fn record_timer_target(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        token: TimerToken,
+        target: crate::GlobalElementId,
+    ) {
+        match self {
+            Self::Phase(phase) => {
+                crate::elements::record_timer_target_in_phase(phase, app, window, token, target)
+            }
+            Self::Handler(port) => port.apply(
+                app,
+                fret_runtime::ui_integration::HandlerActionStateMutation::RecordTimerTarget {
+                    window,
+                    token,
+                    target: target.0,
+                },
+            ),
+        }
+    }
+
+    fn clear_timer_target(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        token: TimerToken,
+    ) {
+        match self {
+            Self::Phase(phase) => {
+                crate::elements::clear_timer_target_in_phase(phase, app, window, token);
+            }
+            Self::Handler(port) => port.apply(
+                app,
+                fret_runtime::ui_integration::HandlerActionStateMutation::ClearTimerTarget {
+                    window,
+                    token,
+                },
+            ),
+        }
+    }
+
+    fn record_transient_event(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        target: crate::GlobalElementId,
+        key: u64,
+    ) {
+        match self {
+            Self::Phase(phase) => phase.with_window_state(app, window, |state| {
+                state.record_transient_event(target, key);
+            }),
+            Self::Handler(port) => port.apply(
+                app,
+                fret_runtime::ui_integration::HandlerActionStateMutation::RecordTransientEvent {
+                    window,
+                    target: target.0,
+                    key,
+                },
+            ),
+        }
+    }
+}
+
 struct ActionRuntime<'a> {
     app: &'a mut Application,
+    state: ActionStatePort<'a>,
     identity: ActionIdentity,
     source_test_id: Option<Arc<str>>,
     notify: NotifyRequest<'a>,
@@ -185,8 +257,50 @@ impl<'a> ActionRuntime<'a> {
         notify_requested: Option<&'a mut bool>,
         notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
     ) -> Self {
+        Self::new_in_phase(
+            app,
+            crate::window_phase::WindowUiPhase::legacy(Some(window)),
+            window,
+            target,
+            source_test_id,
+            notify_requested,
+            notify_location,
+        )
+    }
+
+    fn new_in_phase(
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        window: AppWindowId,
+        target: crate::GlobalElementId,
+        source_test_id: Option<Arc<str>>,
+        notify_requested: Option<&'a mut bool>,
+        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
+    ) -> Self {
         Self {
             app,
+            state: ActionStatePort::Phase(phase),
+            identity: ActionIdentity { window, target },
+            source_test_id,
+            notify: NotifyRequest {
+                requested: notify_requested,
+                location: notify_location,
+            },
+        }
+    }
+
+    fn new_with_handler_port(
+        app: &'a mut Application,
+        port: fret_runtime::ui_integration::HandlerActionPort<'a>,
+        window: AppWindowId,
+        target: crate::GlobalElementId,
+        source_test_id: Option<Arc<str>>,
+        notify_requested: Option<&'a mut bool>,
+        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
+    ) -> Self {
+        Self {
+            app,
+            state: ActionStatePort::Handler(port),
             identity: ActionIdentity { window, target },
             source_test_id,
             notify: NotifyRequest {
@@ -211,10 +325,13 @@ impl<'a> ActionRuntime<'a> {
                 token,
                 ..
             } if window == self.window() => {
-                crate::elements::record_timer_target(self.app, window, token, self.target());
+                let target = self.target();
+                self.state
+                    .record_timer_target(self.app, window, token, target);
             }
             Effect::CancelTimer { token } => {
-                crate::elements::clear_timer_target(self.app, self.window(), token);
+                let window = self.window();
+                self.state.clear_timer_target(self.app, window, token);
             }
             _ => {}
         }
@@ -382,11 +499,16 @@ impl<'a> ActionRuntime<'a> {
     }
 
     fn record_transient_event(&mut self, key: u64) {
-        crate::elements::record_transient_event(self.app, self.window(), self.target(), key);
+        let window = self.window();
+        let target = self.target();
+        self.state
+            .record_transient_event(self.app, window, target, key);
     }
 
     fn record_transient_event_for(&mut self, target: crate::GlobalElementId, key: u64) {
-        crate::elements::record_transient_event(self.app, self.window(), target, key);
+        let window = self.window();
+        self.state
+            .record_transient_event(self.app, window, target, key);
     }
 
     fn set_router_command_availability(&mut self, can_back: bool, can_forward: bool) {
@@ -712,6 +834,50 @@ impl<'a> ActionCx<'a> {
             ),
         }
     }
+
+    pub(crate) fn new_in_phase(
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        window: AppWindowId,
+        target: crate::GlobalElementId,
+        source_test_id: Option<Arc<str>>,
+        notify_requested: Option<&'a mut bool>,
+        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
+    ) -> Self {
+        Self {
+            runtime: ActionRuntime::new_in_phase(
+                app,
+                phase,
+                window,
+                target,
+                source_test_id,
+                notify_requested,
+                notify_location,
+            ),
+        }
+    }
+
+    pub(crate) fn new_with_handler_port(
+        app: &'a mut Application,
+        port: fret_runtime::ui_integration::HandlerActionPort<'a>,
+        window: AppWindowId,
+        target: crate::GlobalElementId,
+        source_test_id: Option<Arc<str>>,
+        notify_requested: Option<&'a mut bool>,
+        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
+    ) -> Self {
+        Self {
+            runtime: ActionRuntime::new_with_handler_port(
+                app,
+                port,
+                window,
+                target,
+                source_test_id,
+                notify_requested,
+                notify_location,
+            ),
+        }
+    }
 }
 
 impl_action_methods!(ActionCx, runtime);
@@ -738,6 +904,33 @@ impl<'a> FocusActionCx<'a> {
         Self {
             action: ActionCx::new(
                 app,
+                window,
+                target,
+                source_test_id,
+                notify_requested,
+                notify_location,
+            ),
+            requested_focus_target,
+            requested_focus_node,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new_in_phase(
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        window: AppWindowId,
+        target: crate::GlobalElementId,
+        source_test_id: Option<Arc<str>>,
+        notify_requested: Option<&'a mut bool>,
+        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
+        requested_focus_target: &'a mut Option<crate::GlobalElementId>,
+        requested_focus_node: Option<&'a mut Option<fret_core::NodeId>>,
+    ) -> Self {
+        Self {
+            action: ActionCx::new_in_phase(
+                app,
+                phase,
                 window,
                 target,
                 source_test_id,
@@ -816,8 +1009,9 @@ pub struct DragActionCx<'a> {
 }
 
 impl<'a> DragActionCx<'a> {
-    pub(crate) fn new(
+    pub(crate) fn new_in_phase(
         app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
         window: AppWindowId,
         target: crate::GlobalElementId,
         source_test_id: Option<Arc<str>>,
@@ -825,8 +1019,9 @@ impl<'a> DragActionCx<'a> {
         notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
     ) -> Self {
         Self {
-            action: ActionCx::new(
+            action: ActionCx::new_in_phase(
                 app,
+                phase,
                 window,
                 target,
                 source_test_id,
@@ -850,6 +1045,7 @@ pub struct ExternalDragActionCx<'a> {
 }
 
 impl<'a> ExternalDragActionCx<'a> {
+    #[cfg(test)]
     pub(crate) fn new(
         app: &'a mut Application,
         window: AppWindowId,
@@ -861,6 +1057,28 @@ impl<'a> ExternalDragActionCx<'a> {
         Self {
             action: ActionCx::new(
                 app,
+                window,
+                target,
+                source_test_id,
+                notify_requested,
+                notify_location,
+            ),
+        }
+    }
+
+    pub(crate) fn new_in_phase(
+        app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
+        window: AppWindowId,
+        target: crate::GlobalElementId,
+        source_test_id: Option<Arc<str>>,
+        notify_requested: Option<&'a mut bool>,
+        notify_location: Option<&'a mut Option<crate::widget::UiSourceLocation>>,
+    ) -> Self {
+        Self {
+            action: ActionCx::new_in_phase(
+                app,
+                phase,
                 window,
                 target,
                 source_test_id,
@@ -898,8 +1116,9 @@ pub struct PointerActionCx<'a> {
 
 impl<'a> PointerActionCx<'a> {
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn new(
+    pub(crate) fn new_in_phase(
         app: &'a mut Application,
+        phase: crate::window_phase::WindowUiPhase<'a>,
         window: AppWindowId,
         target: crate::GlobalElementId,
         source_test_id: Option<Arc<str>>,
@@ -915,8 +1134,9 @@ impl<'a> PointerActionCx<'a> {
         invalidations: &'a mut Vec<(fret_core::NodeId, crate::widget::Invalidation)>,
     ) -> Self {
         Self {
-            action: ActionCx::new(
+            action: ActionCx::new_in_phase(
                 app,
+                phase,
                 window,
                 target,
                 source_test_id,

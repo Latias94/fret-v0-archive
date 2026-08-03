@@ -190,12 +190,20 @@ mismatched IDs never fall back to embedded callbacks or subtree searches. Typed 
 are synchronous invocation carriers and are destroyed before return; no pending `Any` plus TTL lane
 exists.
 
-Platform text-input query and edit ingress resolves only through the current Window publication
-head and its stack-borrowed product phase. Region hooks and bound TextInput/TextArea model-sync
-cleanup use that product's exact element and timer state; a stale product cannot fall back to the
-legacy `ElementRuntime`. A panic records the exact Window, publication, and platform-text-input
-phase before resuming the primary payload. Paint/present and remaining action ports must satisfy the
-same rule before U9a closes.
+Current-head layout, paint, dispatch, accessibility, semantics, command-snapshot, and platform
+text-input execution resolves only through the current Window publication head and its
+stack-borrowed product phase. Region hooks and bound TextInput/TextArea model-sync cleanup use that
+product's exact element and timer state; a stale product cannot fall back to the legacy
+`ElementRuntime`. Stateless Window-root handlers receive only a stack-borrowed action-state port
+from the admitting phase. The port carries sealed code-free mutations and cannot retain or recover
+`Application` as publication authority. A panic records the exact Window, publication, and
+execution phase before resuming the primary payload.
+
+The UI paint phase writes only into the caller-owned `Scene` for the admitted product. Renderer
+submission, surface acquisition, and presentation remain host/render work owned by ADR 0338 and the
+U12/U13/U19 units; they must consume only the scene produced for the admitted frame and may not
+invent another UI head. This distinction closes current-head UI paint authority without claiming
+that target-host presentation is implemented.
 
 ### Frame-local code has an explicit lease
 

@@ -178,8 +178,9 @@ pub(super) fn handle_selectable_text(
                         let source_test_id = super::super::action_source_test_id_for_node_in_phase(
                             &cx.phase, cx.app, window, cx.node,
                         );
-                        let mut action_cx = crate::action::ActionCx::new(
+                        let mut action_cx = crate::action::ActionCx::new_in_phase(
                             &mut *cx.app,
+                            cx.phase.reborrow(),
                             window,
                             this.record.element(),
                             source_test_id,
@@ -645,8 +646,9 @@ pub(super) fn handle_selectable_text(
                                 super::super::action_source_test_id_for_node_in_phase(
                                     &cx.phase, cx.app, window, cx.node,
                                 );
-                            let mut action_cx = crate::action::ActionCx::new(
+                            let mut action_cx = crate::action::ActionCx::new_in_phase(
                                 &mut *cx.app,
+                                cx.phase.reborrow(),
                                 window,
                                 this.record.element(),
                                 source_test_id,

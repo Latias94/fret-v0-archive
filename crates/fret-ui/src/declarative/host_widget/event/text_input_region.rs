@@ -39,8 +39,9 @@ pub(super) fn handle_text_input_region(
                 return;
             };
             let handled = {
-                let mut action_cx = action::ActionCx::new(
+                let mut action_cx = action::ActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     source_test_id.clone(),
@@ -65,8 +66,9 @@ pub(super) fn handle_text_input_region(
                 return;
             };
             let handled = {
-                let mut action_cx = action::ActionCx::new(
+                let mut action_cx = action::ActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     source_test_id.clone(),
@@ -91,8 +93,9 @@ pub(super) fn handle_text_input_region(
                 return;
             };
             let handled = {
-                let mut action_cx = action::ActionCx::new(
+                let mut action_cx = action::ActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     source_test_id.clone(),
@@ -117,8 +120,9 @@ pub(super) fn handle_text_input_region(
                 return;
             };
             let handled = {
-                let mut action_cx = action::ActionCx::new(
+                let mut action_cx = action::ActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     source_test_id.clone(),
@@ -143,8 +147,9 @@ pub(super) fn handle_text_input_region(
                 return;
             };
             let handled = {
-                let mut action_cx = action::ActionCx::new(
+                let mut action_cx = action::ActionCx::new_in_phase(
                     &mut *cx.app,
+                    cx.phase.reborrow(),
                     window,
                     this.record.element(),
                     source_test_id,

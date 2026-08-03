@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::rc::Rc;
+use std::time::Duration;
 
 use fret_core::{
     AppWindowId, Event, KeyCode, Point, Px, Rect, SemanticsAction, SemanticsActionOutcome,
@@ -71,6 +72,11 @@ struct PointerButton {
     drops: Rc<Cell<u32>>,
 }
 
+struct ActionStateButton {
+    calls: Rc<Cell<u32>>,
+    timer: Rc<Cell<Option<TimerToken>>>,
+}
+
 struct AccessibleButton {
     calls: Rc<Cell<u32>>,
     drops: Rc<Cell<u32>>,
@@ -112,6 +118,19 @@ impl RenderOnce for PointerButton {
         pressable(pressable_props()).on_activate(cx.listener(move |reason, _| {
             assert_eq!(reason, ActivateReason::Pointer);
             capture.calls.set(capture.calls.get() + 1);
+        }))
+    }
+}
+
+impl RenderOnce for ActionStateButton {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        let calls = self.calls;
+        let timer = self.timer;
+        pressable(pressable_props()).on_activate(cx.listener(move |reason, action_cx| {
+            assert_eq!(reason, ActivateReason::Pointer);
+            calls.set(calls.get() + 1);
+            timer.set(Some(action_cx.set_timer(Duration::from_millis(10), None)));
+            action_cx.record_transient_event(0x3444_6004);
         }))
     }
 }
@@ -352,6 +371,44 @@ fn published_pointer_dispatch_is_independent_of_the_legacy_element_runtime_lease
     assert_eq!(calls.get(), 1);
     windows.close_window(&mut app, window).unwrap();
     assert_eq!(drops.get(), 1);
+}
+
+#[test]
+fn published_action_state_writes_are_independent_of_the_legacy_element_runtime_lease() {
+    let (mut app, window, mut windows, bounds) = setup(10);
+    let calls = Rc::new(Cell::new(0));
+    let timer = Rc::new(Cell::new(None));
+    let mut services = FakeUiServices;
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "published-action-state-root",
+            ActionStateButton {
+                calls: calls.clone(),
+                timer: timer.clone(),
+            },
+        )
+        .unwrap();
+
+    app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+        click_window(&mut windows, app, window, bounds, &mut services);
+        windows
+            .dispatch_window_event(
+                app,
+                window,
+                &mut services,
+                &Event::Timer {
+                    token: timer.get().expect("listener timer"),
+                },
+            )
+            .unwrap();
+    });
+
+    assert_eq!(calls.get(), 1);
+    windows.close_window(&mut app, window).unwrap();
 }
 
 #[test]

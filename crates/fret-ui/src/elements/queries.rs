@@ -172,21 +172,3 @@ pub fn current_visual_bounds_for_element(
             .or_else(|| st.current_bounds(element))
     })
 }
-
-pub(crate) fn record_bounds_for_element(
-    app: &mut Application,
-    window: AppWindowId,
-    element: GlobalElementId,
-    bounds: Rect,
-) {
-    with_window_state(app, window, |st| st.record_bounds(element, bounds));
-}
-
-pub(crate) fn record_visual_bounds_for_element(
-    app: &mut Application,
-    window: AppWindowId,
-    element: GlobalElementId,
-    bounds: Rect,
-) {
-    with_window_state(app, window, |st| st.record_visual_bounds(element, bounds));
-}

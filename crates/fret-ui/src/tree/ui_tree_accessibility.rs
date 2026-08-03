@@ -212,8 +212,9 @@ impl UiTree {
                 else {
                     return reject(SemanticsActionRejectReason::StaleHandler);
                 };
-                if let Err(error) = handler.invoke_activate(
+                if let Err(error) = handler.invoke_activate_in_phase(
                     app,
+                    phase.reborrow(),
                     window,
                     element,
                     crate::action::ActivateReason::Keyboard,
