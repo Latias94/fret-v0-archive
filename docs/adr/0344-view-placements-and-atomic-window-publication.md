@@ -240,6 +240,12 @@ and accounting. Safe sibling integrations cannot call completion directly after 
 product. A retirement failure keeps the new head, closes ordinary admission, and skips all unstarted
 activators.
 
+The post-commit API encodes that order as separate typestates. A first publication yields an
+activation capability directly. A replacement yields only a retirement-required swap and one opaque
+request; consuming the exact external receipt with that request produces the proof. Proof acceptance
+retires old runtime handlers, placements, and non-reused sources before producing the activation
+capability. Neither the post-commit sum nor the retirement-required swap exposes source completion.
+
 Any pre-commit error or panic leaves the entire previous head authoritative; no mutation-journal
 rollback is needed because partial visibility never occurs.
 

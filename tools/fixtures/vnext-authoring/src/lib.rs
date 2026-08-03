@@ -51,15 +51,18 @@ mod prepared_authority_abandon;
 #[cfg(feature = "case-prepared-authority-drop")]
 #[path = "../cases/prepared_authority_drop/src/lib.rs"]
 mod prepared_authority_drop;
-#[cfg(feature = "case-prepared-resource-mutation")]
-#[path = "../cases/prepared_resource_mutation/src/lib.rs"]
-mod prepared_resource_mutation;
 #[cfg(feature = "case-prepared-code-free-requires-unsafe")]
 #[path = "../cases/prepared_code_free_requires_unsafe/src/lib.rs"]
 mod prepared_code_free_requires_unsafe;
+#[cfg(feature = "case-prepared-resource-mutation")]
+#[path = "../cases/prepared_resource_mutation/src/lib.rs"]
+mod prepared_resource_mutation;
 #[cfg(feature = "case-prepared-retention-required")]
 #[path = "../cases/prepared_retention_required/src/lib.rs"]
 mod prepared_retention_required;
+#[cfg(feature = "case-published-retirement-requires-proof")]
+#[path = "../cases/published_retirement_requires_proof/src/lib.rs"]
+mod published_retirement_requires_proof;
 #[cfg(feature = "case-published-swap-overlap")]
 #[path = "../cases/published_swap_overlap/src/lib.rs"]
 mod published_swap_overlap;

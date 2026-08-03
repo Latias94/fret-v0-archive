@@ -7,6 +7,7 @@ use crate::census::{CarrierId, CodeCarrierKind};
 use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
 
+use super::transaction::{WindowPublicationRetirementProof, WindowPublicationRetirementRequest};
 use super::{WindowPublicationError, WindowPublicationId};
 
 /// Exclusive integration capability for one Application's Window UI publication owner.
@@ -52,6 +53,14 @@ pub struct WindowUiRetention {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowUiRetentionFinish {
     Released,
+    RestartRequired,
+}
+
+/// Outcome of destroying an external UI product for one exact committed replacement.
+#[doc(hidden)]
+#[derive(Debug)]
+pub enum WindowUiRetirementFinish {
+    Retired(WindowPublicationRetirementProof),
     RestartRequired,
 }
 
@@ -173,7 +182,7 @@ impl WindowUiRetentionRegistration {
         })) {
             let _ = dispose_panic_payload(payload);
         }
-        Self::fence_runtime(&runtime, self.window, self.publication);
+        runtime.fence_window_ui_retirement(self.window, self.publication);
     }
 
     fn release(&self) -> WindowUiRetentionFinish {
@@ -205,14 +214,20 @@ impl WindowUiRetentionRegistration {
         }
     }
 
-    fn fence_runtime(runtime: &RuntimeInner, window: ScopeId, publication: WindowPublicationId) {
-        runtime.poison_owner(runtime.root_origin().owner());
-        runtime.request_restart(
-            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
-                window,
-                publication,
-            },
-        );
+    fn release_for_retirement(
+        &self,
+        request: WindowPublicationRetirementRequest,
+    ) -> WindowUiRetirementFinish {
+        if !request.matches_registration(&self.runtime, self.window, self.publication) {
+            self.fail();
+            return WindowUiRetirementFinish::RestartRequired;
+        }
+        match self.release() {
+            WindowUiRetentionFinish::Released => {
+                WindowUiRetirementFinish::Retired(request.into_proof())
+            }
+            WindowUiRetentionFinish::RestartRequired => WindowUiRetirementFinish::RestartRequired,
+        }
     }
 }
 
@@ -231,6 +246,23 @@ impl WindowUiRetention {
             .release()
     }
 
+    /// Releases the receipt and produces proof for one exact post-commit replacement.
+    ///
+    /// # Safety
+    ///
+    /// The caller must have destroyed every code-bearing field associated with this receipt. If
+    /// any field failed cleanup, dropping the receipt is the required fail-closed path.
+    #[doc(hidden)]
+    pub unsafe fn release_after_cleanup_for_retirement(
+        mut self,
+        request: WindowPublicationRetirementRequest,
+    ) -> WindowUiRetirementFinish {
+        self.registration
+            .take()
+            .expect("a live Window UI retention receipt owns one registration")
+            .release_for_retirement(request)
+    }
+
     #[cfg(test)]
     pub(crate) fn carrier_for_test(&self) -> CarrierId {
         self.registration
@@ -241,6 +273,20 @@ impl WindowUiRetention {
 }
 
 impl RuntimeInner {
+    pub(super) fn fence_window_ui_retirement(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) {
+        self.poison_owner(self.root_origin().owner());
+        self.request_restart(
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            },
+        );
+    }
+
     pub(super) fn fail_missing_window_ui_retention(
         &self,
         window: ScopeId,
@@ -254,7 +300,7 @@ impl RuntimeInner {
                 "missing WindowUiPublication retention accounting: window={window:?} publication={publication:?}"
             ),
         );
-        WindowUiRetentionRegistration::fence_runtime(self, window, publication);
+        self.fence_window_ui_retirement(window, publication);
     }
 }
 

@@ -93,12 +93,15 @@ private product. Safe publication is available only on the retention-registered 
 the runtime-only code-free lane is explicit `unsafe` integration machinery. Candidate abort,
 unconsumed receipt, and receipt loss before commit fail closed without changing the Window head.
 Replacement, close, and shutdown consume the receipt only after all UI fields are destroyed; a
-failed retirement keeps the new head but aborts unstarted sources before any activator runs.
+replacement receipt consumes an opaque request bound to runtime, Window, retired publication, and
+swap nonce and produces one non-cloneable proof. Only proof acceptance retires old runtime products
+and yields the source-activation typestate. Failed or unaccepted retirement keeps the new head,
+retains a named blocker, and aborts unstarted sources before any activator runs.
 Destructor panic, missing or stale accounting, and non-empty `WindowUiRuntime` abandonment poison
 the root and retain a canonical census blocker or ledger poison instead of authenticating false
 zero. This closes the external-publication slice only; it does not close U9a while generic state,
-frozen Window runtimes, legacy action hooks, complete old-product retirement proof, and final
-old-epoch-zero coordination remain.
+frozen Window runtimes, legacy action hooks, the Application/UI lifetime anchor, exact Extension
+attribution, and final old-epoch-zero coordination remain.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -180,17 +183,17 @@ into the U14a/U14b owners.
 ## Next actions
 
 1. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
-   the exact current-publication phase, then require complete old-product retirement proof before any
-   new publication source activates. Keep legacy `UiTree` wrappers quarantined for U9b deletion
-   rather than adding a second callback abstraction.
+   the exact current-publication phase while preserving the completed old-product-proof boundary
+   before source activation. Keep legacy `UiTree` wrappers quarantined for U9b deletion rather than
+   adding a second callback abstraction.
 2. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
    Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
    replacement policy without replacing a valid Window head on failure.
 3. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
-   publication per Window. Add the post-swap retired-product proof before source activation, give
-   `Application` and every `WindowUiRuntime` one lifetime anchor, and keep Extension replacement
-   restart-only until retained products have exact Extension-owner attribution.
+   publication per Window. Give `Application` and every `WindowUiRuntime` one lifetime anchor, retain
+   the post-swap proof before source activation, and keep Extension replacement restart-only until
+   retained products have exact Extension-owner attribution.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later

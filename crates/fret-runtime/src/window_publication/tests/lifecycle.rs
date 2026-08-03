@@ -1,4 +1,5 @@
 use super::*;
+use crate::window_publication::{WindowPublicationPostCommit, WindowUiRetirementFinish};
 
 #[test]
 fn prepare_failure_aborts_the_candidate_before_releasing_render_pins() {
@@ -99,6 +100,77 @@ fn dropping_retention_before_publish_cannot_commit_the_window_head() {
             }
         )
     );
+}
+
+#[test]
+fn dropping_an_unaccepted_retirement_proof_fails_closed_with_a_named_blocker() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let epoch = app.code_epoch();
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let retired = first_draft.id();
+    let first_prepared = app
+        .prepare_window_publication(&authority, first_draft, Vec::new())
+        .unwrap();
+    let (first_prepared, retired_retention) = first_prepared.register_external_ui_retention();
+    let first_activation = match first_prepared.publish().unwrap() {
+        WindowPublicationPostCommit::Ready(activation) => activation,
+        WindowPublicationPostCommit::RetirementRequired(_) => {
+            panic!("the first publication cannot require external retirement")
+        }
+    };
+    assert_eq!(
+        first_activation.complete(),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
+    let second_prepared = app
+        .prepare_window_publication(&authority, second_draft, Vec::new())
+        .unwrap();
+    let (second_prepared, current_retention) = second_prepared.register_external_ui_retention();
+    let mut swap = match second_prepared.publish().unwrap() {
+        WindowPublicationPostCommit::Ready(_) => {
+            panic!("a replacement publication must require external retirement")
+        }
+        WindowPublicationPostCommit::RetirementRequired(swap) => swap,
+    };
+    let request = swap.take_retirement_request();
+    let proof = match
+        // SAFETY: this unit test registered no external UI product fields.
+        unsafe { retired_retention.release_after_cleanup_for_retirement(request) }
+    {
+        WindowUiRetirementFinish::Retired(proof) => proof,
+        WindowUiRetirementFinish::RestartRequired => {
+            panic!("an empty external product must release successfully")
+        }
+    };
+
+    drop(proof);
+    drop(swap);
+
+    assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
+    assert_eq!(
+        app.restart_reason(),
+        Some(
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication: retired,
+            }
+        )
+    );
+    let blockers = app.check_epoch_empty(epoch).unwrap_err();
+    assert!(blockers.blockers().iter().any(|blocker| {
+        blocker.kind() == CodeCarrierKind::ExternalRegistration
+            && blocker
+                .label()
+                .contains("missing WindowUiPublication retention accounting")
+            && blocker.label().contains(&format!("{retired:?}"))
+    }));
+
+    drop(current_retention);
 }
 
 #[test]

@@ -5,8 +5,9 @@ use fret_core::{AppWindowId, Event, NodeId, Rect, UiServices};
 use fret_runtime::Application;
 use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
-    WindowPublicationError, WindowPublicationId, WindowSubscriptionActivationOutcome,
-    WindowUiAuthority, WindowUiRetention, WindowUiRetentionFinish,
+    WindowPublicationError, WindowPublicationId, WindowPublicationPostCommit,
+    WindowPublicationRetirementRequest, WindowSubscriptionActivationOutcome, WindowUiAuthority,
+    WindowUiRetention, WindowUiRetentionFinish, WindowUiRetirementFinish,
 };
 
 use crate::authoring::{
@@ -266,28 +267,32 @@ impl WindowUiRuntime {
             replaced.is_none(),
             "a runtime publication ID must address exactly one UI product"
         );
-        let runtime = runtime.publish()?;
-        let retired = runtime.retired_publication_id();
-        if let Some(retired_id) = retired {
-            let Some(retired) = self.publications.remove(&retired_id) else {
-                runtime.fail_missing_external_ui_retirement();
-                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
-                    publication,
-                    retired: retired_id,
-                });
-            };
-            if matches!(
-                drop_ui_publication(retired),
-                WindowUiRetentionFinish::RestartRequired
-            ) {
-                drop(runtime);
-                return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
-                    publication,
-                    retired: retired_id,
-                });
+        let post_commit = runtime.publish()?;
+        let activation = match post_commit {
+            WindowPublicationPostCommit::Ready(activation) => activation,
+            WindowPublicationPostCommit::RetirementRequired(mut runtime) => {
+                let retired_id = runtime.retired_publication_id();
+                let request = runtime.take_retirement_request();
+                let Some(retired) = self.publications.remove(&retired_id) else {
+                    runtime.fail_missing_external_ui_retirement();
+                    return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                        publication,
+                        retired: retired_id,
+                    });
+                };
+                match retire_ui_publication(retired, request) {
+                    WindowUiRetirementFinish::Retired(proof) => runtime.accept_retirement(proof)?,
+                    WindowUiRetirementFinish::RestartRequired => {
+                        drop(runtime);
+                        return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
+                            publication,
+                            retired: retired_id,
+                        });
+                    }
+                }
             }
-        }
-        let activation = runtime.complete();
+        };
+        let activation = activation.complete();
         if matches!(
             activation,
             WindowSubscriptionActivationOutcome::RestartRequired
@@ -675,6 +680,27 @@ impl Drop for WindowUiRuntime {
 }
 
 fn drop_ui_publication(publication: WindowUiPublication) -> WindowUiRetentionFinish {
+    let Ok(retention) = destroy_ui_publication(publication) else {
+        return WindowUiRetentionFinish::RestartRequired;
+    };
+    // SAFETY: every code-bearing field in the publication was consumed by `destroy_ui_publication`.
+    unsafe { retention.release_after_cleanup() }
+}
+
+fn retire_ui_publication(
+    publication: WindowUiPublication,
+    request: WindowPublicationRetirementRequest,
+) -> WindowUiRetirementFinish {
+    let Ok(retention) = destroy_ui_publication(publication) else {
+        return WindowUiRetirementFinish::RestartRequired;
+    };
+    // SAFETY: every code-bearing field in the publication was consumed by `destroy_ui_publication`.
+    unsafe { retention.release_after_cleanup_for_retirement(request) }
+}
+
+fn destroy_ui_publication(
+    publication: WindowUiPublication,
+) -> Result<WindowUiRetention, WindowUiRetentionFinish> {
     let WindowUiPublication {
         id: _,
         window_scope: _,
@@ -695,10 +721,9 @@ fn drop_ui_publication(publication: WindowUiPublication) -> WindowUiRetentionFin
     drop_ui_publication_field(_scroll_bindings, &mut panicked);
     if panicked {
         drop(retention);
-        WindowUiRetentionFinish::RestartRequired
+        Err(WindowUiRetentionFinish::RestartRequired)
     } else {
-        // SAFETY: every code-bearing field in the publication was consumed above.
-        unsafe { retention.release_after_cleanup() }
+        Ok(retention)
     }
 }
 
@@ -715,7 +740,7 @@ mod tests {
     use std::collections::HashMap;
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
     use std::rc::Rc;
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
 
     use fret_core::{
         AppWindowId, MaterialDescriptor, MaterialId, MaterialRegistrationError, NodeId,
@@ -832,11 +857,46 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct RetainedDriverSpawner {
+        drivers: Arc<Mutex<Vec<SendDriver>>>,
+    }
+
+    unsafe impl FutureSpawner for RetainedDriverSpawner {
+        fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            self.drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(driver);
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            let drivers = self.drivers.clone();
+            Ok(unsafe {
+                SendDriverPermit::new(
+                    move |driver| {
+                        drivers
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .push(driver);
+                    },
+                    || {},
+                )
+            })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
     const ACTIVATION_PROBE_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_5008);
 
     #[derive(Clone)]
     struct ActivationProbeSource {
         activations: Rc<Cell<u32>>,
+        order: Option<Rc<RefCell<Vec<&'static str>>>>,
     }
 
     impl SourceCodec for ActivationProbeSource {
@@ -865,6 +925,9 @@ mod tests {
             self,
             activation: WindowSubscriptionActivation,
         ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            if let Some(order) = self.order {
+                order.borrow_mut().push("new-source");
+            }
             self.activations.set(self.activations.get() + 1);
             let activated = activation
                 .into_send()?
@@ -875,6 +938,7 @@ mod tests {
 
     struct ActivationProbeView {
         activations: Rc<Cell<u32>>,
+        order: Option<Rc<RefCell<Vec<&'static str>>>>,
     }
 
     impl View for ActivationProbeView {
@@ -883,6 +947,7 @@ mod tests {
                 "retirement-order-probe",
                 ActivationProbeSource {
                     activations: self.activations.clone(),
+                    order: self.order.clone(),
                 },
                 |_view, _event, _cx| {},
             );
@@ -1405,6 +1470,75 @@ mod tests {
     }
 
     #[test]
+    fn successful_retirement_proof_precedes_new_source_activation() {
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            Arc::new(InlineDispatcher),
+            Arc::new(RetainedDriverSpawner::default()),
+        );
+        let window = AppWindowId::default();
+        let window_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5010),
+                "successful retirement activation ordering",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, window_scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "retired-root",
+                TextProps::new("retired"),
+            )
+            .unwrap();
+        let order = Rc::new(RefCell::new(Vec::new()));
+        let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        windows
+            .current_product_mut(&app, window)
+            .unwrap()
+            .unwrap()
+            ._element_state
+            .with_state_mut(
+                GlobalElementId(1),
+                kind,
+                || FieldDropProbe {
+                    label: "retired-ui",
+                    drops: order.clone(),
+                    panics: false,
+                },
+                |_| {},
+            );
+        let activations = Rc::new(Cell::new(0));
+        let replacement = app
+            .new_entity(ActivationProbeView {
+                activations: activations.clone(),
+                order: Some(order.clone()),
+            })
+            .unwrap();
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "replacement-root",
+                replacement.clone(),
+            )
+            .unwrap();
+
+        assert_eq!(activations.get(), 1);
+        assert_eq!(order.borrow().as_slice(), ["retired-ui", "new-source"]);
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
     fn retirement_failure_skips_new_source_activation_and_preserves_first_restart_reason() {
         let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
             Arc::new(InlineDispatcher),
@@ -1454,6 +1588,7 @@ mod tests {
         let replacement = app
             .new_entity(ActivationProbeView {
                 activations: activations.clone(),
+                order: None,
             })
             .unwrap();
 

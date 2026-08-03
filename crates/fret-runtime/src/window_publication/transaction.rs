@@ -207,6 +207,122 @@ pub struct PreparedWindowPublicationWithUiRetention<'app, 'authority> {
     retention: Rc<WindowUiRetentionRegistration>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct WindowPublicationSwapNonce(WindowPublicationId);
+
+/// Single-use request identifying the external product that must retire before activation.
+#[doc(hidden)]
+#[must_use = "the retired external UI product must consume this request"]
+pub struct WindowPublicationRetirementRequest {
+    runtime: Weak<RuntimeInner>,
+    window: ScopeId,
+    retired: WindowPublicationId,
+    nonce: WindowPublicationSwapNonce,
+}
+
+/// Single-use proof that the exact external product required by a committed swap was destroyed.
+#[doc(hidden)]
+#[must_use = "the committed Window publication swap must consume this retirement proof"]
+pub struct WindowPublicationRetirementProof {
+    runtime: Weak<RuntimeInner>,
+    window: ScopeId,
+    retired: WindowPublicationId,
+    nonce: WindowPublicationSwapNonce,
+}
+
+/// Post-commit state for an externally retained Window publication.
+#[doc(hidden)]
+#[must_use = "post-commit retirement and source activation must finish or fail closed"]
+pub enum WindowPublicationPostCommit<'app> {
+    /// No previous external product exists, so source activation is ready.
+    Ready(WindowPublicationActivation<'app>),
+    /// The previous external product must produce the exact retirement proof first.
+    RetirementRequired(WindowPublicationSwap<'app>),
+}
+
+impl WindowPublicationRetirementRequest {
+    fn new(
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        retired: WindowPublicationId,
+        publication: WindowPublicationId,
+    ) -> Self {
+        Self {
+            runtime: Rc::downgrade(runtime),
+            window,
+            retired,
+            nonce: WindowPublicationSwapNonce(publication),
+        }
+    }
+
+    pub(super) fn matches_registration(
+        &self,
+        runtime: &Weak<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        Weak::ptr_eq(&self.runtime, runtime) && self.window == window && self.retired == publication
+    }
+
+    pub(super) fn into_proof(self) -> WindowPublicationRetirementProof {
+        WindowPublicationRetirementProof {
+            runtime: self.runtime,
+            window: self.window,
+            retired: self.retired,
+            nonce: self.nonce,
+        }
+    }
+}
+
+impl WindowPublicationRetirementProof {
+    fn matches(
+        &self,
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        retired: WindowPublicationId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        self.runtime
+            .upgrade()
+            .is_some_and(|proof_runtime| Rc::ptr_eq(&proof_runtime, runtime))
+            && self.window == window
+            && self.retired == retired
+            && self.nonce == WindowPublicationSwapNonce(publication)
+    }
+}
+
+impl std::fmt::Debug for WindowPublicationRetirementRequest {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WindowPublicationRetirementRequest")
+            .field("window", &self.window)
+            .field("retired", &self.retired)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for WindowPublicationRetirementProof {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WindowPublicationRetirementProof")
+            .field("window", &self.window)
+            .field("retired", &self.retired)
+            .finish_non_exhaustive()
+    }
+}
+
+impl std::fmt::Debug for WindowPublicationPostCommit<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ready(activation) => formatter.debug_tuple("Ready").field(activation).finish(),
+            Self::RetirementRequired(swap) => formatter
+                .debug_tuple("RetirementRequired")
+                .field(swap)
+                .finish(),
+        }
+    }
+}
+
 impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
     pub const fn id(&self) -> WindowPublicationId {
         self.id
@@ -250,8 +366,8 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
     /// [`Self::register_external_ui_retention`] whenever a sibling product can retain code-bearing
     /// state.
     #[doc(hidden)]
-    pub unsafe fn publish_code_free(self) -> WindowPublicationSwap<'app> {
-        self.publish_inner()
+    pub unsafe fn publish_code_free(self) -> WindowPublicationActivation<'app> {
+        self.publish_inner(false).finish_runtime_retirement()
     }
 
     #[cfg(test)]
@@ -259,13 +375,13 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
     ///
     /// No code-bearing sibling product associated with this publication may remain outside the
     /// runtime census.
-    pub(crate) unsafe fn publish_code_free_for_test(self) -> WindowPublicationSwap<'app> {
+    pub(crate) unsafe fn publish_code_free_for_test(self) -> WindowPublicationActivation<'app> {
         // SAFETY: fret-runtime has no dependency on fret-ui, and these crate-local tests construct
         // runtime products only; no sibling code-bearing UI product can escape the runtime census.
         unsafe { self.publish_code_free() }
     }
 
-    fn publish_inner(mut self) -> WindowPublicationSwap<'app> {
+    fn publish_inner(mut self, external_ui: bool) -> WindowPublicationSwap<'app> {
         let app = self
             .app
             .take()
@@ -277,11 +393,17 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
             .attempt_pins
             .take()
             .expect("a prepared publication must own its render pins until publish");
+        let retirement_request = retired.filter(|_| external_ui).map(|retired| {
+            WindowPublicationRetirementRequest::new(&runtime, self.window, retired, self.id)
+        });
         WindowPublicationSwap {
-            app,
+            app: Some(app),
             window: self.window,
             publication: self.id,
             retired,
+            retirement_request,
+            external_retirement_required: external_ui && retired.is_some(),
+            retirement_failure_blocker_registered: false,
             attempt_pins: Some(attempt_pins),
             active: true,
         }
@@ -311,13 +433,14 @@ impl Drop for PreparedWindowPublication<'_, '_> {
 
 impl<'app> PreparedWindowPublicationWithUiRetention<'app, '_> {
     /// Performs the sole visibility operation after validating the linear retention receipt.
-    pub fn publish(mut self) -> Result<WindowPublicationSwap<'app>, WindowPublicationError> {
+    pub fn publish(mut self) -> Result<WindowPublicationPostCommit<'app>, WindowPublicationError> {
         self.retention.mark_published()?;
         Ok(self
             .prepared
             .take()
             .expect("a registered prepared publication owns its inactive publication")
-            .publish_inner())
+            .publish_inner(true)
+            .into_external_post_commit())
     }
 }
 
@@ -344,10 +467,23 @@ impl Drop for PreparedWindowPublicationWithUiRetention<'_, '_> {
 /// Result of an already-completed Window head swap.
 #[doc(hidden)]
 pub struct WindowPublicationSwap<'app> {
-    app: &'app mut Application,
+    app: Option<&'app mut Application>,
     window: ScopeId,
     publication: WindowPublicationId,
     retired: Option<WindowPublicationId>,
+    retirement_request: Option<WindowPublicationRetirementRequest>,
+    external_retirement_required: bool,
+    retirement_failure_blocker_registered: bool,
+    attempt_pins: Option<PreparedPinBatch>,
+    active: bool,
+}
+
+/// A committed Window publication whose old products are fully retired and may activate sources.
+#[doc(hidden)]
+#[must_use = "the committed Window publication must activate or fail closed"]
+pub struct WindowPublicationActivation<'app> {
+    app: Option<&'app mut Application>,
+    publication: WindowPublicationId,
     attempt_pins: Option<PreparedPinBatch>,
     active: bool,
 }
@@ -366,7 +502,22 @@ impl std::fmt::Debug for WindowPublicationSwap<'_> {
 impl Drop for WindowPublicationSwap<'_> {
     fn drop(&mut self) {
         if self.active {
-            let runtime = Rc::clone(self.app.runtime());
+            let runtime = Rc::clone(
+                self.app
+                    .as_deref()
+                    .expect("an active Window publication swap retains Application authority")
+                    .runtime(),
+            );
+            if self.external_retirement_required
+                && let Some(retired) = self.retired
+            {
+                if self.retirement_failure_blocker_registered {
+                    runtime.fence_window_ui_retirement(self.window, retired);
+                } else {
+                    runtime.fail_missing_window_ui_retention(self.window, retired);
+                    self.retirement_failure_blocker_registered = true;
+                }
+            }
             runtime.abandon_window_subscription_activation(self.publication);
             runtime.finish_window_publication_swap(self.publication, self.retired);
             self.active = false;
@@ -375,13 +526,22 @@ impl Drop for WindowPublicationSwap<'_> {
     }
 }
 
-impl WindowPublicationSwap<'_> {
+impl<'app> WindowPublicationSwap<'app> {
     pub const fn publication_id(&self) -> WindowPublicationId {
         self.publication
     }
 
-    pub const fn retired_publication_id(&self) -> Option<WindowPublicationId> {
+    pub fn retired_publication_id(&self) -> WindowPublicationId {
         self.retired
+            .expect("a public Window publication swap always retires one external product")
+    }
+
+    /// Takes the exact request that the retired external product must consume after destruction.
+    #[doc(hidden)]
+    pub fn take_retirement_request(&mut self) -> WindowPublicationRetirementRequest {
+        self.retirement_request
+            .take()
+            .expect("a Window publication retirement request can be taken exactly once")
     }
 
     /// Fails closed when the sibling UI store lost the product named by the retired runtime head.
@@ -389,22 +549,107 @@ impl WindowPublicationSwap<'_> {
     /// The new head stays committed. Dropping this swap aborts every unstarted source and completes
     /// internal retirement without executing source activators.
     #[doc(hidden)]
-    pub fn fail_missing_external_ui_retirement(self) {
+    pub fn fail_missing_external_ui_retirement(mut self) {
         let retired = self
             .retired
             .expect("missing external retirement requires one retired publication");
         self.app
+            .as_deref()
+            .expect("an active Window publication swap retains Application authority")
             .runtime()
             .fail_missing_window_ui_retention(self.window, retired);
+        self.retirement_failure_blocker_registered = true;
     }
 
-    /// Finish post-commit source activation and deferred retirement.
+    /// Consumes the exact old-product proof and retires runtime products before source activation.
+    #[doc(hidden)]
+    pub fn accept_retirement(
+        mut self,
+        proof: WindowPublicationRetirementProof,
+    ) -> Result<WindowPublicationActivation<'app>, WindowPublicationError> {
+        let retired = self.retired_publication_id();
+        let runtime = self
+            .app
+            .as_deref()
+            .expect("an active Window publication swap retains Application authority")
+            .runtime();
+        if !proof.matches(runtime, self.window, retired, self.publication) {
+            runtime.fail_missing_window_ui_retention(self.window, retired);
+            self.retirement_failure_blocker_registered = true;
+            return Err(WindowPublicationError::PublicationRetirementProofMismatch {
+                publication: retired,
+            });
+        }
+        Ok(self.finish_runtime_retirement())
+    }
+
+    fn into_external_post_commit(self) -> WindowPublicationPostCommit<'app> {
+        if self.retired.is_some() {
+            WindowPublicationPostCommit::RetirementRequired(self)
+        } else {
+            WindowPublicationPostCommit::Ready(self.finish_runtime_retirement())
+        }
+    }
+
+    fn finish_runtime_retirement(mut self) -> WindowPublicationActivation<'app> {
+        let runtime = Rc::clone(
+            self.app
+                .as_deref()
+                .expect("an active Window publication swap retains Application authority")
+                .runtime(),
+        );
+        runtime.finish_window_publication_swap(self.publication, self.retired);
+        self.active = false;
+        self.external_retirement_required = false;
+        WindowPublicationActivation {
+            app: self.app.take(),
+            publication: self.publication,
+            attempt_pins: self.attempt_pins.take(),
+            active: true,
+        }
+    }
+}
+
+impl std::fmt::Debug for WindowPublicationActivation<'_> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WindowPublicationActivation")
+            .field("publication", &self.publication)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for WindowPublicationActivation<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.app
+                .as_deref()
+                .expect("an active Window publication activation retains Application authority")
+                .runtime()
+                .abandon_window_subscription_activation(self.publication);
+            self.active = false;
+        }
+        drop(self.attempt_pins.take());
+    }
+}
+
+impl WindowPublicationActivation<'_> {
+    pub const fn publication_id(&self) -> WindowPublicationId {
+        self.publication
+    }
+
+    /// Finish post-commit source activation after old-product retirement.
     ///
     /// The Window head has already changed. A restart outcome never means the old head was
     /// restored.
     #[doc(hidden)]
     pub fn complete(self) -> WindowSubscriptionActivationOutcome {
-        let (dispatcher, spawner) = self.app.execution_ports().unzip();
+        let (dispatcher, spawner) = self
+            .app
+            .as_deref()
+            .expect("an active Window publication activation retains Application authority")
+            .execution_ports()
+            .unzip();
         self.complete_with_optional_execution(dispatcher, spawner.as_deref())
     }
 
@@ -413,7 +658,12 @@ impl WindowPublicationSwap<'_> {
         self,
         spawner: &dyn FutureSpawner,
     ) -> WindowSubscriptionActivationOutcome {
-        let dispatcher = self.app.execution_ports().map(|(dispatcher, _)| dispatcher);
+        let dispatcher = self
+            .app
+            .as_deref()
+            .expect("an active Window publication activation retains Application authority")
+            .execution_ports()
+            .map(|(dispatcher, _)| dispatcher);
         self.complete_with_optional_execution(dispatcher, Some(spawner))
     }
 
@@ -422,12 +672,62 @@ impl WindowPublicationSwap<'_> {
         dispatcher: Option<DispatcherHandle>,
         spawner: Option<&dyn FutureSpawner>,
     ) -> WindowSubscriptionActivationOutcome {
-        let runtime = Rc::clone(self.app.runtime());
-        let outcome =
-            self.app
-                .activate_window_subscription_sources(self.publication, dispatcher, spawner);
-        runtime.finish_window_publication_swap(self.publication, self.retired);
+        let outcome = self
+            .app
+            .as_deref_mut()
+            .expect("an active Window publication activation retains Application authority")
+            .activate_window_subscription_sources(self.publication, dispatcher, spawner);
         self.active = false;
         outcome
+    }
+}
+
+#[cfg(test)]
+mod retirement_proof_tests {
+    use crate::resource::ScopeKey;
+
+    use super::*;
+
+    #[test]
+    fn proof_binds_runtime_window_retired_publication_and_swap_nonce() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7001),
+                "retirement proof coordinates",
+                None,
+            )
+            .unwrap();
+        let other_window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7002),
+                "other retirement proof window",
+                None,
+            )
+            .unwrap();
+        let retired = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        let publication = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        let other_publication = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        let proof =
+            WindowPublicationRetirementRequest::new(app.runtime(), window, retired, publication)
+                .into_proof();
+
+        assert!(proof.matches(app.runtime(), window, retired, publication));
+        assert!(!proof.matches(app.runtime(), other_window, retired, publication));
+        assert!(!proof.matches(app.runtime(), window, publication, publication));
+        assert!(!proof.matches(app.runtime(), window, retired, other_publication));
+
+        let other_app = Application::new();
+        assert!(!proof.matches(other_app.runtime(), window, retired, publication));
     }
 }

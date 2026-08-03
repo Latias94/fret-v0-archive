@@ -90,6 +90,14 @@ Unregistration occurs only after destruction completes successfully. A drop pani
 carrier counted, poisons the owner/epoch, and blocks zero proof. An inactive Window handler is
 counted before publication but cannot execute until current publication membership permits it.
 
+A sibling-owned Window UI product carries one non-cloneable retention receipt. Replacement commit
+issues one non-cloneable retirement request bound to the runtime, Window, retired publication, and
+the unique replacement publication used as its swap nonce. Only complete external-product
+destruction and successful carrier unregistration may turn that request into a retirement proof.
+The committed swap accepts only the exact proof, retires the old runtime products, and then yields a
+separate source-activation capability. Missing, mismatched, or unaccepted proof poisons admission and
+leaves a named census blocker; it never authenticates old-epoch zero.
+
 ### Owner, placement owner, epoch, and origin
 
 `OwnerId` is kernel-allocated and generational. Runtime, Extension, Entity, Resource scope, and

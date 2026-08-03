@@ -1,6 +1,20 @@
 use super::*;
+use crate::window_publication::WindowHandlerKindId;
 
 mod ready_index;
+
+const RETIREMENT_ORDER_HANDLER_KIND: WindowHandlerKindId =
+    WindowHandlerKindId::from_u128(0x3444_1010);
+const RETIREMENT_ORDER_HANDLER_PROTOCOL: crate::handler::HandlerProtocolId =
+    crate::handler::HandlerProtocolId::from_u128(0x3444_1011);
+
+struct RetirementOrderDrop(Rc<RefCell<Vec<&'static str>>>);
+
+impl Drop for RetirementOrderDrop {
+    fn drop(&mut self) {
+        self.0.borrow_mut().push("retired-handler");
+    }
+}
 
 #[test]
 fn dropping_uninstalled_source_reaps_a_placement_blocked_only_by_its_activator() {
@@ -55,6 +69,138 @@ fn unbound_window_without_sources_completes_without_a_restart() {
     assert_eq!(app.restart_reason(), None);
     app.shutdown_ui_managed_window_scopes(&authority, &[window])
         .unwrap();
+}
+
+#[test]
+fn retired_runtime_products_are_destroyed_before_new_sources_activate() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let spawner = RetainedDriverSpawner::default();
+    let probe = TestSubscriptionProbe::new();
+    let order = probe.activation_order.clone();
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let retirement = RetirementOrderDrop(order.clone());
+    let retired_handler = first_draft
+        .stateless_handler::<(), ()>(move |_, ()| {
+            let _ = &retirement;
+        })
+        .bind(
+            RETIREMENT_ORDER_HANDLER_KIND,
+            HandlerCategory::Event,
+            RETIREMENT_ORDER_HANDLER_PROTOCOL,
+        );
+    let first = unsafe {
+        app.prepare_window_publication_with_handlers(
+            &authority,
+            first_draft,
+            Vec::new(),
+            vec![retired_handler],
+        )
+        .unwrap()
+        .publish_code_free_for_test()
+    };
+    assert_eq!(
+        first.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+
+    let entity = app.new_entity(0_u64).unwrap();
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
+    let placement = app
+        .create_view_placement(&second_draft, entity.id())
+        .unwrap();
+    let attempt = app.begin_view_render(&second_draft, placement).unwrap();
+    let pending = test_window_subscription(&attempt, "new-source", 1, 1, &probe);
+    let second = unsafe {
+        app.prepare_window_publication_with_subscriptions(
+            &authority,
+            second_draft,
+            vec![attempt.seal()],
+            vec![pending],
+        )
+        .unwrap()
+        .publish_code_free_for_test()
+    };
+
+    assert_eq!(
+        second.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+    assert_eq!(order.borrow().as_slice(), ["retired-handler", "new-source"]);
+}
+
+#[test]
+fn runtime_retirement_failure_skips_new_source_activation() {
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let spawner = RetainedDriverSpawner::default();
+    let drops = Rc::new(Cell::new(0));
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let retired = first_draft.id();
+    let capture = PanickingHandlerCapture(drops.clone());
+    let retired_handler = first_draft
+        .stateless_handler::<(), ()>(move |_, ()| {
+            let _ = &capture;
+        })
+        .bind(
+            RETIREMENT_ORDER_HANDLER_KIND,
+            HandlerCategory::Event,
+            RETIREMENT_ORDER_HANDLER_PROTOCOL,
+        );
+    let first = unsafe {
+        app.prepare_window_publication_with_handlers(
+            &authority,
+            first_draft,
+            Vec::new(),
+            vec![retired_handler],
+        )
+        .unwrap()
+        .publish_code_free_for_test()
+    };
+    assert_eq!(
+        first.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+
+    let entity = app.new_entity(0_u64).unwrap();
+    let probe = TestSubscriptionProbe::new();
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
+    let placement = app
+        .create_view_placement(&second_draft, entity.id())
+        .unwrap();
+    let attempt = app.begin_view_render(&second_draft, placement).unwrap();
+    let pending = test_window_subscription(&attempt, "must-not-activate", 1, 1, &probe);
+    let second = unsafe {
+        app.prepare_window_publication_with_subscriptions(
+            &authority,
+            second_draft,
+            vec![attempt.seal()],
+            vec![pending],
+        )
+        .unwrap()
+        .publish_code_free_for_test()
+    };
+
+    assert_eq!(drops.get(), 1);
+    assert_eq!(probe.activations.get(), 0);
+    assert_eq!(
+        second.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::RestartRequired
+    );
+    assert_eq!(probe.activations.get(), 0);
+    assert_eq!(
+        app.restart_reason(),
+        Some(
+            crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window,
+                publication: retired,
+            }
+        )
+    );
 }
 
 #[test]
@@ -292,7 +438,7 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
 }
 
 #[test]
-fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
+fn changed_window_subscription_retires_before_new_source_activation() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
@@ -344,7 +490,10 @@ fn changed_window_subscription_is_stale_at_head_swap_before_unregister() {
         .publish_code_free_for_test()
     };
 
-    assert!(old_receiver.submit(Arc::<[u8]>::from([9_u8])).is_ok());
+    let payload = Arc::<[u8]>::from([9_u8]);
+    let error = old_receiver.submit(payload.clone()).unwrap_err();
+    assert_eq!(error.kind(), SourceSubmitErrorKind::Closed);
+    assert!(Arc::ptr_eq(&error.into_payload(), &payload));
     assert_eq!(probe.unregisters.load(Ordering::SeqCst), 0);
     assert_eq!(
         second_swap.complete_with_spawner(&spawner),
@@ -558,7 +707,10 @@ fn removing_one_window_subscription_retires_only_that_source() {
         .publish_code_free_for_test()
     };
 
-    assert!(removed_receiver.submit(Arc::<[u8]>::from([1_u8])).is_ok());
+    let payload = Arc::<[u8]>::from([1_u8]);
+    let error = removed_receiver.submit(payload.clone()).unwrap_err();
+    assert_eq!(error.kind(), SourceSubmitErrorKind::Closed);
+    assert!(Arc::ptr_eq(&error.into_payload(), &payload));
     assert!(keep_receiver.submit(Arc::<[u8]>::from([2_u8])).is_ok());
 
     assert_eq!(

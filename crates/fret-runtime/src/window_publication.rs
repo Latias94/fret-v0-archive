@@ -10,7 +10,9 @@ mod transaction;
 #[doc(hidden)]
 pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 #[doc(hidden)]
-pub use authority::{WindowUiAuthority, WindowUiRetention, WindowUiRetentionFinish};
+pub use authority::{
+    WindowUiAuthority, WindowUiRetention, WindowUiRetentionFinish, WindowUiRetirementFinish,
+};
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,
     RenderAttemptId, ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId,
@@ -25,8 +27,9 @@ pub use subscription_binding::{
 };
 #[doc(hidden)]
 pub use transaction::{
-    PreparedWindowPublication, PreparedWindowPublicationWithUiRetention, WindowPublicationDraft,
-    WindowPublicationSwap,
+    PreparedWindowPublication, PreparedWindowPublicationWithUiRetention,
+    WindowPublicationActivation, WindowPublicationDraft, WindowPublicationPostCommit,
+    WindowPublicationRetirementProof, WindowPublicationRetirementRequest, WindowPublicationSwap,
 };
 
 pub(crate) use store::WindowPublicationStore;

@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use fret_runtime::execution::{DispatchPriority, Dispatcher, Runnable};
 use fret_runtime::task::{TaskCancellation, TaskTicket};
-use fret_runtime::window_publication::{PreparedWindowPublication, WindowPublicationSwap};
+use fret_runtime::window_publication::{PreparedWindowPublication, WindowPublicationActivation};
 use fret_runtime::{
     Application, Cascade, ExecCapabilities, Extension, ExtensionCommit, ExtensionError,
     ExtensionId, ExtensionTransaction, RejectedExtensions,
@@ -24,11 +24,11 @@ pub trait PublishCodeFreeForTest<'app> {
     ///
     /// No code-bearing sibling product associated with this publication may remain outside the
     /// runtime census.
-    unsafe fn publish_code_free_for_test(self) -> WindowPublicationSwap<'app>;
+    unsafe fn publish_code_free_for_test(self) -> WindowPublicationActivation<'app>;
 }
 
 impl<'app> PublishCodeFreeForTest<'app> for PreparedWindowPublication<'app, '_> {
-    unsafe fn publish_code_free_for_test(self) -> WindowPublicationSwap<'app> {
+    unsafe fn publish_code_free_for_test(self) -> WindowPublicationActivation<'app> {
         // SAFETY: this integration crate constructs runtime products only; it has no sibling
         // code-bearing UI product outside the runtime census.
         unsafe { self.publish_code_free() }
