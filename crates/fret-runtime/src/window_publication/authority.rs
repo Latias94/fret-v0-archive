@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
-use crate::application::{Application, RuntimeInner};
+use crate::application::{Application, ApplicationLifetimeAnchor, RuntimeInner};
 use crate::census::{CarrierId, CodeCarrierKind};
 use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
@@ -17,7 +17,7 @@ pub struct WindowUiAuthority {
 }
 
 pub(super) struct WindowUiAuthorityLease {
-    pub(super) runtime: Weak<RuntimeInner>,
+    pub(super) anchor: ApplicationLifetimeAnchor,
     pub(super) active: bool,
 }
 
@@ -71,11 +71,8 @@ impl WindowUiAuthority {
             .as_ref()
             .filter(|lease| lease.active)
             .ok_or(WindowPublicationError::InvalidUiAuthority)?;
-        let runtime = lease
-            .runtime
-            .upgrade()
-            .ok_or(WindowPublicationError::InvalidUiAuthority)?;
-        if !Rc::ptr_eq(&runtime, app.runtime())
+        let runtime = lease.anchor.runtime();
+        if !Rc::ptr_eq(runtime, app.runtime())
             || !runtime.window_publications.borrow().ui_authority_attached()
         {
             return Err(WindowPublicationError::InvalidUiAuthority);
@@ -116,11 +113,10 @@ impl WindowUiAuthority {
     }
 
     pub fn abandon(&mut self) {
-        if let Some(mut lease) = self.lease.take()
+        if let Some(lease) = self.lease.as_mut()
             && std::mem::replace(&mut lease.active, false)
-            && let Some(runtime) = lease.runtime.upgrade()
         {
-            runtime.abandon_window_ui_authority();
+            lease.anchor.runtime().abandon_window_ui_authority();
         }
     }
 }
@@ -141,6 +137,7 @@ impl WindowUiRetentionRegistration {
                 "external WindowUiPublication retention: window={window:?} publication={publication:?}"
             ),
         );
+        runtime.register_external_window_ui_product();
         let registration = Rc::new(Self {
             runtime: Rc::downgrade(runtime),
             window,
@@ -199,6 +196,10 @@ impl WindowUiRetentionRegistration {
         }));
         match unregister {
             Ok(Ok(())) => {
+                if !runtime.release_external_window_ui_product() {
+                    self.fail();
+                    return WindowUiRetentionFinish::RestartRequired;
+                }
                 self.state.set(WindowUiRetentionState::Released);
                 WindowUiRetentionFinish::Released
             }
@@ -326,22 +327,37 @@ impl std::fmt::Debug for WindowUiAuthority {
 
 impl Drop for WindowUiAuthorityLease {
     fn drop(&mut self) {
-        if std::mem::replace(&mut self.active, false)
-            && let Some(runtime) = self.runtime.upgrade()
-        {
-            runtime.release_or_abandon_window_ui_authority();
+        if std::mem::replace(&mut self.active, false) {
+            self.anchor
+                .runtime()
+                .release_or_abandon_window_ui_authority();
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::rc::Rc;
+
     use crate::census::EpochCensusError;
     use crate::owner::OwnerState;
     use crate::resource::ScopeKey;
     use crate::restart::RuntimeRestartReason;
 
     use super::*;
+
+    #[test]
+    fn ui_authority_anchors_runtime_accounting_after_application_drop() {
+        let mut app = Application::new();
+        let runtime = Rc::downgrade(app.runtime());
+        let authority = app.acquire_window_ui_authority().unwrap();
+
+        drop(app);
+
+        assert!(runtime.upgrade().is_some());
+        drop(authority);
+        assert!(runtime.upgrade().is_none());
+    }
 
     #[test]
     fn published_retention_releases_only_when_its_receipt_is_consumed() {
@@ -360,6 +376,7 @@ mod tests {
         let (registration, retention) =
             WindowUiRetentionRegistration::register(app.runtime(), window, publication);
         registration.mark_published().unwrap();
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
 
         let blocked = app.check_epoch_empty(epoch).unwrap_err();
         assert_eq!(blocked.blockers().len(), 1);
@@ -370,6 +387,7 @@ mod tests {
         );
 
         app.check_epoch_empty(epoch).unwrap();
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
         assert_eq!(app.restart_reason(), None);
     }
 

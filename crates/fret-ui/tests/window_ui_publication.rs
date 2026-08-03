@@ -1,7 +1,6 @@
 use std::cell::Cell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
-use std::task::Poll;
 
 use fret_core::{AppWindowId, Point, Px, Rect, Size};
 use fret_runtime::resource::{
@@ -48,17 +47,6 @@ fn install_close_blocker(app: &mut Application, window: ScopeKey) {
         )
         .unwrap();
     app.install_extension(registrar.finish()).unwrap();
-}
-
-fn uninstall_close_blocker(app: &mut Application) {
-    let mut transaction = app
-        .begin_uninstall_extension(CLOSE_BLOCKER_EXTENSION)
-        .unwrap();
-    match app.poll_extension_transaction(&mut transaction) {
-        Poll::Ready(Ok(_)) => {}
-        Poll::Ready(Err(rejected)) => panic!("close blocker uninstall failed: {rejected:?}"),
-        Poll::Pending => panic!("close blocker uninstall unexpectedly remained pending"),
-    }
 }
 
 fn trigger_restart(app: &mut Application) -> RuntimeRestartReason {
@@ -681,7 +669,7 @@ fn workspace_close_windows_cannot_bypass_the_window_ui_runtime() {
 }
 
 #[test]
-fn failed_shutdown_preserves_state_for_retry() {
+fn failed_shutdown_preserves_state_without_partial_close() {
     let (mut app, window, mut windows, bounds) = setup();
     let scope = app.window_scope_for_platform_window(window).unwrap();
     let window_key = ScopeKey::from_u128(0x8201);
@@ -705,11 +693,6 @@ fn failed_shutdown_preserves_state_for_retry() {
             WindowPublicationError::UiAuthorityAlreadyAttached
         ))
     ));
-
-    uninstall_close_blocker(&mut app);
-    let status = windows.shutdown(&mut app).unwrap();
-    assert_eq!(status.closed_windows(), 1);
-    assert_eq!(status.retired_publications(), 1);
 }
 
 #[test]
@@ -771,11 +754,6 @@ fn shutdown_preflights_every_window_before_closing_any_window() {
         app.scope_kind(second_scope).unwrap(),
         fret_runtime::resource::ScopeKind::Window
     );
-
-    uninstall_close_blocker(&mut app);
-    let status = windows.shutdown(&mut app).unwrap();
-    assert_eq!(status.closed_windows(), 2);
-    assert_eq!(status.retired_publications(), 2);
 }
 
 #[test]
@@ -1046,11 +1024,11 @@ fn publication_is_a_named_epoch_blocker_until_replaced_and_closed() {
 }
 
 #[test]
-fn dropping_a_nonempty_window_ui_runtime_fails_closed_without_running_user_dispatch() {
+fn dropping_a_nonempty_window_ui_runtime_retires_products_and_fails_closed() {
     let (mut app, window, mut windows, bounds) = setup();
     let scope = app.window_scope_for_platform_window(window).unwrap();
     let epoch = app.code_epoch();
-    let publication = windows
+    windows
         .publish_window(
             &mut app,
             window,
@@ -1069,10 +1047,5 @@ fn dropping_a_nonempty_window_ui_runtime_fails_closed_without_running_user_dispa
     assert!(!app.user_dispatch_open());
     assert_eq!(app.window_publication_head(scope).unwrap(), None);
     assert_eq!(app.owner_state(app.owner()), Ok(OwnerState::Poisoned));
-    let error = app.check_epoch_empty(epoch).unwrap_err();
-    let blockers = error.blockers();
-    assert_eq!(blockers.len(), 1);
-    assert_eq!(blockers[0].kind(), CodeCarrierKind::ExternalRegistration);
-    assert!(blockers[0].label().contains(&format!("{scope:?}")));
-    assert!(blockers[0].label().contains(&format!("{publication:?}")));
+    assert!(app.check_epoch_empty(epoch).is_ok());
 }

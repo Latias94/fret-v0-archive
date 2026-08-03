@@ -97,11 +97,16 @@ replacement receipt consumes an opaque request bound to runtime, Window, retired
 swap nonce and produces one non-cloneable proof. Only proof acceptance retires old runtime products
 and yields the source-activation typestate. Failed or unaccepted retirement keeps the new head,
 retains a named blocker, and aborts unstarted sources before any activator runs.
-Destructor panic, missing or stale accounting, and non-empty `WindowUiRuntime` abandonment poison
-the root and retain a canonical census blocker or ledger poison instead of authenticating false
-zero. This closes the external-publication slice only; it does not close U9a while generic state,
-frozen Window runtimes, legacy action hooks, the Application/UI lifetime anchor, exact Extension
-attribution, and final old-epoch-zero coordination remain.
+`Application` and `WindowUiRuntime` now share one strong lifetime anchor, so dropping the Application
+first cannot remove accounting before UI teardown. Non-empty runtime abandonment closes admission,
+clears heads, destroys every UI product, and then releases the anchor; successful destruction
+releases its carrier honestly, while destructor or accounting failure retains a named blocker or
+ledger poison. Outstanding unattributed UI-product retirement obligations are counted explicitly,
+and any validated Extension replace/uninstall/cascade with a departing owner is restart-only before
+close. Fresh install remains available. The count is not Extension-owner attribution or owner-zero
+proof. This closes the lifetime-anchor slice only; U9a still has generic state, frozen Window
+runtimes, legacy action hooks, exact Extension attribution, and final old-epoch-zero coordination
+open.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -191,9 +196,9 @@ into the U14a/U14b owners.
    replacement policy without replacing a valid Window head on failure.
 3. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
-   publication per Window. Give `Application` and every `WindowUiRuntime` one lifetime anchor, retain
-   the post-swap proof before source activation, and keep Extension replacement restart-only until
-   retained products have exact Extension-owner attribution.
+   publication per Window. Preserve the completed Application/UI lifetime anchor and post-swap proof,
+   then replace the conservative Extension restart-only gate only when retained products have exact
+   Extension-owner attribution.
 4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later

@@ -198,6 +198,34 @@ impl ChangedEntities {
     }
 }
 
+/// Shared strong lifetime for `Application` and its sibling Window UI runtime.
+///
+/// Long-lived sibling holders must destroy every external code-bearing product before releasing
+/// their clone. This keeps census and owner accounting alive through external UI retirement even
+/// when the composition root drops `Application` first.
+#[derive(Clone)]
+pub(crate) struct ApplicationLifetimeAnchor {
+    runtime: Rc<RuntimeInner>,
+}
+
+impl ApplicationLifetimeAnchor {
+    fn new(runtime: Rc<RuntimeInner>) -> Self {
+        Self { runtime }
+    }
+
+    pub(crate) fn runtime(&self) -> &Rc<RuntimeInner> {
+        &self.runtime
+    }
+}
+
+impl std::ops::Deref for ApplicationLifetimeAnchor {
+    type Target = Rc<RuntimeInner>;
+
+    fn deref(&self) -> &Self::Target {
+        self.runtime()
+    }
+}
+
 /// The sole vNext owner for portable application and runtime state.
 pub struct Application {
     // Drop unowned typed payloads while the runtime census is still alive.
@@ -207,7 +235,7 @@ pub struct Application {
     commands: CommandRegistry,
     ui_clock: ui_services::UiClock,
     pub(crate) pending_ui_window_shutdown: Option<PendingUiWindowShutdown>,
-    inner: Rc<RuntimeInner>,
+    inner: ApplicationLifetimeAnchor,
 }
 
 /// UI state that cannot safely cross a code epoch.
@@ -288,6 +316,7 @@ pub(crate) struct RuntimeInner {
     pending_owner_reaps: RefCell<Vec<PendingOwnerClose>>,
     owner_reap_state: Cell<OwnerReapState>,
     owner_reap_deferrals: Cell<usize>,
+    outstanding_window_ui_products: Cell<usize>,
     runtime_gate: RefCell<RuntimeGate>,
 }
 
@@ -359,7 +388,7 @@ impl Application {
             commands: CommandRegistry::default(),
             ui_clock: ui_services::UiClock::default(),
             pending_ui_window_shutdown: None,
-            inner: Rc::new_cyclic(|self_weak| RuntimeInner {
+            inner: ApplicationLifetimeAnchor::new(Rc::new_cyclic(|self_weak| RuntimeInner {
                 self_weak: self_weak.clone(),
                 epoch: Cell::new(epoch),
                 root_owner,
@@ -387,8 +416,9 @@ impl Application {
                 pending_owner_reaps: RefCell::new(Vec::new()),
                 owner_reap_state: Cell::new(OwnerReapState::Idle),
                 owner_reap_deferrals: Cell::new(0),
+                outstanding_window_ui_products: Cell::new(0),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
-            }),
+            })),
         }
     }
 
@@ -463,7 +493,7 @@ impl Application {
         &self,
         opening_owners: Vec<OwnerId>,
     ) -> Result<ExtensionCloseGuard, RuntimeEntryError> {
-        ExtensionCloseGuard::begin(self.inner.clone(), opening_owners)
+        ExtensionCloseGuard::begin(Rc::clone(self.inner.runtime()), opening_owners)
     }
 
     pub(crate) fn first_executing_owner_outside(
@@ -728,7 +758,7 @@ impl Application {
             .entities
             .borrow_mut()
             .insert(value, origin, carrier);
-        Ok(Entity::new(Rc::downgrade(&self.inner), entity))
+        Ok(Entity::new(Rc::downgrade(self.inner.runtime()), entity))
     }
 
     pub fn take_changed_entities(&mut self) -> Vec<EntityId> {
@@ -1114,7 +1144,7 @@ impl Application {
             return Err(error);
         }
 
-        let runtime = Rc::clone(&self.inner);
+        let runtime = Rc::clone(self.inner.runtime());
         let reap_deferral = runtime.defer_owner_reaping();
         let mut invocation = HandlerInvocation::new::<P, R>(route.protocol(), payload);
         let active = runtime.register_static_code(
@@ -1361,7 +1391,7 @@ impl Application {
             "Task completion dispatch",
         );
         let (output, record) = self.inner.tasks.borrow_mut().take_completed(task)?;
-        let runtime = Rc::clone(&self.inner);
+        let runtime = Rc::clone(self.inner.runtime());
         let reap_deferral = runtime.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| dispatch(self, output)));
         match result {
@@ -1653,7 +1683,11 @@ impl Application {
     }
 
     pub(crate) fn runtime(&self) -> &Rc<RuntimeInner> {
-        &self.inner
+        self.inner.runtime()
+    }
+
+    pub(crate) fn lifetime_anchor(&self) -> ApplicationLifetimeAnchor {
+        self.inner.clone()
     }
 
     fn reject_extension_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
@@ -1683,6 +1717,27 @@ pub(crate) enum EpochAdvanceError {
 }
 
 impl RuntimeInner {
+    pub(crate) fn register_external_window_ui_product(&self) {
+        self.outstanding_window_ui_products.set(
+            self.outstanding_window_ui_products
+                .get()
+                .checked_add(1)
+                .expect("external Window UI product count overflow"),
+        );
+    }
+
+    pub(crate) fn release_external_window_ui_product(&self) -> bool {
+        let Some(remaining) = self.outstanding_window_ui_products.get().checked_sub(1) else {
+            return false;
+        };
+        self.outstanding_window_ui_products.set(remaining);
+        true
+    }
+
+    pub(crate) fn outstanding_window_ui_product_count(&self) -> usize {
+        self.outstanding_window_ui_products.get()
+    }
+
     pub(crate) fn weak_self(&self) -> Weak<RuntimeInner> {
         self.self_weak.clone()
     }

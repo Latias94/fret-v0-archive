@@ -356,12 +356,17 @@ Failure or destructor panic keeps the new head, isolates remaining cleanup, pois
 retains a named census blocker, and requests supervised restart. It never claims rollback. Window
 close uses the same entry-gate, closed-head, quiescence, retirement, and Resource-scope ordering.
 
-The composition root owns `Application` and every `WindowUiRuntime` under one lifetime anchor that
-guarantees UI retirement before runtime accounting authority is destroyed. Leaking typed UI products
-when the runtime can no longer be upgraded is an emergency fail-closed fallback, not a normal Drop
-protocol. Until external product receipts can attribute every retained callback to its exact
-Extension owner, Extension replace or unload with live external UI products is restart-only; a
-root-owned receipt is insufficient evidence that a departing Extension owner reached zero.
+The composition root owns `Application` and every `WindowUiRuntime` under one strong lifetime anchor
+to the same runtime accounting authority. The Window UI authority retains that anchor even if
+`Application` drops first. Normal shutdown releases all UI products and receipts before the anchor;
+abandonment first closes ordinary admission and clears heads, then panic-isolatedly destroys every
+external product before releasing the anchor. Runtime-unavailable product leakage is not a normal
+Drop protocol.
+
+Until external product receipts can attribute every retained callback to its exact Extension owner,
+Extension replace or unload with outstanding external-product retirement obligations is
+restart-only. The runtime tracks those obligations to enforce that pre-close gate, but a root-owned
+receipt and global count are insufficient evidence that a departing Extension owner reached zero.
 
 ### Multi-Window epoch rebuild is coordinated
 

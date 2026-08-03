@@ -98,6 +98,15 @@ The committed swap accepts only the exact proof, retires the old runtime product
 separate source-activation capability. Missing, mismatched, or unaccepted proof poisons admission and
 leaves a named census blocker; it never authenticates old-epoch zero.
 
+`Application` and the sibling Window UI authority share one strong lifetime anchor to the same
+runtime accounting state. A `WindowUiRuntime` releases that anchor only after its external products
+have been destroyed through panic-isolated cleanup and their successful receipts have unregistered.
+Dropping `Application` first therefore cannot turn product cleanup into a weak-upgrade leak. Failed
+receipt cleanup remains counted and fail-closed. The runtime also maintains a global count of
+outstanding external-product retirement obligations for conservative Extension departure admission;
+that count does not attribute products or callbacks to an Extension owner and is not an owner-zero
+proof.
+
 ### Owner, placement owner, epoch, and origin
 
 `OwnerId` is kernel-allocated and generational. Runtime, Extension, Entity, Resource scope, and

@@ -410,6 +410,19 @@ impl Application {
             Ok(None) => {}
             Err(error) => return Err((ExtensionError::Owner(error), staged)),
         }
+        let outstanding_ui_products = self.runtime().outstanding_window_ui_product_count();
+        if !departing_ids.is_empty() && outstanding_ui_products != 0 {
+            // Root-owned receipts prove global retention only. Until each product attributes its
+            // carriers to Extension owners, destructive departure is restart-only before close.
+            let mut departing = departing_ids.clone();
+            departing.sort_unstable();
+            let reason = ExtensionRestartReason::UnattributedWindowUiProducts {
+                departing,
+                product_count: outstanding_ui_products,
+            };
+            self.runtime().request_restart(reason.clone());
+            return Err((ExtensionError::RestartRequired { reason }, staged));
+        }
         let Some(revision) = self.extension_graph_revision().checked_add(1) else {
             let reason = ExtensionRestartReason::GraphRevisionOverflow;
             self.runtime().request_restart(reason.clone());
@@ -1398,7 +1411,11 @@ mod tests {
         ExtensionScopeTarget, ExtensionVersion,
     };
     use crate::resource::{
-        Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
+        Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes, ScopeKey,
+    };
+    use crate::window_publication::{
+        WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowUiAuthority,
+        WindowUiRetention, WindowUiRetentionFinish,
     };
 
     const EXTENSION: ExtensionId = ExtensionId::from_u128(0xfeed);
@@ -1457,6 +1474,54 @@ mod tests {
         registrar.finish()
     }
 
+    fn retain_external_window_ui_product(
+        app: &mut Application,
+        key: u128,
+    ) -> (WindowUiAuthority, ScopeId, WindowUiRetention) {
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(key),
+                "Extension UI retention gate",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let prepared = app
+            .prepare_window_publication(&authority, draft, Vec::new())
+            .unwrap();
+        let (prepared, retention) = prepared.register_external_ui_retention();
+        let activation = match prepared.publish().unwrap() {
+            WindowPublicationPostCommit::Ready(activation) => activation,
+            WindowPublicationPostCommit::RetirementRequired(_) => {
+                panic!("the first external Window UI product cannot require retirement")
+            }
+        };
+        assert_eq!(
+            activation.complete(),
+            WindowSubscriptionActivationOutcome::Activated
+        );
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        (authority, window, retention)
+    }
+
+    fn release_external_window_ui_product(
+        app: &mut Application,
+        authority: WindowUiAuthority,
+        window: ScopeId,
+        retention: WindowUiRetention,
+    ) {
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        assert_eq!(
+            // SAFETY: this unit test registered no external UI product fields.
+            unsafe { retention.release_after_cleanup() },
+            WindowUiRetentionFinish::Released
+        );
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
+        drop(authority);
+    }
+
     #[test]
     fn active_extension_carrier_requires_safe_point_before_replacement() {
         let mut app = Application::new();
@@ -1481,6 +1546,64 @@ mod tests {
         assert_eq!(app.extension_graph_fingerprint(), before);
         assert!(app.extension_restart_reason().is_none());
         drop(active);
+    }
+
+    #[test]
+    fn replacement_with_unattributed_window_ui_products_is_restart_only_before_close() {
+        let mut app = Application::new();
+        app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let (authority, window, retention) =
+            retain_external_window_ui_product(&mut app, 0x3444_7101);
+        let reason = ExtensionRestartReason::UnattributedWindowUiProducts {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+
+        let rejected = app.begin_replace_extension(extension(1)).unwrap_err();
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        release_external_window_ui_product(&mut app, authority, window, retention);
+    }
+
+    #[test]
+    fn uninstall_with_unattributed_window_ui_products_is_restart_only_before_close() {
+        let mut app = Application::new();
+        app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let (authority, window, retention) =
+            retain_external_window_ui_product(&mut app, 0x3444_7102);
+        let reason = ExtensionRestartReason::UnattributedWindowUiProducts {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+
+        let error = app.begin_uninstall_extension(EXTENSION).unwrap_err();
+
+        assert_eq!(
+            error,
+            ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        release_external_window_ui_product(&mut app, authority, window, retention);
     }
 
     #[test]

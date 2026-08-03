@@ -36,7 +36,7 @@ impl Application {
             .acquire_ui_authority()?;
         Ok(WindowUiAuthority {
             lease: Some(WindowUiAuthorityLease {
-                runtime: Rc::downgrade(self.runtime()),
+                anchor: self.lifetime_anchor(),
                 active: true,
             }),
         })

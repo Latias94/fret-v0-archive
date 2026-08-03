@@ -784,6 +784,11 @@ pub enum ExtensionRestartReason {
     OwnerMappingMissing {
         extension: ExtensionId,
     },
+    /// Live external Window UI products cannot yet prove zero for a departing Extension owner.
+    UnattributedWindowUiProducts {
+        departing: Vec<ExtensionId>,
+        product_count: usize,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

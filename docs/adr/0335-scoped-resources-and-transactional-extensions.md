@@ -225,6 +225,13 @@ drop panic, nonzero census, activation failure, or any poison requires controlle
 runtime never claims to roll back cancellation or external unregistration. Fallible external work
 starts only after commit as owner-bound Tasks or Subscriptions.
 
+External Window UI products require an additional pre-close gate until their receipts attribute
+every retained carrier to its exact Extension owner. A fresh install has no departing owner and may
+proceed. A validated replacement, uninstall, or cascade with any outstanding unattributed Window UI
+product retirement obligation records the departing IDs and outstanding product count, keeps the old
+graph and owners open, closes ordinary admission, and requires supervised restart. The global count
+is conservative admission evidence, not proof that any particular Extension owner reached zero.
+
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an
 explicit cascade is requested. Cascade closes in reverse dependency order and opens in forward

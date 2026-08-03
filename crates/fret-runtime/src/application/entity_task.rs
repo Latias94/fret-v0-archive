@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::rc::Rc;
 
 use crate::census::CodeCarrierKind;
 use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
@@ -230,7 +231,7 @@ impl Application {
             };
 
             let task = record.id;
-            let runtime = self.inner.clone();
+            let runtime = Rc::clone(self.inner.runtime());
             let reap_deferral = runtime.defer_owner_reaping();
             let result = catch_unwind(AssertUnwindSafe(|| route.dispatch(self, output)));
             match result {

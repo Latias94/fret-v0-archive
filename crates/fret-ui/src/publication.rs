@@ -675,7 +675,10 @@ impl Drop for WindowUiRuntime {
         if let Some(authority) = self.authority.as_mut() {
             authority.abandon();
         }
-        std::mem::forget(publications);
+        for publication in publications.into_values() {
+            let _ = drop_ui_publication(publication);
+        }
+        drop(self.authority.take());
     }
 }
 
@@ -1536,6 +1539,56 @@ mod tests {
         assert_eq!(activations.get(), 1);
         assert_eq!(order.borrow().as_slice(), ["retired-ui", "new-source"]);
         assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn application_and_window_ui_runtime_share_retirement_lifetime_anchor() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let window_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5011),
+                "shared Window UI lifetime anchor",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, window_scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "anchored-root",
+                TextProps::new("anchored"),
+            )
+            .unwrap();
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        windows
+            .current_product_mut(&app, window)
+            .unwrap()
+            .unwrap()
+            ._element_state
+            .with_state_mut(
+                GlobalElementId(1),
+                kind,
+                || FieldDropProbe {
+                    label: "anchored-ui",
+                    drops: drops.clone(),
+                    panics: false,
+                },
+                |_| {},
+            );
+
+        drop(app);
+        drop(windows);
+
+        assert_eq!(drops.borrow().as_slice(), ["anchored-ui"]);
     }
 
     #[test]
