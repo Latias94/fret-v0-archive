@@ -19,6 +19,7 @@ pub(crate) enum RuntimeGate {
 pub enum UiWindowExecutionPhase {
     Layout,
     Dispatch,
+    PlatformTextInput,
 }
 
 /// The first irreversible runtime failure that requires a supervised restart.

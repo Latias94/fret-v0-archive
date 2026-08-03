@@ -148,8 +148,22 @@ impl BoundTextArea {
         window: Option<AppWindowId>,
         force: bool,
     ) -> bool {
+        self.sync_from_model_with_phase(app, window, None, force)
+    }
+
+    fn sync_from_model_in_phase(&mut self, cx: &mut PlatformTextInputCx<'_>, force: bool) -> bool {
+        self.sync_from_model_with_phase(cx.app, cx.window, Some(&mut cx.phase), force)
+    }
+
+    fn sync_from_model_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+        force: bool,
+    ) -> bool {
         let Some(revision) = app.models().revision_by_id(self.model) else {
-            self.mark_binding_stale(app, window);
+            self.mark_binding_stale(app, window, phase);
             return false;
         };
         if self.binding_state == ModelBindingState::Live(revision) {
@@ -159,11 +173,11 @@ impl BoundTextArea {
         let text = match app.models().try_get_cloned_by_id::<String>(self.model) {
             Ok(Some(text)) => text,
             Ok(None) => {
-                self.mark_binding_stale(app, window);
+                self.mark_binding_stale(app, window, phase);
                 return false;
             }
             Err(ModelUpdateError::AlreadyLeased) => {
-                self.mark_binding_temporarily_unavailable(app, window);
+                self.mark_binding_temporarily_unavailable(app, window, phase);
                 return false;
             }
             Err(err) => {
@@ -173,7 +187,7 @@ impl BoundTextArea {
                     model_id = ?self.model,
                     "text_area: failed to read bound model"
                 );
-                self.mark_binding_stale(app, window);
+                self.mark_binding_stale(app, window, phase);
                 return false;
             }
         };
@@ -188,6 +202,19 @@ impl BoundTextArea {
     }
 
     fn maybe_update_model(&mut self, app: &mut Application, window: Option<AppWindowId>) -> bool {
+        self.maybe_update_model_with_phase(app, window, None)
+    }
+
+    fn maybe_update_model_in_phase(&mut self, cx: &mut PlatformTextInputCx<'_>) -> bool {
+        self.maybe_update_model_with_phase(cx.app, cx.window, Some(&mut cx.phase))
+    }
+
+    fn maybe_update_model_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) -> bool {
         let text = self.area.text.clone();
         match app
             .models_mut()
@@ -195,7 +222,7 @@ impl BoundTextArea {
         {
             Ok(()) => {
                 let Some(revision) = app.models().revision_by_id(self.model) else {
-                    self.mark_binding_stale(app, window);
+                    self.mark_binding_stale(app, window, phase);
                     return false;
                 };
                 self.dirty_since_sync = false;
@@ -203,7 +230,7 @@ impl BoundTextArea {
                 true
             }
             Err(ModelUpdateError::AlreadyLeased) => {
-                self.mark_binding_temporarily_unavailable(app, window);
+                self.mark_binding_temporarily_unavailable(app, window, phase);
                 false
             }
             Err(err) => {
@@ -213,7 +240,7 @@ impl BoundTextArea {
                     model_id = ?self.model,
                     "text_area: failed to update bound model"
                 );
-                self.mark_binding_stale(app, window);
+                self.mark_binding_stale(app, window, phase);
                 false
             }
         }
@@ -236,16 +263,22 @@ impl BoundTextArea {
         &mut self,
         app: &mut Application,
         window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
     ) {
-        self.cancel_model_binding_timers(app, window);
+        self.cancel_model_binding_timers_with_phase(app, window, phase);
         self.binding_state = ModelBindingState::TemporarilyUnavailable;
         self.dirty_since_sync = false;
         self.apply_binding_interactivity();
     }
 
-    fn mark_binding_stale(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+    fn mark_binding_stale(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) {
         if self.binding_state != ModelBindingState::Stale {
-            self.reset_editor_state(app, window);
+            self.reset_editor_state_with_phase(app, window, phase);
         }
         self.binding_state = ModelBindingState::Stale;
         self.dirty_since_sync = false;
@@ -253,18 +286,42 @@ impl BoundTextArea {
     }
 
     fn reset_editor_state(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+        self.reset_editor_state_with_phase(app, window, None);
+    }
+
+    fn reset_editor_state_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        mut phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) {
         for token in self.area.reset_model_binding_state().into_iter().flatten() {
             if let Some(window) = window {
-                crate::elements::clear_timer_target(app, window, token);
+                crate::text::clear_model_binding_timer_target(
+                    phase.as_deref_mut(),
+                    app,
+                    window,
+                    token,
+                );
             }
             app.push_effect(Effect::CancelTimer { token });
         }
     }
 
-    fn cancel_model_binding_timers(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+    fn cancel_model_binding_timers_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        mut phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) {
         for token in self.area.take_model_binding_timers().into_iter().flatten() {
             if let Some(window) = window {
-                crate::elements::clear_timer_target(app, window, token);
+                crate::text::clear_model_binding_timer_target(
+                    phase.as_deref_mut(),
+                    app,
+                    window,
+                    token,
+                );
             }
             app.push_effect(Effect::CancelTimer { token });
         }
@@ -328,6 +385,13 @@ impl BoundTextArea {
         TextArea::platform_text_input_snapshot(&self.area)
     }
 
+    pub(crate) fn sync_platform_text_input_binding(
+        &mut self,
+        cx: &mut PlatformTextInputCx<'_>,
+    ) -> bool {
+        self.sync_from_model_in_phase(cx, false)
+    }
+
     pub(crate) fn platform_text_input_selected_range_utf16(
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
@@ -361,7 +425,7 @@ impl BoundTextArea {
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
-        if !self.sync_from_model(cx.app, cx.window, false) {
+        if !self.sync_from_model_in_phase(cx, false) {
             return None;
         }
         TextArea::platform_text_input_bounds_for_range_utf16(&mut self.area, cx, range)
@@ -372,7 +436,7 @@ impl BoundTextArea {
         cx: &mut PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
-        if !self.sync_from_model(cx.app, cx.window, false) {
+        if !self.sync_from_model_in_phase(cx, false) {
             return None;
         }
         TextArea::platform_text_input_character_index_for_point_utf16(&mut self.area, cx, point)
@@ -384,7 +448,7 @@ impl BoundTextArea {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
-        if self.area.read_only || !self.sync_from_model(cx.app, cx.window, false) {
+        if self.area.read_only || !self.sync_from_model_in_phase(cx, false) {
             return false;
         }
         let before = self.area.text.clone();
@@ -396,7 +460,7 @@ impl BoundTextArea {
         );
         if changed && self.area.text != before {
             self.dirty_since_sync = true;
-            return self.maybe_update_model(cx.app, cx.window);
+            return self.maybe_update_model_in_phase(cx);
         }
         changed
     }
@@ -409,7 +473,7 @@ impl BoundTextArea {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
-        if self.area.read_only || !self.sync_from_model(cx.app, cx.window, false) {
+        if self.area.read_only || !self.sync_from_model_in_phase(cx, false) {
             return false;
         }
         let before = self.area.text.clone();
@@ -423,7 +487,7 @@ impl BoundTextArea {
         );
         if changed && self.area.text != before {
             self.dirty_since_sync = true;
-            return self.maybe_update_model(cx.app, cx.window);
+            return self.maybe_update_model_in_phase(cx);
         }
         changed
     }

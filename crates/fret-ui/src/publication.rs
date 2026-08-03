@@ -362,6 +362,87 @@ impl WindowUiRuntime {
         Ok(())
     }
 
+    /// Query platform text state only through the current Window publication head.
+    #[doc(hidden)]
+    pub fn query_window_platform_text_input(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        scale_factor: f32,
+        query: &fret_runtime::PlatformTextInputQuery,
+    ) -> Result<Option<fret_runtime::PlatformTextInputQueryResult>, AuthoringError> {
+        self.with_current_product_phase(
+            app,
+            window,
+            UiWindowExecutionPhase::PlatformTextInput,
+            |tree, app, phase| {
+                tree.platform_text_input_query_in_phase(app, services, phase, scale_factor, query)
+            },
+        )
+    }
+
+    /// Replace platform text only through the current Window publication head.
+    #[doc(hidden)]
+    pub fn replace_window_platform_text_input(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        scale_factor: f32,
+        range: fret_runtime::Utf16Range,
+        text: &str,
+    ) -> Result<Option<bool>, AuthoringError> {
+        self.with_current_product_phase(
+            app,
+            window,
+            UiWindowExecutionPhase::PlatformTextInput,
+            |tree, app, phase| {
+                tree.platform_text_input_replace_text_in_range_utf16_in_phase(
+                    app,
+                    services,
+                    phase,
+                    scale_factor,
+                    range,
+                    text,
+                )
+            },
+        )
+    }
+
+    /// Replace and mark platform text only through the current Window publication head.
+    #[allow(clippy::too_many_arguments)]
+    #[doc(hidden)]
+    pub fn replace_and_mark_window_platform_text_input(
+        &mut self,
+        app: &mut Application,
+        window: AppWindowId,
+        services: &mut dyn UiServices,
+        scale_factor: f32,
+        range: fret_runtime::Utf16Range,
+        text: &str,
+        marked: Option<fret_runtime::Utf16Range>,
+        selected: Option<fret_runtime::Utf16Range>,
+    ) -> Result<Option<bool>, AuthoringError> {
+        self.with_current_product_phase(
+            app,
+            window,
+            UiWindowExecutionPhase::PlatformTextInput,
+            |tree, app, phase| {
+                tree.platform_text_input_replace_and_mark_text_in_range_utf16_in_phase(
+                    app,
+                    services,
+                    phase,
+                    scale_factor,
+                    range,
+                    text,
+                    marked,
+                    selected,
+                )
+            },
+        )
+    }
+
     /// Dispatch one accessibility action only through the current Window publication head.
     #[doc(hidden)]
     pub fn dispatch_window_accessibility_action(
@@ -750,7 +831,6 @@ mod tests {
         PathCommand, PathConstraints, PathId, PathMetrics, PathStyle, Point, Px, Rect, Size, SvgId,
         TextBlobId, TextConstraints, TextInput, TextMetrics,
     };
-    use fret_runtime::Application;
     use fret_runtime::census::CodeCarrierKind;
     use fret_runtime::execution::{
         DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
@@ -763,16 +843,20 @@ mod tests {
     use fret_runtime::subscription::SubscriptionUnregisterError;
     use fret_runtime::subscription::source::{SourceActivationReceipt, SourceDecodeError};
     use fret_runtime::window_publication::{WindowHandlerKindId, WindowPublicationError};
+    use fret_runtime::{
+        Application, PlatformTextInputQuery, PlatformTextInputQueryResult, Utf16Range,
+    };
 
-    use crate::action::ActivateReason;
+    use crate::action::{ActivateReason, TextInputRegionActionHooks};
     use crate::authoring::{
         AuthoringError, ElementNode, Listener, UiHandlerAdvertisement, UiHandlerKind,
     };
     use crate::declarative::frame::WindowFrame;
     use crate::declarative::{ElementRecord, KernelElementKind};
     use crate::element::{
-        ElementKind, LayoutStyle, Length, ManagedSurfaceProps, SizeStyle, StackProps, TextProps,
-        VirtualListKeyCacheMode, VirtualListMeasureMode, VirtualListProps,
+        ElementKind, LayoutStyle, Length, ManagedSurfaceProps, SizeStyle, StackProps,
+        TextInputProps, TextInputRegionProps, TextProps, VirtualListKeyCacheMode,
+        VirtualListMeasureMode, VirtualListProps,
     };
     use crate::elements::{ElementRuntime, WindowElementState};
     use crate::managed_surface::ManagedSurfaceHooks;
@@ -962,6 +1046,9 @@ mod tests {
     struct LayoutPanicMarker;
 
     #[derive(Debug)]
+    struct PlatformTextInputPanicMarker;
+
+    #[derive(Debug)]
     struct TypedStateDropPanicMarker;
 
     struct TypedStateDropProbe {
@@ -1032,6 +1119,20 @@ mod tests {
                 RuntimeEntryError::RestartPending {
                     reason: RuntimeRestartReason::UiWindowExecutionPanicked {
                         phase: UiWindowExecutionPhase::Layout,
+                        ..
+                    },
+                },
+            ))
+        )
+    }
+
+    fn is_platform_text_input_restart_pending(error: AuthoringError) -> bool {
+        matches!(
+            error,
+            AuthoringError::WindowPublication(WindowPublicationError::Runtime(
+                RuntimeEntryError::RestartPending {
+                    reason: RuntimeRestartReason::UiWindowExecutionPanicked {
+                        phase: UiWindowExecutionPhase::PlatformTextInput,
                         ..
                     },
                 },
@@ -1327,6 +1428,322 @@ mod tests {
         });
 
         windows.close_window(&mut app, window).unwrap();
+    }
+
+    #[test]
+    fn current_head_platform_text_input_uses_only_the_published_product_state() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5012),
+                "published platform text input state authority",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let root = || {
+            ElementNode::new(ElementKind::TextInputRegion(TextInputRegionProps {
+                a11y_value: Some(Arc::from("published")),
+                a11y_text_selection: Some((0, 0)),
+                ..TextInputRegionProps::default()
+            }))
+        };
+        windows
+            .publish_window(&mut app, window, bounds, "platform-text-input-root", root())
+            .unwrap();
+
+        let query_calls = Rc::new(Cell::new(0));
+        let replace_calls = Rc::new(Cell::new(0));
+        let replace_and_mark_calls = Rc::new(Cell::new(0));
+        let hooks_kind = app.legacy_element_state_kind_id::<TextInputRegionActionHooks>();
+        let first_element;
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let node = product.tree.children_ref(product.root)[0];
+            let element = product
+                .tree
+                .node_element(node)
+                .expect("published text input element");
+            first_element = element;
+            product.tree.set_focus(Some(node));
+            product._element_state.with_state_mut(
+                element,
+                hooks_kind,
+                TextInputRegionActionHooks::default,
+                |hooks| {
+                    let query_calls = query_calls.clone();
+                    hooks.on_platform_text_input_query = Some(Arc::new(move |_cx, _query| {
+                        query_calls.set(query_calls.get() + 1);
+                        Some(PlatformTextInputQueryResult::Index(Some(7)))
+                    }));
+                    let replace_calls = replace_calls.clone();
+                    hooks.on_platform_text_input_replace_text_in_range_utf16 =
+                        Some(Arc::new(move |_cx, _range, _text| {
+                            replace_calls.set(replace_calls.get() + 1);
+                            true
+                        }));
+                    let replace_and_mark_calls = replace_and_mark_calls.clone();
+                    hooks.on_platform_text_input_replace_and_mark_text_in_range_utf16 =
+                        Some(Arc::new(move |_cx, _range, _text, _marked, _selected| {
+                            replace_and_mark_calls.set(replace_and_mark_calls.get() + 1);
+                            true
+                        }));
+                },
+            );
+        }
+        let mut services = LayoutPanicServices;
+        let query = PlatformTextInputQuery::CharacterIndexForPoint {
+            point: Point::new(Px(4.0), Px(8.0)),
+        };
+        let range = Utf16Range::new(0, 0);
+
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            assert_eq!(
+                windows
+                    .query_window_platform_text_input(app, window, &mut services, 1.0, &query)
+                    .unwrap(),
+                Some(PlatformTextInputQueryResult::Index(Some(7)))
+            );
+            assert_eq!(
+                windows
+                    .replace_window_platform_text_input(
+                        app,
+                        window,
+                        &mut services,
+                        1.0,
+                        range,
+                        "x",
+                    )
+                    .unwrap(),
+                Some(true)
+            );
+            assert_eq!(
+                windows
+                    .replace_and_mark_window_platform_text_input(
+                        app,
+                        window,
+                        &mut services,
+                        1.0,
+                        range,
+                        "y",
+                        Some(range),
+                        Some(range),
+                    )
+                    .unwrap(),
+                Some(true)
+            );
+        });
+        assert_eq!(query_calls.get(), 1);
+        assert_eq!(replace_calls.get(), 1);
+        assert_eq!(replace_and_mark_calls.get(), 1);
+
+        windows
+            .publish_window(&mut app, window, bounds, "platform-text-input-root", root())
+            .unwrap();
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let node = product.tree.children_ref(product.root)[0];
+            let element = product
+                .tree
+                .node_element(node)
+                .expect("replacement text input element");
+            assert_eq!(element, first_element);
+            product.tree.set_focus(Some(node));
+        }
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            assert_eq!(
+                windows
+                    .query_window_platform_text_input(app, window, &mut services, 1.0, &query)
+                    .unwrap(),
+                Some(PlatformTextInputQueryResult::Index(None))
+            );
+        });
+        assert_eq!(query_calls.get(), 1);
+
+        windows.close_window(&mut app, window).unwrap();
+    }
+
+    #[test]
+    fn current_head_bound_platform_text_input_syncs_and_rejects_stale_model() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5015),
+                "published bound platform text input model",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let model = app.models_mut().insert(String::from("initial"));
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "bound-platform-text-input-root",
+                ElementNode::new(ElementKind::TextInput(TextInputProps::new(model.id()))),
+            )
+            .unwrap();
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let node = product.tree.children_ref(product.root)[0];
+            product.tree.set_focus(Some(node));
+        }
+
+        let mut services = LayoutPanicServices;
+        let query = PlatformTextInputQuery::TextForRange {
+            range: Utf16Range::new(0, u32::MAX),
+        };
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            assert_eq!(
+                windows
+                    .query_window_platform_text_input(app, window, &mut services, 1.0, &query)
+                    .unwrap(),
+                Some(PlatformTextInputQueryResult::Text(Some(String::from(
+                    "initial"
+                ))))
+            );
+        });
+
+        model
+            .update(&mut app, |value, _cx| *value = String::from("updated"))
+            .unwrap();
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            assert_eq!(
+                windows
+                    .query_window_platform_text_input(app, window, &mut services, 1.0, &query)
+                    .unwrap(),
+                Some(PlatformTextInputQueryResult::Text(Some(String::from(
+                    "updated"
+                ))))
+            );
+        });
+
+        drop(model);
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            assert_eq!(
+                windows
+                    .query_window_platform_text_input(app, window, &mut services, 1.0, &query)
+                    .unwrap(),
+                Some(PlatformTextInputQueryResult::Text(None))
+            );
+            assert_eq!(
+                windows
+                    .replace_window_platform_text_input(
+                        app,
+                        window,
+                        &mut services,
+                        1.0,
+                        Utf16Range::new(0, 0),
+                        "ignored",
+                    )
+                    .unwrap(),
+                Some(false)
+            );
+        });
+
+        windows.close_window(&mut app, window).unwrap();
+    }
+
+    #[test]
+    fn current_head_platform_text_input_panic_fences_runtime_and_resumes_primary_payload() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5013),
+                "current-head platform text input panic",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "platform-text-input-panic-root",
+                ElementNode::new(ElementKind::TextInputRegion(TextInputRegionProps {
+                    a11y_value: Some(Arc::from("published")),
+                    a11y_text_selection: Some((0, 0)),
+                    ..TextInputRegionProps::default()
+                })),
+            )
+            .unwrap();
+        let hooks_kind = app.legacy_element_state_kind_id::<TextInputRegionActionHooks>();
+        {
+            let product = windows.current_product_mut(&app, window).unwrap().unwrap();
+            let node = product.tree.children_ref(product.root)[0];
+            let element = product
+                .tree
+                .node_element(node)
+                .expect("published text input element");
+            product.tree.set_focus(Some(node));
+            product._element_state.with_state_mut(
+                element,
+                hooks_kind,
+                TextInputRegionActionHooks::default,
+                |hooks| {
+                    hooks.on_platform_text_input_query = Some(Arc::new(move |_cx, _query| {
+                        panic_any(PlatformTextInputPanicMarker)
+                    }));
+                },
+            );
+        }
+        let mut services = LayoutPanicServices;
+        let query = PlatformTextInputQuery::CharacterIndexForPoint {
+            point: Point::new(Px(4.0), Px(8.0)),
+        };
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.query_window_platform_text_input(
+                &mut app,
+                window,
+                &mut services,
+                1.0,
+                &query,
+            );
+        }))
+        .expect_err("the current-head boundary must resume the primary panic");
+        assert!(
+            panic
+                .downcast_ref::<PlatformTextInputPanicMarker>()
+                .is_some()
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiWindowExecutionPanicked {
+                window: scope,
+                publication,
+                phase: UiWindowExecutionPhase::PlatformTextInput,
+            })
+        );
+        assert!(is_platform_text_input_restart_pending(
+            windows
+                .query_window_platform_text_input(&mut app, window, &mut services, 1.0, &query,)
+                .unwrap_err()
+        ));
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
     }
 
     #[test]

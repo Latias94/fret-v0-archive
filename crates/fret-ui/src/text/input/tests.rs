@@ -591,6 +591,7 @@ fn text_input_filter_spec_applies_to_platform_replacement() {
     let mut cx = crate::widget::PlatformTextInputCx {
         app: &mut app,
         services: &mut services,
+        phase: crate::window_phase::WindowUiPhase::legacy(Some(AppWindowId::default())),
         window: Some(AppWindowId::default()),
         node: fret_core::NodeId::default(),
         bounds: Rect::default(),
@@ -620,6 +621,7 @@ fn rejected_platform_ime_commit_clears_composition_and_restores_selection() {
     let mut cx = crate::widget::PlatformTextInputCx {
         app: &mut app,
         services: &mut services,
+        phase: crate::window_phase::WindowUiPhase::legacy(Some(AppWindowId::default())),
         window: Some(AppWindowId::default()),
         node: fret_core::NodeId::default(),
         bounds: Rect::default(),

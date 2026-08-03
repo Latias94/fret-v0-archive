@@ -131,17 +131,20 @@ install inactive, become reachable only with the current Window head, and retire
 census and panic-isolated cleanup as Entity listeners. Typed Pressable activation exercises this
 path through `ComponentCx::listener`. Current Window publication layout, recursive measurement,
 post-layout runtime-snapshot refinement, pointer/keyboard/timer dispatch, accessibility ingress,
-semantics, and command snapshots now share one borrowed exact-publication phase. Typed Pressable
+semantics, command snapshots, and platform text-input query/edit now share one borrowed
+exact-publication phase. Typed Pressable
 pointer, keyboard, and accessibility activation reject stale publication membership. Execution
 panic—including stale typed-state destruction during frame preparation—records the first exact
 Window/publication/phase fault, closes ordinary admission, resumes the primary payload, and leaves
 only supervised shutdown admitted. ManagedSurface and debug virtual-list layout also read the
-publication-owned state while the legacy runtime is borrowed. Legacy `UiTree` wrappers and callback
-hooks remain migration-only until U9b consumer zero; they are not vNext authority and may not gain
-new callers. `ActionCx` construction also still crosses a doc-hidden sibling bridge that exposes
-`Application` inside `fret-ui`; replace it with sealed runtime action ports before claiming the final
-capability boundary. Paint/present ownership, platform text-input ingress, and final callback-state
-deletion remain open.
+publication-owned state while the legacy runtime is borrowed. Platform TextInputRegion hooks and
+bound TextInput/TextArea model-failure timer cleanup also remain publication-local; same-identity
+replacement cannot reach retired hook state, and a platform callback panic records the exact phase.
+Legacy `UiTree` wrappers and callback hooks remain migration-only until U9b consumer zero; they are
+not vNext authority and may not gain new callers. `ActionCx` construction also still crosses a
+doc-hidden sibling bridge that exposes `Application` inside `fret-ui`; replace it with sealed runtime
+action ports before claiming the final capability boundary. Paint/present ownership and final
+callback-state deletion remain open.
 
 The consumer audit found that the original U9 ordering was impossible without either migrating a
 repository-wide legacy authoring generation early or adding a second implicit Entity/state bridge.
@@ -204,10 +207,10 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
-   the exact current-publication phase while preserving the completed old-product-proof boundary
-   before source activation. Keep legacy `UiTree` wrappers quarantined for U9b deletion rather than
-   adding a second callback abstraction.
+1. Complete U9a.2 by moving paint/present and remaining legacy action ports onto the exact
+   current-publication phase while preserving the completed platform text-input and
+   old-product-proof boundaries. Keep legacy `UiTree` wrappers quarantined for U9b deletion rather
+   than adding a second callback abstraction.
 2. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
    Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
    replacement policy without replacing a valid Window head on failure.

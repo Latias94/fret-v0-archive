@@ -251,12 +251,13 @@ rollback is needed because partial visibility never occurs.
 
 ### Current-head execution is borrowed and fail-closed
 
-Layout, event dispatch, accessibility ingress, semantics, and command-snapshot publication receive
-one stack-borrowed phase capability for the exact product addressed by the runtime Window head.
-Nested execution reborrows that capability. It is never boxed, retained, or implemented by
-installing or swapping the product through `Application` global state. A phase cannot access a
-different Window or publication, and legacy global storage is not an authority for a current-head
-operation.
+Layout, event dispatch, accessibility ingress, semantics, command-snapshot publication, and
+platform text-input query/edit receive one stack-borrowed phase capability for the exact product
+addressed by the runtime Window head. Nested execution reborrows that capability. It is never boxed,
+retained, or implemented by installing or swapping the product through `Application` global state.
+A phase cannot access a different Window or publication, and legacy global storage is not an
+authority for a current-head operation. Bound text model rejection and stale-model cleanup also
+clear timer targets through that exact phase rather than re-entering global state.
 
 Current-head execution is not a detached candidate and does not promise generic rollback. If user
 or mechanism code panics after entry, the outer Window boundary records the first exact

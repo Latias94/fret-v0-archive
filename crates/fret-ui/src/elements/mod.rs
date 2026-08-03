@@ -26,10 +26,11 @@ pub use runtime::{
 #[cfg(test)]
 pub(crate) use access::{
     action_route_fallback_roots, has_retained_virtual_list_host_state, is_pressed_pressable,
-    timer_target, update_hovered_pressable, update_hovered_pressable_with_node,
+    record_timer_target_node_in_phase, timer_target, update_hovered_pressable,
+    update_hovered_pressable_with_node,
 };
 pub(crate) use access::{
-    clear_timer_target, is_pressed_pressable_in_phase,
+    clear_timer_target, clear_timer_target_in_phase, is_pressed_pressable_in_phase,
     mark_retained_virtual_list_needs_reconcile_if_present_in_phase,
     observed_deps_presence_copy_into, record_timer_target, record_timer_target_node,
     record_transient_event, set_pressed_pressable_in_phase,

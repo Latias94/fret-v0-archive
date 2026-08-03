@@ -15,3 +15,16 @@ pub(crate) mod surface;
 
 pub use area::TextAreaStyle;
 pub use input_style::TextInputStyle;
+
+fn clear_model_binding_timer_target(
+    phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    app: &mut fret_runtime::Application,
+    window: fret_core::AppWindowId,
+    token: fret_runtime::TimerToken,
+) {
+    if let Some(phase) = phase {
+        crate::elements::clear_timer_target_in_phase(phase, app, window, token);
+    } else {
+        crate::elements::clear_timer_target(app, window, token);
+    }
+}

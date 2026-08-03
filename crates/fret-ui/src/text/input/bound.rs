@@ -183,8 +183,22 @@ impl BoundTextInput {
         window: Option<AppWindowId>,
         force: bool,
     ) -> bool {
+        self.sync_from_model_with_phase(app, window, None, force)
+    }
+
+    fn sync_from_model_in_phase(&mut self, cx: &mut PlatformTextInputCx<'_>, force: bool) -> bool {
+        self.sync_from_model_with_phase(cx.app, cx.window, Some(&mut cx.phase), force)
+    }
+
+    fn sync_from_model_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+        force: bool,
+    ) -> bool {
         let Some(revision) = app.models().revision_by_id(self.model) else {
-            self.mark_binding_stale(app, window);
+            self.mark_binding_stale(app, window, phase);
             return false;
         };
         if self.binding_state == ModelBindingState::Live(revision) {
@@ -194,11 +208,11 @@ impl BoundTextInput {
         let text = match app.models().try_get_cloned_by_id::<String>(self.model) {
             Ok(Some(text)) => text,
             Ok(None) => {
-                self.mark_binding_stale(app, window);
+                self.mark_binding_stale(app, window, phase);
                 return false;
             }
             Err(ModelUpdateError::AlreadyLeased) => {
-                self.mark_binding_temporarily_unavailable(app, window);
+                self.mark_binding_temporarily_unavailable(app, window, phase);
                 return false;
             }
             Err(err) => {
@@ -208,7 +222,7 @@ impl BoundTextInput {
                     model_id = ?self.model,
                     "text_input: failed to read bound model"
                 );
-                self.mark_binding_stale(app, window);
+                self.mark_binding_stale(app, window, phase);
                 return false;
             }
         };
@@ -223,6 +237,19 @@ impl BoundTextInput {
     }
 
     fn maybe_update_model(&mut self, app: &mut Application, window: Option<AppWindowId>) -> bool {
+        self.maybe_update_model_with_phase(app, window, None)
+    }
+
+    fn maybe_update_model_in_phase(&mut self, cx: &mut PlatformTextInputCx<'_>) -> bool {
+        self.maybe_update_model_with_phase(cx.app, cx.window, Some(&mut cx.phase))
+    }
+
+    fn maybe_update_model_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) -> bool {
         let text = self.input.text().to_string();
         match app
             .models_mut()
@@ -230,7 +257,7 @@ impl BoundTextInput {
         {
             Ok(()) => {
                 let Some(revision) = app.models().revision_by_id(self.model) else {
-                    self.mark_binding_stale(app, window);
+                    self.mark_binding_stale(app, window, phase);
                     return false;
                 };
                 self.dirty_since_sync = false;
@@ -238,7 +265,7 @@ impl BoundTextInput {
                 true
             }
             Err(ModelUpdateError::AlreadyLeased) => {
-                self.mark_binding_temporarily_unavailable(app, window);
+                self.mark_binding_temporarily_unavailable(app, window, phase);
                 false
             }
             Err(err) => {
@@ -248,7 +275,7 @@ impl BoundTextInput {
                     model_id = ?self.model,
                     "text_input: failed to update bound model"
                 );
-                self.mark_binding_stale(app, window);
+                self.mark_binding_stale(app, window, phase);
                 false
             }
         }
@@ -271,16 +298,22 @@ impl BoundTextInput {
         &mut self,
         app: &mut Application,
         window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
     ) {
-        self.cancel_model_binding_timers(app, window);
+        self.cancel_model_binding_timers_with_phase(app, window, phase);
         self.binding_state = ModelBindingState::TemporarilyUnavailable;
         self.dirty_since_sync = false;
         self.apply_binding_interactivity();
     }
 
-    fn mark_binding_stale(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+    fn mark_binding_stale(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) {
         if self.binding_state != ModelBindingState::Stale {
-            self.reset_editor_state(app, window);
+            self.reset_editor_state_with_phase(app, window, phase);
         }
         self.binding_state = ModelBindingState::Stale;
         self.dirty_since_sync = false;
@@ -288,18 +321,42 @@ impl BoundTextInput {
     }
 
     fn reset_editor_state(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+        self.reset_editor_state_with_phase(app, window, None);
+    }
+
+    fn reset_editor_state_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        mut phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) {
         for token in self.input.reset_model_binding_state().into_iter().flatten() {
             if let Some(window) = window {
-                crate::elements::clear_timer_target(app, window, token);
+                crate::text::clear_model_binding_timer_target(
+                    phase.as_deref_mut(),
+                    app,
+                    window,
+                    token,
+                );
             }
             app.push_effect(Effect::CancelTimer { token });
         }
     }
 
-    fn cancel_model_binding_timers(&mut self, app: &mut Application, window: Option<AppWindowId>) {
+    fn cancel_model_binding_timers_with_phase(
+        &mut self,
+        app: &mut Application,
+        window: Option<AppWindowId>,
+        mut phase: Option<&mut crate::window_phase::WindowUiPhase<'_>>,
+    ) {
         for token in self.input.take_model_binding_timers().into_iter().flatten() {
             if let Some(window) = window {
-                crate::elements::clear_timer_target(app, window, token);
+                crate::text::clear_model_binding_timer_target(
+                    phase.as_deref_mut(),
+                    app,
+                    window,
+                    token,
+                );
             }
             app.push_effect(Effect::CancelTimer { token });
         }
@@ -371,6 +428,13 @@ impl BoundTextInput {
         TextInput::platform_text_input_snapshot(&self.input)
     }
 
+    pub(crate) fn sync_platform_text_input_binding(
+        &mut self,
+        cx: &mut PlatformTextInputCx<'_>,
+    ) -> bool {
+        self.sync_from_model_in_phase(cx, false)
+    }
+
     pub(crate) fn platform_text_input_selected_range_utf16(
         &self,
     ) -> Option<fret_runtime::Utf16Range> {
@@ -404,7 +468,7 @@ impl BoundTextInput {
         cx: &mut PlatformTextInputCx<'_>,
         range: fret_runtime::Utf16Range,
     ) -> Option<Rect> {
-        if !self.sync_from_model(cx.app, cx.window, false) {
+        if !self.sync_from_model_in_phase(cx, false) {
             return None;
         }
         TextInput::platform_text_input_bounds_for_range_utf16(&mut self.input, cx, range)
@@ -415,7 +479,7 @@ impl BoundTextInput {
         cx: &mut PlatformTextInputCx<'_>,
         point: Point,
     ) -> Option<u32> {
-        if !self.sync_from_model(cx.app, cx.window, false) {
+        if !self.sync_from_model_in_phase(cx, false) {
             return None;
         }
         TextInput::platform_text_input_character_index_for_point_utf16(&mut self.input, cx, point)
@@ -427,7 +491,7 @@ impl BoundTextInput {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
-        if self.input.read_only || !self.sync_from_model(cx.app, cx.window, false) {
+        if self.input.read_only || !self.sync_from_model_in_phase(cx, false) {
             return false;
         }
         let before = self.input.text().to_string();
@@ -439,7 +503,7 @@ impl BoundTextInput {
         );
         if changed && self.input.text() != before {
             self.dirty_since_sync = true;
-            return self.maybe_update_model(cx.app, cx.window);
+            return self.maybe_update_model_in_phase(cx);
         }
         changed
     }
@@ -452,7 +516,7 @@ impl BoundTextInput {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
-        if self.input.read_only || !self.sync_from_model(cx.app, cx.window, false) {
+        if self.input.read_only || !self.sync_from_model_in_phase(cx, false) {
             return false;
         }
         let before = self.input.text().to_string();
@@ -466,7 +530,7 @@ impl BoundTextInput {
         );
         if changed && self.input.text() != before {
             self.dirty_since_sync = true;
-            return self.maybe_update_model(cx.app, cx.window);
+            return self.maybe_update_model_in_phase(cx);
         }
         changed
     }
@@ -890,5 +954,151 @@ mod tests {
         assert_eq!(input.input.text(), "initial");
         assert!(input.is_focusable());
         assert!(matches!(input.binding_state, ModelBindingState::Live(_)));
+    }
+
+    #[test]
+    fn platform_phase_unavailable_models_clean_only_published_timer_state() {
+        let mut host = Application::new();
+        let model = host.models_mut().insert(String::from("initial"));
+        let mut input = BoundTextInput::new(model.id());
+        assert!(input.sync_from_model(&mut host, None, true));
+        input.binding_state = ModelBindingState::Uninitialized;
+
+        let window = AppWindowId::default();
+        let scope = host
+            .create_window_scope(
+                fret_runtime::resource::ScopeKey::from_u128(0x3444_5014),
+                "platform text input binding phase",
+                None,
+            )
+            .unwrap();
+        host.bind_platform_window(window, scope).unwrap();
+        let mut windows = crate::publication::WindowUiRuntime::attach(&mut host).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut host,
+                window,
+                Rect::default(),
+                "platform-text-input-binding-phase",
+                crate::element::TextProps::new("binding phase"),
+            )
+            .unwrap();
+
+        let blink = host.next_timer_token();
+        let autoscroll = host.next_timer_token();
+        input.input.caret_blink_timer = Some(blink);
+        input.input.selection_autoscroll_timer = Some(autoscroll);
+        let frame = crate::declarative::frame::WindowFrame::default();
+        let mut element_state = crate::elements::WindowElementState::default();
+        let mut dispatch_error = None;
+        let mut phase = crate::window_phase::WindowUiPhase::published(
+            window,
+            publication,
+            &frame,
+            &mut element_state,
+            &mut dispatch_error,
+        );
+        crate::elements::record_timer_target_node_in_phase(
+            &mut phase,
+            &mut host,
+            window,
+            blink,
+            fret_core::NodeId::default(),
+        );
+        crate::elements::record_timer_target_node_in_phase(
+            &mut phase,
+            &mut host,
+            window,
+            autoscroll,
+            fret_core::NodeId::default(),
+        );
+
+        model
+            .update(&mut host, |_value, cx| {
+                cx.app().with_global_mut_untracked(
+                    crate::elements::ElementRuntime::new,
+                    |_legacy, app| {
+                        assert!(!input.sync_from_model_with_phase(
+                            app,
+                            Some(window),
+                            Some(&mut phase),
+                            true,
+                        ));
+                    },
+                );
+            })
+            .expect("outer lease should complete");
+
+        assert_eq!(
+            input.binding_state,
+            ModelBindingState::TemporarilyUnavailable
+        );
+        assert!(
+            crate::elements::timer_target_in_phase(&mut phase, &mut host, window, blink).is_none()
+        );
+        assert!(
+            crate::elements::timer_target_in_phase(&mut phase, &mut host, window, autoscroll)
+                .is_none()
+        );
+        let (effects, rejected) = host.take_effects().into_parts();
+        assert!(rejected.is_empty());
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == blink
+        )));
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == autoscroll
+        )));
+
+        assert!(input.sync_from_model_with_phase(&mut host, Some(window), Some(&mut phase), true,));
+        let stale_blink = host.next_timer_token();
+        let stale_autoscroll = host.next_timer_token();
+        input.input.caret_blink_timer = Some(stale_blink);
+        input.input.selection_autoscroll_timer = Some(stale_autoscroll);
+        crate::elements::record_timer_target_node_in_phase(
+            &mut phase,
+            &mut host,
+            window,
+            stale_blink,
+            fret_core::NodeId::default(),
+        );
+        crate::elements::record_timer_target_node_in_phase(
+            &mut phase,
+            &mut host,
+            window,
+            stale_autoscroll,
+            fret_core::NodeId::default(),
+        );
+
+        drop(model);
+        host.with_global_mut_untracked(crate::elements::ElementRuntime::new, |_legacy, app| {
+            assert!(!input.sync_from_model_with_phase(app, Some(window), Some(&mut phase), true,));
+        });
+        assert_eq!(input.binding_state, ModelBindingState::Stale);
+        assert!(
+            crate::elements::timer_target_in_phase(&mut phase, &mut host, window, stale_blink,)
+                .is_none()
+        );
+        assert!(
+            crate::elements::timer_target_in_phase(
+                &mut phase,
+                &mut host,
+                window,
+                stale_autoscroll,
+            )
+            .is_none()
+        );
+        let (effects, rejected) = host.take_effects().into_parts();
+        assert!(rejected.is_empty());
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == stale_blink
+        )));
+        assert!(effects.iter().any(|effect| matches!(
+            effect.payload(),
+            Effect::CancelTimer { token } if *token == stale_autoscroll
+        )));
+        windows.close_window(&mut host, window).unwrap();
     }
 }

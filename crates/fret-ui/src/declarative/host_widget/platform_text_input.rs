@@ -182,6 +182,30 @@ impl PlatformTextInputLocalMut<'_> {
 }
 
 impl ElementKernelState {
+    pub(crate) fn sync_platform_text_input_binding_in_phase(
+        &mut self,
+        cx: &mut crate::widget::PlatformTextInputCx<'_>,
+    ) -> bool {
+        let Some(window) = cx.window else {
+            return false;
+        };
+        let Some(frame) =
+            self.platform_text_input_frame_in_phase(&cx.phase, cx.app, window, cx.node)
+        else {
+            return false;
+        };
+
+        match frame {
+            PlatformTextInputFrame::Input { model, .. } => self
+                .text_input_for_model(cx.app, cx.window, model)
+                .sync_platform_text_input_binding(cx),
+            PlatformTextInputFrame::Area { model } => self
+                .text_area_for_model(cx.app, cx.window, model)
+                .sync_platform_text_input_binding(cx),
+            PlatformTextInputFrame::Region { .. } => true,
+        }
+    }
+
     pub(crate) fn platform_text_input_is_live_in_phase(
         &self,
         phase: &crate::window_phase::WindowUiPhase<'_>,
@@ -210,16 +234,6 @@ impl ElementKernelState {
             return false;
         };
         frame.model_is_live(app)
-    }
-
-    pub(crate) fn platform_text_input_frame(
-        &self,
-        app: &mut fret_runtime::Application,
-        window: fret_core::AppWindowId,
-        node: fret_core::NodeId,
-    ) -> Option<PlatformTextInputFrame> {
-        let phase = crate::window_phase::WindowUiPhase::legacy(Some(window));
-        self.platform_text_input_frame_in_phase(&phase, app, window, node)
     }
 
     pub(crate) fn platform_text_input_frame_in_phase(

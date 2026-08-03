@@ -429,6 +429,17 @@ impl NodeKernel {
         }
     }
 
+    pub(super) fn sync_platform_text_input_binding_in_phase(
+        &mut self,
+        cx: &mut crate::widget::PlatformTextInputCx<'_>,
+    ) -> bool {
+        match self {
+            Self::Element(element) => element.sync_platform_text_input_binding_in_phase(cx),
+            #[cfg(test)]
+            Self::TestBehavior(behavior) => behavior.is_text_input(),
+        }
+    }
+
     pub(super) fn platform_text_input_selected_range_utf16(
         &self,
     ) -> Option<fret_runtime::Utf16Range> {

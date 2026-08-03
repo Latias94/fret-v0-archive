@@ -2206,6 +2206,7 @@ pub struct ScrollIntoViewCx<'a> {
 pub struct PlatformTextInputCx<'a> {
     pub app: &'a mut fret_runtime::Application,
     pub services: &'a mut dyn UiServices,
+    pub(crate) phase: crate::window_phase::WindowUiPhase<'a>,
     pub window: Option<AppWindowId>,
     pub node: NodeId,
     pub bounds: Rect,

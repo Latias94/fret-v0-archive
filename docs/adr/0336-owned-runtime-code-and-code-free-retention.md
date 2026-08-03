@@ -190,6 +190,13 @@ mismatched IDs never fall back to embedded callbacks or subtree searches. Typed 
 are synchronous invocation carriers and are destroyed before return; no pending `Any` plus TTL lane
 exists.
 
+Platform text-input query and edit ingress resolves only through the current Window publication
+head and its stack-borrowed product phase. Region hooks and bound TextInput/TextArea model-sync
+cleanup use that product's exact element and timer state; a stale product cannot fall back to the
+legacy `ElementRuntime`. A panic records the exact Window, publication, and platform-text-input
+phase before resuming the primary payload. Paint/present and remaining action ports must satisfy the
+same rule before U9a closes.
+
 ### Frame-local code has an explicit lease
 
 Advanced Elements, `RenderOnce` carriers, render attempts, associated phase state, and other

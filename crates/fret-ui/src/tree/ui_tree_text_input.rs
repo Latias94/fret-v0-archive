@@ -30,9 +30,10 @@ fn empty_platform_text_input_query_result(
 }
 
 impl UiTree {
-    fn focused_platform_text_input(
+    fn focused_platform_text_input_in_phase(
         &self,
         app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
     ) -> Option<(NodeId, FocusedPlatformTextInput)> {
         let focus = self.focus?;
         let kernel = self.nodes.get(focus)?.kernel.as_ref()?;
@@ -40,10 +41,9 @@ impl UiTree {
         match kernel {
             NodeKernel::Element(element) => {
                 let window = self.window?;
-                let frame = element.platform_text_input_frame(app, window, focus)?;
-                frame
-                    .model_is_live(app)
-                    .then_some((focus, FocusedPlatformTextInput::Frame(frame)))
+                let frame =
+                    element.platform_text_input_frame_in_phase(phase, app, window, focus)?;
+                Some((focus, FocusedPlatformTextInput::Frame(frame)))
             }
             #[cfg(test)]
             NodeKernel::TestBehavior(behavior) => behavior
@@ -85,7 +85,22 @@ impl UiTree {
         &self,
         app: &mut fret_runtime::Application,
     ) -> Option<fret_runtime::WindowTextInputSnapshot> {
-        let (focus, route) = self.focused_platform_text_input(app)?;
+        let phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.focused_platform_text_input_snapshot_in_phase(app, &phase)
+    }
+
+    pub(in crate::tree) fn focused_platform_text_input_snapshot_in_phase(
+        &self,
+        app: &mut fret_runtime::Application,
+        phase: &crate::window_phase::WindowUiPhase<'_>,
+    ) -> Option<fret_runtime::WindowTextInputSnapshot> {
+        let (focus, route) = self.focused_platform_text_input_in_phase(app, phase)?;
+        if matches!(
+            &route,
+            FocusedPlatformTextInput::Frame(frame) if !frame.model_is_live(app)
+        ) {
+            return None;
+        }
         if let FocusedPlatformTextInput::Frame(
             crate::declarative::PlatformTextInputFrame::Region { props, .. },
         ) = route
@@ -106,7 +121,19 @@ impl UiTree {
         scale_factor: f32,
         query: &fret_runtime::PlatformTextInputQuery,
     ) -> fret_runtime::PlatformTextInputQueryResult {
-        let Some((focus, route)) = self.focused_platform_text_input(app) else {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.platform_text_input_query_in_phase(app, services, &mut phase, scale_factor, query)
+    }
+
+    pub(crate) fn platform_text_input_query_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        scale_factor: f32,
+        query: &fret_runtime::PlatformTextInputQuery,
+    ) -> fret_runtime::PlatformTextInputQueryResult {
+        let Some((focus, route)) = self.focused_platform_text_input_in_phase(app, phase) else {
             return empty_platform_text_input_query_result(query);
         };
 
@@ -126,7 +153,18 @@ impl UiTree {
                 scale_factor,
                 props,
             };
-            return text_input_region_platform_text_input_query_with_hooks(app, ctx, query);
+            return text_input_region_platform_text_input_query_with_hooks(phase, app, ctx, query);
+        }
+
+        if !self.sync_focused_platform_text_input_binding(
+            app,
+            services,
+            phase,
+            focus,
+            bounds,
+            scale_factor,
+        ) {
+            return empty_platform_text_input_query_result(query);
         }
 
         match query {
@@ -159,6 +197,7 @@ impl UiTree {
                     let mut cx = PlatformTextInputCx {
                         app,
                         services,
+                        phase: phase.reborrow(),
                         window: _tree.window,
                         node: focus,
                         bounds,
@@ -173,6 +212,7 @@ impl UiTree {
                     let mut cx = PlatformTextInputCx {
                         app,
                         services,
+                        phase: phase.reborrow(),
                         window: _tree.window,
                         node: focus,
                         bounds,
@@ -193,7 +233,27 @@ impl UiTree {
         range: fret_runtime::Utf16Range,
         text: &str,
     ) -> bool {
-        let Some((focus, route)) = self.focused_platform_text_input(app) else {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.platform_text_input_replace_text_in_range_utf16_in_phase(
+            app,
+            services,
+            &mut phase,
+            scale_factor,
+            range,
+            text,
+        )
+    }
+
+    pub(crate) fn platform_text_input_replace_text_in_range_utf16_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        scale_factor: f32,
+        range: fret_runtime::Utf16Range,
+        text: &str,
+    ) -> bool {
+        let Some((focus, route)) = self.focused_platform_text_input_in_phase(app, phase) else {
             return false;
         };
         let bounds = self.nodes.get(focus).map(|n| n.bounds).unwrap_or_default();
@@ -220,15 +280,27 @@ impl UiTree {
             };
             let (changed, requests) =
                 text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
-                    app, ctx, range, text,
+                    phase, app, ctx, range, text,
                 );
             return self.finish_text_input_region_edit(app, focus, changed, requests);
+        }
+
+        if !self.sync_focused_platform_text_input_binding(
+            app,
+            services,
+            phase,
+            focus,
+            bounds,
+            scale_factor,
+        ) {
+            return false;
         }
 
         let changed = self.with_node_kernel_mut(focus, |w, _tree| {
             let mut cx = PlatformTextInputCx {
                 app,
                 services,
+                phase: phase.reborrow(),
                 window: _tree.window,
                 node: focus,
                 bounds,
@@ -253,7 +325,32 @@ impl UiTree {
         marked: Option<fret_runtime::Utf16Range>,
         selected: Option<fret_runtime::Utf16Range>,
     ) -> bool {
-        let Some((focus, route)) = self.focused_platform_text_input(app) else {
+        let mut phase = crate::window_phase::WindowUiPhase::legacy(self.window);
+        self.platform_text_input_replace_and_mark_text_in_range_utf16_in_phase(
+            app,
+            services,
+            &mut phase,
+            scale_factor,
+            range,
+            text,
+            marked,
+            selected,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn platform_text_input_replace_and_mark_text_in_range_utf16_in_phase(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        scale_factor: f32,
+        range: fret_runtime::Utf16Range,
+        text: &str,
+        marked: Option<fret_runtime::Utf16Range>,
+        selected: Option<fret_runtime::Utf16Range>,
+    ) -> bool {
+        let Some((focus, route)) = self.focused_platform_text_input_in_phase(app, phase) else {
             return false;
         };
         let bounds = self.nodes.get(focus).map(|n| n.bounds).unwrap_or_default();
@@ -280,15 +377,27 @@ impl UiTree {
             };
             let (changed, requests) =
                 text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
-                    app, ctx, range, text, marked, selected,
+                    phase, app, ctx, range, text, marked, selected,
                 );
             return self.finish_text_input_region_edit(app, focus, changed, requests);
+        }
+
+        if !self.sync_focused_platform_text_input_binding(
+            app,
+            services,
+            phase,
+            focus,
+            bounds,
+            scale_factor,
+        ) {
+            return false;
         }
 
         let changed = self.with_node_kernel_mut(focus, |w, _tree| {
             let mut cx = PlatformTextInputCx {
                 app,
                 services,
+                phase: phase.reborrow(),
                 window: _tree.window,
                 node: focus,
                 bounds,
@@ -303,6 +412,29 @@ impl UiTree {
             self.request_redraw_coalesced(app);
         }
         changed
+    }
+
+    fn sync_focused_platform_text_input_binding(
+        &mut self,
+        app: &mut fret_runtime::Application,
+        services: &mut dyn UiServices,
+        phase: &mut crate::window_phase::WindowUiPhase<'_>,
+        focus: NodeId,
+        bounds: Rect,
+        scale_factor: f32,
+    ) -> bool {
+        self.with_node_kernel_mut(focus, |kernel, tree| {
+            let mut cx = PlatformTextInputCx {
+                app,
+                services,
+                phase: phase.reborrow(),
+                window: tree.window,
+                node: focus,
+                bounds,
+                scale_factor,
+            };
+            kernel.sync_platform_text_input_binding_in_phase(&mut cx)
+        })
     }
 
     fn finish_text_input_region_edit(
@@ -484,6 +616,7 @@ struct TextInputRegionPlatformCtx<'a> {
 }
 
 fn text_input_region_platform_text_input_query_with_hooks(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     query: &fret_runtime::PlatformTextInputQuery,
@@ -491,7 +624,7 @@ fn text_input_region_platform_text_input_query_with_hooks(
     match query {
         fret_runtime::PlatformTextInputQuery::BoundsForRange { .. }
         | fret_runtime::PlatformTextInputQuery::CharacterIndexForPoint { .. } => {
-            let hook = crate::elements::with_element_state(
+            let hook = phase.with_element_state(
                 app,
                 ctx.window,
                 ctx.element,
@@ -521,12 +654,13 @@ fn text_input_region_platform_text_input_query_with_hooks(
 }
 
 fn text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     range: fret_runtime::Utf16Range,
     text: &str,
 ) -> (bool, crate::action::TextInputEditRequests) {
-    let hook = crate::elements::with_element_state(
+    let hook = phase.with_element_state(
         app,
         ctx.window,
         ctx.element,
@@ -555,6 +689,7 @@ fn text_input_region_platform_text_input_replace_text_in_range_utf16_with_hooks(
 }
 
 fn text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_with_hooks(
+    phase: &mut crate::window_phase::WindowUiPhase<'_>,
     app: &mut fret_runtime::Application,
     ctx: TextInputRegionPlatformCtx<'_>,
     range: fret_runtime::Utf16Range,
@@ -562,7 +697,7 @@ fn text_input_region_platform_text_input_replace_and_mark_text_in_range_utf16_wi
     marked: Option<fret_runtime::Utf16Range>,
     selected: Option<fret_runtime::Utf16Range>,
 ) -> (bool, crate::action::TextInputEditRequests) {
-    let hook = crate::elements::with_element_state(
+    let hook = phase.with_element_state(
         app,
         ctx.window,
         ctx.element,
