@@ -114,11 +114,14 @@ origins normalize to one Extension-root generation.
 An inventory is explicitly complete or incomplete. Complete means every callback, vtable, drop path,
 provider-derived typed value, static pointer, and other code-bearing field has been classified;
 declaring completion without that exhaustive proof violates the sibling integration contract. Any
+complete proof is non-cloneable and must be consumed once by the exact prepared publication and
+sibling product it audited; a proof for one product cannot authorize another through a safe API. Any
 incomplete product conservatively blocks every Extension departure. A complete product blocks only
 the departing Extension generations it names, so a disjoint product is not a departure blocker. An
 exact intersecting product must be retired and acknowledged before owner close; until an all-Window
-pre-close coordinator can do so, the operation is restart-only. The index is admission evidence, not
-by itself an owner-zero proof.
+pre-close coordinator can do so, the operation is restart-only. Carrier unregister and index removal
+are one panic-isolated accounting boundary: failure poisons admission and cannot expose owner zero.
+The index is admission evidence, not by itself an owner-zero proof.
 
 ### Owner, placement owner, epoch, and origin
 

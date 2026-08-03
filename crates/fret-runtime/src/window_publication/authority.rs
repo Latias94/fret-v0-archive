@@ -35,7 +35,8 @@ impl WindowUiExtensionOrigin {
 /// An incomplete inventory may still name origins that are known exactly, but it remains a global
 /// departure blocker because an omitted origin could belong to any Extension.
 #[doc(hidden)]
-#[derive(Debug, Clone)]
+#[must_use = "a Window UI product attribution must be consumed by its exact registration"]
+#[derive(Debug)]
 pub struct WindowUiProductAttribution {
     origins: Vec<WindowUiExtensionOrigin>,
     complete: bool,
@@ -73,6 +74,7 @@ impl WindowUiProductAttribution {
     ///
     /// The caller must prove that every code-bearing field in the sibling product is represented by
     /// one recorded origin and that no code-bearing field can escape the receipt's cleanup boundary.
+    /// The resulting attribution must be consumed once by the exact registration for that product.
     pub unsafe fn mark_complete(&mut self) {
         self.complete = true;
     }
@@ -294,7 +296,13 @@ impl WindowUiAuthority {
 impl WindowUiRetentionRegistration {
     /// Registers one external Window UI product before it becomes reachable from a publication
     /// head or the sibling UI product store.
-    pub(super) fn register(
+    ///
+    /// # Safety
+    ///
+    /// A complete attribution must describe the exact sibling product that will retain the
+    /// returned receipt. The caller must consume that attribution only for this registration and
+    /// move the receipt into the product before making either product reachable.
+    pub(super) unsafe fn register(
         runtime: &Rc<RuntimeInner>,
         window: ScopeId,
         publication: WindowPublicationId,
@@ -437,16 +445,26 @@ impl WindowUiRetentionRegistration {
             runtime.unregister_carrier(self.root_carrier)
         })) {
             Ok(Ok(())) => {
-                if !runtime
-                    .window_ui_products
-                    .borrow_mut()
-                    .release(self.window, self.publication)
-                {
-                    self.fail();
-                    return WindowUiRetentionFinish::RestartRequired;
+                match catch_unwind(AssertUnwindSafe(|| {
+                    runtime
+                        .window_ui_products
+                        .borrow_mut()
+                        .release(self.window, self.publication)
+                })) {
+                    Ok(true) => {
+                        self.state.set(WindowUiRetentionState::Released);
+                        WindowUiRetentionFinish::Released
+                    }
+                    Ok(false) => {
+                        self.fail();
+                        WindowUiRetentionFinish::RestartRequired
+                    }
+                    Err(payload) => {
+                        let _ = dispose_panic_payload(payload);
+                        self.fail();
+                        WindowUiRetentionFinish::RestartRequired
+                    }
                 }
-                self.state.set(WindowUiRetentionState::Released);
-                WindowUiRetentionFinish::Released
             }
             Ok(Err(_)) => {
                 self.fail();
@@ -515,6 +533,23 @@ impl WindowUiRetention {
             .as_ref()
             .expect("a live Window UI retention receipt owns one registration")
             .root_carrier
+    }
+
+    #[cfg(test)]
+    pub(crate) fn publication_for_test(&self) -> WindowPublicationId {
+        self.registration
+            .as_ref()
+            .expect("a live Window UI retention receipt owns one registration")
+            .publication
+    }
+
+    #[cfg(test)]
+    pub(crate) fn extension_carriers_for_test(&self) -> &[(CodeOrigin, CarrierId)] {
+        &self
+            .registration
+            .as_ref()
+            .expect("a live Window UI retention receipt owns one registration")
+            .extension_carriers
     }
 }
 
@@ -585,11 +620,24 @@ mod tests {
     use std::rc::Rc;
 
     use crate::census::EpochCensusError;
-    use crate::owner::OwnerState;
+    use crate::extension::{ExtensionManifest, ExtensionRegistrar, ExtensionVersion};
+    use crate::owner::{OwnerError, OwnerKind, OwnerState};
     use crate::resource::ScopeKey;
     use crate::restart::RuntimeRestartReason;
 
     use super::*;
+
+    const ATTRIBUTION_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_6f01);
+
+    fn attribution_extension() -> crate::extension::Extension {
+        ExtensionRegistrar::new(ExtensionManifest::new(
+            ATTRIBUTION_EXTENSION,
+            "window-ui-attribution-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap()
+        .finish()
+    }
 
     #[test]
     fn ui_authority_anchors_runtime_accounting_after_application_drop() {
@@ -618,12 +666,16 @@ mod tests {
         let draft = app.begin_window_publication(&authority, window).unwrap();
         let publication = draft.id();
         let epoch = app.code_epoch();
-        let (registration, retention) = WindowUiRetentionRegistration::register(
-            app.runtime(),
-            window,
-            publication,
-            WindowUiProductAttribution::incomplete(),
-        )
+        // SAFETY: this unit test registers an incomplete inventory for this exact synthetic
+        // product and consumes the returned receipt once.
+        let (registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register(
+                app.runtime(),
+                window,
+                publication,
+                WindowUiProductAttribution::incomplete(),
+            )
+        }
         .unwrap();
         registration.mark_published().unwrap();
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
@@ -657,12 +709,16 @@ mod tests {
             .unwrap()
             .id();
         let epoch = app.code_epoch();
-        let (registration, retention) = WindowUiRetentionRegistration::register(
-            app.runtime(),
-            window,
-            publication,
-            WindowUiProductAttribution::incomplete(),
-        )
+        // SAFETY: this unit test registers an incomplete inventory for this exact synthetic
+        // product and consumes the returned receipt once.
+        let (registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register(
+                app.runtime(),
+                window,
+                publication,
+                WindowUiProductAttribution::incomplete(),
+            )
+        }
         .unwrap();
         registration.mark_published().unwrap();
 
@@ -702,12 +758,16 @@ mod tests {
             .unwrap()
             .id();
         let epoch = app.code_epoch();
-        let (registration, retention) = WindowUiRetentionRegistration::register(
-            app.runtime(),
-            window,
-            publication,
-            WindowUiProductAttribution::incomplete(),
-        )
+        // SAFETY: this unit test registers an incomplete inventory for this exact synthetic
+        // product and consumes the returned receipt once.
+        let (registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register(
+                app.runtime(),
+                window,
+                publication,
+                WindowUiProductAttribution::incomplete(),
+            )
+        }
         .unwrap();
         registration.mark_published().unwrap();
         app.runtime()
@@ -732,5 +792,122 @@ mod tests {
                 publication,
             })
         );
+    }
+
+    #[test]
+    fn descendant_attribution_normalizes_to_the_exact_extension_root_generation() {
+        let mut app = Application::new();
+        app.install_extension(attribution_extension()).unwrap();
+        let extension_owner = app
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(ATTRIBUTION_EXTENSION)
+            .unwrap();
+        let extension_origin = app.owner_origin(extension_owner).unwrap();
+        let descendant = app
+            .create_owner_internal(OwnerKind::Entity, Some(extension_owner))
+            .unwrap();
+        let descendant_origin = app.owner_origin(descendant).unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_6004),
+                "descendant publication attribution",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let publication = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        let mut attribution = WindowUiProductAttribution::incomplete();
+        attribution.record_extension_origin(WindowUiExtensionOrigin::new(
+            ATTRIBUTION_EXTENSION,
+            descendant_origin,
+        ));
+        // SAFETY: this runtime-only product retains only the synthetic origin recorded above.
+        unsafe { attribution.mark_complete() };
+
+        // SAFETY: this runtime-only product retains only the synthetic origin recorded above,
+        // and this exact registration consumes the attribution once.
+        let (registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register(app.runtime(), window, publication, attribution)
+        }
+        .unwrap();
+
+        let products = app.runtime().window_ui_products.borrow();
+        let product = products.products.get(&publication).unwrap();
+        assert_eq!(
+            product.origins,
+            vec![WindowUiExtensionOrigin::new(
+                ATTRIBUTION_EXTENSION,
+                extension_origin,
+            )]
+        );
+        drop(products);
+        registration.mark_published().unwrap();
+        assert_eq!(
+            // SAFETY: this runtime-only product retains no sibling fields.
+            unsafe { retention.release_after_cleanup() },
+            WindowUiRetentionFinish::Released
+        );
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn stale_descendant_origin_is_rejected_before_any_product_registration() {
+        let mut app = Application::new();
+        app.install_extension(attribution_extension()).unwrap();
+        let extension_owner = app
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(ATTRIBUTION_EXTENSION)
+            .unwrap();
+        let descendant = app
+            .create_owner_internal(OwnerKind::Entity, Some(extension_owner))
+            .unwrap();
+        let stale_origin = app.owner_origin(descendant).unwrap();
+        app.begin_owner_close_internal(descendant).unwrap();
+        let proof = app.poll_owner_quiescence_internal(descendant).unwrap();
+        app.finish_owner_close_internal(descendant, proof).unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_6005),
+                "stale publication attribution",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let publication = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        let mut attribution = WindowUiProductAttribution::incomplete();
+        attribution.record_extension_origin(WindowUiExtensionOrigin::new(
+            ATTRIBUTION_EXTENSION,
+            stale_origin,
+        ));
+
+        // SAFETY: this exact registration consumes the synthetic attribution once; validation must
+        // reject its stale origin before any product becomes reachable.
+        let error = match unsafe {
+            WindowUiRetentionRegistration::register(app.runtime(), window, publication, attribution)
+        } {
+            Ok(_) => panic!("a stale descendant origin must not register a product"),
+            Err(error) => error,
+        };
+
+        assert_eq!(
+            error,
+            WindowPublicationError::Owner(OwnerError::Stale { owner: descendant })
+        );
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
     }
 }

@@ -19,8 +19,7 @@ pub fn forbidden(app: &mut Application, window: ScopeId) {
     let replacement = app
         .prepare_window_publication(&authority, replacement, Vec::new())
         .unwrap();
-    let (replacement, _current_retention) =
-        replacement.register_external_ui_retention().unwrap();
+    let (replacement, _current_retention) = replacement.register_external_ui_retention().unwrap();
     let replacement = match replacement.publish().unwrap() {
         WindowPublicationPostCommit::Ready(_) => unreachable!(),
         WindowPublicationPostCommit::RetirementRequired(swap) => swap,

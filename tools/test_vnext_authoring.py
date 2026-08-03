@@ -41,7 +41,13 @@ NEGATIVE_CASES = (
         "cannot borrow",
     ),
     ("prepared_code_free_requires_unsafe", "E0133", "publish_code_free"),
+    (
+        "prepared_attribution_requires_unsafe",
+        "E0133",
+        "register_external_ui_retention_with_attribution",
+    ),
     ("prepared_retention_required", "E0599", "publish"),
+    ("product_attribution_clone", "E0599", "clone"),
     ("published_retirement_requires_proof", "E0599", "complete"),
     ("published_swap_overlap", "E0499", "cannot borrow"),
     ("subscription_detach", "E0599", "detach"),

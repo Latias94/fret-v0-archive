@@ -1536,9 +1536,11 @@ mod tests {
         let prepared = app
             .prepare_window_publication(authority, draft, Vec::new())
             .unwrap();
-        let (prepared, retention) = prepared
-            .register_external_ui_retention_with_attribution(attribution)
-            .unwrap();
+        // SAFETY: these runtime-only tests retain no sibling product fields; each attribution is
+        // built for this exact prepared publication and consumed once.
+        let (prepared, retention) =
+            unsafe { prepared.register_external_ui_retention_with_attribution(attribution) }
+                .unwrap();
         let activation = match prepared.publish().unwrap() {
             WindowPublicationPostCommit::Ready(activation) => activation,
             WindowPublicationPostCommit::RetirementRequired(_) => {
@@ -1702,6 +1704,55 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_product_with_known_origin_still_blocks_a_disjoint_departure() {
+        const OTHER: ExtensionId = ExtensionId::from_u128(0xfef3);
+        let mut app = Application::new();
+        app.install_extension(extension(0)).unwrap();
+        app.install_extension(extension_for(
+            OTHER,
+            "other-incomplete-attribution-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        let extension_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let origin = app.owner_origin(extension_owner).unwrap();
+        let mut attribution = WindowUiProductAttribution::incomplete();
+        attribution.record_extension_origin(WindowUiExtensionOrigin::new(EXTENSION, origin));
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7108, attribution);
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let departing_owner = app.runtime().extensions.borrow().owner(OTHER).unwrap();
+        let reason = ExtensionRestartReason::UnattributedWindowUiProducts {
+            departing: vec![OTHER],
+            product_count: 1,
+        };
+
+        let rejected = app
+            .begin_replace_extension(extension_for(
+                OTHER,
+                "other-incomplete-attribution-extension",
+                ExtensionVersion::new(1, 1, 0),
+            ))
+            .unwrap_err();
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(
+            app.owner_state(departing_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        release_external_window_ui_product(&mut app, authority, window, retention);
+    }
+
+    #[test]
     fn complete_multi_extension_product_blocks_only_its_departing_origin() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef1);
         let mut app = Application::new();
@@ -1766,7 +1817,11 @@ mod tests {
             .prepare_window_publication(&authority, draft, Vec::new())
             .unwrap();
 
-        let error = match prepared.register_external_ui_retention_with_attribution(attribution) {
+        // SAFETY: this synthetic attribution is consumed by this exact runtime-only product and is
+        // expected to fail validation before registration.
+        let error = match unsafe {
+            prepared.register_external_ui_retention_with_attribution(attribution)
+        } {
             Ok(_) => panic!("a mismatched Extension attribution must not register"),
             Err(error) => error,
         };
@@ -1836,6 +1891,105 @@ mod tests {
             WindowUiRetentionFinish::Released
         );
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
+        drop(authority);
+    }
+
+    #[test]
+    fn partial_extension_carrier_release_keeps_the_product_index_and_poisons_every_origin() {
+        const OTHER: ExtensionId = ExtensionId::from_u128(0xfef4);
+        let mut app = Application::new();
+        app.install_extension(extension(0)).unwrap();
+        app.install_extension(extension_for(
+            OTHER,
+            "other-partial-release-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let other_owner = app.runtime().extensions.borrow().owner(OTHER).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION, OTHER]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7109, attribution);
+        let publication = retention.publication_for_test();
+        let epoch = app.code_epoch();
+        let extension_carriers = retention.extension_carriers_for_test();
+        assert_eq!(extension_carriers.len(), 2);
+        let missing_carrier = extension_carriers[1].1;
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        app.runtime().unregister_carrier(missing_carrier).unwrap();
+
+        assert_eq!(
+            // SAFETY: this runtime-only product retains no sibling fields.
+            unsafe { retention.release_after_cleanup() },
+            WindowUiRetentionFinish::RestartRequired
+        );
+
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        assert!(matches!(
+            app.check_epoch_empty(epoch),
+            Err(crate::census::EpochCensusError::LedgerPoisoned { .. })
+        ));
+        assert_eq!(
+            app.owner_state(owner),
+            Ok(crate::owner::OwnerState::Poisoned)
+        );
+        assert_eq!(
+            app.owner_state(other_owner),
+            Ok(crate::owner::OwnerState::Poisoned)
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(
+                crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window,
+                    publication,
+                }
+            )
+        );
+        drop(authority);
+    }
+
+    #[test]
+    fn product_index_release_panic_is_caught_and_fails_closed_after_carrier_cleanup() {
+        let mut app = Application::new();
+        app.install_extension(extension(0)).unwrap();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7110, attribution);
+        let publication = retention.publication_for_test();
+        let epoch = app.code_epoch();
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        let products = &app.runtime().window_ui_products;
+        let held_index_borrow = products.borrow();
+
+        assert_eq!(
+            // SAFETY: this runtime-only product retains no sibling fields.
+            unsafe { retention.release_after_cleanup() },
+            WindowUiRetentionFinish::RestartRequired
+        );
+
+        drop(held_index_borrow);
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        assert!(matches!(
+            app.check_epoch_empty(epoch),
+            Err(crate::census::EpochCensusError::LedgerPoisoned { .. })
+        ));
+        assert_eq!(
+            app.owner_state(owner),
+            Ok(crate::owner::OwnerState::Poisoned)
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(
+                crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window,
+                    publication,
+                }
+            )
+        );
         drop(authority);
     }
 

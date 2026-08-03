@@ -368,7 +368,9 @@ becomes reachable. A complete inventory names every exact Extension root generat
 product; an incomplete inventory explicitly admits that an omitted origin may exist. Runtime
 registration validates each claimed origin against owner ancestry and the live Extension ledger.
 Products whose retained fields, provider provenance, static pointers, or drop paths have not been
-exhaustively classified must remain incomplete.
+exhaustively classified must remain incomplete. A complete inventory proof is non-cloneable and
+single-use for the exact prepared publication and sibling product it audited. Carrier release and
+per-publication index removal remain one panic-isolated retirement boundary.
 
 Extension departure preflight treats any incomplete product as a global blocker. A complete product
 is irrelevant to a disjoint departure, but a product intersecting a departing owner generation must

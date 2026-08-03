@@ -45,6 +45,9 @@ mod multiple_roots;
 #[cfg(feature = "case-overlap")]
 #[path = "../cases/overlap/src/lib.rs"]
 mod overlap;
+#[cfg(feature = "case-prepared-attribution-requires-unsafe")]
+#[path = "../cases/prepared_attribution_requires_unsafe/src/lib.rs"]
+mod prepared_attribution_requires_unsafe;
 #[cfg(feature = "case-prepared-authority-abandon")]
 #[path = "../cases/prepared_authority_abandon/src/lib.rs"]
 mod prepared_authority_abandon;
@@ -60,6 +63,9 @@ mod prepared_resource_mutation;
 #[cfg(feature = "case-prepared-retention-required")]
 #[path = "../cases/prepared_retention_required/src/lib.rs"]
 mod prepared_retention_required;
+#[cfg(feature = "case-product-attribution-clone")]
+#[path = "../cases/product_attribution_clone/src/lib.rs"]
+mod product_attribution_clone;
 #[cfg(feature = "case-published-retirement-requires-proof")]
 #[path = "../cases/published_retirement_requires_proof/src/lib.rs"]
 mod published_retirement_requires_proof;

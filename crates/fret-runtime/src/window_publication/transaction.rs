@@ -344,14 +344,24 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
         ),
         WindowPublicationError,
     > {
-        self.register_external_ui_retention_with_attribution(
-            super::WindowUiProductAttribution::incomplete(),
-        )
+        // SAFETY: an incomplete inventory authorizes no disjoint Extension departure and is created
+        // here for this exact prepared product.
+        unsafe {
+            self.register_external_ui_retention_with_attribution(
+                super::WindowUiProductAttribution::incomplete(),
+            )
+        }
     }
 
     /// Registers a sibling product with an audited Extension-origin inventory.
+    ///
+    /// # Safety
+    ///
+    /// A complete attribution must describe the exact sibling product that will retain the returned
+    /// receipt. It cannot have been audited for another product or publication. The caller must move
+    /// the receipt into that product before making either product reachable.
     #[doc(hidden)]
-    pub fn register_external_ui_retention_with_attribution(
+    pub unsafe fn register_external_ui_retention_with_attribution(
         self,
         attribution: super::WindowUiProductAttribution,
     ) -> Result<
@@ -365,12 +375,16 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
             .app
             .as_deref()
             .expect("a prepared publication retains its exclusive Application borrow");
-        let (registration, retention) = WindowUiRetentionRegistration::register(
-            app.runtime(),
-            self.window,
-            self.id,
-            attribution,
-        )?;
+        // SAFETY: this method exposes the same proof obligation to its caller and consumes the
+        // attribution for this exact prepared publication.
+        let (registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register(
+                app.runtime(),
+                self.window,
+                self.id,
+                attribution,
+            )
+        }?;
         Ok((
             PreparedWindowPublicationWithUiRetention {
                 prepared: Some(self),

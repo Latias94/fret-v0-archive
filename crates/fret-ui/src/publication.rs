@@ -7,8 +7,7 @@ use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
     WindowPublicationError, WindowPublicationId, WindowPublicationPostCommit,
     WindowPublicationRetirementRequest, WindowSubscriptionActivationOutcome, WindowUiAuthority,
-    WindowUiProductAttribution, WindowUiRetention, WindowUiRetentionFinish,
-    WindowUiRetirementFinish,
+    WindowUiRetention, WindowUiRetentionFinish, WindowUiRetirementFinish,
 };
 
 use crate::authoring::{
@@ -251,9 +250,7 @@ impl WindowUiRuntime {
             pending_subscriptions,
         )?;
         tree.seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
-        let (runtime, retention) = runtime.register_external_ui_retention_with_attribution(
-            WindowUiProductAttribution::incomplete(),
-        )?;
+        let (runtime, retention) = runtime.register_external_ui_retention()?;
         let product = WindowUiPublication {
             id: publication,
             window_scope,

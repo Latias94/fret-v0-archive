@@ -116,6 +116,9 @@ root carrier; audited claims normalize to exact Extension-root generations, vali
 ancestry and the live Extension ledger, and register exact generation carriers. Incomplete products
 still block every departure; complete disjoint products do not. Exact intersections remain
 restart-only before close because the all-Window pre-close retirement coordinator is not present.
+Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
+prepared product; the ordinary production path can register only incomplete. Carrier and index
+release are one panic-isolated accounting boundary, including partial multi-origin failure.
 Fresh install remains available. Production `WindowUiPublication` deliberately registers incomplete:
 its typed values, provider provenance, static pointers, and other retained fields do not yet have an
 exhaustive inventory. This closes the attribution-index substrate only; U9a still has generic state,
@@ -211,9 +214,9 @@ into the U14a/U14b owners.
 3. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,
-   and validated product index. Close the production retained-field/provenance inventory, then add
-   all-Window pre-close retirement so exact intersecting products can retire before Extension owner
-   close; incomplete products must keep the conservative restart-only gate.
+   and validated single-use product index. Close the production retained-field/provenance inventory,
+   then add all-Window pre-close retirement so exact intersecting products can retire before Extension
+   owner close; incomplete products must keep the conservative restart-only gate.
 4. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact
