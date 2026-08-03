@@ -42,7 +42,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-22
+Last amended: 2026-08-04
 
 Decision owner: public authoring, Entity/View identity, and the sole element-lowering call-site
 contract.
@@ -108,6 +108,30 @@ Dropping the last strong handle during an update cannot expose a half-removed en
 finishes or unwinds, then final release occurs exactly once. No typed Entity or user destructor
 crosses a code epoch. `TypeId` may index values inside one epoch, but is never stable identity.
 
+Dynamic Entity allocation is an owner-bound update capability:
+
+```rust,ignore
+match cx.try_new_entity(Editor::new(document)) {
+    Ok(editor) => self.tabs.push(editor),
+    Err(rejected) => self.pending_editor = Some(rejected.into_value()),
+}
+```
+
+Only `UpdateCx` exposes `try_new_entity`. The call validates the current runtime gate, creator
+origin, epoch, and lifetime domain before taking ownership of the value, then creates a sibling
+Entity owner within that domain rather than a child owner of the invoking Entity. The creator
+authorizes allocation but does not own the new Entity's lifetime: any surviving strong handle keeps
+it alive after the creator closes. The Entity cannot outlive its Application or Extension-session
+lifetime domain or cross its epoch; domain close makes any surviving handle stale before destroying
+the value. The current Resource scope is not inherited because an Entity may move between placements
+and Windows. Rejection returns the original unowned value and leaves no Entity slot, owner, or code
+carrier behind. A later author error or panic does not roll back a successful allocation; ordinary
+strong-handle lifetime applies within the domain.
+
+`ViewCx`, `ComponentCx`, read-only contexts, and event-time action contexts have no direct allocation
+method. An action may allocate only after entering an exact checked Entity update and receiving its
+`UpdateCx`.
+
 ### View is the stateful render contract
 
 Stateful UI stores identity-local state and child Entity handles in a type implementing `View`, and
@@ -128,6 +152,12 @@ later re-enters it through `UpdateCx<V>` without requiring manual weak-handle ca
 One Entity may be mounted in several placements or Windows. The placements share state identity
 but have independent Window Resources, observations, subscriptions, and retirement. Placement
 ownership and atomic visibility follow ADR 0344.
+
+The signature shows the current pinned toolchain spelling, but the contract freezes ownership, not
+those tokens. The returned value may depend on `Self`'s type and own moved or cloned data, but it
+cannot borrow `self`, `ViewCx`, or another frame-local context. An implementation may use a narrower
+capture when Rust permits it; a future language spelling replaces `+ use<Self>` here only when it
+preserves the same trait-level non-escape semantics under compile fixtures.
 
 ### RenderOnce is the stateless contract
 
@@ -162,12 +192,48 @@ or explicit conversion:
 ```rust,ignore
 container()
     .child(Badge::new("direct"))
-    .children(items.map(Badge::new))
+    .children([Badge::new("first"), Badge::new("second")])
 ```
 
 Framework primitives and advanced types may implement `IntoElement` directly. A type cannot
 implement both `RenderOnce` and `IntoElement`; the coherence conflict intentionally forces a choice
 between stateless component lowering and advanced conversion.
+
+### Structural, keyed, and conditional children
+
+`.children(...)` is for a fixed structural sequence. It accepts arrays, tuples, or another sealed
+compile-time `StaticChildren` family whose arity and order are part of the parent structure. It does
+not accept `Vec`, arbitrary `IntoIterator`, mapped iterators, or another runtime-sized collection.
+
+Every runtime-sized, insertable, removable, filterable, or reorderable collection uses
+`.keyed_children(...)`. Its key is author-owned identity, not display position. Duplicate keys reject
+the detached candidate before publication and report the author callsite, a stable non-reversible key
+fingerprint, and the duplicate indexes. Diagnostics do not require `Debug` or expose the key value.
+Head insertion, deletion, and reorder preserve each surviving key's logical child and placement
+identity. ADR 0344 then preserves only eligible and compatible focus, scroll, and observation
+continuity. Handler IDs and other publication-generation products may be regenerated, but every new
+binding must remain attached to the same keyed logical target.
+
+Identity does not rely on a bare `Hash` result. Author keys lower through a sealed `ElementKey`
+representation with canonical code-free equality; supported scalar/string/tuple forms and an
+explicit stable-byte constructor cover downstream keys without permitting arbitrary process-local
+`Hash` implementations. The retained identity stores or indexes that canonical key, while hashes are
+only acceleration and diagnostic fingerprints. Different canonical keys that share a hash never
+alias, and a collision path must compare exact canonical equality or fail closed before publication.
+
+Conditional composition is explicit but does not require erasure:
+
+- `optional_child(Option<T>)` is the sole zero-or-one child combinator;
+- a sealed `EitherElement<A, B>` represents two heterogeneous exclusive branches;
+- `Fragment` remains the explicit zero-or-more root value.
+
+`Option<T>` does not implement `IntoElement`, so absence cannot silently become a root. Optional
+absence reserves only a structural coordinate for later siblings; it publishes no live placement,
+handler, observation, or interaction target. A Some-to-None transition fully retires the old branch.
+The two branches of an `EitherElement` have distinct branch identity and cannot alias when the
+condition changes; switching branches retires the old branch before the new one becomes current.
+Loading, error, and content branches therefore remain statically typed without `AnyElement`, boxing,
+or an extra wrapper component.
 
 ### Advanced Element remains frame-local
 
@@ -186,10 +252,11 @@ factories and runtime mini-reconciliation.
 dependencies, reserve owner-bound listeners, declare stable-keyed placement subscriptions, and
 read authoring environment inputs. It cannot expose mutable `Application` access.
 
-`UpdateCx<T>` owns one checked Entity update. It may use scoped Resources, explicitly owned child
-Entities, owner-bound Tasks and Subscriptions, and portable runtime/window effects. Imperative work
-is Entity-owned and resolves ambient Resources from App scope. Work requiring Window scope is
-placement-owned and derives that scope from current publication membership.
+`UpdateCx<T>` owns one checked Entity update. It may create an independently owned Entity, use scoped
+Resources and explicitly owned child Entities, and start owner-bound Tasks and Subscriptions.
+Imperative work is Entity-owned and resolves ambient Resources from App scope. `UpdateCx` itself is
+placement-agnostic and exposes no Window effect authority; work requiring Window scope is
+placement-owned and derives that scope from current publication membership under ADR 0341.
 
 `ComponentCx` may read environment and scoped Resources, record observations into the enclosing
 attempt, bind handlers, and lower children. It cannot expose `Application`, raw element context,
@@ -217,7 +284,8 @@ side effects performed by user render code.
 ### Root and identity rules
 
 `View::render` and `RenderOnce::render_once` return exactly one root. Siblings require an explicit
-`Fragment`; dynamic collections require stable keys.
+`Fragment`; structural children use fixed arity, dynamic collections use stable keys, and optional
+or heterogeneous branches use the explicit combinators above.
 
 Entity, placement, publication, Resource, node, element, boundary, and handler IDs remain distinct.
 No implicit conversion lets element-local state, a cache root, retained node, or boundary become a
@@ -277,6 +345,10 @@ and manual notification; and ADR 0212 by keeping element identity separate from 
 - **Expose one universal mutable context:** defeats capability review and host isolation.
 - **Teach boxed `AnyElement`:** discards static composition and promotes an escape hatch into the
   ordinary model.
+- **Accept arbitrary iterators in `.children(...)`:** makes position an implicit identity for
+  runtime-sized collections and silently moves focus, scroll, handlers, and placements on reorder.
+- **Blanket `Option<T>: IntoElement`:** introduces an implicit zero-root element and conflicts with
+  explicit Fragment/root semantics.
 
 ## Risks and Mitigations
 
@@ -287,6 +359,8 @@ and manual notification; and ADR 0212 by keeping element identity separate from 
 | Coherence prevents a valid advanced type from composing. | Require each type to choose one lowering lane and test downstream direct implementations. |
 | Failed rendering leaks partial state. | Lower into a detached candidate and publish only through ADR 0344's Window transaction. |
 | Multiple placements conflate state and environment. | Record observations and placement-owned work against independent render attempts. |
+| A dynamic collection accidentally uses ordinal identity. | Reject runtime-sized `.children(...)` at compile time and require keyed collections. |
+| Conditional helpers erase author types. | Use sealed generic optional/either carriers and keep `AnyElement` advanced-only. |
 
 ## Required Evidence
 
@@ -300,9 +374,27 @@ Alignment requires reproducible evidence that:
 4. `ComponentCx` cannot mutate Entities, start work, or recover broader authority.
 5. Entity identity, weak release, reentry rejection, unwind restoration, and revision invalidation
    are deterministic.
-6. One Entity mounted in multiple Windows records independent placement Resources and work while
+6. A real listener update creates, stores, moves, and releases a child Entity through
+   `UpdateCx::try_new_entity`; rejection returns the original value with zero runtime residue, and a
+   child clone outlives its creator until its own final strong release or its Application/Extension
+   lifetime domain closes.
+7. Only `UpdateCx` can allocate directly; View, Component, read-only, and action contexts fail compile
+   fixtures unless an action enters an exact checked Entity update first.
+8. Fixed arrays/tuples compile through `.children`, runtime-sized unkeyed collections fail to
+   compile, keyed head insertion and reorder preserve logical target identity plus eligible ADR 0344
+   interaction continuity, and duplicate diagnostics include callsite, key fingerprint, and
+   duplicate indexes. Deliberately colliding hashes for distinct canonical keys never alias across
+   frames, and arbitrary custom `Hash` keys fail the ordinary authoring contract.
+9. Optional and heterogeneous loading/error/content branches compile without `AnyElement`; absence
+   publishes no phantom live product, Some-to-None and branch changes retire the old product, later
+   siblings do not shift, and branch identities do not alias. Direct `Option<T>` root lowering
+   remains unavailable.
+10. Owned render results compile while results borrowing `self`, `ViewCx`, or `ComponentCx` fail
+    under the pinned trait spelling; compiler-permitted narrower implementation captures preserve
+    the same negative fixtures.
+11. One Entity mounted in multiple Windows records independent placement Resources and work while
    sharing state identity.
-7. Required Resource failure and nested component failure preserve the current Window head and
+12. Required Resource failure and nested component failure preserve the current Window head and
    never publish partial dependencies or handlers.
-8. The taught `fret` facade exposes exactly the twelve control-plane nouns and no legacy parallel
+13. The taught `fret` facade exposes exactly the twelve control-plane nouns and no legacy parallel
    authoring doctrine.

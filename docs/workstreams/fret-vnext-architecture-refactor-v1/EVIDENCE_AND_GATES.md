@@ -2,7 +2,7 @@
 
 Status: Active evidence
 
-Last updated: 2026-08-03
+Last updated: 2026-08-04
 
 This file records only the current reproducible checkpoint. It is not an append-only build log.
 The former full checkpoint ledger remains available in Git at `7c9c5362d2`; immutable engineering
@@ -39,7 +39,7 @@ memory lives under `docs/knowledge/engineering/`.
 | Workstream metadata | `python3 tools/check_workstream_state.py` | Pass |
 | ADR ownership graph | `python3 tools/check_adr_supersession.py` | Pass |
 | vNext authoring fixtures | `python3 tools/test_vnext_authoring.py` | Pass: package identity; one downstream publication containing a primitive, direct advanced `IntoElement`, and `.child`/`.children` `RenderOnce` values; exactly-once lowering; 3 positive capability cases; and 32 representative rustc compile-fail contracts, including rejection of unregistered safe publication, direct post-commit completion without retirement proof, and bypass of the explicit unsafe code-free lane |
-| Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass: sole direct `fret` dependency with defaults disabled, including stateless, stateful-child, Resource, and owned-work authoring; rustc rejects ordinary-facade access to `Element`, raw source internals, `ElementContext`, `WeakEntity`, and `WindowUiRuntime` |
+| Facade-only downstream fixture | `python3 tools/test_vnext_facade_authoring.py` | Pass for the existing U8 base only: sole direct `fret` dependency with defaults disabled, including stateless, stateful-child, Resource, and owned-work authoring; rustc rejects ordinary-facade access to `Element`, raw source internals, `ElementContext`, `WeakEntity`, and `WindowUiRuntime`. It does not prove event-time Entity allocation, typed semantic outcomes, keyed dynamic children, explicit conditionals, third-party Extension sessions, or the shared startup lifecycle now owned by U8a |
 | Historical supervised-restart proxy | `tools/vnext/live_code_latency_baseline.toml` plus archived `u2-live-code-campaign-2026-07-13.tar.gz` | Valid historical pre-vNext campaign: 120 accepted samples, 0 censored across four corpora; U11a owns the replacement supervisor/harness, U24a records the early packaged-public restart regression baseline, and U11b owns the final paired R33 disposition campaign |
 | Headless threshold failure semantics | `python3 tools/perf/test_headless_stress_thresholds.py` | Pass: missing metrics and invalid threshold types fail closed for quad-material and SVG-atlas gates |
 | Skills release version semantics | `python3 tools/test_skills_release_version.py` | Pass: first release, no-op, increase, decrease, malformed version, and safe GitHub output behavior |
@@ -120,12 +120,18 @@ one-shot gates are also deleted rather than preserved as historical release poli
 
 ## Open contract gaps
 
-- U8 is complete. The sole View/RenderOnce/IntoElement path, primitive/direct-advanced/stateless
-  coexistence, scoped component Resource observation, publication products, and compiler-backed
-  vNext root-vocabulary/raw-integration boundaries have reproducible evidence. Exact removal of the
-  frozen 0.1 root aliases belongs to U15a. Required-missing Resource recovery belongs
-  solely to U9a under R9. Final consumer migration, U24a's early packaged ceremony judgment, U24b's
-  final native/web AE14 judgment, and old-facade deletion belong to later units.
+- U8's base lowering unit is complete. The sole View/RenderOnce/IntoElement path,
+  primitive/direct-advanced/stateless coexistence, scoped component Resource observation,
+  publication products, and compiler-backed vNext root-vocabulary/raw-integration boundaries have
+  reproducible evidence. U8a is pending because the current product cannot yet dynamically allocate
+  an Entity from `UpdateCx`, return a typed semantic/window outcome from Pressable activation,
+  distinguish fixed from keyed dynamic children, express explicit optional/either composition,
+  author a managed third-party Extension without runtime plumbing, or share one hidden Application
+  lifecycle core that fake ports prove and later Test/native/web adapters consume. U8a follows U9a
+  and blocks U14a/U15a; existing startup-time preconstruction and name-only facade fixtures do not
+  satisfy it. Exact removal of the frozen 0.1 root aliases belongs to U15a. Required-missing Resource
+  recovery belongs solely to U9a under R9. Final consumer migration, U24a's packaged ceremony
+  judgment, U24b's final native/web AE14 judgment, and old-facade deletion belong to later units.
 - U9a is partial. Current publication layout, recursive measurement, ManagedSurface/virtual-list
   state, pointer/keyboard/timer and accessibility dispatch, semantics, and command snapshots use
   exact borrowed phase authority. Stale typed-state destructor panic now fails closed at the

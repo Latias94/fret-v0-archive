@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-03
+Last amended: 2026-08-04
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -111,6 +111,17 @@ proof.
 
 `OwnerId` is kernel-allocated and generational. Runtime, Extension, Entity, Resource scope, and
 other lifecycle owners use it; stale generations never alias a reused slot.
+
+Every dynamically allocated Entity also records one code-free lifetime-domain owner: the
+Application root or an exact active Extension-session root. Before allocation, the runtime resolves
+both the target Entity owner and the currently executing handler/work origin owner through owner
+ancestry to their lifetime-domain roots. It selects the most restrictive domain when one is an
+ancestor of the other and rejects allocation when the two domains are unrelated; nested updates
+cannot widen authority to the Application root. The new Entity is a direct child of that resolved
+domain, not of the invoking Entity, so a strong handle may outlive its creator while domain close
+still fences and destroys every attributed Entity before owner zero. Extension code updating an
+App-domain Entity therefore creates Extension-domain state, and code from one Extension cannot
+silently allocate into another Extension's lifetime.
 
 Each mounted View placement has one internal child owner beneath its Entity owner. It survives
 republication of the same placement and closes on candidate abort, omission/retirement, Window
@@ -387,3 +398,6 @@ Alignment requires reproducible evidence that:
    and withheld for every injected timeout, stale origin, unknown carrier, underflow, or drop panic.
 8. Reverse teardown is deterministic and descendant-first across Entity, placement, Resource,
    Extension, Window, Workspace, and Application closure.
+9. Dynamic Entity allocation chooses the most restrictive comparable Application/Extension lifetime
+   domain, rejects unrelated domains without residue, survives creator-Entity close, and cannot
+   survive domain close or widen through nested updates.

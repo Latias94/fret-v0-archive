@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-03
+Last updated: 2026-08-04
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -21,6 +21,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U7 - Remove UiHost propagation and merge UI integration**
 - [x] **U8 - Land the sole View/RenderOnce/IntoElement path**
 - [ ] **U9a - Close vNext retained-code authority and fail closed on legacy retention** (partial)
+- [ ] **U8a - Close public authoring contracts before facade freeze**
 - [ ] **U9c - Land placement-owned virtual windowing and close retained scan debt**
 - [ ] **U10a - Establish mode-neutral runtime recovery coordination**
 - [ ] **U12 - Establish the backend-neutral render contract**
@@ -28,7 +29,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [ ] **U11a - Establish supervised native restart**
 - [ ] **U18 - Close normal FlatCompat by render class**
 - [ ] **U19 - Establish the web host and full-reload truth**
-- [ ] **U14a - Establish one host-neutral headless/primitives vertical slice**
+- [ ] **U14a - Establish the minimum host-neutral primitives and one deep vertical slice**
 - [ ] **U15a - Isolate and freeze the minimal facade, defaults, diagnostics, and test harness**
 - [ ] **U15b - Compose public native startup and supervised developer journey**
 - [ ] **U24a - Run early packaged native cold-author and Extension preflight**
@@ -48,7 +49,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 
 ## Current execution
 
-U8 is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
+U8's base lowering unit is complete. The production Entity/View/RenderOnce/IntoElement path now lowers primitive,
 downstream direct advanced, and RenderOnce children through one publication contract. Direct and
 nested components observe App, Workspace, and Window Resources through the same render attempt,
 and exact placement invalidation follows every committed scoped update. Compiler-owned fixtures
@@ -59,6 +60,15 @@ evidence. Required-missing Resource interest and retry belong solely to U9a unde
 cold-author judgment belongs to U24a; complete hosts, consumer migration, and old-facade deletion
 belong to their later units and did not block U8 closure. No second prelude, feature-gated vNext
 facade, or old-to-new forwarding layer was added.
+
+The 2026-08-04 public-author audit found that U8's existing compile fixtures prove name availability
+and base lowering, but not a complete editor-author journey. `UpdateCx` cannot dynamically allocate
+an Entity; Pressable activation still fixes a unit result; unkeyed runtime iterators can drift child
+identity; optional composition is only an accidental `Option::IntoIterator` path; third-party
+Extension construction still requires maintainer plumbing; and the runnable vNext fixture manually
+assembles raw Application, scope, and Window UI authority. U8a owns those amendments after U9a's
+safety prerequisites and before U14a or U15a. U5 and U8 remain complete only for their originally
+accepted graph-mechanism and lowering scopes; no amended authoring clause is marked implemented.
 
 U9a has sealed concrete stores for framework kernel state, and the retained virtual-list host no
 longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
@@ -199,21 +209,26 @@ into the U14a/U14b owners.
    publication per Window. Preserve the completed Application/UI lifetime anchor and post-swap proof,
    then replace the conservative Extension restart-only gate only when retained products have exact
    Extension-owner attribution.
-4. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
+4. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
+   stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
+   managed third-party Extension sessions, and one hidden Application lifecycle core. Exact
+   Extension attribution is a U9a exit gate: the current branch remains restart-only until U9a
+   closes, and U8a cannot treat that conservative path as completed replace/unload authoring.
+5. Execute U9c separately: replace retained row/range/key callbacks and post-mount mini-reconcile with
    frame-local placement rendering and code-free `VirtualWindowProduct`; make keep-alive a bounded
    placement/list-binding bucket, then close the 10k identity scan and ready-queue debt. U9b later
    deletes the migration-only retained path after consumer zero.
-5. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
+6. Then land U10a, U12, U13, U11a, U14a, U15a, and U15b. U15a first retargets unmigrated
    consumers to existing legacy owner crates and removes the old generation from packaged `fret`;
    U24a then proves TestApp, a real native startup/restart executable, and a third-party Extension
    from package archives.
-6. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
+7. Only after U24a passes may U25/U10b implement artifact manifests and the mandatory fake-engine
    disposition for the optional in-process profile. In parallel, U19/U14b/U15c close web startup and
    cross-target interaction parity.
    U16/U21/U22 migrate broad consumers only after the native package proof, and U9b then deletes the
    generic APIs, both maps, retained mini-reconcile, ownerless keep-alive roots, `fret-ui-kit`, obsolete
    tests, and the temporary debt checker in one zero-consumer cut.
-7. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
+8. Keep plot, chart, AI, and other deferred ecosystem redesign out of the critical path. Extract
    only behavior evidence required by the active cohort; U23 must delete any deferred package that
    still depends on the retired generation rather than hiding it outside the workspace.
 

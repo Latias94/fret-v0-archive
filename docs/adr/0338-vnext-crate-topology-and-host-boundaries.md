@@ -58,9 +58,11 @@ Alignment: Not implemented
 
 Date: 2026-07-12
 
-Decision owner: vNext package responsibilities, backend-neutral rendering, native/web host
-isolation, surface-target lifetime, presentation, accessibility ingress, composition, and release
-topology.
+Last amended: 2026-08-04
+
+Decision owner: vNext package responsibilities, the shared Application lifecycle, backend-neutral
+rendering, native/web host isolation, surface-target lifetime, presentation, accessibility ingress,
+composition, and release topology.
 
 Implementation status is maintained only in
 [`IMPLEMENTATION_ALIGNMENT.md`](IMPLEMENTATION_ALIGNMENT.md). Execution state belongs to the
@@ -110,6 +112,87 @@ packages receive no vNext forwarding or tombstone release.
 `fret-runtime` owns application and handler validation. `fret-ui` owns concrete handler contexts
 and dispatch after validation. Hosts forward normalized code-free events and service outcomes; no
 host exposes mutable `Application` or implements an action capability trait.
+
+### One public Application lifecycle
+
+`fret-runtime` owns one host-neutral startup/root/Window lifecycle state machine. `fret` owns the
+sole ordinary public application specification and composes that state machine with testing, native,
+or web ports; it does not own another lifecycle. The same author-owned specification drives
+`fret::testing::TestApp`, native startup, and web startup. These environments replace only scheduler,
+clock, platform services, surface-target, and renderer ports; they do not construct a second runtime,
+use a target-specific root trait, or change Entity/Resource/Extension semantics.
+
+The public lifecycle performs these stages in order:
+
+1. create the private runtime Application and install validated default/author Extensions;
+2. acquire one Application-wide UI publication authority and lifetime anchor that enroll every
+   Window and outlive all external UI products;
+3. invoke the author root factory through a bounded startup context and accept initial Window specs
+   containing unowned root values;
+4. allocate each stateful initial root inside the lifecycle, open its logical Window, and establish
+   the Resource scope and platform target;
+5. publish the root and, on replacement, activate placement-owned sources only after the exact
+   old-product retirement proof required by ADR 0344;
+6. drive events, runtime fixed points, rendering, and presentation, and emit a structured
+   `RecoveryRequired` handoff when an irreversible operational boundary fails;
+7. close each Window by fencing ingress, retiring UI products and scopes, releasing the renderer
+   binding, and awaiting the exact host target acknowledgement; and
+8. after every Window product is gone, release the singleton UI authority/anchor, cancel and
+   quiesce remaining owner-bound work, uninstall Extensions, and destroy runtime accounting last.
+
+Application authors do not name or receive `Application`, `ScopeKey`, `ScopeId`, `WindowUiRuntime`,
+`WindowUiAuthority`, `ApplicationLifetimeAnchor`, publication/placement IDs, retirement
+request/proof typestates, host, renderer, `SurfaceTargetLease`, release tickets/acknowledgements, raw
+`Effect`, dispatcher, or owner/epoch types. Root creation, opening another Window, closing a Window
+or Dialog, and final shutdown use focused facade operations and structured results. Ordinary
+inherent methods on Entity-owned values never require raw Application access.
+
+One root factory may return one or more startup Window specs. A stateful spec carries an unowned
+`V: View`; the lifecycle performs the initial Entity allocation under the submitting lifetime domain
+before publication. The ordinary app root resolves to the Application domain; an Extension-owned
+Window spec remains under that exact Extension session. This is a single-use root intake, not a
+general allocation context or an Application escape, and it returns the unowned spec/value if
+allocation or Window preparation is rejected with no owner/census residue. After startup,
+`UpdateCx::try_new_entity` remains the sole ordinary dynamic Entity allocator. A stateless Window
+spec may carry another accepted owned `IntoElement` root through the same publication path.
+
+Opening, closing, or tearing out a Window preserves the distinction among logical Window identity,
+Resource scope, placement/publication identity, host target, and renderer binding. Multi-window
+shutdown is descendants-first and cannot report success until every exact UI retirement and target
+release reaches a terminal result.
+
+Lifecycle results distinguish reversible pre-commit failure, a normal `Closing`/`Quiescing` pending
+state, a committed publication that emits `RecoveryRequired`, target quarantine/release failure, and
+final shutdown failure. Pending is not failure: the host scheduler continues the same operation
+until it completes or reaches its deadline, and a different close/shutdown request cannot replace
+it. A pre-commit root or Window failure exposes no partial Window. Timeout, accounting fault,
+destructor failure, or another failure after publication, owner close, external activation, or
+target release begins never claims rollback. The lifecycle state machine does not select a restart
+or reload and does not own recovery safe points, checkpoints, or first-fault arbitration. U10a's
+runtime recovery coordinator consumes `RecoveryRequired` during normal operation and alone selects
+the typed supervised-native-restart or deterministic-web-reload outcome. During an explicit final
+user exit, the lifecycle reports an exit failure and completes best-effort teardown without handing
+the closed application back for relaunch. `TestApp` observes the same typed states and may inject the
+same failures without accessing private runtime internals.
+
+Startup Window specs are app-scope declarations accepted before any publication and cannot carry
+placement effects. After startup, placement-aware command, focus, Dialog, and Window requests enter
+through ADR 0341's typed UI outcomes and name the exact admitted publication membership. `UpdateCx`,
+Task callbacks, and Subscription callbacks remain placement-agnostic and cannot choose an implicit
+Window. Hosts consume validated code-free requests; authors do not push raw effects.
+
+```mermaid
+flowchart LR
+    S[Author application/root specification] --> L[One fret lifecycle state machine]
+    L --> R[Private runtime Application]
+    L --> A[One UI authority + lifetime anchor]
+    A --> W[Window scope + atomic UI publication]
+    W --> P[Platform and renderer ports]
+    T[TestApp ports] --> L
+    N[Native ports] --> L
+    B[Web ports] --> L
+    P --> C[Exact retirement, release ack, and shutdown]
+```
 
 ### Backend-neutral render contract
 
@@ -291,6 +374,16 @@ the `fret-ui-kit` aggregate are replaced by the focused owners in this ADR.
 - **Force-drop after release timeout:** can invalidate a live raw handle.
 - **Put Subsecond in the native host:** gives the host patch-policy ownership.
 - **Publish compatibility tombstones:** creates a supported dual architecture.
+- **Keep `FretApp -> BootstrapBuilder -> UiAppDriver`:** preserves three application owners and
+  teaches internal startup sequencing instead of one lifecycle contract.
+- **Give Test, native, and web separate root traits:** lets behavior and failure semantics drift by
+  target and makes the test harness a false second runtime.
+- **Acquire one UI publication authority per Window:** conflicts with the Application-wide singleton
+  store and permits split accounting across Window products.
+- **Require authors to preconstruct the initial root Entity:** no owner-bound update exists before
+  startup and the workaround would expose raw Application allocation.
+- **Expose raw Application or Window UI plumbing as an escape hatch:** defeats capability review and
+  lets ordinary authors bypass atomic publication, retirement, and shutdown ordering.
 
 ## Risks and Mitigations
 
@@ -301,6 +394,9 @@ the `fret-ui-kit` aggregate are replaced by the focused owners in this ADR.
 | Thread-affine handles escape. | Use a private non-transferable token and scoped borrow compile tests. |
 | Host and renderer select each other implicitly. | Enforce dependency/source gates and compose defaults only in `fret`. |
 | Exact-version release waves increase operational cost. | Automate complete-wave validation and republish all retained crates together initially. |
+| Public startup hides a second lifecycle. | Run one shared state-transition suite through Test, native, and web port adapters. |
+| Window effects escape their placement. | Accept them only from an exact ADR 0341 typed UI outcome and revalidate publication membership. |
+| Shutdown reports success with live target or code. | Require exact UI retirement, owner quiescence, renderer release acknowledgement, and final accounting teardown. |
 
 ## Required Evidence
 
@@ -322,3 +418,26 @@ Alignment requires reproducible evidence that:
    resolves one exact-version release wave without deleted packages.
 9. Before the coherent-wave release unit, workflow source contains no registry credential or
    release command; the final release workflow is introduced atomically with its closure gates.
+10. Test, native, and web consume one root/application specification and one lifecycle transition
+    suite; platform variation is limited to injected scheduler, service, target, and renderer ports.
+11. Ordinary compile fixtures cannot name Application, ScopeKey/ScopeId, WindowUiRuntime,
+    WindowUiAuthority, the Application/UI lifetime anchor, publication/placement coordinates,
+    retirement typestates, host, renderer, surface-target leases, release tickets/acknowledgements,
+    raw Effect, dispatcher, bootstrap, runner, or owner/epoch plumbing.
+12. Initial-root intake, Window creation, pre-commit publication, normal pending close, committed
+    `RecoveryRequired` handoff, retirement, renderer release, and explicit final-exit failure produce
+    distinct structured outcomes with no false rollback, relaunch-after-exit, or partially reported
+    success.
+13. TestApp and real native/web paths prove identical root creation, multi-window open/close, Window
+    Resource resolution, atomic publication retirement, Extension/session shutdown, and final owner
+    teardown semantics.
+14. Placement-owned UI outcomes can update state and request command/focus/close together; a stale
+    publication applies no request, and Task/Subscription callbacks cannot manufacture an implicit
+    Window effect.
+15. Startup accepts unowned stateful roots through a single-use lifecycle intake, returns the value
+    on rejection without owner/census residue, and exposes no general allocation capability before
+    the first `UpdateCx` exists.
+16. Window close and runtime shutdown expose normal pending/quiescing states and resume the same
+    operation to completion or deadline. A normal-operation `RecoveryRequired` handoff and failure
+    during an explicit final exit are distinct; only U10a consumes the former, and the latter never
+    relaunches after user-requested exit.

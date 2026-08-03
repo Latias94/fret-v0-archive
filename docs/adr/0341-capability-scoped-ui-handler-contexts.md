@@ -26,7 +26,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-07-19
+Last amended: 2026-08-04
 
 Decision owner: UI handler context authority, owner-bound View listeners, typed UI invocation,
 handler signature validation, and the callback-code/retained-product boundary.
@@ -102,16 +102,22 @@ Mutable contexts may expose Window/target identity, closure-scoped typed Entity 
 Entity update through `UpdateCx<T>`, scoped Resource reads, redraw/frame scheduling, and semantic
 timer/clipboard/command/action/share/open-URL requests.
 
-They append sealed requests to a frame-local typed accumulator; handlers do not manufacture raw
-effects. Direct Resource mutation, Entity creation, Task/Subscription creation, and arbitrary
-transient key/value stores are absent. When an owner-bound `UpdateCx` permits an operation, the
-handler enters through the checked Entity update.
+Every invocation owns one frame-local pending request batch; handlers do not manufacture raw
+effects. Action-context request methods append to that batch, while a returned typed outcome is
+merged into the same batch only after the callback returns `Ok`. An author error or panic discards
+both context-built and returned requests. Protocol-defined duplicates coalesce and conflicting
+requests fail before batch acceptance rather than racing by call order. `UpdateCx` itself has no
+semantic request batch. Direct Resource mutation, direct Entity creation, Task/Subscription
+creation, and arbitrary transient key/value stores are absent from action contexts. When an owner-
+bound `UpdateCx` permits an operation, including dynamic Entity allocation, the handler enters
+through the checked Entity update.
 
 ### `ViewCx::listener` is the ordinary path
 
 ```rust,ignore
 button().on_activate(cx.listener(|view, event, cx| {
     view.count += event.delta;
+    Ok(ActivateOutcome::none())
 }))
 ```
 
@@ -134,14 +140,60 @@ If callback code panics after update entry, ordinary Rust mutation remains, the 
 placement invalidation occurs, result/requests are discarded, and panic resumes. Fret does not
 claim generic mutation rollback.
 
+### Typed outcomes and failure classes
+
+The receiving control fixes the callback result protocol. Ordinary stateful activation accepts a
+`Result<ActivateOutcome, ActionFailure>` rather than erasing every result to `()`:
+
+```rust,ignore
+button().on_activate(cx.listener(|view, _reason, cx| {
+    view.save(cx)?;
+    Ok(ActivateOutcome::dispatch(SAVE).focus(view.editor_focus()))
+}))
+```
+
+`ActivateOutcome` is a sealed, code-free, move-only bundle of semantic requests. It may request
+command dispatch, focus transfer/restore, Dialog or Window close, or another receiving-protocol
+operation explicitly approved here. The bundle is bound to the exact Window, publication,
+placement, and target that admitted the invocation. It is revalidated before requests become
+visible; it cannot retarget another placement after nested state changes. The whole bundle is
+accepted all-or-none into a frame-local accumulator before its first request is emitted, then the
+accumulator drains in one deterministic protocol order. Failure before acceptance applies nothing.
+Failure after draining begins enters structured recovery, may follow already applied requests, and
+does not imply transactional rollback. This request bundle is not general mutable Window access and
+cannot contain callbacks, arbitrary effects, host values, or renderer handles.
+
+`fret-ui` owns both `ActivateOutcome` and `ActionFailure` because receiving controls consume this
+protocol below the facade. `fret` only re-exports the types through its focused authoring support and
+may provide domain-error conversions or diagnostic presentation; no UI mechanism depends upward on
+the facade. `ActionFailure` is the structured diagnostic envelope for an author/domain or request-
+merge failure in that synchronous action. It carries a stable author code, message, and approved
+code-free fields; domain errors map into it explicitly before returning. It does not use
+`Box<dyn Error>` as the taught contract or retain an arbitrary source error value. A conflict between
+context-built and returned requests is classified here before batch acceptance rather than promoted
+to runtime recovery. Invocation distinguishes three failure classes:
+
+1. Admission failure from stale owner, epoch, publication, placement, target, or signature prevents
+   callback execution.
+2. An author-returned or request-merge `ActionFailure` preserves ordinary Rust mutation and the
+   entered revision, discards the unified request batch, and records the exact action/target
+   diagnostic. It does not promise rollback.
+3. Runtime poison or recovery-required failure is never converted into an author failure. Before
+   outcome acceptance it leaves requests unapplied; during accumulator drain it preserves the first
+   fault and never claims to roll back requests already applied.
+
+`UpdateCx` remains placement-agnostic because Entity Task and Subscription callbacks have no unique
+Window. Only a placement-owned UI invocation can return a Window-semantic outcome. Stateless
+handlers use the same receiving protocol without gaining persistent component state.
+
 `RenderOnce` has no independent owner and gains no hidden listener identity. It may receive an
 explicit Entity or use a specialized stateless handler that grants no persistent component state.
 
 ### State ownership replaces Model-shaped access
 
 Identity-local state is a View field; independently shared state is an Entity; ambient/service
-state is a scoped Resource; creation occurs during owner initialization or an explicitly permitted
-owner-bound update. No differently named unscoped store replaces Model or raw globals.
+state is a scoped Resource; creation occurs during owner initialization or through
+`UpdateCx::try_new_entity`. No differently named unscoped store replaces Model or raw globals.
 
 ### Focus, pointer, drag, and text are named protocols
 
@@ -246,6 +298,12 @@ signature/publication validation before context construction.
 - **Retain callbacks behind `Arc`:** preserves executable code, vtables, and old-epoch drop glue.
 - **Use callback-or-ID or pending typed TTL storage:** creates dual dispatch and retained typed code.
 - **Require manual WeakEntity capture:** repeats known ownership and worsens ordinary ergonomics.
+- **Put Window authority on `UpdateCx`:** gives placement-agnostic Task/Subscription callbacks an
+  arbitrary or ambiguous Window.
+- **Force activation listeners to return `()`:** makes state mutation compose poorly with command,
+  focus, close, and diagnosable author outcomes.
+- **Teach `Box<dyn Error>` for action failures:** erases the failure contract and may retain
+  unclassified author values beyond the synchronous invocation.
 
 ## Risks and Mitigations
 
@@ -256,6 +314,8 @@ signature/publication validation before context construction.
 | Panic leaves Entity access poisoned. | Restore runtime invariants, advance one entered-update revision, discard output, then resume panic. |
 | Callback code remains in a retained corner. | Gate the complete retained graph for HandlerId plus sealed metadata only. |
 | Query contexts mutate indirectly. | Give read-only contexts no accumulator or mutable handle and test zero side effects. |
+| A semantic request targets a replacement placement. | Bind outcomes to exact publication membership and revalidate the whole bundle before emission. |
+| Error handling is mistaken for mutation rollback. | Keep the entered revision and ordinary mutation, discard the unified pending request batch before acceptance, and diagnose the failure phase explicitly. |
 
 ## Required Evidence
 
@@ -267,13 +327,24 @@ Alignment requires reproducible evidence that:
    inactive, busy, and reentrant invocation before context construction.
 3. Retained products contain only HandlerId and sealed metadata; callback code and pending typed
    payload stores reach zero.
-4. `ViewCx::listener` compiles as `|view, event, cx|`, opens one checked update, forwards typed
-   results, and handles stale/reentrant/panic cases exactly.
+4. `ViewCx::listener` compiles as `|view, event, cx|`, opens one checked update, forwards the
+   receiving control's typed outcome, and handles stale/reentrant/panic cases exactly.
 5. Reordered same-kind listeners and Subscription callbacks remain paired by exact site; duplicate,
    missing, and extra sites fail preparation.
-6. Availability and text-query paths prove zero mutation, notification, invalidation, request,
+6. A stateful activation mutates state and returns command plus focus requests through one
+   `ActivateOutcome`; context-built and returned requests merge into one pending batch and apply only
+   to the exact admitted publication/placement/target.
+7. Stale admission executes no callback; `ActionFailure` preserves mutation/revision while
+   discarding both request sources; a conflicting merge becomes an author failure before acceptance;
+   pre-acceptance runtime failure applies zero requests; drain-time failure preserves the applied
+   prefix and first fault without rollback; no runtime recovery failure can be observed as an author
+   error.
+8. Direct Entity allocation is absent from action contexts, while an exact checked Entity update can
+   allocate through `UpdateCx::try_new_entity`. Task and Subscription callbacks have no implicit
+   Window request path.
+9. Availability and text-query paths prove zero mutation, notification, invalidation, request,
    focus, pointer, drag, and queue effects.
-7. Pointer, drag, external drag, accessibility, command, and text/IME conformance share the same
+10. Pointer, drag, external drag, accessibility, command, and text/IME conformance share the same
    validation and typed outcome across native, web, and mock dispatchers.
-8. External authoring probes use listeners or named concrete contexts without host adapters,
-   mutable Application, manual self-reopen, or Model state.
+11. External authoring probes use listeners or named concrete contexts without host adapters,
+    mutable Application, manual self-reopen, `Box<dyn Error>`, or Model state.

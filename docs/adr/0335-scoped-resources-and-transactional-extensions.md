@@ -36,7 +36,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-07-30
+Last amended: 2026-08-04
 
 Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
 ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
@@ -196,6 +196,93 @@ and owner rules:
 Insertion order, map iteration, discovery order, and thread scheduling never determine visibility.
 Live contribution snapshots contain only code-free descriptors and generational registry IDs.
 
+### Third-party authoring boundary and managed sessions
+
+The twelve ordinary nouns remain at the `fret` root. Their supporting author APIs live only in
+focused `fret::resource` and `fret::extension` modules; there is no Extension prelude, mutable
+Application escape, or second installer doctrine. One `Extension::builder(...)` family is the
+ordinary entry to manifest construction, inert declarations, and final staging. Raw scope IDs,
+owners, epochs, registrars, ledgers, tickets, dispatchers, and activation registries remain owner-
+crate integration machinery.
+
+Contribution identity is local to its provider Extension. The stable graph identity is
+`(ExtensionId, LocalContributionKey)`, so independent Extensions never coordinate one global
+contribution namespace. Duplicate local keys within one Extension fail staging. `ResourceId` and
+`ExtensionPointId` remain globally stable declaration identities because consumers resolve those
+contracts across providers.
+
+An executable declaration returns a typed, move-only `DeclaredSlot<K>` bound to the builder,
+Extension identity, and local contribution key. Commit maps it to an `ActivationSlot<K>` bound to the
+exact new owner origin and graph revision. Post-commit activation consumes that exact slot instead of
+repeating a raw contribution ID or capability kind. It is single-use and cannot activate another
+kind, provider, or replacement generation. A per-scope factory slot is consumed once to install the
+factory; it is not consumed again for every scope instance. Executable code remains in the counted
+owner registry and never enters the code-free committed snapshot.
+
+Every internal commit has a runtime-enforced activation disposition recorded in the ledger/session,
+not only in a caller-owned RAII value. The public builder/install path consumes the raw commit
+internally. Slots are required by default; optional activation and its skip policy must be declared
+as code-free staged data before commit. Every active generation still receives the runtime-owned
+root session described below. A pure-data Extension has an empty root session and no author-facing
+activation slot or callback ceremony. Ordinary admission for a new generation remains closed until
+every required slot is activated and every optional slot is activated or skipped under its declared
+policy. Dropping, forgetting, holding across a driver turn, or never polling an internal commit
+cannot erase its pending ledger state; an unresolved deadline produces the exact recovery
+disposition. `#[must_use]` diagnostics may supplement this state machine but are not the safety
+mechanism.
+
+The runtime owns one root `ExtensionSession` per active generation. It obtains approved scheduler
+and declared source capabilities from the unified Application lifecycle, retains every activated
+Task and Subscription handle, and automatically fences admission, cancels, acknowledges quiescence,
+and destroys the root session during replacement, uninstall, or runtime shutdown. Closing a scope
+destroys only child sessions bound to that exact `ScopeId`; it never cancels the root session or
+siblings for other scopes. Sessions reuse the ordinary owner/epoch/census machinery; they are not a
+parallel task executor, subscription registry, or raw platform escape.
+
+Views and stateless components observe ExtensionPoints through placement-scoped, framework-
+controlled decode operations. Closure scope alone is not a lifetime proof: the operation must either
+lower the decoded value synchronously into the current counted frame, project it into a sealed
+code-free product, or atomically transfer the value and exact provider lease into an owner-attributed
+carrier. The ordinary facade cannot return a raw decoded `T` or an owning
+`DecodedExtensionPoint<T>` without such a carrier. Deliberately leaking or cloning through ambient
+side effects violates the same Extension contract as staging-time process side effects and is never
+accepted as safe-point evidence.
+
+The observed contribution stamp includes provider origin/generation, local key, payload/schema
+revision or stable digest, deterministic order, exact Scope generation, and resolution stamp.
+Install, replacement, uninstall, payload change, order change, and scope change invalidate only
+placements whose visible stamp changed. A known point with no visible providers is an observed empty
+set and invalidates when a provider appears; an unknown or schema-conflicting point is a structured
+author error, not an empty set.
+
+`EachWorkspace` and `EachWindow` provider declarations mean one runtime-managed child session for
+every current and future matching scope generation. They do not clone one staged typed value. The
+provider factory is owner-bound executable code activated after graph commit; each child session is
+fenced by both the Extension generation and exact generational scope. A code-free reverse index maps
+each ScopeId to its child owner. Closing either side stops that child's admission, cancels owned work,
+proves quiescence, and then destroys the instance before removing the index entry. Current-scope
+factory failure during post-commit activation requires recovery. Future-scope factory failure rejects
+that scope's pre-publication open and preserves existing scopes; a cleanup, accounting, or owner
+poison while doing so escalates to recovery. Exact-key Workspace and Window targets remain available
+when one named scope is intended.
+
+An in-process Extension replacement requires a strictly advancing declared version and follows
+manifest compatibility constraints. A same-version source rebuild enters the U10b code-epoch
+coordinator when eligible or U11a supervised restart; a new Extension owner generation alone is not
+live-code authority. A schema-incompatible Resource or ExtensionPoint change uses a new stable
+declaration ID or an explicit migration; runtime generation advance is not schema compatibility.
+
+```mermaid
+flowchart LR
+    A[Inert builder declarations] --> B[Validated code-free graph]
+    B --> C[Atomic commit and new owner generation]
+    C --> D[Runtime-managed ExtensionSession]
+    D --> E[Consume typed activation slots]
+    E --> O[Resolve required slots and open admission]
+    O --> F[Owned Tasks, Subscriptions, handlers, and scope sessions]
+    F --> G[Close admission, cancel, quiesce, destroy]
+```
+
 ### Stage, validate, then expose
 
 Installation and replacement construct a complete staged graph. Validation covers dependency
@@ -290,6 +377,16 @@ owner-bound work.
   leaves no honest recovery.
 - **Expose spawn or I/O through the registrar:** makes validation observable and non-atomic.
 - **Keep installer functions beside Extensions:** prevents complete contribution attribution.
+- **Expose raw registrar, commit, ticket, or dispatcher types as the third-party API:** leaks owner-
+  crate sequencing and lets authors omit mandatory activation disposition.
+- **Use a global `ContributionId` namespace:** requires unrelated Extension ecosystems to coordinate
+  identities that are meaningful only within one provider.
+- **Rely on `#[must_use]` for activation safety:** a lint cannot close or recover a committed graph
+  whose executable declarations were forgotten.
+- **Treat closure-scoped decode as sufficient attribution:** a callback can clone or leak a decoded
+  value; safe framework output must lower, project code-free data, or transfer value plus lease.
+- **Implement `EachWindow` by cloning one staged typed value:** gives scope instances ambiguous
+  ownership, drop order, and code-epoch attribution.
 
 ## Risks and Mitigations
 
@@ -300,6 +397,9 @@ owner-bound work.
 | Extension close becomes unrecoverable. | Perform complete validation before close and use supervised restart after the destructive boundary. |
 | Migration retains old Rust code. | Permit only sealed data or versioned bytes/DTOs and require old typed values to reach census zero. |
 | Contribution order varies by discovery. | Define a total order independent of insertion and map iteration. |
+| A committed executable declaration is never activated. | Keep required slot state in the runtime ledger, hold admission closed, and enforce a bounded terminal disposition independent of caller RAII. |
+| Per-scope providers outlive either owner. | Fence child sessions by both Extension generation and exact ScopeId, then cancel and quiesce on either close. |
+| UI retains decoded provider values. | Permit only synchronous counted-frame lowering, sealed code-free projection, or atomic value-plus-lease transfer to an attributed carrier. |
 
 ## Required Evidence
 
@@ -322,3 +422,30 @@ Alignment requires reproducible evidence that:
    zero census; every post-close failure requests restart without reporting rollback.
 8. Every active contribution and work carrier is owner/epoch attributable, and successful removal
    leaves no residue beyond monotonic diagnostics.
+9. A facade-only consumer declares Resources, ExtensionPoints, and one Extension through the focused
+   support modules without importing `fret-runtime`, Application, ScopeId, registrar, ledger, ticket,
+   dispatcher, owner, or epoch types.
+10. Two Extensions may reuse one local contribution key, while a duplicate key within one Extension
+    fails staging with the provider identity named.
+11. Commit maps builder-bound declared slots to single-use kind/provider/generation-safe activation
+    slots. Required pending state survives Drop, `mem::forget`, cross-driver-turn holding, and a
+    never-polled caller; it keeps admission closed and reaches a bounded recovery disposition. A
+    pure-data Extension keeps an empty runtime root session without an author activation ritual, and
+    optional skip is staged policy.
+12. The root session and exact-scope child sessions retain and cancel only their own Task and
+    Subscription handles, acknowledge quiescence, and leave the exact owner census at zero without
+    one scope close cancelling sibling or App work.
+13. View and Component ExtensionPoint observations invalidate on provider generation, local key,
+    payload/schema revision, order, Scope generation, and resolution stamp. A known empty point is
+    observable; an unknown point is an error. Decoded values either lower in a counted frame, project
+    sealed code-free data, or move with their lease into an attributed carrier.
+14. `EachWorkspace` and `EachWindow` consume one factory activation slot and create one child session
+    for every current and future matching scope generation. Current-scope activation failure enters
+    recovery; future-scope failure rejects that scope before publication; scope and Extension close
+    tear down exact instances without residue or double-drop.
+15. Package-only third-party Extension evidence covers conflict, activation, replacement, and
+    uninstall without a mutable Application or owner-crate escape hatch. Normal replace/uninstall
+    evidence is accepted only after exact UI-product attribution; before that proof the current
+    conservative path remains restart-only.
+16. In-process replacement rejects same-version and downgrade transactions. A same-version source
+    rebuild reaches only the code-epoch coordinator or supervised restart.
