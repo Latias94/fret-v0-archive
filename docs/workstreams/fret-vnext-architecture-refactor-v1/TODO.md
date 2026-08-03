@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-02
+Last updated: 2026-08-03
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -76,10 +76,13 @@ policy and a closed outcome for clean release, value panic, accounting fault, or
 unregisters the temporary `ActiveExecution` without reaping, keeps the main carrier on value or
 accounting failure, and never starts a reaper from `CodeLease::drop` during Rust unwind. Entity owner
 close, handler/resource batches, shutdown, handler replacement, and live-runtime pending Window
-handler/source cleanup use the appropriate boundary. Pending declarations still hold a weak runtime,
-raw carrier ID, and user value separately, and compound Entity, Resource, Task, and Entity-Task
-callback paths still release an outer execution lease after a caught panic. Both shapes remain U9a
-work before final epoch-zero closure.
+handler/source cleanup use the appropriate boundary. Pending Window Handler and Subscription source
+declarations now move one `TransferableCodeCarrier<T>` that owns both the user value and its exact
+lease. They validate the registering runtime before census mutation, transfer only at the registry or
+activation boundary, and use the original ledger after `Application` teardown. A terminal value-drop
+panic remains isolated and counted. Compound Entity, Resource, Task, and Entity-Task callback paths
+still release an outer execution lease after a caught panic and remain U9a work before final
+epoch-zero closure.
 
 External Window publication retention is now counted exactly. The prepared publication guard
 registers one root-owned `ExternalRegistration` with exact Window/publication diagnostics before
@@ -176,9 +179,8 @@ into the U14a/U14b owners.
 1. Complete U9a.2 by moving platform text-input, paint/present, and remaining legacy action ports onto
    the exact current-publication phase, then finish compound Entity, Resource, Task, and Entity-Task
    callback teardown so outer execution leases also use no-reap unregister while a captured panic is
-   live. Replace pending handler/source `(Weak<RuntimeInner>, CarrierId, value)` triples with one
-   transferable carrier or a runtime-borrowed lifetime. Keep legacy `UiTree` wrappers quarantined for
-   U9b deletion rather than adding a second callback abstraction.
+   live. Keep legacy `UiTree` wrappers quarantined for U9b deletion rather than adding a second
+   callback abstraction.
 2. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
    Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
    replacement policy without replacing a valid Window head on failure.

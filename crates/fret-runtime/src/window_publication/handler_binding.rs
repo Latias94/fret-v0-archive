@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use crate::application::{OwnerReapPolicy, RuntimeInner};
-use crate::census::{CarrierId, CodeCarrierKind};
+use crate::census::{CodeCarrierKind, TransferableCodeCarrier};
 use crate::code_registry::TakeCodeError;
 use crate::entity::{EntityId, UpdateCx};
 use crate::handler::{
@@ -24,14 +24,12 @@ use super::{
 };
 
 struct PendingHandlerCore {
-    runtime: Weak<RuntimeInner>,
     publication: WindowPublicationId,
     window: crate::resource::ScopeId,
     membership: PendingHandlerMembership,
     origin: CodeOrigin,
     site: WindowHandlerSiteId,
-    handler: Option<HandlerFn>,
-    carrier: Option<CarrierId>,
+    carrier: Option<TransferableCodeCarrier<HandlerFn>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -67,26 +65,16 @@ impl PendingHandlerMembership {
 
 impl PendingHandlerCore {
     fn drop_uninstalled(&mut self) {
-        let Some(handler) = self.handler.take() else {
-            return;
-        };
         let Some(carrier) = self.carrier.take() else {
             return;
         };
-        let Some(runtime) = self.runtime.upgrade() else {
-            if let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(handler))) {
-                let _ = dispose_panic_payload(payload);
-            }
-            return;
+        let runtime = carrier.runtime();
+        let reap = if std::thread::panicking() {
+            OwnerReapPolicy::Deferred
+        } else {
+            OwnerReapPolicy::AfterSuccessfulRelease
         };
-        let cleanup = catch_unwind(AssertUnwindSafe(|| {
-            runtime.drop_carrier_value(
-                self.origin,
-                carrier,
-                handler,
-                OwnerReapPolicy::AfterSuccessfulRelease,
-            )
-        }));
+        let cleanup = catch_unwind(AssertUnwindSafe(|| carrier.finish(reap)));
         let failed = match cleanup {
             Ok(outcome) if outcome.is_released() => false,
             Ok(outcome) => {
@@ -100,7 +88,7 @@ impl PendingHandlerCore {
                 true
             }
         };
-        if failed {
+        if failed && let Some(runtime) = runtime {
             runtime.request_restart(
                 crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
                     window: self.window,
@@ -267,10 +255,11 @@ impl PendingWindowHandler {
             .core
             .as_ref()
             .expect("an uninstalled pending handler must retain its core");
-        let Some(handler_runtime) = core.runtime.upgrade() else {
-            return Err(core.membership.publication_mismatch(core.publication));
-        };
-        if !Rc::ptr_eq(&handler_runtime, runtime) || core.publication != publication {
+        let carrier = core
+            .carrier
+            .as_ref()
+            .expect("an uninstalled pending handler must retain its carrier");
+        if !carrier.belongs_to(runtime) || core.publication != publication {
             return Err(core.membership.publication_mismatch(core.publication));
         }
         match core.membership {
@@ -316,10 +305,6 @@ impl PendingWindowHandler {
             membership: core.membership.published(),
             origin: core.origin,
             site: core.site,
-            handler: core
-                .handler
-                .take()
-                .expect("an uninstalled pending handler must retain its callback"),
             carrier: core
                 .carrier
                 .take()
@@ -337,8 +322,7 @@ struct PendingHandlerParts {
     membership: WindowHandlerMembership,
     origin: CodeOrigin,
     site: WindowHandlerSiteId,
-    handler: HandlerFn,
-    carrier: CarrierId,
+    carrier: TransferableCodeCarrier<HandlerFn>,
     kind: WindowHandlerKindId,
     route: HandlerRoute,
     payload_type: TypeId,
@@ -422,17 +406,19 @@ impl ViewRenderAttempt {
             .entity_origin(self.owner)
             .expect("an active render attempt must retain its owner Entity");
         let site = reserve_handler_site(&self.handler_site_sequence);
-        let carrier = runtime.register_carrier(
-            origin,
-            CodeCarrierKind::FrameLocal,
-            "pending Window handler",
-        );
         let handler = fallible_typed_handler_fn(move |cx, payload| {
             cx.update_target(|view, update_cx| handler(view, payload, update_cx))
         });
+        let carrier = TransferableCodeCarrier::new(
+            runtime.register_static_code(
+                origin,
+                CodeCarrierKind::FrameLocal,
+                "pending Window handler",
+            ),
+            handler,
+        );
         PendingEntityHandler {
             core: Some(PendingHandlerCore {
-                runtime: Rc::downgrade(&runtime),
                 publication: self.publication,
                 window: self.window,
                 membership: PendingHandlerMembership::Placement {
@@ -441,7 +427,6 @@ impl ViewRenderAttempt {
                 },
                 origin,
                 site,
-                handler: Some(handler),
                 carrier: Some(carrier),
             }),
             _signature: PhantomData,
@@ -463,20 +448,21 @@ impl WindowPublicationDraft {
             .expect("an active Window publication must retain its Application runtime");
         let origin = runtime.root_origin();
         let site = reserve_handler_site(&self.handler_site_sequence);
-        let carrier = runtime.register_carrier(
-            origin,
-            CodeCarrierKind::FrameLocal,
-            "pending Window-root handler",
+        let carrier = TransferableCodeCarrier::new(
+            runtime.register_static_code(
+                origin,
+                CodeCarrierKind::FrameLocal,
+                "pending Window-root handler",
+            ),
+            typed_handler_fn(handler),
         );
         PendingWindowRootHandler {
             core: Some(PendingHandlerCore {
-                runtime: Rc::downgrade(&runtime),
                 publication: self.id,
                 window: self.window,
                 membership: PendingHandlerMembership::WindowRoot,
                 origin,
                 site,
-                handler: Some(typed_handler_fn(handler)),
                 carrier: Some(carrier),
             }),
             _signature: PhantomData,
@@ -517,8 +503,13 @@ impl RuntimeInner {
                 .expect("handler count was checked against the publication slot width");
             let parts = handler.into_parts();
             debug_assert_eq!(parts.publication, publication);
+            let carrier = parts.carrier;
+            assert!(
+                carrier.belongs_to(self),
+                "a validated pending handler must retain its registering runtime"
+            );
             self.reclassify_static_carrier(
-                parts.carrier,
+                carrier.carrier_id(),
                 parts.origin,
                 CodeCarrierKind::FrameLocal,
                 CodeCarrierKind::CodeRegistry,
@@ -532,12 +523,10 @@ impl RuntimeInner {
                 parts.payload_type,
                 parts.response_type,
             );
-            let code_slot = self.handlers.borrow_mut().insert(
-                parts.handler,
-                parts.origin,
-                metadata,
-                parts.carrier,
-            );
+            let mut handlers = self.handlers.borrow_mut();
+            let (carrier_origin, carrier_id, handler) = carrier.into_registered_parts(self);
+            debug_assert_eq!(carrier_origin, parts.origin);
+            let code_slot = handlers.insert(handler, parts.origin, metadata, carrier_id);
             let binding = WindowHandlerBinding {
                 publication,
                 handler: HandlerId::new(parts.origin, code_slot),
@@ -738,5 +727,45 @@ mod tests {
                 publication: failed_publication,
             }) if failed_window == window && failed_publication == publication
         ));
+    }
+
+    #[test]
+    fn pending_window_root_handler_releases_original_ledger_after_application_drop() {
+        let drops = Rc::new(Cell::new(0));
+        let (pending, ledger, origin) = {
+            let mut app = Application::new();
+            let authority = app.acquire_window_ui_authority().unwrap();
+            let window = window(&mut app, 3);
+            let origin = app.origin();
+            let draft = app.begin_window_publication(&authority, window).unwrap();
+            let capture = DropCapture(Rc::clone(&drops));
+            let pending = draft
+                .stateless_handler::<(), ()>(move |_, ()| {
+                    let _ = &capture;
+                })
+                .bind(ROOT_HANDLER, HandlerCategory::Event, ROOT_PROTOCOL);
+            let ledger = pending
+                .core
+                .as_ref()
+                .expect("a pending handler retains its core")
+                .carrier
+                .as_ref()
+                .expect("a pending handler retains its carrier")
+                .ledger_for_test();
+            (pending, ledger, origin)
+        };
+
+        assert_eq!(drops.get(), 0);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            1
+        );
+        drop(pending);
+
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            0
+        );
     }
 }

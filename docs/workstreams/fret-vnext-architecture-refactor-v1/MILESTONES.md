@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-02
+Last updated: 2026-08-03
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -36,8 +36,10 @@ handler membership.
 Current publication layout, recursive measurement, pointer/keyboard/timer and accessibility
 dispatch, semantics, command snapshots, ManagedSurface state, and virtual-list diagnostics now use
 one borrowed exact-product phase; stale typed-state destructor panic fails closed at that boundary.
-Platform text-input ingress, paint/present ownership, remaining legacy callback generation, general
-carrier teardown, and interaction state still block U9a closure.
+Pending Handler and source declarations now transfer their user value with the exact accounting
+lease. Platform text-input ingress, paint/present ownership, remaining legacy callback generation,
+compound callback teardown, retired-product proof, lifetime anchors, and interaction state still
+block U9a closure.
 Production in-process patching remains disabled until U9b.
 
 ## M3 - Mandatory recovery, renderers, and hosts (pending)

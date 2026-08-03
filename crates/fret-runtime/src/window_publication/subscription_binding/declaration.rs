@@ -1,9 +1,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::rc::{Rc, Weak};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::application::{OwnerReapPolicy, RuntimeInner};
-use crate::census::{CarrierId, CodeCarrierKind};
+use crate::census::{CodeCarrierKind, TransferableCodeCarrier};
 use crate::handler::HandlerCategory;
 use crate::owner::CodeOrigin;
 use crate::subscription::source::{
@@ -31,22 +31,26 @@ struct PendingWindowSubscriptionSource {
 }
 
 pub(in crate::window_publication) struct PendingWindowSourceActivator {
-    runtime: Weak<RuntimeInner>,
     window: crate::resource::ScopeId,
     publication: WindowPublicationId,
     origin: CodeOrigin,
-    activation: Option<Box<WindowSubscriptionActivator>>,
-    carrier: Option<CarrierId>,
+    carrier: Option<TransferableCodeCarrier<Box<WindowSubscriptionActivator>>>,
 }
 
 impl PendingWindowSourceActivator {
     pub(super) fn prepare(&self, runtime: &RuntimeInner) -> Result<(), WindowPublicationError> {
         let carrier = self
             .carrier
+            .as_ref()
             .expect("a pending source activation retains its carrier");
+        if !carrier.belongs_to(runtime) {
+            return Err(WindowPublicationError::SubscriptionSourceAccounting {
+                publication: self.publication,
+            });
+        }
         runtime
             .reclassify_static_carrier(
-                carrier,
+                carrier.carrier_id(),
                 self.origin,
                 CodeCarrierKind::FrameLocal,
                 CodeCarrierKind::CodeRegistry,
@@ -62,28 +66,33 @@ impl PendingWindowSourceActivator {
         activation_capability: WindowSubscriptionActivation,
     ) -> Result<SourceActivationReceipt, SourceActivationError> {
         let runtime = self
-            .runtime
-            .upgrade()
+            .carrier
+            .as_ref()
+            .expect("a prepared source activation retains its carrier")
+            .runtime()
             .ok_or_else(|| SourceActivationError::new("the Application runtime was released"))?;
         let carrier = self
             .carrier
+            .as_ref()
             .expect("a prepared source activation retains its carrier");
         runtime
             .reclassify_static_carrier(
-                carrier,
+                carrier.carrier_id(),
                 self.origin,
                 CodeCarrierKind::CodeRegistry,
                 CodeCarrierKind::ActiveExecution,
                 "Window Subscription source activation",
             )
             .map_err(|_| SourceActivationError::new("activation accounting was stale"))?;
-        self.carrier.take();
-        let activation = self
-            .activation
+        let carrier = self
+            .carrier
             .take()
             .expect("a source activation can run exactly once");
+        let (carrier_origin, carrier_id, activation) =
+            carrier.into_registered_parts(runtime.as_ref());
+        debug_assert_eq!(carrier_origin, self.origin);
         let result = catch_unwind(AssertUnwindSafe(|| activation(activation_capability)));
-        let accounting_failed = runtime.unregister_carrier(carrier).is_err();
+        let accounting_failed = runtime.unregister_carrier(carrier_id).is_err();
         if accounting_failed {
             runtime.poison_owner(self.origin.owner());
             runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
@@ -105,27 +114,30 @@ impl PendingWindowSourceActivator {
 
 impl Drop for PendingWindowSourceActivator {
     fn drop(&mut self) {
-        let Some(activation) = self.activation.take() else {
+        let Some(activation) = self.carrier.take() else {
             return;
         };
-        let Some(carrier) = self.carrier.take() else {
-            return;
+        let runtime = activation.runtime();
+        let reap = if std::thread::panicking() {
+            OwnerReapPolicy::Deferred
+        } else {
+            OwnerReapPolicy::AfterSuccessfulRelease
         };
-        let Some(runtime) = self.runtime.upgrade() else {
-            let _ =
-                catch_unwind(AssertUnwindSafe(|| drop(activation))).map_err(dispose_panic_payload);
-            return;
-        };
-        let outcome = runtime.drop_carrier_value(
-            self.origin,
-            carrier,
-            activation,
-            OwnerReapPolicy::AfterSuccessfulRelease,
-        );
-        if !outcome.is_released() {
-            if let Some(panic) = outcome.into_panic() {
-                let _ = dispose_panic_payload(panic);
+        let cleanup = catch_unwind(AssertUnwindSafe(|| activation.finish(reap)));
+        let failed = match cleanup {
+            Ok(outcome) if outcome.is_released() => false,
+            Ok(outcome) => {
+                if let Some(panic) = outcome.into_panic() {
+                    let _ = dispose_panic_payload(panic);
+                }
+                true
             }
+            Err(panic) => {
+                let _ = dispose_panic_payload(panic);
+                true
+            }
+        };
+        if failed && let Some(runtime) = runtime {
             runtime.request_restart(
                 crate::restart::RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
                     window: self.window,
@@ -152,14 +164,12 @@ impl PendingWindowSubscription {
         publication: WindowPublicationId,
     ) -> Result<(), WindowPublicationError> {
         let source = &self.source;
-        let Some(source_runtime) = source.activation.runtime.upgrade() else {
-            return Err(
-                WindowPublicationError::PendingSubscriptionPublicationMismatch {
-                    attempt: source.attempt,
-                },
-            );
-        };
-        if !Rc::ptr_eq(&source_runtime, runtime) || source.activation.publication != publication {
+        let carrier = source
+            .activation
+            .carrier
+            .as_ref()
+            .expect("a pending source activation retains its carrier");
+        if !carrier.belongs_to(runtime) || source.activation.publication != publication {
             return Err(
                 WindowPublicationError::PendingSubscriptionPublicationMismatch {
                     attempt: source.attempt,
@@ -269,10 +279,13 @@ impl ViewRenderAttempt {
         let origin = runtime
             .owner_origin(placement_owner)
             .expect("an active placement retains its code origin");
-        let carrier = runtime.register_carrier(
-            origin,
-            CodeCarrierKind::FrameLocal,
-            "pending Window Subscription source activator",
+        let carrier = TransferableCodeCarrier::new(
+            runtime.register_static_code(
+                origin,
+                CodeCarrierKind::FrameLocal,
+                "pending Window Subscription source activator",
+            ),
+            Box::new(activate) as Box<WindowSubscriptionActivator>,
         );
         let handler = self.listener(callback).bind(
             WINDOW_SUBSCRIPTION_HANDLER_KIND,
@@ -286,14 +299,162 @@ impl ViewRenderAttempt {
             source: PendingWindowSubscriptionSource {
                 attempt: self.id,
                 activation: PendingWindowSourceActivator {
-                    runtime: Rc::downgrade(&runtime),
                     window: self.window,
                     publication: self.publication,
                     origin,
-                    activation: Some(Box::new(activate)),
                     carrier: Some(carrier),
                 },
             },
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::application::Application;
+    use crate::resource::ScopeKey;
+    use crate::subscription::source::{SourceDriverKind, SourceKindId};
+    use std::cell::Cell;
+
+    const TERMINAL_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_5a01);
+
+    struct DropCapture(Rc<Cell<usize>>);
+
+    impl Drop for DropCapture {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    struct PanickingDropCapture(Rc<Cell<usize>>);
+
+    impl Drop for PanickingDropCapture {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional pending source capture drop panic");
+        }
+    }
+
+    #[test]
+    fn pending_window_source_drop_panic_keeps_carrier_and_specific_restart_reason() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5a03),
+                "panicking pending source",
+                None,
+            )
+            .unwrap();
+        let entity = app.new_entity(0_u64).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let drops = Rc::new(Cell::new(0));
+        let capture = PanickingDropCapture(Rc::clone(&drops));
+        let pending = attempt.window_subscription::<u64>(
+            WindowSubscriptionKey::new("panicking-drop"),
+            SourceDescriptor::new(
+                TERMINAL_SOURCE,
+                1,
+                SourceDriverKind::Send,
+                Arc::<[u8]>::from([]),
+            ),
+            move |_| {
+                let _ = &capture;
+                Err(SourceActivationError::new(
+                    "the test source is never activated",
+                ))
+            },
+            |_, _, _| Ok(()),
+        );
+        let origin = pending.source.activation.origin;
+        let ledger = pending
+            .source
+            .activation
+            .carrier
+            .as_ref()
+            .expect("a pending source retains its carrier")
+            .ledger_for_test();
+
+        let cleanup = catch_unwind(AssertUnwindSafe(|| drop(pending)));
+
+        assert!(cleanup.is_ok());
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            1,
+            "a failed source destructor must keep its carrier as a restart blocker"
+        );
+        assert!(matches!(
+            app.restart_reason(),
+            Some(
+                crate::restart::RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
+                    window: failed_window,
+                    publication: failed_publication,
+                }
+            ) if failed_window == window && failed_publication == publication
+        ));
+    }
+
+    #[test]
+    fn pending_window_source_releases_original_ledger_after_application_drop() {
+        let drops = Rc::new(Cell::new(0));
+        let (pending, ledger, origin) = {
+            let mut app = Application::new();
+            let authority = app.acquire_window_ui_authority().unwrap();
+            let window = app
+                .create_window_scope(
+                    ScopeKey::from_u128(0x3444_5a02),
+                    "terminal pending source",
+                    None,
+                )
+                .unwrap();
+            let entity = app.new_entity(0_u64).unwrap();
+            let draft = app.begin_window_publication(&authority, window).unwrap();
+            let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+            let attempt = app.begin_view_render(&draft, placement).unwrap();
+            let capture = DropCapture(Rc::clone(&drops));
+            let pending = attempt.window_subscription::<u64>(
+                WindowSubscriptionKey::new("terminal"),
+                SourceDescriptor::new(
+                    TERMINAL_SOURCE,
+                    1,
+                    SourceDriverKind::Send,
+                    Arc::<[u8]>::from([]),
+                ),
+                move |_| {
+                    let _ = &capture;
+                    Err(SourceActivationError::new(
+                        "the test source is never activated",
+                    ))
+                },
+                |_, _, _| Ok(()),
+            );
+            let origin = pending.source.activation.origin;
+            let ledger = pending
+                .source
+                .activation
+                .carrier
+                .as_ref()
+                .expect("a pending source retains its carrier")
+                .ledger_for_test();
+            (pending, ledger, origin)
+        };
+
+        assert_eq!(drops.get(), 0);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            1
+        );
+        drop(pending);
+
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            0
+        );
     }
 }

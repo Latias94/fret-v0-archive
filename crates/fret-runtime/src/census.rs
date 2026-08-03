@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use slotmap::SlotMap;
 
-use crate::application::RuntimeInner;
+use crate::application::{CarrierTeardownOutcome, OwnerReapPolicy, RuntimeInner};
 use crate::code_epoch::CodeEpoch;
 use crate::owner::{CodeOrigin, OwnerId};
 use crate::task::dispose_panic_payload;
@@ -151,7 +151,7 @@ impl CarrierLedger {
         })
     }
 
-    fn count(&self, origin: CodeOrigin, kind: CodeCarrierKind) -> usize {
+    pub(crate) fn count(&self, origin: CodeOrigin, kind: CodeCarrierKind) -> usize {
         self.carriers
             .values()
             .filter(|record| record.origin == origin && record.kind == kind)
@@ -362,6 +362,23 @@ impl CodeLease {
         self.ledger.borrow_mut().unregister(carrier)
     }
 
+    fn runtime(&self) -> Option<Rc<RuntimeInner>> {
+        self.runtime.upgrade()
+    }
+
+    fn belongs_to(&self, runtime: &RuntimeInner) -> bool {
+        self.runtime()
+            .is_some_and(|owner| std::ptr::eq(Rc::as_ptr(&owner), runtime))
+    }
+
+    fn into_registered_carrier(mut self) -> (CodeOrigin, CarrierId) {
+        let carrier = self
+            .carrier
+            .take()
+            .expect("a live code lease owns one registered carrier");
+        (self.origin, carrier)
+    }
+
     fn finish_frame_value<T>(mut self, value: T) -> FrameCarrierFinish {
         let carrier = self
             .carrier
@@ -403,6 +420,167 @@ impl CodeLease {
     pub(crate) fn carrier_for_test(&self) -> CarrierId {
         self.carrier
             .expect("a live code lease owns one registered carrier")
+    }
+}
+
+/// A code-bearing value paired with the exact runtime registration that accounts for it.
+///
+/// Pending declarations move this carrier as one unit. They may transfer it into a runtime-owned
+/// registry or execution boundary, but cannot leave an independently droppable weak runtime, raw
+/// carrier ID, and user value behind.
+pub(crate) struct TransferableCodeCarrier<T> {
+    lease: Option<CodeLease>,
+    value: Option<T>,
+}
+
+impl<T> TransferableCodeCarrier<T> {
+    pub(crate) fn new(lease: CodeLease, value: T) -> Self {
+        Self {
+            lease: Some(lease),
+            value: Some(value),
+        }
+    }
+
+    pub(crate) fn origin(&self) -> CodeOrigin {
+        self.lease
+            .as_ref()
+            .expect("a transferable code carrier owns one lease")
+            .origin
+    }
+
+    pub(crate) fn runtime(&self) -> Option<Rc<RuntimeInner>> {
+        self.lease
+            .as_ref()
+            .expect("a transferable code carrier owns one lease")
+            .runtime()
+    }
+
+    pub(crate) fn belongs_to(&self, runtime: &RuntimeInner) -> bool {
+        self.lease
+            .as_ref()
+            .expect("a transferable code carrier owns one lease")
+            .belongs_to(runtime)
+    }
+
+    pub(crate) fn carrier_id(&self) -> CarrierId {
+        self.lease
+            .as_ref()
+            .expect("a transferable code carrier owns one lease")
+            .carrier
+            .expect("a live code lease owns one registered carrier")
+    }
+
+    pub(crate) fn into_registered_parts(
+        mut self,
+        runtime: &RuntimeInner,
+    ) -> (CodeOrigin, CarrierId, T) {
+        assert!(
+            self.belongs_to(runtime),
+            "a transferable code carrier can enter only its registering runtime"
+        );
+        let lease = self
+            .lease
+            .take()
+            .expect("a transferable code carrier owns one lease");
+        let value = self
+            .value
+            .take()
+            .expect("a transferable code carrier owns one value");
+        let (origin, carrier) = lease.into_registered_carrier();
+        (origin, carrier, value)
+    }
+
+    pub(crate) fn finish(mut self, reap: OwnerReapPolicy) -> CarrierTeardownOutcome {
+        self.finish_inner(reap)
+    }
+
+    fn finish_inner(&mut self, reap: OwnerReapPolicy) -> CarrierTeardownOutcome {
+        let mut lease = self
+            .lease
+            .take()
+            .expect("a transferable code carrier owns one lease");
+        let value = self
+            .value
+            .take()
+            .expect("a transferable code carrier owns one value");
+        let carrier = lease
+            .carrier
+            .take()
+            .expect("a live code lease owns one registered carrier");
+        let Some(runtime) = lease.runtime() else {
+            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
+                return CarrierTeardownOutcome::ValueDropPanicked(panic);
+            }
+            return match catch_unwind(AssertUnwindSafe(|| {
+                lease.ledger.borrow_mut().unregister(carrier)
+            })) {
+                Ok(Ok(())) => CarrierTeardownOutcome::Released,
+                Ok(Err(_)) => CarrierTeardownOutcome::AccountingFault,
+                Err(panic) => {
+                    let _ = dispose_panic_payload(panic);
+                    CarrierTeardownOutcome::AccountingFault
+                }
+            };
+        };
+        runtime.drop_carrier_value(lease.origin, carrier, value, reap)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn ledger_for_test(&self) -> Rc<RefCell<CarrierLedger>> {
+        Rc::clone(
+            &self
+                .lease
+                .as_ref()
+                .expect("a transferable code carrier owns one lease")
+                .ledger,
+        )
+    }
+}
+
+impl<T> Drop for TransferableCodeCarrier<T> {
+    fn drop(&mut self) {
+        if self.lease.is_none() && self.value.is_none() {
+            return;
+        }
+        let origin = self.origin();
+        let runtime = self.runtime();
+        let reap = if std::thread::panicking() {
+            OwnerReapPolicy::Deferred
+        } else {
+            OwnerReapPolicy::AfterSuccessfulRelease
+        };
+        match catch_unwind(AssertUnwindSafe(|| self.finish_inner(reap))) {
+            Ok(CarrierTeardownOutcome::Released | CarrierTeardownOutcome::AccountingFault) => {}
+            Ok(CarrierTeardownOutcome::ValueDropPanicked(panic)) => {
+                if let Some(runtime) = runtime {
+                    let restart = catch_unwind(AssertUnwindSafe(|| {
+                        runtime.request_restart(
+                            crate::restart::RuntimeRestartReason::CarrierValueDropPanicked {
+                                owner: origin.owner(),
+                            },
+                        );
+                    }));
+                    if let Err(restart_panic) = restart {
+                        let _ = dispose_panic_payload(restart_panic);
+                    }
+                }
+                let _ = dispose_panic_payload(panic);
+            }
+            Ok(CarrierTeardownOutcome::OwnerReapPanicked(panic)) => {
+                let _ = dispose_panic_payload(panic);
+            }
+            Err(panic) => {
+                if let Some(runtime) = runtime {
+                    let accounting = catch_unwind(AssertUnwindSafe(|| {
+                        runtime.record_carrier_accounting_fault(origin.owner());
+                    }));
+                    if let Err(accounting_panic) = accounting {
+                        let _ = dispose_panic_payload(accounting_panic);
+                    }
+                }
+                let _ = dispose_panic_payload(panic);
+            }
+        }
     }
 }
 
@@ -513,7 +691,26 @@ impl Drop for CodeLease {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::application::Application;
     use crate::owner::{OwnerArena, RuntimeId};
+    use std::cell::Cell;
+
+    struct DropProbe(Rc<Cell<usize>>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    struct PanickingDropProbe(Rc<Cell<usize>>);
+
+    impl Drop for PanickingDropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional transferable carrier value drop panic");
+        }
+    }
 
     #[test]
     fn unregister_is_checked_and_never_underflows() {
@@ -529,5 +726,66 @@ mod tests {
         let error = EpochCensusError::from_ledger(epoch, &ledger).unwrap();
         assert!(error.blockers().is_empty());
         assert!(error.poison_reason().is_some());
+    }
+
+    #[test]
+    fn transferable_carrier_uses_its_original_ledger_after_runtime_shutdown() {
+        let drops = Rc::new(Cell::new(0));
+        let (carrier, ledger, origin) = {
+            let app = Application::new();
+            let origin = app.origin();
+            let carrier = TransferableCodeCarrier::new(
+                app.runtime().register_static_code(
+                    origin,
+                    CodeCarrierKind::FrameLocal,
+                    "terminal transferable carrier",
+                ),
+                DropProbe(Rc::clone(&drops)),
+            );
+            let ledger = carrier.ledger_for_test();
+            (carrier, ledger, origin)
+        };
+
+        assert!(carrier.runtime().is_none());
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            1
+        );
+        drop(carrier);
+
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            0
+        );
+    }
+
+    #[test]
+    fn transferable_carrier_keeps_terminal_blocker_when_value_drop_panics() {
+        let drops = Rc::new(Cell::new(0));
+        let (carrier, ledger, origin) = {
+            let app = Application::new();
+            let origin = app.origin();
+            let carrier = TransferableCodeCarrier::new(
+                app.runtime().register_static_code(
+                    origin,
+                    CodeCarrierKind::FrameLocal,
+                    "terminal panicking transferable carrier",
+                ),
+                PanickingDropProbe(Rc::clone(&drops)),
+            );
+            let ledger = carrier.ledger_for_test();
+            (carrier, ledger, origin)
+        };
+
+        let cleanup = catch_unwind(AssertUnwindSafe(|| drop(carrier)));
+
+        assert!(cleanup.is_ok());
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::FrameLocal),
+            1,
+            "a failed terminal destructor must not authenticate carrier release"
+        );
     }
 }
