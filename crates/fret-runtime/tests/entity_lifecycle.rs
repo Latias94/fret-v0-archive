@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::rc::Rc;
 
 use fret_runtime::application::Application;
@@ -7,6 +7,19 @@ use fret_runtime::census::CodeCarrierKind;
 use fret_runtime::entity::EntityError;
 use fret_runtime::handler::{HandlerCategory, HandlerError, HandlerRoute, HandlerTarget};
 use fret_runtime::owner::OwnerState;
+use fret_runtime::restart::RuntimeRestartReason;
+
+struct EntityCallbackPanic;
+struct EntityOwnerReapPanic;
+
+struct PanickingEntityOwnerValue(Rc<Cell<u32>>);
+
+impl Drop for PanickingEntityOwnerValue {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+        panic_any(EntityOwnerReapPanic);
+    }
+}
 
 #[test]
 fn entities_have_independent_identity_and_targeted_updates() {
@@ -180,6 +193,44 @@ fn entity_reads_and_updates_hold_active_execution_leases_through_unwind_cleanup(
     assert_eq!(
         app.census().count(origin, CodeCarrierKind::ActiveExecution),
         0
+    );
+}
+
+#[test]
+fn entity_callback_panic_remains_primary_when_final_owner_reap_panics() {
+    let mut app = Application::new();
+    let reaper_drops = Rc::new(Cell::new(0));
+    let pending = app
+        .new_entity(PanickingEntityOwnerValue(Rc::clone(&reaper_drops)))
+        .unwrap();
+    let pending_origin = app.entity_origin(pending.id()).unwrap();
+    let blocker = app
+        .begin_frame(pending_origin, "pending Entity owner blocker")
+        .unwrap();
+    drop(pending);
+    assert_eq!(reaper_drops.get(), 0);
+
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = entity.update(&mut app, move |_, _| -> () {
+            let _blocker = blocker;
+            panic_any(EntityCallbackPanic);
+        });
+    }))
+    .expect_err("the Entity callback must unwind");
+
+    assert!(panic.is::<EntityCallbackPanic>());
+    assert_eq!(reaper_drops.get(), 1);
+    assert_eq!(
+        app.census().count(origin, CodeCarrierKind::ActiveExecution),
+        0
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::AsyncWorkAccounting {
+            owner: pending_origin.owner(),
+        })
     );
 }
 

@@ -21,10 +21,11 @@ memory lives under `docs/knowledge/engineering/`.
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
 | Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/) or test(/frame_value/)' --no-fail-fast` | Pass: 10 tests |
-| Runtime carrier teardown arbitration | `cargo nextest run -p fret-runtime application::panic_tests::` | Pass: 19 tests. Clean release unregisters the main carrier before optional owner reaping; value panic, accounting fault, reaper panic, and actual Rust unwind remain distinct and fail closed |
+| Runtime carrier teardown arbitration | `cargo nextest run -p fret-runtime application::panic_tests::` | Pass: 20 tests. Clean release unregisters the main carrier before optional owner reaping; value panic, accounting fault, reaper panic, actual Rust unwind, and compound outer-lease accounting remain distinct and fail closed |
 | Pending Window declaration carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/census::tests::/) or test(/handler_binding::tests::/) or test(/subscription_binding::declaration::tests::/)' --no-fail-fast` | Pass: 8 tests. Pending Handler and source activator values move with their exact lease, terminal cleanup uses the original ledger, and a source destructor panic keeps its blocker plus exact restart reason |
 | External Window publication census | `cargo nextest run -p fret-ui --test window_ui_publication`; `cargo nextest run -p fret-ui publication::tests::`; `cargo nextest run -p fret-runtime 'window_publication::authority::tests'`; `cargo nextest run -p fret-runtime dropping_a_registered_prepared_publication_fails_closed_without_publishing`; `cargo nextest run -p fret-runtime dropping_retention_before_publish_cannot_commit_the_window_head`; `cargo nextest run -p fret-runtime dropping_the_authority_after_managing_a_window_poisons_the_root_owner`; `cargo nextest run -p fret-runtime --test view_publication` | Pass. Safe external-product publication requires the retention-registered prepared typestate; one linear receipt follows each product from pre-visibility registration through teardown. Prepared abort, unconsumed or prematurely lost receipt, destructor/accounting failure, and runtime abandonment remain fail-closed; failed retirement skips new source activation |
-| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 1,981 tests |
+| Compound callback teardown | `cargo nextest run -p fret-runtime --test resource_epoch_migration --test resource_observation --test entity_lifecycle --test task_lifecycle --test entity_task_authoring --test-threads=1 --no-fail-fast`; `cargo nextest run -p fret-runtime application::panic_tests::compound_execution_accounting_fault_preserves_primary_and_skips_reaper --test-threads=1` | Pass: 84 integration tests plus the focused accounting test. Entity and Resource preserve callback panic across a final reaper fault; Task and Entity-Task no-reap unregister their outer lease, retain incomplete Task records, skip reaping, and keep the precise callback restart reason |
+| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 1,986 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -74,8 +75,10 @@ Pending Handler and source declarations now carry the weak runtime identity, led
 and user value as one transferable carrier. Registry and activation boundaries separate them only at
 the immediate consuming operation; abandoned declarations destroy the value before unregistering,
 including against the original terminal ledger after runtime teardown. Compound Entity, Resource,
-Task, and Entity-Task callback paths that hold an outer execution lease across a caught panic remain
-open U9a work.
+Task, and Entity-Task callback paths now keep owner reaping deferred through callback cleanup,
+no-reap unregister the outer execution lease, and arbitrate callback, cleanup, accounting, and final
+reaper failures at one boundary. Incomplete Task cleanup skips that final reaper and leaves the Task
+carrier fenced for supervised restart.
 
 Every externally retained `WindowUiPublication` now registers one root-owned
 `ExternalRegistration` before the product enters the sibling UI store or becomes the Window head.
@@ -131,8 +134,8 @@ one-shot gates are also deleted rather than preserved as historical release poli
   completed that migration. Every remaining generic state, callback, and frozen Window must block
   old-epoch zero. General value-carrier teardown now has the frame path's no-reap unregister and
   first-fault arbitration, and pending Handler/source declarations now transfer one value-plus-lease
-  carrier. Outer callback execution leases in Entity, Resource, Task, and Entity-Task compound paths
-  still require the same conversion.
+  carrier. Entity, Resource, Task, and Entity-Task compound callback leases now use the same boundary;
+  complete old-product retirement proof and final all-Window coordination remain open.
 - U9b is pending. `WindowElementState.next_state` and `WindowElementState.rendered_state` still
   retain arbitrary typed values and back old state/model APIs across component, domain, app, and
   gallery consumers. Those consumers belong to the U14a/U14b/U16/U21/U22 owner-migration or deletion

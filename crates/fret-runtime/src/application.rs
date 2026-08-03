@@ -167,7 +167,7 @@ impl Drop for OwnerReapGuard<'_> {
     }
 }
 
-struct OwnerReapDeferralGuard<'a> {
+pub(crate) struct OwnerReapDeferralGuard<'a> {
     depth: &'a Cell<usize>,
 }
 
@@ -1361,25 +1361,29 @@ impl Application {
             "Task completion dispatch",
         );
         let (output, record) = self.inner.tasks.borrow_mut().take_completed(task)?;
+        let runtime = Rc::clone(&self.inner);
+        let reap_deferral = runtime.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| dispatch(self, output)));
         match result {
             Ok(()) => {
-                let panic = self.inner.drop_task_record(record);
-                drop(active);
-                resume_first_panic(panic);
+                let outcome = runtime.drop_task_record_deferred(record);
+                let cleanup_released = outcome.is_released();
+                let panic = outcome.into_panic();
+                drop(reap_deferral);
+                runtime.finish_compound_execution(active, cleanup_released, panic);
                 Ok(())
             }
             Err(panic) => {
-                self.inner
-                    .request_restart(RuntimeRestartReason::TaskDispatchPanicked {
-                        owner: origin.owner(),
-                        task: task.id(),
-                    });
+                runtime.request_restart(RuntimeRestartReason::TaskDispatchPanicked {
+                    owner: origin.owner(),
+                    task: task.id(),
+                });
                 // The callback may have moved the output into runtime-owned state or a panic
                 // payload. Keep the original Task carrier fenced until the supervised restart.
                 std::mem::forget(record);
-                drop(active);
-                resume_unwind(panic)
+                drop(reap_deferral);
+                runtime.finish_compound_execution(active, false, Some(panic));
+                unreachable!("a captured Task callback panic must resume")
             }
         }
     }
@@ -2038,7 +2042,7 @@ impl RuntimeInner {
         did_work
     }
 
-    fn drop_task_record(&self, record: crate::task::TaskRecord) -> Option<PanicPayload> {
+    fn drop_task_record_deferred(&self, record: crate::task::TaskRecord) -> CarrierTeardownOutcome {
         if record.status() == TaskStatus::CompletionPending {
             record.mark_completion_delivered();
         }
@@ -2046,13 +2050,16 @@ impl RuntimeInner {
         let origin = record.origin;
         let carrier = record.carrier;
         let outcome = self.drop_carrier_value(origin, carrier, record, OwnerReapPolicy::Deferred);
-        let panic = outcome.into_panic();
-        if panic.is_some() {
+        if !outcome.is_released() {
             self.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
                 owner: origin.owner(),
             });
         }
-        panic
+        outcome
+    }
+
+    fn drop_task_record(&self, record: crate::task::TaskRecord) -> Option<PanicPayload> {
+        self.drop_task_record_deferred(record).into_panic()
     }
 
     fn prepare_task_record_drop(&self, record: &crate::task::TaskRecord) {
@@ -2330,7 +2337,7 @@ impl RuntimeInner {
         self.reap_pending_owner_closures();
     }
 
-    fn defer_owner_reaping(&self) -> OwnerReapDeferralGuard<'_> {
+    pub(crate) fn defer_owner_reaping(&self) -> OwnerReapDeferralGuard<'_> {
         let depth = self
             .owner_reap_deferrals
             .get()
@@ -2917,6 +2924,21 @@ impl RuntimeInner {
         resume_first_panic(first_panic);
     }
 
+    pub(crate) fn drop_resource_value_deferred<T>(
+        &self,
+        origin: CodeOrigin,
+        carrier: crate::census::CarrierId,
+        value: T,
+    ) -> CarrierTeardownOutcome {
+        let outcome = self.drop_carrier_value(origin, carrier, value, OwnerReapPolicy::Deferred);
+        if matches!(&outcome, CarrierTeardownOutcome::ValueDropPanicked(_)) {
+            self.request_restart(RuntimeRestartReason::CarrierValueDropPanicked {
+                owner: origin.owner(),
+            });
+        }
+        outcome
+    }
+
     fn remember_carrier_teardown(
         &self,
         origin: CodeOrigin,
@@ -2971,6 +2993,61 @@ impl RuntimeInner {
             matches!(&*self.runtime_gate.borrow(), RuntimeGate::RestartPending(_));
         if !already_attributed {
             self.record_carrier_accounting_fault(fallback_owner);
+        }
+    }
+
+    /// Completes an execution lease after its callback and sibling cleanup have been isolated.
+    ///
+    /// The outer lease always unregisters without starting the owner reaper. A clean compound
+    /// boundary then runs at most one explicit reaper pass, while a callback or cleanup panic stays
+    /// primary over any later reaper failure.
+    pub(crate) fn finish_compound_execution(
+        &self,
+        active: CodeLease,
+        cleanup_released: bool,
+        mut first_panic: Option<PanicPayload>,
+    ) {
+        debug_assert!(
+            active.belongs_to(self),
+            "an execution lease must finish through its registering runtime"
+        );
+        let origin = active.origin();
+        let active_unregister = catch_unwind(AssertUnwindSafe(|| active.unregister_without_reap()));
+        let active_released = match active_unregister {
+            Ok(Ok(())) => true,
+            Ok(Err(_)) => {
+                self.record_carrier_accounting_fault_isolated(origin.owner());
+                false
+            }
+            Err(panic) => {
+                self.record_carrier_accounting_fault_isolated(origin.owner());
+                let _ = dispose_panic_payload(panic);
+                false
+            }
+        };
+
+        if cleanup_released
+            && active_released
+            && self.require_user_dispatch_open().is_ok()
+            && let Err(reaper_panic) =
+                catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures()))
+        {
+            remember_first_panic(&mut first_panic, Some(reaper_panic));
+            if let Err(attribution_panic) = catch_unwind(AssertUnwindSafe(|| {
+                self.record_unattributed_owner_reap_fault(origin.owner())
+            })) {
+                let _ = dispose_panic_payload(attribution_panic);
+            }
+        }
+
+        resume_first_panic(first_panic);
+    }
+
+    fn record_carrier_accounting_fault_isolated(&self, owner: OwnerId) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+            self.record_carrier_accounting_fault(owner)
+        })) {
+            let _ = dispose_panic_payload(panic);
         }
     }
 
@@ -3437,7 +3514,10 @@ impl Drop for RuntimeInner {
 
 pub(crate) type PanicPayload = Box<dyn Any + Send + 'static>;
 
-fn remember_first_panic(first: &mut Option<PanicPayload>, candidate: Option<PanicPayload>) {
+pub(crate) fn remember_first_panic(
+    first: &mut Option<PanicPayload>,
+    candidate: Option<PanicPayload>,
+) {
     let Some(candidate) = candidate else {
         return;
     };
@@ -3875,6 +3955,46 @@ mod panic_tests {
                 owner: pending_origin.owner(),
             })
         );
+    }
+
+    #[test]
+    fn compound_execution_accounting_fault_preserves_primary_and_skips_reaper() {
+        let mut app = Application::new();
+        let pending_drops = Rc::new(Cell::new(0));
+        let pending_origin =
+            prepare_pending_owner(&mut app, CountOnlyDrop(Rc::clone(&pending_drops)));
+        let origin = app.origin();
+        let active = app
+            .begin_frame(origin, "compound execution with stale accounting")
+            .unwrap();
+        app.inner
+            .unregister_carrier(active.carrier_for_test())
+            .unwrap();
+
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            app.inner.finish_compound_execution(
+                active,
+                true,
+                Some(Box::new(PrimaryLeaseUnwindPanic)),
+            );
+        }));
+
+        let panic = result.expect_err("the captured callback panic must resume");
+        assert!(panic.is::<PrimaryLeaseUnwindPanic>());
+        assert_eq!(pending_drops.get(), 0);
+        assert_eq!(
+            app.owner_state(pending_origin.owner()),
+            Ok(OwnerState::Closing)
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: origin.owner(),
+            })
+        );
+
+        drop(app);
+        assert_eq!(pending_drops.get(), 1);
     }
 
     #[test]

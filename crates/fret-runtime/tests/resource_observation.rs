@@ -1,5 +1,5 @@
 use std::cell::{Cell, RefCell};
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::rc::Rc;
 
 use fret_runtime::application::Application;
@@ -8,6 +8,19 @@ use fret_runtime::resource::{
     RejectedResource, Resource, ResourceError, ResourceId, ResourceRetention, ResourceSchema,
     ResourceScopes, ResourceSlot,
 };
+use fret_runtime::restart::RuntimeRestartReason;
+
+struct ResourceCallbackPanic;
+struct ResourceOwnerReapPanic;
+
+struct PanickingResourceOwnerValue(Rc<Cell<u32>>);
+
+impl Drop for PanickingResourceOwnerValue {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+        panic_any(ResourceOwnerReapPanic);
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 struct Counter(u64);
@@ -674,4 +687,44 @@ fn read_panic_restores_the_slot_without_poisoning_or_notifying() {
         7
     );
     assert!(app.take_resource_changes().is_empty());
+}
+
+#[test]
+fn resource_callback_panic_remains_primary_when_final_owner_reap_panics() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    app.provide_resource(scope, COUNTER, Counter(7)).unwrap();
+    let reaper_drops = Rc::new(Cell::new(0));
+    let pending = app
+        .new_entity(PanickingResourceOwnerValue(Rc::clone(&reaper_drops)))
+        .unwrap();
+    let pending_origin = app.entity_origin(pending.id()).unwrap();
+    let blocker = app
+        .begin_frame(pending_origin, "pending Resource owner blocker")
+        .unwrap();
+    drop(pending);
+    assert_eq!(reaper_drops.get(), 0);
+
+    let resource_origin = app.origin();
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = app.read_resource(scope, COUNTER, move |_| -> () {
+            let _blocker = blocker;
+            panic_any(ResourceCallbackPanic);
+        });
+    }))
+    .expect_err("the Resource callback must unwind");
+
+    assert!(panic.is::<ResourceCallbackPanic>());
+    assert_eq!(reaper_drops.get(), 1);
+    assert_eq!(
+        app.census()
+            .count(resource_origin, CodeCarrierKind::ActiveExecution),
+        0
+    );
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::AsyncWorkAccounting {
+            owner: pending_origin.owner(),
+        })
+    );
 }

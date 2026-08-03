@@ -1,9 +1,10 @@
 use std::collections::HashSet;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
 use crate::application::{
-    Application, PendingUiWindowShutdown, PendingUiWindowShutdownTarget, RuntimeInner,
+    Application, OwnerReapDeferralGuard, PanicPayload, PendingUiWindowShutdown,
+    PendingUiWindowShutdownTarget, RuntimeInner, remember_first_panic,
 };
 use crate::census::{CodeCarrierKind, CodeLease};
 use crate::entity::EntityId;
@@ -616,6 +617,8 @@ impl Application {
         let (mut taken, active) =
             self.take_resource_for_access(slot, resource, "Resource update")?;
         let origin = taken.origin;
+        let runtime = Rc::clone(self.runtime());
+        let reap_deferral = runtime.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| {
             let mut cx = crate::resource::ResourceUpdateCx::new(self);
             update(taken.value.as_mut(), &mut cx)
@@ -628,21 +631,22 @@ impl Application {
                 } else {
                     ResourceRestoreDisposition::Poisoned
                 };
-                let restored = self.runtime().restore_taken_resource(taken, disposition);
-                drop(active);
-                restored?;
+                finish_resource_access(&runtime, taken, disposition, active, reap_deferral, None)?;
                 origin_status?;
-                self.runtime()
-                    .invalidate_resource_dependencies_for_slots([slot]);
+                runtime.invalidate_resource_dependencies_for_slots([slot]);
                 Ok(value)
             }
             Err(panic) => {
-                let _ = self
-                    .runtime()
-                    .restore_taken_resource(taken, ResourceRestoreDisposition::Poisoned);
-                self.runtime().poison_owner(origin.owner());
-                drop(active);
-                resume_unwind(panic)
+                runtime.poison_owner(origin.owner());
+                let _ = finish_resource_access(
+                    &runtime,
+                    taken,
+                    ResourceRestoreDisposition::Poisoned,
+                    active,
+                    reap_deferral,
+                    Some(panic),
+                );
+                unreachable!("a captured Resource update panic must resume")
             }
         }
     }
@@ -760,36 +764,48 @@ impl Application {
             "Resource snapshot encode",
         )?;
         let origin = taken.origin;
+        let runtime = Rc::clone(self.runtime());
+        let reap_deferral = runtime.defer_owner_reaping();
         let encoded = catch_unwind(AssertUnwindSafe(|| encode(taken.value.as_ref())));
         let payload = match encoded {
             Ok(Ok(payload)) => payload,
             Ok(Err(error)) => {
-                let restored = self
-                    .runtime()
-                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
-                drop(active);
-                restored?;
+                finish_resource_access(
+                    &runtime,
+                    taken,
+                    ResourceRestoreDisposition::Unchanged,
+                    active,
+                    reap_deferral,
+                    None,
+                )?;
                 return Err(error.into());
             }
             Err(panic) => {
-                let _ = self
-                    .runtime()
-                    .restore_taken_resource(taken, ResourceRestoreDisposition::Poisoned);
-                self.runtime().poison_owner(origin.owner());
-                drop(active);
-                resume_unwind(panic)
+                runtime.poison_owner(origin.owner());
+                let _ = finish_resource_access(
+                    &runtime,
+                    taken,
+                    ResourceRestoreDisposition::Poisoned,
+                    active,
+                    reap_deferral,
+                    Some(panic),
+                );
+                unreachable!("a captured Resource snapshot encode panic must resume")
             }
         };
-        let finished = self.runtime().resources.borrow_mut().finish_snapshot(taken);
+        let finished = runtime.resources.borrow_mut().finish_snapshot(taken);
         let (removed, value) = match finished {
             Ok(finished) => finished,
             Err(failure) => {
                 let (error, taken) = *failure;
-                let restored = self
-                    .runtime()
-                    .restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
-                drop(active);
-                restored?;
+                finish_resource_access(
+                    &runtime,
+                    taken,
+                    ResourceRestoreDisposition::Unchanged,
+                    active,
+                    reap_deferral,
+                    None,
+                )?;
                 return Err(error.into());
             }
         };
@@ -806,11 +822,12 @@ impl Application {
             scope,
             payload,
         );
-        self.runtime()
-            .invalidate_resource_dependencies_for_slots([removed.slot]);
-        drop(active);
-        self.runtime()
-            .drop_resource_value(removed.origin, removed.carrier, value);
+        runtime.invalidate_resource_dependencies_for_slots([removed.slot]);
+        let outcome = runtime.drop_resource_value_deferred(removed.origin, removed.carrier, value);
+        let cleanup_released = outcome.is_released();
+        let first_panic = outcome.into_panic();
+        drop(reap_deferral);
+        runtime.finish_compound_execution(active, cleanup_released, first_panic);
         Ok(snapshot)
     }
 
@@ -866,39 +883,49 @@ impl Application {
             return Err(ResourceError::SnapshotScopeMismatch { scope }.into());
         }
 
-        let active = self.runtime().register_static_code(
+        let runtime = Rc::clone(self.runtime());
+        let active = runtime.register_static_code(
             origin,
             CodeCarrierKind::ActiveExecution,
             "Resource snapshot decode",
         );
+        let reap_deferral = runtime.defer_owner_reaping();
         let decoded = catch_unwind(AssertUnwindSafe(|| {
             decode(snapshot.source_schema(), snapshot.payload())
         }));
         let value = match decoded {
             Ok(Ok(value)) => value,
             Ok(Err(error)) => {
-                drop(active);
+                drop(reap_deferral);
+                runtime.finish_compound_execution(active, true, None);
                 return Err(error.into());
             }
             Err(panic) => {
-                self.runtime().poison_owner(origin.owner());
-                drop(active);
-                resume_unwind(panic)
+                runtime.poison_owner(origin.owner());
+                drop(reap_deferral);
+                runtime.finish_compound_execution(active, true, Some(panic));
+                unreachable!("a captured Resource snapshot decode panic must resume")
             }
         };
         if let Err(error) = self.validate_resource_provider_origin(origin) {
             let dropped = catch_unwind(AssertUnwindSafe(|| drop(value)));
-            if dropped.is_err() {
-                self.runtime().poison_owner(origin.owner());
-            }
-            drop(active);
             match dropped {
-                Ok(()) => return Err(error.into()),
-                Err(panic) => resume_unwind(panic),
+                Ok(()) => {
+                    drop(reap_deferral);
+                    runtime.finish_compound_execution(active, true, None);
+                    return Err(error.into());
+                }
+                Err(panic) => {
+                    runtime.poison_owner(origin.owner());
+                    drop(reap_deferral);
+                    runtime.finish_compound_execution(active, false, Some(panic));
+                    unreachable!("a captured Resource value-drop panic must resume")
+                }
             }
         }
         let restored = self.install_validated_resource(origin, scope, resource, value);
-        drop(active);
+        drop(reap_deferral);
+        runtime.finish_compound_execution(active, true, None);
         Ok(restored)
     }
 
@@ -1183,19 +1210,30 @@ impl RuntimeInner {
             CodeCarrierKind::ActiveExecution,
             "Resource read",
         );
+        let reap_deferral = self.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| read(taken.value.as_ref())));
         match result {
             Ok(value) => {
-                let restored =
-                    self.restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
-                drop(active);
-                restored?;
+                finish_resource_access(
+                    self,
+                    taken,
+                    ResourceRestoreDisposition::Unchanged,
+                    active,
+                    reap_deferral,
+                    None,
+                )?;
                 Ok(value)
             }
             Err(panic) => {
-                let _ = self.restore_taken_resource(taken, ResourceRestoreDisposition::Unchanged);
-                drop(active);
-                resume_unwind(panic)
+                let _ = finish_resource_access(
+                    self,
+                    taken,
+                    ResourceRestoreDisposition::Unchanged,
+                    active,
+                    reap_deferral,
+                    Some(panic),
+                );
+                unreachable!("a captured Resource read panic must resume")
             }
         }
     }
@@ -1220,6 +1258,32 @@ impl RuntimeInner {
             }
         }
     }
+}
+
+fn finish_resource_access<T: 'static>(
+    runtime: &RuntimeInner,
+    taken: TakenResource<T>,
+    disposition: ResourceRestoreDisposition,
+    active: CodeLease,
+    reap_deferral: OwnerReapDeferralGuard<'_>,
+    mut first_panic: Option<PanicPayload>,
+) -> Result<u64, ResourceError> {
+    let restored = catch_unwind(AssertUnwindSafe(|| {
+        runtime.restore_taken_resource(taken, disposition)
+    }));
+    let (restored, cleanup_released) = match restored {
+        Ok(restored) => {
+            let cleanup_released = restored.is_ok();
+            (Some(restored), cleanup_released)
+        }
+        Err(panic) => {
+            remember_first_panic(&mut first_panic, Some(panic));
+            (None, false)
+        }
+    };
+    drop(reap_deferral);
+    runtime.finish_compound_execution(active, cleanup_released, first_panic);
+    restored.expect("a panicking Resource restore must resume before returning")
 }
 
 #[cfg(test)]

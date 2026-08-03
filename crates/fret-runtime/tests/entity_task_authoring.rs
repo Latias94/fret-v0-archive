@@ -1,5 +1,6 @@
 use std::cell::Cell;
 use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -212,6 +213,18 @@ fn poll_retained_local_drivers() -> Vec<Poll<()>> {
 }
 
 struct NonCloneOutput(String);
+
+struct EntityTaskCallbackPanic;
+struct EntityTaskOwnerReapPanic;
+
+struct PanickingEntityTaskOwnerValue(Rc<Cell<u32>>);
+
+impl Drop for PanickingEntityTaskOwnerValue {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+        panic_any(EntityTaskOwnerReapPanic);
+    }
+}
 
 #[derive(Default)]
 struct TaskState {
@@ -953,6 +966,65 @@ fn completion_callback_panic_preserves_entity_identity_and_requests_sticky_resta
     };
     assert_eq!(owner, origin.owner());
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 1);
+}
+
+#[test]
+fn entity_task_callback_panic_stays_primary_across_nested_entity_cleanup() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let entity = app.new_entity(TaskState::default()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let reaper_drops = Rc::new(Cell::new(0));
+    let pending = app
+        .new_entity(PanickingEntityTaskOwnerValue(Rc::clone(&reaper_drops)))
+        .unwrap();
+    let pending_origin = app.entity_origin(pending.id()).unwrap();
+    let blocker = app
+        .begin_frame(pending_origin, "pending Entity-Task owner blocker")
+        .unwrap();
+    drop(pending);
+
+    entity
+        .update(&mut app, |state, cx| {
+            state.task = Some(
+                cx.task(
+                    "nested panicking completion",
+                    async { NonCloneOutput("committed before panic".to_owned()) },
+                    move |state, output, _cx| {
+                        let _blocker = blocker;
+                        state.value = Some(output.0);
+                        panic_any(EntityTaskCallbackPanic);
+                    },
+                )
+                .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert_eq!(reaper_drops.get(), 0);
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = app.poll_async_work();
+    }))
+    .expect_err("the Entity-Task callback must unwind");
+
+    assert!(panic.is::<EntityTaskCallbackPanic>());
+    assert_eq!(reaper_drops.get(), 0);
+    assert_eq!(
+        app.census().count(origin, CodeCarrierKind::ActiveExecution),
+        0
+    );
+    assert!(matches!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::TaskDispatchPanicked { owner, .. }) if owner == origin.owner()
+    ));
+
+    let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+    assert!(shutdown.is_err());
+    assert_eq!(reaper_drops.get(), 1);
 }
 
 #[derive(Default)]

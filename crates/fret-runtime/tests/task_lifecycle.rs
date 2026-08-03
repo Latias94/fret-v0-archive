@@ -1,8 +1,10 @@
 mod support;
 
+use std::cell::Cell;
 use std::future::Future;
 use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::pin::Pin;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll, Wake, Waker};
@@ -31,6 +33,18 @@ struct PanicWhileDropping;
 impl Drop for PanicWhileDropping {
     fn drop(&mut self) {
         panic!("panic payload drop failed");
+    }
+}
+
+struct TaskDispatchCallbackPanic;
+struct TaskOwnerReapPanic;
+
+struct PanickingTaskOwnerValue(Rc<Cell<u32>>);
+
+impl Drop for PanickingTaskOwnerValue {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+        panic_any(TaskOwnerReapPanic);
     }
 }
 
@@ -334,6 +348,51 @@ fn completed_non_clone_output_moves_into_application_state() {
 
     assert_eq!(output.as_deref(), Some("moved"));
     assert_eq!(app.census().count(origin, CodeCarrierKind::AsyncWork), 0);
+}
+
+#[test]
+fn task_callback_panic_unregisters_outer_lease_without_reaping_incomplete_cleanup() {
+    let mut app = Application::new();
+    let entity = app.new_entity(()).unwrap();
+    let origin = app.entity_origin(entity.id()).unwrap();
+    let (task, ticket) = app
+        .register_task::<u32>(origin, "panicking dispatch")
+        .unwrap();
+    ticket.into_test_runnable(|_| 7).run();
+
+    let reaper_drops = Rc::new(Cell::new(0));
+    let pending = app
+        .new_entity(PanickingTaskOwnerValue(Rc::clone(&reaper_drops)))
+        .unwrap();
+    let pending_origin = app.entity_origin(pending.id()).unwrap();
+    let blocker = app
+        .begin_frame(pending_origin, "pending Task owner blocker")
+        .unwrap();
+    drop(pending);
+    assert_eq!(reaper_drops.get(), 0);
+
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = app.dispatch_task::<u32>(&task, move |_, _| -> () {
+            let _blocker = blocker;
+            panic_any(TaskDispatchCallbackPanic);
+        });
+    }))
+    .expect_err("the Task callback must unwind");
+
+    assert!(panic.is::<TaskDispatchCallbackPanic>());
+    assert_eq!(reaper_drops.get(), 0);
+    assert_eq!(
+        app.census().count(origin, CodeCarrierKind::ActiveExecution),
+        0
+    );
+    assert!(matches!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::TaskDispatchPanicked { task: id, .. }) if id == task.id()
+    ));
+
+    let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+    assert!(shutdown.is_err());
+    assert_eq!(reaper_drops.get(), 1);
 }
 
 #[test]

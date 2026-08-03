@@ -362,11 +362,15 @@ impl CodeLease {
         self.ledger.borrow_mut().unregister(carrier)
     }
 
+    pub(crate) fn origin(&self) -> CodeOrigin {
+        self.origin
+    }
+
     fn runtime(&self) -> Option<Rc<RuntimeInner>> {
         self.runtime.upgrade()
     }
 
-    fn belongs_to(&self, runtime: &RuntimeInner) -> bool {
+    pub(crate) fn belongs_to(&self, runtime: &RuntimeInner) -> bool {
         self.runtime()
             .is_some_and(|owner| std::ptr::eq(Rc::as_ptr(&owner), runtime))
     }

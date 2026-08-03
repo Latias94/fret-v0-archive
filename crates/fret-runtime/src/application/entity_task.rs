@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::census::CodeCarrierKind;
 use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
@@ -230,37 +230,42 @@ impl Application {
             };
 
             let task = record.id;
+            let runtime = self.inner.clone();
+            let reap_deferral = runtime.defer_owner_reaping();
             let result = catch_unwind(AssertUnwindSafe(|| route.dispatch(self, output)));
             match result {
                 Ok(Ok(()))
                 | Ok(Err(
                     EntityError::Runtime(_) | EntityError::Stale { .. } | EntityError::Owner(_),
                 )) => {
-                    let panic = self.inner.drop_task_record(record);
-                    drop(active);
-                    resume_first_panic(panic);
+                    let outcome = runtime.drop_task_record_deferred(record);
+                    let cleanup_released = outcome.is_released();
+                    let panic = outcome.into_panic();
+                    drop(reap_deferral);
+                    runtime.finish_compound_execution(active, cleanup_released, panic);
                 }
                 Ok(Err(_)) => {
-                    self.inner
-                        .request_restart(RuntimeRestartReason::AsyncWorkAccounting {
-                            owner: origin.owner(),
-                        });
-                    let panic = self.inner.drop_task_record(record);
-                    drop(active);
-                    resume_first_panic(panic);
+                    runtime.request_restart(RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: origin.owner(),
+                    });
+                    let outcome = runtime.drop_task_record_deferred(record);
+                    let cleanup_released = outcome.is_released();
+                    let panic = outcome.into_panic();
+                    drop(reap_deferral);
+                    runtime.finish_compound_execution(active, cleanup_released, panic);
                     break;
                 }
                 Err(panic) => {
-                    self.inner
-                        .request_restart(RuntimeRestartReason::TaskDispatchPanicked {
-                            owner: origin.owner(),
-                            task,
-                        });
+                    runtime.request_restart(RuntimeRestartReason::TaskDispatchPanicked {
+                        owner: origin.owner(),
+                        task,
+                    });
                     // The callback may have moved output into restored Entity state or its panic
                     // payload. Keep a permanent census blocker until supervised restart.
                     std::mem::forget(record);
-                    drop(active);
-                    resume_unwind(panic);
+                    drop(reap_deferral);
+                    runtime.finish_compound_execution(active, false, Some(panic));
+                    unreachable!("a captured Entity-Task callback panic must resume");
                 }
             }
         }

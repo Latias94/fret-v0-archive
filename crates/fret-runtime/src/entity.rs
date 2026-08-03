@@ -1,12 +1,12 @@
 use std::any::Any;
 use std::future::Future;
 use std::marker::PhantomData;
-use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use slotmap::SlotMap;
 
-use crate::application::{Application, RuntimeInner};
+use crate::application::{Application, OwnerReapDeferralGuard, RuntimeInner, remember_first_panic};
 use crate::census::{CarrierId, CodeLease};
 use crate::owner::{CodeOrigin, OwnerError, RuntimeId};
 use crate::resource::{Resource, ResourceError, ScopeId};
@@ -404,6 +404,7 @@ impl Application {
     ) -> Result<R, EntityError> {
         let runtime = Rc::clone(self.runtime());
         let (mut value, origin, _revision, active) = runtime.take_entity::<T>(entity, label)?;
+        let reap_deferral = runtime.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| {
             let mut cx = UpdateCx {
                 app: self,
@@ -414,7 +415,18 @@ impl Application {
             };
             update(&mut value, &mut cx)
         }));
-        finish_entity_access(&runtime, entity, origin, value, active, true, result)
+        finish_entity_access(
+            &runtime,
+            EntityAccess {
+                entity,
+                origin,
+                value,
+                active,
+                changed: true,
+            },
+            reap_deferral,
+            result,
+        )
     }
 }
 
@@ -426,29 +438,66 @@ impl RuntimeInner {
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, EntityError> {
         let (value, origin, _revision, active) = self.take_entity::<T>(entity, label)?;
+        let reap_deferral = self.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| read(&value)));
-        finish_entity_access(self, entity, origin, value, active, false, result)
+        finish_entity_access(
+            self,
+            EntityAccess {
+                entity,
+                origin,
+                value,
+                active,
+                changed: false,
+            },
+            reap_deferral,
+            result,
+        )
     }
 }
 
-fn finish_entity_access<T: Any, R>(
-    runtime: &RuntimeInner,
+struct EntityAccess<T> {
     entity: EntityId,
     origin: CodeOrigin,
     value: Box<T>,
     active: CodeLease,
     changed: bool,
+}
+
+fn finish_entity_access<T: Any, R>(
+    runtime: &RuntimeInner,
+    access: EntityAccess<T>,
+    reap_deferral: OwnerReapDeferralGuard<'_>,
     result: std::thread::Result<R>,
 ) -> Result<R, EntityError> {
-    let restored = runtime.restore_entity(entity, origin, value, changed);
-    drop(active);
-    match result {
-        Ok(result) => {
-            restored?;
-            Ok(result)
+    let EntityAccess {
+        entity,
+        origin,
+        value,
+        active,
+        changed,
+    } = access;
+    let (result, mut first_panic) = match result {
+        Ok(result) => (Some(result), None),
+        Err(panic) => (None, Some(panic)),
+    };
+    let restored = catch_unwind(AssertUnwindSafe(|| {
+        runtime.restore_entity(entity, origin, value, changed)
+    }));
+    let (restored, cleanup_released) = match restored {
+        Ok(restored) => {
+            let cleanup_released = restored.is_ok();
+            (Some(restored), cleanup_released)
         }
-        Err(panic) => resume_unwind(panic),
-    }
+        Err(panic) => {
+            remember_first_panic(&mut first_panic, Some(panic));
+            (None, false)
+        }
+    };
+    drop(reap_deferral);
+    runtime.finish_compound_execution(active, cleanup_released, first_panic);
+
+    restored.expect("a panicking Entity restore must resume before returning")?;
+    Ok(result.expect("a panicking Entity callback must resume before returning"))
 }
 
 /// Cheap, cloneable strong typed handle to an application-owned value.
