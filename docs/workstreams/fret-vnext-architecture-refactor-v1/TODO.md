@@ -111,12 +111,16 @@ retains a named blocker, and aborts unstarted sources before any activator runs.
 first cannot remove accounting before UI teardown. Non-empty runtime abandonment closes admission,
 clears heads, destroys every UI product, and then releases the anchor; successful destruction
 releases its carrier honestly, while destructor or accounting failure retains a named blocker or
-ledger poison. Outstanding unattributed UI-product retirement obligations are counted explicitly,
-and any validated Extension replace/uninstall/cascade with a departing owner is restart-only before
-close. Fresh install remains available. The count is not Extension-owner attribution or owner-zero
-proof. This closes the lifetime-anchor slice only; U9a still has generic state, frozen Window
-runtimes, legacy action hooks, exact Extension attribution, and final old-epoch-zero coordination
-open.
+ledger poison. Outstanding products now live in a per-publication index. Each receipt retains its
+root carrier; audited claims normalize to exact Extension-root generations, validate against owner
+ancestry and the live Extension ledger, and register exact generation carriers. Incomplete products
+still block every departure; complete disjoint products do not. Exact intersections remain
+restart-only before close because the all-Window pre-close retirement coordinator is not present.
+Fresh install remains available. Production `WindowUiPublication` deliberately registers incomplete:
+its typed values, provider provenance, static pointers, and other retained fields do not yet have an
+exhaustive inventory. This closes the attribution-index substrate only; U9a still has generic state,
+frozen Window runtimes, legacy action hooks, production attribution, pre-close retirement, and final
+old-epoch-zero coordination open.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -206,9 +210,10 @@ into the U14a/U14b owners.
    replacement policy without replacing a valid Window head on failure.
 3. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
-   publication per Window. Preserve the completed Application/UI lifetime anchor and post-swap proof,
-   then replace the conservative Extension restart-only gate only when retained products have exact
-   Extension-owner attribution.
+   publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,
+   and validated product index. Close the production retained-field/provenance inventory, then add
+   all-Window pre-close retirement so exact intersecting products can retire before Extension owner
+   close; incomplete products must keep the conservative restart-only gate.
 4. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact

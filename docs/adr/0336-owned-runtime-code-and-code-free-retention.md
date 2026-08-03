@@ -102,10 +102,23 @@ leaves a named census blocker; it never authenticates old-epoch zero.
 runtime accounting state. A `WindowUiRuntime` releases that anchor only after its external products
 have been destroyed through panic-isolated cleanup and their successful receipts have unregistered.
 Dropping `Application` first therefore cannot turn product cleanup into a weak-upgrade leak. Failed
-receipt cleanup remains counted and fail-closed. The runtime also maintains a global count of
-outstanding external-product retirement obligations for conservative Extension departure admission;
-that count does not attribute products or callbacks to an Extension owner and is not an owner-zero
-proof.
+receipt cleanup remains counted and fail-closed.
+
+The runtime indexes each outstanding external product by its exact Window publication. Every receipt
+registers a root carrier for the product lifetime. An audited attribution inventory additionally
+registers one carrier for each exact Extension root generation retained by that product. Registration
+validates every claimed origin, walks it to the nearest live Extension ancestor, and verifies the
+Extension ledger mapping before any receipt or index record becomes visible. Duplicate descendant
+origins normalize to one Extension-root generation.
+
+An inventory is explicitly complete or incomplete. Complete means every callback, vtable, drop path,
+provider-derived typed value, static pointer, and other code-bearing field has been classified;
+declaring completion without that exhaustive proof violates the sibling integration contract. Any
+incomplete product conservatively blocks every Extension departure. A complete product blocks only
+the departing Extension generations it names, so a disjoint product is not a departure blocker. An
+exact intersecting product must be retired and acknowledged before owner close; until an all-Window
+pre-close coordinator can do so, the operation is restart-only. The index is admission evidence, not
+by itself an owner-zero proof.
 
 ### Owner, placement owner, epoch, and origin
 

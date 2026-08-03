@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-03
+Last amended: 2026-08-04
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, code-free
@@ -363,10 +363,19 @@ abandonment first closes ordinary admission and clears heads, then panic-isolate
 external product before releasing the anchor. Runtime-unavailable product leakage is not a normal
 Drop protocol.
 
-Until external product receipts can attribute every retained callback to its exact Extension owner,
-Extension replace or unload with outstanding external-product retirement obligations is
-restart-only. The runtime tracks those obligations to enforce that pre-close gate, but a root-owned
-receipt and global count are insufficient evidence that a departing Extension owner reached zero.
+Each external product receipt registers a per-publication attribution inventory before the product
+becomes reachable. A complete inventory names every exact Extension root generation retained by the
+product; an incomplete inventory explicitly admits that an omitted origin may exist. Runtime
+registration validates each claimed origin against owner ancestry and the live Extension ledger.
+Products whose retained fields, provider provenance, static pointers, or drop paths have not been
+exhaustively classified must remain incomplete.
+
+Extension departure preflight treats any incomplete product as a global blocker. A complete product
+is irrelevant to a disjoint departure, but a product intersecting a departing owner generation must
+be destroyed across every affected Window and have its receipt acknowledged before that owner enters
+`Closing`. If the all-Window pre-close retirement coordinator is unavailable, an exact intersection
+is restart-only. A root carrier, product count, or attribution index alone is never evidence that a
+departing Extension owner reached zero.
 
 ### Multi-Window epoch rebuild is coordinated
 

@@ -51,7 +51,9 @@ use crate::task::{
     dispose_panic_payload,
 };
 use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
-use crate::window_publication::{WindowPublicationStore, WindowSubscriptionRegistry};
+use crate::window_publication::{
+    WindowPublicationStore, WindowSubscriptionRegistry, WindowUiProductIndex,
+};
 use crate::{CommandId, CommandRegistry};
 
 mod entity_subscription;
@@ -316,7 +318,7 @@ pub(crate) struct RuntimeInner {
     pending_owner_reaps: RefCell<Vec<PendingOwnerClose>>,
     owner_reap_state: Cell<OwnerReapState>,
     owner_reap_deferrals: Cell<usize>,
-    outstanding_window_ui_products: Cell<usize>,
+    pub(crate) window_ui_products: RefCell<WindowUiProductIndex>,
     runtime_gate: RefCell<RuntimeGate>,
 }
 
@@ -416,7 +418,7 @@ impl Application {
                 pending_owner_reaps: RefCell::new(Vec::new()),
                 owner_reap_state: Cell::new(OwnerReapState::Idle),
                 owner_reap_deferrals: Cell::new(0),
-                outstanding_window_ui_products: Cell::new(0),
+                window_ui_products: RefCell::new(WindowUiProductIndex::default()),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
             })),
         }
@@ -1717,25 +1719,9 @@ pub(crate) enum EpochAdvanceError {
 }
 
 impl RuntimeInner {
-    pub(crate) fn register_external_window_ui_product(&self) {
-        self.outstanding_window_ui_products.set(
-            self.outstanding_window_ui_products
-                .get()
-                .checked_add(1)
-                .expect("external Window UI product count overflow"),
-        );
-    }
-
-    pub(crate) fn release_external_window_ui_product(&self) -> bool {
-        let Some(remaining) = self.outstanding_window_ui_products.get().checked_sub(1) else {
-            return false;
-        };
-        self.outstanding_window_ui_products.set(remaining);
-        true
-    }
-
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn outstanding_window_ui_product_count(&self) -> usize {
-        self.outstanding_window_ui_products.get()
+        self.window_ui_products.borrow().len()
     }
 
     pub(crate) fn weak_self(&self) -> Weak<RuntimeInner> {
@@ -1755,6 +1741,13 @@ impl RuntimeInner {
 
     pub(crate) fn owner_origin(&self, owner: OwnerId) -> Result<CodeOrigin, OwnerError> {
         self.owners.borrow().origin(owner)
+    }
+
+    pub(crate) fn nearest_extension_ancestor(
+        &self,
+        owner: OwnerId,
+    ) -> Result<Option<OwnerId>, OwnerError> {
+        self.owners.borrow().nearest_extension_ancestor(owner)
     }
 
     pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {

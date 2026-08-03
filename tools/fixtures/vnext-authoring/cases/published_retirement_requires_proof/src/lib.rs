@@ -8,7 +8,7 @@ pub fn forbidden(app: &mut Application, window: ScopeId) {
     let initial = app
         .prepare_window_publication(&authority, initial, Vec::new())
         .unwrap();
-    let (initial, _retired_retention) = initial.register_external_ui_retention();
+    let (initial, _retired_retention) = initial.register_external_ui_retention().unwrap();
     let initial = match initial.publish().unwrap() {
         WindowPublicationPostCommit::Ready(activation) => activation,
         WindowPublicationPostCommit::RetirementRequired(_) => unreachable!(),
@@ -19,7 +19,8 @@ pub fn forbidden(app: &mut Application, window: ScopeId) {
     let replacement = app
         .prepare_window_publication(&authority, replacement, Vec::new())
         .unwrap();
-    let (replacement, _current_retention) = replacement.register_external_ui_retention();
+    let (replacement, _current_retention) =
+        replacement.register_external_ui_retention().unwrap();
     let replacement = match replacement.publish().unwrap() {
         WindowPublicationPostCommit::Ready(_) => unreachable!(),
         WindowPublicationPostCommit::RetirementRequired(swap) => swap,

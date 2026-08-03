@@ -221,6 +221,24 @@ impl OwnerArena {
             .map(|record| CodeOrigin::new(owner, record.epoch))
     }
 
+    pub(crate) fn nearest_extension_ancestor(
+        &self,
+        owner: OwnerId,
+    ) -> Result<Option<OwnerId>, OwnerError> {
+        let mut candidate = Some(self.record(owner).map(|_| owner.slot)?);
+        while let Some(slot) = candidate {
+            let record = self
+                .owners
+                .get(slot)
+                .expect("a linked owner ancestor must remain live");
+            if record.kind == OwnerKind::Extension {
+                return Ok(Some(OwnerId::new(self.runtime, slot)));
+            }
+            candidate = record.parent;
+        }
+        Ok(None)
+    }
+
     pub(crate) fn begin_close_subtree(
         &mut self,
         owner: OwnerId,
@@ -528,5 +546,36 @@ mod tests {
         for owner in [grandchild, child, parent] {
             assert_eq!(owners.state(owner).unwrap(), OwnerState::Closing);
         }
+    }
+
+    #[test]
+    fn nearest_extension_ancestor_preserves_owner_generation() {
+        let epoch = CodeEpoch::initial();
+        let mut owners = OwnerArena::new(RuntimeId::allocate(), epoch);
+        let extension = owners.create(OwnerKind::Extension, None, epoch).unwrap();
+        let entity = owners
+            .create(OwnerKind::Entity, Some(extension), epoch)
+            .unwrap();
+        let placement = owners
+            .create(OwnerKind::ViewPlacement, Some(entity), epoch)
+            .unwrap();
+        let app_entity = owners.create(OwnerKind::Entity, None, epoch).unwrap();
+
+        assert_eq!(
+            owners.nearest_extension_ancestor(extension),
+            Ok(Some(extension))
+        );
+        assert_eq!(
+            owners.nearest_extension_ancestor(placement),
+            Ok(Some(extension))
+        );
+        assert_eq!(owners.nearest_extension_ancestor(app_entity), Ok(None));
+
+        let close_order = owners.begin_close_subtree(extension).unwrap();
+        owners.finish_close_order(&close_order).unwrap();
+        assert_eq!(
+            owners.nearest_extension_ancestor(extension),
+            Err(OwnerError::Stale { owner: extension })
+        );
     }
 }

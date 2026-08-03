@@ -7,7 +7,8 @@ use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
     WindowPublicationError, WindowPublicationId, WindowPublicationPostCommit,
     WindowPublicationRetirementRequest, WindowSubscriptionActivationOutcome, WindowUiAuthority,
-    WindowUiRetention, WindowUiRetentionFinish, WindowUiRetirementFinish,
+    WindowUiProductAttribution, WindowUiRetention, WindowUiRetentionFinish,
+    WindowUiRetirementFinish,
 };
 
 use crate::authoring::{
@@ -250,7 +251,9 @@ impl WindowUiRuntime {
             pending_subscriptions,
         )?;
         tree.seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
-        let (runtime, retention) = runtime.register_external_ui_retention();
+        let (runtime, retention) = runtime.register_external_ui_retention_with_attribution(
+            WindowUiProductAttribution::incomplete(),
+        )?;
         let product = WindowUiPublication {
             id: publication,
             window_scope,
@@ -1364,7 +1367,7 @@ mod tests {
         let prepared = app
             .prepare_window_publication(&authority, draft, Vec::new())
             .unwrap();
-        let (prepared, retention) = prepared.register_external_ui_retention();
+        let (prepared, retention) = prepared.register_external_ui_retention().unwrap();
         drop(prepared.publish().unwrap());
         let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
         let mut element_state = WindowElementState::default();

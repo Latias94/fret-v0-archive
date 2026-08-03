@@ -337,23 +337,47 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
     #[doc(hidden)]
     pub fn register_external_ui_retention(
         self,
-    ) -> (
-        PreparedWindowPublicationWithUiRetention<'app, 'authority>,
-        WindowUiRetention,
-    ) {
+    ) -> Result<
+        (
+            PreparedWindowPublicationWithUiRetention<'app, 'authority>,
+            WindowUiRetention,
+        ),
+        WindowPublicationError,
+    > {
+        self.register_external_ui_retention_with_attribution(
+            super::WindowUiProductAttribution::incomplete(),
+        )
+    }
+
+    /// Registers a sibling product with an audited Extension-origin inventory.
+    #[doc(hidden)]
+    pub fn register_external_ui_retention_with_attribution(
+        self,
+        attribution: super::WindowUiProductAttribution,
+    ) -> Result<
+        (
+            PreparedWindowPublicationWithUiRetention<'app, 'authority>,
+            WindowUiRetention,
+        ),
+        WindowPublicationError,
+    > {
         let app = self
             .app
             .as_deref()
             .expect("a prepared publication retains its exclusive Application borrow");
-        let (registration, retention) =
-            WindowUiRetentionRegistration::register(app.runtime(), self.window, self.id);
-        (
+        let (registration, retention) = WindowUiRetentionRegistration::register(
+            app.runtime(),
+            self.window,
+            self.id,
+            attribution,
+        )?;
+        Ok((
             PreparedWindowPublicationWithUiRetention {
                 prepared: Some(self),
                 retention: registration,
             },
             retention,
-        )
+        ))
     }
 
     /// Publishes a runtime-only product that has no sibling code-bearing state.

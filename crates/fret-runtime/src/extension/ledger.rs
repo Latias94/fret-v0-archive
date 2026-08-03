@@ -418,6 +418,12 @@ impl ExtensionLedger {
         owner.ok_or(ExtensionError::OwnerMappingMissing { extension })
     }
 
+    pub(crate) fn extension_for_owner(&self, owner: OwnerId) -> Option<ExtensionId> {
+        self.live.owners.iter().find_map(|(extension, candidate)| {
+            (candidate.as_ref().copied() == Some(owner)).then_some(*extension)
+        })
+    }
+
     pub(crate) fn validate_activation(
         &self,
         extension: ExtensionId,
@@ -787,6 +793,11 @@ pub enum ExtensionRestartReason {
     /// Live external Window UI products cannot yet prove zero for a departing Extension owner.
     UnattributedWindowUiProducts {
         departing: Vec<ExtensionId>,
+        product_count: usize,
+    },
+    /// Exactly attributed Window UI products still retain one or more departing owner generations.
+    AttributedWindowUiProducts {
+        retained_extensions: Vec<ExtensionId>,
         product_count: usize,
     },
 }

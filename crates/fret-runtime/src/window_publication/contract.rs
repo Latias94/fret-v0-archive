@@ -300,6 +300,14 @@ pub enum WindowPublicationError {
     #[error("publication {publication:?} lost its external UI retention before commit")]
     #[doc(hidden)]
     PublicationRetentionFailed { publication: WindowPublicationId },
+    #[error(
+        "Window UI product attribution for Extension {extension} does not match origin {origin:?}"
+    )]
+    #[doc(hidden)]
+    UiProductAttributionMismatch {
+        extension: crate::extension::ExtensionId,
+        origin: crate::owner::CodeOrigin,
+    },
     #[error("retired publication {publication:?} received a mismatched external retirement proof")]
     #[doc(hidden)]
     PublicationRetirementProofMismatch { publication: WindowPublicationId },

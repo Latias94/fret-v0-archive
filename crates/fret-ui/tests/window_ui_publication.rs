@@ -10,7 +10,8 @@ use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason};
 use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{
     Application, ContributionId, ExtensionActivationError, ExtensionError, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget, ExtensionVersion,
+    ExtensionManifest, ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget,
+    ExtensionVersion,
 };
 use fret_runtime::{census::CodeCarrierKind, owner::OwnerState};
 use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput};
@@ -30,6 +31,17 @@ const CLOSE_BLOCKER: Resource<u32> = Resource::transient(
 const CLOSE_BLOCKER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x8204);
 const CLOSE_BLOCKER_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x8205);
 const RESTART_TRIGGER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820a);
+const PUBLICATION_RETENTION_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820c);
+
+fn publication_retention_extension(version: u16) -> fret_runtime::Extension {
+    ExtensionRegistrar::new(ExtensionManifest::new(
+        PUBLICATION_RETENTION_EXTENSION,
+        "window-ui-publication-retention",
+        ExtensionVersion::new(1, version, 0),
+    ))
+    .unwrap()
+    .finish()
+}
 
 fn install_close_blocker(app: &mut Application, window: ScopeKey) {
     let manifest = ExtensionManifest::new(
@@ -258,6 +270,45 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
         windows.current_snapshot(&app, window).unwrap(),
         Some(before)
     );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn production_window_product_remains_unattributed_until_the_field_inventory_is_closed() {
+    let (mut app, window, mut windows, bounds) = setup();
+    app.install_extension(publication_retention_extension(0))
+        .unwrap();
+    windows
+        .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .unwrap();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+    let reason = ExtensionRestartReason::UnattributedWindowUiProducts {
+        departing: vec![PUBLICATION_RETENTION_EXTENSION],
+        product_count: 1,
+    };
+
+    let rejected = app
+        .begin_replace_extension(publication_retention_extension(1))
+        .unwrap_err();
+
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::RestartRequired {
+            reason: reason.clone(),
+        }
+    );
+    assert_eq!(app.extension_restart_reason(), Some(reason.clone()));
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert!(matches!(
+        windows.current_snapshot(&app, window),
+        Err(AuthoringError::WindowPublication(WindowPublicationError::Runtime(
+            RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::Extension(actual),
+            }
+        ))) if actual == reason
+    ));
     windows.shutdown(&mut app).unwrap();
 }
 

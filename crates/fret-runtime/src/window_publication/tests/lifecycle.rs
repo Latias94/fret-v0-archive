@@ -40,7 +40,7 @@ fn dropping_a_registered_prepared_publication_fails_closed_without_publishing() 
     let prepared = app
         .prepare_window_publication(&authority, draft, Vec::new())
         .unwrap();
-    let (prepared, retention) = prepared.register_external_ui_retention();
+    let (prepared, retention) = prepared.register_external_ui_retention().unwrap();
 
     drop(prepared);
 
@@ -81,7 +81,7 @@ fn dropping_retention_before_publish_cannot_commit_the_window_head() {
     let prepared = app
         .prepare_window_publication(&authority, draft, Vec::new())
         .unwrap();
-    let (prepared, retention) = prepared.register_external_ui_retention();
+    let (prepared, retention) = prepared.register_external_ui_retention().unwrap();
 
     drop(retention);
     assert!(matches!(
@@ -114,7 +114,8 @@ fn dropping_an_unaccepted_retirement_proof_fails_closed_with_a_named_blocker() {
     let first_prepared = app
         .prepare_window_publication(&authority, first_draft, Vec::new())
         .unwrap();
-    let (first_prepared, retired_retention) = first_prepared.register_external_ui_retention();
+    let (first_prepared, retired_retention) =
+        first_prepared.register_external_ui_retention().unwrap();
     let first_activation = match first_prepared.publish().unwrap() {
         WindowPublicationPostCommit::Ready(activation) => activation,
         WindowPublicationPostCommit::RetirementRequired(_) => {
@@ -130,7 +131,8 @@ fn dropping_an_unaccepted_retirement_proof_fails_closed_with_a_named_blocker() {
     let second_prepared = app
         .prepare_window_publication(&authority, second_draft, Vec::new())
         .unwrap();
-    let (second_prepared, current_retention) = second_prepared.register_external_ui_retention();
+    let (second_prepared, current_retention) =
+        second_prepared.register_external_ui_retention().unwrap();
     let mut swap = match second_prepared.publish().unwrap() {
         WindowPublicationPostCommit::Ready(_) => {
             panic!("a replacement publication must require external retirement")

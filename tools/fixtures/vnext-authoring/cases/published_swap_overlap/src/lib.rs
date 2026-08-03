@@ -10,7 +10,7 @@ pub fn forbidden(app: &mut Application, window: ScopeId, entity: &Entity<u64>) {
     let prepared = app
         .prepare_window_publication(&authority, draft, vec![attempt.seal()])
         .unwrap();
-    let (prepared, _retention) = prepared.register_external_ui_retention();
+    let (prepared, _retention) = prepared.register_external_ui_retention().unwrap();
     let swap = prepared.publish().unwrap();
 
     let _competing = app.begin_window_publication(&authority, window).unwrap();

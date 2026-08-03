@@ -1,14 +1,183 @@
 use std::cell::Cell;
+use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use crate::application::{Application, ApplicationLifetimeAnchor, RuntimeInner};
 use crate::census::{CarrierId, CodeCarrierKind};
+use crate::extension::ExtensionId;
+use crate::owner::{CodeOrigin, OwnerId};
 use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
 
 use super::transaction::{WindowPublicationRetirementProof, WindowPublicationRetirementRequest};
 use super::{WindowPublicationError, WindowPublicationId};
+
+/// One claimed Extension origin retained by an external Window UI product.
+///
+/// Registration validates the claim against the current owner generation before it becomes
+/// census-visible.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WindowUiExtensionOrigin {
+    extension: ExtensionId,
+    origin: CodeOrigin,
+}
+
+impl WindowUiExtensionOrigin {
+    pub const fn new(extension: ExtensionId, origin: CodeOrigin) -> Self {
+        Self { extension, origin }
+    }
+}
+
+/// Code-origin inventory for one sibling-owned Window UI product.
+///
+/// An incomplete inventory may still name origins that are known exactly, but it remains a global
+/// departure blocker because an omitted origin could belong to any Extension.
+#[doc(hidden)]
+#[derive(Debug, Clone)]
+pub struct WindowUiProductAttribution {
+    origins: Vec<WindowUiExtensionOrigin>,
+    complete: bool,
+}
+
+impl WindowUiProductAttribution {
+    pub const fn incomplete() -> Self {
+        Self {
+            origins: Vec::new(),
+            complete: false,
+        }
+    }
+
+    pub fn record_extension_origin(&mut self, origin: WindowUiExtensionOrigin) {
+        self.origins.push(origin);
+    }
+
+    /// Declares a product that retains no callback, vtable, user drop glue, or other Extension code.
+    ///
+    /// # Safety
+    ///
+    /// The caller must have exhaustively classified every retained field in the sibling product.
+    /// Stable IDs, closed kernel DTOs, and framework-owned containers are code-free; an unclassified
+    /// typed value, callback, trait object, or function pointer makes this declaration invalid.
+    pub unsafe fn code_free() -> Self {
+        Self {
+            origins: Vec::new(),
+            complete: true,
+        }
+    }
+
+    /// Marks the recorded Extension-origin set as exhaustive.
+    ///
+    /// # Safety
+    ///
+    /// The caller must prove that every code-bearing field in the sibling product is represented by
+    /// one recorded origin and that no code-bearing field can escape the receipt's cleanup boundary.
+    pub unsafe fn mark_complete(&mut self) {
+        self.complete = true;
+    }
+}
+
+pub(crate) struct WindowUiProductRecord {
+    window: ScopeId,
+    publication: WindowPublicationId,
+    origins: Vec<WindowUiExtensionOrigin>,
+    complete: bool,
+}
+
+#[derive(Default)]
+pub(crate) struct WindowUiProductIndex {
+    products: HashMap<WindowPublicationId, WindowUiProductRecord>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum WindowUiProductDepartureBlocker {
+    Incomplete {
+        product_count: usize,
+    },
+    Attributed {
+        retained_extensions: Vec<ExtensionId>,
+        product_count: usize,
+    },
+}
+
+impl WindowUiProductIndex {
+    pub(crate) fn reserve(
+        &mut self,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        if self.products.contains_key(&publication) {
+            return Err(WindowPublicationError::PublicationRetentionFailed { publication });
+        }
+        self.products
+            .try_reserve(1)
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })
+    }
+
+    pub(crate) fn insert(&mut self, record: WindowUiProductRecord) {
+        let publication = record.publication;
+        let replaced = self.products.insert(publication, record);
+        debug_assert!(
+            replaced.is_none(),
+            "one Window publication must register exactly one external UI product"
+        );
+    }
+
+    pub(crate) fn release(&mut self, window: ScopeId, publication: WindowPublicationId) -> bool {
+        if !self
+            .products
+            .get(&publication)
+            .is_some_and(|record| record.window == window)
+        {
+            return false;
+        }
+        self.products.remove(&publication);
+        true
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn len(&self) -> usize {
+        self.products.len()
+    }
+
+    pub(crate) fn departure_blocker(
+        &self,
+        departing_owners: &HashSet<OwnerId>,
+    ) -> Option<WindowUiProductDepartureBlocker> {
+        let incomplete_count = self
+            .products
+            .values()
+            .filter(|record| !record.complete)
+            .count();
+        if incomplete_count != 0 {
+            return Some(WindowUiProductDepartureBlocker::Incomplete {
+                product_count: incomplete_count,
+            });
+        }
+
+        let mut retained_extensions = Vec::new();
+        let mut product_count = 0;
+        for record in self.products.values() {
+            let mut intersects = false;
+            for origin in &record.origins {
+                if departing_owners.contains(&origin.origin.owner()) {
+                    retained_extensions.push(origin.extension);
+                    intersects = true;
+                }
+            }
+            product_count += usize::from(intersects);
+        }
+        if product_count == 0 {
+            return None;
+        }
+        retained_extensions.sort_unstable();
+        retained_extensions.dedup();
+        Some(WindowUiProductDepartureBlocker::Attributed {
+            retained_extensions,
+            product_count,
+        })
+    }
+}
 
 /// Exclusive integration capability for one Application's Window UI publication owner.
 #[doc(hidden)]
@@ -25,7 +194,8 @@ pub(super) struct WindowUiRetentionRegistration {
     runtime: Weak<RuntimeInner>,
     window: ScopeId,
     publication: WindowPublicationId,
-    carrier: CarrierId,
+    root_carrier: CarrierId,
+    extension_carriers: Vec<(CodeOrigin, CarrierId)>,
     state: Cell<WindowUiRetentionState>,
 }
 
@@ -128,29 +298,84 @@ impl WindowUiRetentionRegistration {
         runtime: &Rc<RuntimeInner>,
         window: ScopeId,
         publication: WindowPublicationId,
-    ) -> (Rc<Self>, WindowUiRetention) {
+        attribution: WindowUiProductAttribution,
+    ) -> Result<(Rc<Self>, WindowUiRetention), WindowPublicationError> {
+        let mut origins = Vec::with_capacity(attribution.origins.len());
+        for claim in attribution.origins {
+            runtime.validate_origin(claim.origin)?;
+            let extension_owner = runtime
+                .nearest_extension_ancestor(claim.origin.owner())?
+                .ok_or(WindowPublicationError::UiProductAttributionMismatch {
+                    extension: claim.extension,
+                    origin: claim.origin,
+                })?;
+            let mapped_extension = runtime
+                .extensions
+                .borrow()
+                .extension_for_owner(extension_owner);
+            if mapped_extension != Some(claim.extension) {
+                return Err(WindowPublicationError::UiProductAttributionMismatch {
+                    extension: claim.extension,
+                    origin: claim.origin,
+                });
+            }
+            let normalized = WindowUiExtensionOrigin::new(
+                claim.extension,
+                runtime.owner_origin(extension_owner)?,
+            );
+            if !origins.contains(&normalized) {
+                origins.push(normalized);
+            }
+        }
+        runtime
+            .window_ui_products
+            .borrow_mut()
+            .reserve(publication)?;
         let origin = runtime.root_origin();
-        let carrier = runtime.register_carrier(
+        let root_carrier = runtime.register_carrier(
             origin,
             CodeCarrierKind::ExternalRegistration,
             format!(
                 "external WindowUiPublication retention: window={window:?} publication={publication:?}"
             ),
         );
-        runtime.register_external_window_ui_product();
+        let extension_carriers = origins
+            .iter()
+            .map(|attributed| {
+                let carrier = runtime.register_carrier(
+                    attributed.origin,
+                    CodeCarrierKind::ExternalRegistration,
+                    format!(
+                        "external WindowUiPublication Extension retention: extension={} window={window:?} publication={publication:?}",
+                        attributed.extension
+                    ),
+                );
+                (attributed.origin, carrier)
+            })
+            .collect();
+        runtime
+            .window_ui_products
+            .borrow_mut()
+            .insert(WindowUiProductRecord {
+                window,
+                publication,
+                origins,
+                complete: attribution.complete,
+            });
         let registration = Rc::new(Self {
             runtime: Rc::downgrade(runtime),
             window,
             publication,
-            carrier,
+            root_carrier,
+            extension_carriers,
             state: Cell::new(WindowUiRetentionState::Registered),
         });
-        (
+        Ok((
             Rc::clone(&registration),
             WindowUiRetention {
                 registration: Some(registration),
             },
-        )
+        ))
     }
 
     pub(super) fn mark_published(&self) -> Result<(), WindowPublicationError> {
@@ -175,9 +400,12 @@ impl WindowUiRetentionRegistration {
             return;
         };
         if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
-            runtime.require_carrier_registered(self.carrier)
+            runtime.require_carrier_registered(self.root_carrier)
         })) {
             let _ = dispose_panic_payload(payload);
+        }
+        for (origin, _) in &self.extension_carriers {
+            runtime.poison_owner(origin.owner());
         }
         runtime.fence_window_ui_retirement(self.window, self.publication);
     }
@@ -191,12 +419,29 @@ impl WindowUiRetentionRegistration {
             self.state.set(WindowUiRetentionState::Released);
             return WindowUiRetentionFinish::Released;
         };
-        let unregister = catch_unwind(AssertUnwindSafe(|| {
-            runtime.unregister_carrier(self.carrier)
-        }));
-        match unregister {
+        for (_, carrier) in &self.extension_carriers {
+            match catch_unwind(AssertUnwindSafe(|| runtime.unregister_carrier(*carrier))) {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => {
+                    self.fail();
+                    return WindowUiRetentionFinish::RestartRequired;
+                }
+                Err(payload) => {
+                    let _ = dispose_panic_payload(payload);
+                    self.fail();
+                    return WindowUiRetentionFinish::RestartRequired;
+                }
+            }
+        }
+        match catch_unwind(AssertUnwindSafe(|| {
+            runtime.unregister_carrier(self.root_carrier)
+        })) {
             Ok(Ok(())) => {
-                if !runtime.release_external_window_ui_product() {
+                if !runtime
+                    .window_ui_products
+                    .borrow_mut()
+                    .release(self.window, self.publication)
+                {
                     self.fail();
                     return WindowUiRetentionFinish::RestartRequired;
                 }
@@ -269,7 +514,7 @@ impl WindowUiRetention {
         self.registration
             .as_ref()
             .expect("a live Window UI retention receipt owns one registration")
-            .carrier
+            .root_carrier
     }
 }
 
@@ -373,8 +618,13 @@ mod tests {
         let draft = app.begin_window_publication(&authority, window).unwrap();
         let publication = draft.id();
         let epoch = app.code_epoch();
-        let (registration, retention) =
-            WindowUiRetentionRegistration::register(app.runtime(), window, publication);
+        let (registration, retention) = WindowUiRetentionRegistration::register(
+            app.runtime(),
+            window,
+            publication,
+            WindowUiProductAttribution::incomplete(),
+        )
+        .unwrap();
         registration.mark_published().unwrap();
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
 
@@ -407,8 +657,13 @@ mod tests {
             .unwrap()
             .id();
         let epoch = app.code_epoch();
-        let (registration, retention) =
-            WindowUiRetentionRegistration::register(app.runtime(), window, publication);
+        let (registration, retention) = WindowUiRetentionRegistration::register(
+            app.runtime(),
+            window,
+            publication,
+            WindowUiProductAttribution::incomplete(),
+        )
+        .unwrap();
         registration.mark_published().unwrap();
 
         drop(retention);
@@ -447,8 +702,13 @@ mod tests {
             .unwrap()
             .id();
         let epoch = app.code_epoch();
-        let (registration, retention) =
-            WindowUiRetentionRegistration::register(app.runtime(), window, publication);
+        let (registration, retention) = WindowUiRetentionRegistration::register(
+            app.runtime(),
+            window,
+            publication,
+            WindowUiProductAttribution::incomplete(),
+        )
+        .unwrap();
         registration.mark_published().unwrap();
         app.runtime()
             .unregister_carrier(retention.carrier_for_test())

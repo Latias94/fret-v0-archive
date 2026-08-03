@@ -11,7 +11,8 @@ mod transaction;
 pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 #[doc(hidden)]
 pub use authority::{
-    WindowUiAuthority, WindowUiRetention, WindowUiRetentionFinish, WindowUiRetirementFinish,
+    WindowUiAuthority, WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
+    WindowUiRetentionFinish, WindowUiRetirementFinish,
 };
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,
@@ -32,6 +33,7 @@ pub use transaction::{
     WindowPublicationRetirementProof, WindowPublicationRetirementRequest, WindowPublicationSwap,
 };
 
+pub(crate) use authority::{WindowUiProductDepartureBlocker, WindowUiProductIndex};
 pub(crate) use store::WindowPublicationStore;
 pub(crate) use subscription_binding::WindowSubscriptionRegistry;
 
