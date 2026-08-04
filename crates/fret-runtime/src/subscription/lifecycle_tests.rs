@@ -27,6 +27,14 @@ fn poll_driver(driver: &mut (impl Future<Output = ()> + Unpin)) -> Poll<()> {
     Pin::new(driver).poll(&mut context)
 }
 
+#[allow(
+    clippy::forget_non_drop,
+    reason = "this contract test deliberately exercises caller-side mem::forget on the opaque no-Drop handle"
+)]
+fn forget_extension_transaction(transaction: crate::ExtensionTransaction) {
+    std::mem::forget(transaction);
+}
+
 #[derive(Default)]
 struct NoopDispatcher;
 
@@ -759,6 +767,7 @@ fn unregister_factory_panic_is_caught_at_the_stable_driver_boundary() {
 fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
     let mut app = Application::new();
     app.set_quiescence_timeout(Duration::ZERO);
+    app.set_extension_transaction_timeout_for_test(Duration::ZERO);
     let extension = crate::ExtensionId::from_u128(0xC1);
     let contribution = crate::ContributionId::from_u128(0xC2);
     let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
@@ -803,6 +812,50 @@ fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
     assert!(reason.blockers().iter().any(|blocker| {
         blocker.subscription() == Some(subscription.id())
             && blocker.label() == "blocking extension watcher"
+    }));
+}
+
+#[test]
+fn forgotten_extension_uninstall_deadline_preserves_the_subscription_first_fault() {
+    let mut app = Application::new();
+    app.set_quiescence_timeout(Duration::ZERO);
+    app.set_extension_transaction_timeout_for_test(Duration::ZERO);
+    let extension = crate::ExtensionId::from_u128(0xC3);
+    let contribution = crate::ContributionId::from_u128(0xC4);
+    let mut registrar = crate::ExtensionRegistrar::new(crate::ExtensionManifest::new(
+        extension,
+        "forgotten-blocking-subscription-extension",
+        crate::ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, crate::ExtensionContributionKind::Subscription)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let (subscription, ticket) = app
+        .activate_extension(activation, |cx| {
+            cx.register_subscription(contribution, "forgotten blocking extension watcher")
+        })
+        .unwrap();
+    let mut driver = ticket.into_test_driver(std::future::pending);
+    assert!(matches!(poll_driver(&mut driver), Poll::Pending));
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let transaction = app.begin_uninstall_extension(extension).unwrap();
+    forget_extension_transaction(transaction);
+    let poll = app.poll_async_work();
+
+    assert_eq!(poll.state(), crate::AsyncWorkState::RestartRequired);
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    let Some(RuntimeRestartReason::Quiescence(reason)) = app.restart_reason() else {
+        panic!("the exact Subscription quiescence failure must remain the first fault");
+    };
+    assert!(reason.blockers().iter().any(|blocker| {
+        blocker.subscription() == Some(subscription.id())
+            && blocker.label() == "forgotten blocking extension watcher"
     }));
 }
 

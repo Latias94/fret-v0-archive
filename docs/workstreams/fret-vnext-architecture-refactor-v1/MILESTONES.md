@@ -47,11 +47,16 @@ manifest records `Reject | Reset | Migrate`; reversible rejection preserves the 
 generation, `Reset` transfers no old state, and exact scoped `SnapshotBytes` migration now executes
 departing encode, exact restore, seal-before-close, old-owner zero, opening decode into the counted
 carrier, and atomic publication. Post-close failure keeps opening values runtime-owned, returns no
-retry Extension, and preserves exact first-fault evidence. Normal transaction Drop destroys all
-opening Resource/codec carriers under one deferred-reaper batch and records transaction-level
-`Abandoned`. Runtime-ledger ownership plus a bounded deadline for forgotten or never-polled
-transactions, production Extension subscription/session, complete attribution with pre-close
-retirement, interaction state, and final old-epoch-zero coordination still block U9a closure.
+retry Extension, and preserves exact first-fault evidence. Runtime-owned terminal teardown destroys
+all opening Resource/codec carriers under one deferred-reaper batch and records transaction-level
+`Abandoned` for sealed migration. Pending transaction state, opening carriers, close authority, and
+a host-visible bounded deadline now live in the runtime ledger behind an opaque no-Drop public
+identity. The transaction timeout is independently finite even when owner quiescence is unbounded,
+and official native/web event loops consume it directly. Forgotten, never-polled, late-polled,
+sticky-restart, and runtime-shutdown paths converge without retaining the runtime, leaving a Busy
+slot, or pinning `ExtensionClosing`. Production Extension subscription/session, complete attribution
+with pre-close retirement, interaction state, and final old-epoch-zero coordination still block
+U9a closure.
 Legacy callback generation remains quarantined U9b debt. Target-host renderer submission and
 presentation belong to M3 rather than the UI publication head.
 Production in-process patching remains disabled until U9b.

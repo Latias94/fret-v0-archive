@@ -111,7 +111,11 @@ impl<D: WinitAppDriver> WinitRunner<D> {
         self.drain_effects(event_loop);
 
         if self.is_suspended {
-            event_loop.set_control_flow(ControlFlow::Wait);
+            event_loop.set_control_flow(
+                self.app
+                    .next_quiescence_deadline()
+                    .map_or(ControlFlow::Wait, ControlFlow::WaitUntil),
+            );
             return true;
         }
 
@@ -140,6 +144,13 @@ impl<D: WinitAppDriver> WinitRunner<D> {
             next_deadline = Some(match next_deadline {
                 Some(cur) => cur.min(entry.deadline),
                 None => entry.deadline,
+            });
+        }
+
+        if let Some(deadline) = self.app.next_quiescence_deadline() {
+            next_deadline = Some(match next_deadline {
+                Some(cur) => cur.min(deadline),
+                None => deadline,
             });
         }
 

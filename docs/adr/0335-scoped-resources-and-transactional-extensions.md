@@ -301,9 +301,18 @@ A rejection result returns staged Extensions only while the transaction remains 
 owner close. After old owner teardown starts, decoded or admitted opening values remain
 runtime-owned, are destroyed under one deferred-reaper boundary, and the restart outcome exposes an
 empty retry set. The runtime ledger, not caller RAII, owns the transaction's terminal disposition:
-the public wait handle eventually carries only an opaque transaction identity, while a bounded
-deadline handles Drop, `mem::forget`, and a caller that never polls again without leaving admission
-permanently closed or retaining the runtime indefinitely.
+the public wait handle carries only an opaque transaction identity and owns no close guard, runtime
+reference, user value, or executable carrier. Replace and uninstall receive one runtime-owned
+finite deadline exposed through `Application::next_quiescence_deadline()`. This deadline has
+ledger-owned policy independent of the optionally unbounded owner-quiescence timeout; disabled or
+unrepresentable durations normalize to a finite runtime default. Every official native or web
+event-loop turn must merge that instant into its `ControlFlow`; delayed Dispatcher callbacks are
+only wake hints and are not the deadline authority. Dropping, forgetting, or never polling the
+handle therefore leaves only ledger-owned state; the runtime driver expires it, observes owner
+quiescence first so an exact Task or Subscription timeout remains the sticky first fault, and then
+destroys every opening Resource and codec under one no-reap batch. Runtime shutdown drains the same
+ledger before owner/census teardown. Fresh install remains synchronously driven and does not create
+an otherwise unused departure deadline.
 
 Migration executable code is split by generation rather than retained in the code-free Extension
 graph. The departing generation's encoder lives in its exact owner/epoch code registry until
@@ -539,4 +548,7 @@ Alignment requires reproducible evidence that:
 19. Replacement transaction state and its deadline are runtime-ledger-owned. Dropping, forgetting,
     or never polling the public wait handle reaches one bounded abandonment/recovery disposition,
     releases opening carriers as one no-reap batch, and cannot leave the runtime indefinitely in
-    `ExtensionClosing`.
+    `ExtensionClosing`. The deadline remains finite even when owner quiescence is configured as
+    unbounded or its duration cannot be represented by the host clock. Official native and web
+    hosts consume it directly when selecting event-loop `ControlFlow`; Dispatcher delayed callbacks
+    cannot substitute for this host boundary.

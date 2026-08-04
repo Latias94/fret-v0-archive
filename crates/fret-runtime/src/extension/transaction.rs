@@ -5,10 +5,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::Arc;
 use std::task::Poll;
 
+use fret_core::time::{Duration, Instant};
+use slotmap::SlotMap;
+
 use crate::CommandId;
 use crate::application::{
     Application, CarrierTeardownOutcome, ExtensionCloseGuard, OwnerReapPolicy, PanicPayload,
-    RuntimeInner,
+    RuntimeInner, remember_first_panic,
 };
 use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
@@ -31,6 +34,8 @@ use super::{
     ExtensionPointEntry, ExtensionPointError, ExtensionPointId, ExtensionReplacementPolicy,
     ExtensionRestartReason, RejectedExtensions,
 };
+
+const DEFAULT_EXTENSION_TRANSACTION_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct PreparedResourceMigrationRoute {
     source: ResourceMigrationSourcePlan,
@@ -80,6 +85,230 @@ impl ResourceMigrationDecodeFailure {
 struct OpeningResourceCarriers {
     values: Vec<TransferableCodeCarrier<Box<dyn Any>>>,
     codecs: Vec<TransferableCodeCarrier<ErasedResourceMigrationCodec>>,
+}
+
+slotmap::new_key_type! {
+    struct ExtensionTransactionSlot;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct ExtensionTransactionId {
+    runtime_owner: OwnerId,
+    slot: ExtensionTransactionSlot,
+}
+
+#[derive(Clone, Copy)]
+struct ExtensionTransactionDeadline {
+    expires_at: Instant,
+}
+
+impl ExtensionTransactionDeadline {
+    fn new(timeout: Duration) -> Self {
+        let started_at = Instant::now();
+        let timeout = if timeout == Duration::MAX {
+            DEFAULT_EXTENSION_TRANSACTION_TIMEOUT
+        } else {
+            timeout
+        };
+        let expires_at = started_at
+            .checked_add(timeout)
+            .or_else(|| started_at.checked_add(DEFAULT_EXTENSION_TRANSACTION_TIMEOUT))
+            .expect("the finite default Extension transaction timeout must fit this clock");
+        Self { expires_at }
+    }
+
+    fn reached_at(self, observed_at: Instant) -> bool {
+        observed_at >= self.expires_at
+    }
+
+    const fn instant(self) -> Instant {
+        self.expires_at
+    }
+}
+
+struct StoredExtensionTransaction {
+    deadline: Option<ExtensionTransactionDeadline>,
+    state: Option<RuntimeExtensionTransaction>,
+}
+
+enum ExtensionTransactionTakeError {
+    Missing,
+    Busy,
+}
+
+pub(crate) struct ExtensionTransactionLedger {
+    transactions: SlotMap<ExtensionTransactionSlot, StoredExtensionTransaction>,
+    timeout: Duration,
+}
+
+impl Default for ExtensionTransactionLedger {
+    fn default() -> Self {
+        Self {
+            transactions: SlotMap::with_key(),
+            timeout: DEFAULT_EXTENSION_TRANSACTION_TIMEOUT,
+        }
+    }
+}
+
+impl ExtensionTransactionLedger {
+    fn insert(
+        &mut self,
+        runtime_owner: OwnerId,
+        state: RuntimeExtensionTransaction,
+    ) -> ExtensionTransaction {
+        let deadline = state
+            .prepared
+            .as_ref()
+            .is_some_and(|prepared| !prepared.departing.is_empty())
+            .then(|| ExtensionTransactionDeadline::new(self.timeout));
+        let slot = self.transactions.insert(StoredExtensionTransaction {
+            deadline,
+            state: Some(state),
+        });
+        ExtensionTransaction {
+            id: ExtensionTransactionId {
+                runtime_owner,
+                slot,
+            },
+        }
+    }
+
+    fn take(
+        &mut self,
+        id: ExtensionTransactionId,
+    ) -> Result<
+        (
+            Option<ExtensionTransactionDeadline>,
+            RuntimeExtensionTransaction,
+        ),
+        ExtensionTransactionTakeError,
+    > {
+        let stored = self
+            .transactions
+            .get_mut(id.slot)
+            .ok_or(ExtensionTransactionTakeError::Missing)?;
+        let state = stored
+            .state
+            .take()
+            .ok_or(ExtensionTransactionTakeError::Busy)?;
+        Ok((stored.deadline, state))
+    }
+
+    fn restore(
+        &mut self,
+        id: ExtensionTransactionId,
+        deadline: Option<ExtensionTransactionDeadline>,
+        state: RuntimeExtensionTransaction,
+    ) {
+        let stored = self
+            .transactions
+            .get_mut(id.slot)
+            .expect("a pending Extension transaction retains its ledger slot");
+        assert!(
+            stored.state.is_none(),
+            "a pending Extension transaction cannot be restored twice"
+        );
+        stored.deadline = deadline;
+        stored.state = Some(state);
+    }
+
+    fn finish(&mut self, id: ExtensionTransactionId) {
+        let removed = self.transactions.remove(id.slot);
+        assert!(
+            removed.is_some(),
+            "a completed Extension transaction retains its ledger slot"
+        );
+    }
+
+    pub(crate) fn next_deadline(&self) -> Option<Instant> {
+        self.transactions
+            .values()
+            .filter(|stored| stored.state.is_some())
+            .filter_map(|stored| stored.deadline.map(ExtensionTransactionDeadline::instant))
+            .min()
+    }
+
+    fn take_expired(&mut self, observed_at: Instant) -> Vec<RuntimeExtensionTransaction> {
+        let expired = self
+            .transactions
+            .iter()
+            .filter_map(|(slot, stored)| {
+                (stored.state.is_some()
+                    && stored
+                        .deadline
+                        .is_some_and(|deadline| deadline.reached_at(observed_at)))
+                .then_some(slot)
+            })
+            .collect::<Vec<_>>();
+        expired
+            .into_iter()
+            .filter_map(|slot| self.transactions.remove(slot)?.state)
+            .collect()
+    }
+
+    pub(crate) fn shutdown(&mut self, runtime: &RuntimeInner) -> Option<PanicPayload> {
+        let transactions = std::mem::take(&mut self.transactions);
+        let mut first_panic = None;
+        let reap_deferral = runtime.defer_owner_reaping();
+        for (_, mut stored) in transactions {
+            let Some(mut transaction) = stored.state.take() else {
+                continue;
+            };
+            if let Some(close_guard) = transaction.close_guard.take() {
+                close_guard.disarm();
+            }
+            if let Some(prepared) = transaction.prepared.as_mut() {
+                let carriers = take_opening_resource_carriers(&mut prepared.staged);
+                for carrier in carriers.values {
+                    remember_shutdown_carrier(runtime, carrier, &mut first_panic);
+                }
+                for carrier in carriers.codecs {
+                    remember_shutdown_carrier(runtime, carrier, &mut first_panic);
+                }
+            }
+        }
+        drop(reap_deferral);
+        first_panic
+    }
+
+    #[cfg(test)]
+    fn state(&self, transaction: &ExtensionTransaction) -> Option<&RuntimeExtensionTransaction> {
+        self.transactions
+            .get(transaction.id.slot)
+            .and_then(|stored| stored.state.as_ref())
+    }
+
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.transactions.len()
+    }
+
+    #[cfg(test)]
+    fn set_timeout(&mut self, timeout: Duration) {
+        self.timeout = timeout;
+    }
+}
+
+fn remember_shutdown_carrier<T>(
+    runtime: &RuntimeInner,
+    carrier: TransferableCodeCarrier<T>,
+    first_panic: &mut Option<PanicPayload>,
+) {
+    let origin = carrier.origin();
+    match carrier.finish(OwnerReapPolicy::Deferred) {
+        CarrierTeardownOutcome::Released => {}
+        CarrierTeardownOutcome::ValueDropPanicked(panic)
+        | CarrierTeardownOutcome::OwnerReapPanicked(panic) => {
+            remember_first_panic(first_panic, Some(panic));
+        }
+        CarrierTeardownOutcome::AccountingFault => {
+            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+                runtime.record_carrier_accounting_fault(origin.owner())
+            })) {
+                remember_first_panic(first_panic, Some(panic));
+            }
+        }
+    }
 }
 
 fn take_opening_resource_carriers(staged: &mut [Extension]) -> OpeningResourceCarriers {
@@ -136,47 +365,41 @@ struct PreparedExtensionTransaction {
     resource_migration: Option<PreparedResourceMigration>,
 }
 
-/// A close transaction that must be retained and polled until it commits or fails.
-///
-/// Replace and uninstall can wait on owner-bound Tasks or Subscriptions. Holding that wait across
-/// driver turns keeps the runtime entry gate closed without blocking the UI thread.
-#[must_use = "poll the Extension transaction until it commits or reports a restart outcome"]
-pub struct ExtensionTransaction {
-    runtime_owner: OwnerId,
+struct RuntimeExtensionTransaction {
     prepared: Option<PreparedExtensionTransaction>,
     opening_owners: Vec<(ExtensionId, OwnerId)>,
     opening_origins: BTreeMap<ExtensionId, CodeOrigin>,
     resource_migration: Option<SealedResourceMigration>,
     close_guard: Option<ExtensionCloseGuard>,
-    finished: bool,
+}
+
+/// An opaque handle for observing one runtime-owned Extension transaction.
+///
+/// Replace and uninstall can wait on owner-bound Tasks or Subscriptions. The runtime ledger owns
+/// the pending state and bounded terminal deadline; dropping or forgetting this handle cannot retain
+/// the runtime or leave its entry gate closed indefinitely.
+#[must_use = "poll the handle to observe the runtime-owned Extension transaction disposition"]
+pub struct ExtensionTransaction {
+    id: ExtensionTransactionId,
 }
 
 impl std::fmt::Debug for ExtensionTransaction {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let departing = self
-            .prepared
-            .as_ref()
-            .map(|prepared| prepared.departing.as_slice())
-            .unwrap_or_default();
         formatter
             .debug_struct("ExtensionTransaction")
-            .field("departing", &departing)
-            .field("finished", &self.finished)
+            .field("id", &self.id)
             .finish_non_exhaustive()
     }
 }
 
-impl Drop for ExtensionTransaction {
+impl Drop for RuntimeExtensionTransaction {
     fn drop(&mut self) {
-        if self.finished {
-            return;
-        }
         let Some(close_guard) = self.close_guard.take() else {
             return;
         };
         let runtime = close_guard.runtime_handle();
         drop(close_guard);
-        if let Some(prepared) = self.prepared.as_mut() {
+        if let (Some(runtime), Some(prepared)) = (runtime, self.prepared.as_mut()) {
             let carriers = take_opening_resource_carriers(&mut prepared.staged);
             discard_opening_resource_carriers(runtime.as_ref(), carriers);
         }
@@ -267,23 +490,79 @@ impl Application {
         transaction: &mut ExtensionTransaction,
     ) -> Poll<Result<ExtensionCommit, Box<RejectedExtensions>>> {
         assert_eq!(
-            transaction.runtime_owner,
+            transaction.id.runtime_owner,
             self.owner(),
             "an Extension transaction can only be polled by its originating Application"
         );
-        assert!(
-            !transaction.finished,
-            "a completed Extension transaction cannot be polled again"
-        );
+        let (deadline, mut state) = match self
+            .runtime()
+            .extension_transactions
+            .borrow_mut()
+            .take(transaction.id)
+        {
+            Ok(state) => state,
+            Err(ExtensionTransactionTakeError::Busy) => {
+                panic!("an Extension transaction cannot be polled recursively")
+            }
+            Err(ExtensionTransactionTakeError::Missing) => {
+                let reason = self.restart_reason().expect(
+                    "a completed Extension transaction cannot be polled again without a terminal restart disposition",
+                );
+                return Poll::Ready(Err(Box::new(RejectedExtensions::new(
+                    ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                        reason,
+                    }),
+                    Vec::new(),
+                ))));
+            }
+        };
+        if deadline.is_some_and(|deadline| deadline.reached_at(Instant::now())) {
+            let observation = catch_unwind(AssertUnwindSafe(|| {
+                self.observe_expired_extension_transaction(&state)
+            }));
+            self.runtime()
+                .extension_transactions
+                .borrow_mut()
+                .finish(transaction.id);
+            drop(state);
+            if let Err(panic) = observation {
+                resume_unwind(panic);
+            }
+            let reason = self.restart_reason().expect(
+                "an expired Extension transaction must publish one terminal restart disposition",
+            );
+            return Poll::Ready(Err(Box::new(RejectedExtensions::new(
+                ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending { reason }),
+                Vec::new(),
+            ))));
+        }
         let polled = catch_unwind(AssertUnwindSafe(|| {
-            self.poll_extension_transaction_inner(transaction)
+            if let Some(reason) = self.restart_reason() {
+                Poll::Ready(Err(self.fail_extension_transaction_for_existing_restart(
+                    &mut state, reason,
+                )))
+            } else {
+                self.poll_extension_transaction_inner(&mut state)
+            }
         }));
         match polled {
-            Ok(polled) => polled.map(|result| {
-                result.map_err(|(reason, extensions)| {
+            Ok(Poll::Pending) => {
+                self.runtime().extension_transactions.borrow_mut().restore(
+                    transaction.id,
+                    deadline,
+                    state,
+                );
+                Poll::Pending
+            }
+            Ok(Poll::Ready(result)) => {
+                self.runtime()
+                    .extension_transactions
+                    .borrow_mut()
+                    .finish(transaction.id);
+                Poll::Ready(result.map_err(|(reason, extensions)| {
                     Box::new(RejectedExtensions::new(reason, extensions))
-                })
-            }),
+                }))
+            }
             Err(panic) => {
                 if let Err(restart_panic) = catch_unwind(AssertUnwindSafe(|| {
                     self.runtime()
@@ -291,7 +570,7 @@ impl Application {
                 })) {
                     let _ = dispose_panic_payload(restart_panic);
                 }
-                for (_, owner) in &transaction.opening_owners {
+                for (_, owner) in &state.opening_owners {
                     if let Err(poison_panic) =
                         catch_unwind(AssertUnwindSafe(|| self.runtime().poison_owner(*owner)))
                     {
@@ -299,7 +578,7 @@ impl Application {
                     }
                 }
                 let cleanup = catch_unwind(AssertUnwindSafe(|| {
-                    if let Some(prepared) = transaction.prepared.as_mut() {
+                    if let Some(prepared) = state.prepared.as_mut() {
                         let carriers = take_opening_resource_carriers(&mut prepared.staged);
                         discard_opening_resource_carriers(self.runtime(), carriers);
                     }
@@ -307,13 +586,65 @@ impl Application {
                 if let Err(cleanup_panic) = cleanup {
                     let _ = dispose_panic_payload(cleanup_panic);
                 }
-                if let Some(guard) = transaction.close_guard.take()
+                if let Some(guard) = state.close_guard.take()
                     && let Err(guard_panic) = catch_unwind(AssertUnwindSafe(|| guard.finish()))
                 {
                     let _ = dispose_panic_payload(guard_panic);
                 }
-                transaction.finished = true;
+                if let Err(remove_panic) = catch_unwind(AssertUnwindSafe(|| {
+                    self.runtime()
+                        .extension_transactions
+                        .borrow_mut()
+                        .finish(transaction.id)
+                })) {
+                    let _ = dispose_panic_payload(remove_panic);
+                }
                 resume_unwind(panic)
+            }
+        }
+    }
+
+    pub(crate) fn expire_extension_transaction_deadlines(&mut self) -> usize {
+        let expired = self
+            .runtime()
+            .extension_transactions
+            .borrow_mut()
+            .take_expired(Instant::now());
+        let count = expired.len();
+        for transaction in expired {
+            self.observe_expired_extension_transaction(&transaction);
+            drop(transaction);
+        }
+        count
+    }
+
+    fn observe_expired_extension_transaction(&mut self, transaction: &RuntimeExtensionTransaction) {
+        let departing = transaction
+            .prepared
+            .as_ref()
+            .map(|prepared| prepared.departing.clone())
+            .unwrap_or_default();
+        for extension in departing {
+            let owner = match self.runtime().extensions.borrow().owner(extension) {
+                Ok(owner) => owner,
+                Err(_) => {
+                    self.runtime()
+                        .request_restart(ExtensionRestartReason::OwnerMappingMissing { extension });
+                    continue;
+                }
+            };
+            match self.poll_owner_quiescence_internal(owner) {
+                Ok(_) | Err(OwnerError::QuiescencePending { .. }) => {}
+                Err(OwnerError::QuiescenceTimedOut { .. }) => {
+                    // The quiescence poll already recorded its exact blocker set as the first fault.
+                }
+                Err(error) => {
+                    self.runtime()
+                        .request_restart(ExtensionRestartReason::OwnerTeardown {
+                            extension,
+                            error,
+                        });
+                }
             }
         }
     }
@@ -1295,28 +1626,46 @@ impl Application {
             }
         }
 
-        if let Some(migration) = resource_migration.as_ref() {
-            close_guard.set_abandonment_reason(self.resource_migration_restart_reason(
-                migration.extension,
-                None,
-                ExtensionMigrationFailurePhase::Abandoned,
-            ));
-        }
+        let abandonment_reason = resource_migration.as_ref().map_or_else(
+            || ExtensionRestartReason::TransactionDeadlineExceeded {
+                departing: prepared.departing.clone(),
+            },
+            |migration| {
+                self.resource_migration_restart_reason(
+                    migration.extension,
+                    None,
+                    ExtensionMigrationFailurePhase::Abandoned,
+                )
+            },
+        );
+        close_guard.set_abandonment_reason(abandonment_reason);
 
-        Ok(ExtensionTransaction {
-            runtime_owner: self.owner(),
+        let state = RuntimeExtensionTransaction {
             prepared: Some(prepared),
             opening_owners,
             opening_origins,
             resource_migration,
             close_guard: Some(close_guard),
-            finished: false,
-        })
+        };
+        let transaction = self
+            .runtime()
+            .extension_transactions
+            .borrow_mut()
+            .insert(self.owner(), state);
+        Ok(transaction)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_extension_transaction_timeout_for_test(&mut self, timeout: Duration) {
+        self.runtime()
+            .extension_transactions
+            .borrow_mut()
+            .set_timeout(timeout);
     }
 
     fn poll_extension_transaction_inner(
         &mut self,
-        transaction: &mut ExtensionTransaction,
+        transaction: &mut RuntimeExtensionTransaction,
     ) -> Poll<Result<ExtensionCommit, (ExtensionError, Vec<Extension>)>> {
         let departing = transaction
             .prepared
@@ -1528,7 +1877,6 @@ impl Application {
             .take()
             .expect("an active Extension transaction retains its close guard")
             .finish();
-        transaction.finished = true;
         Poll::Ready(Ok(commit))
     }
 
@@ -1754,7 +2102,7 @@ impl Application {
 
     fn fail_postclose_extension_transaction(
         &mut self,
-        transaction: &mut ExtensionTransaction,
+        transaction: &mut RuntimeExtensionTransaction,
         reason: ExtensionRestartReason,
         error: ExtensionError,
     ) -> (ExtensionError, Vec<Extension>) {
@@ -1773,13 +2121,35 @@ impl Application {
             .take()
             .expect("an active Extension transaction retains its close guard")
             .finish();
-        transaction.finished = true;
+        (error, Vec::new())
+    }
+
+    fn fail_extension_transaction_for_existing_restart(
+        &mut self,
+        transaction: &mut RuntimeExtensionTransaction,
+        reason: RuntimeRestartReason,
+    ) -> (ExtensionError, Vec<Extension>) {
+        let error =
+            ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending { reason });
+        let mut prepared = transaction
+            .prepared
+            .take()
+            .expect("an active Extension transaction retains its preparation");
+        let carriers = take_opening_resource_carriers(&mut prepared.staged);
+        drop(prepared.staged);
+        discard_opening_resource_carriers(self.runtime(), carriers);
+        self.cleanup_opening_owners(&transaction.opening_owners);
+        transaction
+            .close_guard
+            .take()
+            .expect("an active Extension transaction retains its close guard")
+            .finish();
         (error, Vec::new())
     }
 
     fn fail_extension_transaction(
         &mut self,
-        transaction: &mut ExtensionTransaction,
+        transaction: &mut RuntimeExtensionTransaction,
         reason: ExtensionRestartReason,
         error: ExtensionError,
     ) -> (ExtensionError, Vec<Extension>) {
@@ -1798,7 +2168,6 @@ impl Application {
             .take()
             .expect("an active Extension transaction retains its close guard")
             .finish();
-        transaction.finished = true;
         (error, Vec::new())
     }
 
@@ -2593,6 +2962,156 @@ mod tests {
         }
     }
 
+    fn opening_owner(app: &Application, transaction: &ExtensionTransaction) -> OwnerId {
+        app.runtime()
+            .extension_transactions
+            .borrow()
+            .state(transaction)
+            .expect("test transaction remains pending")
+            .opening_owners[0]
+            .1
+    }
+
+    fn staged_resource_admission(
+        app: &Application,
+        transaction: &ExtensionTransaction,
+    ) -> (bool, bool) {
+        let transactions = app.runtime().extension_transactions.borrow();
+        let state = transactions
+            .state(transaction)
+            .expect("test transaction remains pending");
+        let resource = state
+            .prepared
+            .as_ref()
+            .expect("test transaction retains its preparation")
+            .staged
+            .iter()
+            .flat_map(|extension| &extension.contributions)
+            .find_map(|contribution| match contribution {
+                StagedContribution::Resource(resource) => Some(resource),
+                _ => None,
+            })
+            .expect("test transaction retains one staged Resource");
+        (
+            resource.value_is_admitted(),
+            resource.migration_is_admitted(),
+        )
+    }
+
+    fn has_resource_migration(app: &Application, transaction: &ExtensionTransaction) -> bool {
+        app.runtime()
+            .extension_transactions
+            .borrow()
+            .state(transaction)
+            .expect("test transaction remains pending")
+            .resource_migration
+            .is_some()
+    }
+
+    fn transaction_count(app: &Application) -> usize {
+        app.runtime().extension_transactions.borrow().len()
+    }
+
+    #[allow(
+        clippy::forget_non_drop,
+        reason = "this contract test deliberately exercises caller-side mem::forget on the opaque no-Drop handle"
+    )]
+    fn forget_public_transaction(transaction: ExtensionTransaction) {
+        std::mem::forget(transaction);
+    }
+
+    fn begin_unpolled_reset_transaction(
+        app: &mut Application,
+    ) -> (ExtensionTransaction, CodeOrigin) {
+        app.install_extension(extension_with_migratable_resource(
+            0,
+            1,
+            false,
+            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+        ))
+        .unwrap();
+        let transaction = app
+            .begin_replace_extension(extension_with_migratable_resource(
+                1,
+                2,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
+        let opening_origin = app.owner_origin(opening_owner(app, &transaction)).unwrap();
+        (transaction, opening_origin)
+    }
+
+    #[test]
+    fn public_transaction_handle_is_only_an_opaque_identity() {
+        assert_eq!(
+            std::mem::size_of::<ExtensionTransaction>(),
+            std::mem::size_of::<ExtensionTransactionId>()
+        );
+        assert!(!std::mem::needs_drop::<ExtensionTransaction>());
+    }
+
+    #[test]
+    fn preclose_replacement_rejection_does_not_allocate_a_transaction_slot() {
+        let mut app = Application::new();
+        app.install_extension(extension(0)).unwrap();
+        let incoming = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 1, 0),
+        ))
+        .unwrap()
+        .finish();
+
+        let rejected = app.begin_replace_extension(incoming).unwrap_err();
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::ReplacementRejected {
+                extension: EXTENSION,
+            }
+        );
+        assert_eq!(transaction_count(&app), 0);
+        assert!(app.next_quiescence_deadline().is_none());
+        assert!(app.extension_restart_reason().is_none());
+    }
+
+    #[test]
+    fn pending_transaction_deadline_is_visible_to_the_host_scheduler() {
+        let mut app = Application::new();
+        app.set_extension_transaction_timeout_for_test(Duration::from_secs(1));
+        let (mut transaction, _) = begin_unpolled_reset_transaction(&mut app);
+
+        assert!(app.next_quiescence_deadline().is_some());
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+        assert!(app.next_quiescence_deadline().is_none());
+    }
+
+    #[test]
+    fn unrepresentable_extension_timeout_is_normalized_to_a_finite_deadline() {
+        let mut app = Application::new();
+        app.set_quiescence_timeout(Duration::MAX);
+        app.set_extension_transaction_timeout_for_test(Duration::MAX);
+        let (transaction, _) = begin_unpolled_reset_transaction(&mut app);
+
+        forget_public_transaction(transaction);
+
+        assert_eq!(transaction_count(&app), 1);
+        let deadline = app
+            .next_quiescence_deadline()
+            .expect("disabling owner quiescence cannot disable the Extension terminal deadline");
+        assert!(
+            deadline
+                <= Instant::now()
+                    .checked_add(DEFAULT_EXTENSION_TRANSACTION_TIMEOUT)
+                    .expect("the finite default Extension transaction timeout fits the test clock")
+        );
+        assert!(app.restart_reason().is_none());
+    }
+
     #[derive(Default)]
     struct TestDispatcher;
 
@@ -3332,23 +3851,12 @@ mod tests {
                 migration_codec(Rc::clone(&encode_calls), Rc::clone(&decode_calls)),
             ))
             .unwrap();
-        let opening_owner = transaction.opening_owners[0].1;
+        let opening_owner = opening_owner(&app, &transaction);
         let opening_origin = app.owner_origin(opening_owner).unwrap();
-        let staged_resource = transaction
-            .prepared
-            .as_ref()
-            .unwrap()
-            .staged
-            .iter()
-            .flat_map(|extension| &extension.contributions)
-            .find_map(|contribution| match contribution {
-                StagedContribution::Resource(resource) => Some(resource),
-                _ => None,
-            })
-            .unwrap();
+        let (value_admitted, migration_admitted) = staged_resource_admission(&app, &transaction);
 
-        assert!(staged_resource.value_is_admitted());
-        assert!(staged_resource.migration_is_admitted());
+        assert!(value_admitted);
+        assert!(migration_admitted);
         assert_eq!(
             app.census()
                 .count(opening_origin, CodeCarrierKind::TypedState),
@@ -3466,14 +3974,14 @@ mod tests {
                 migration_codec(Rc::clone(&new_encode_calls), Rc::clone(&new_decode_calls)),
             ))
             .unwrap();
-        let opening_owner = transaction.opening_owners[0].1;
+        let opening_owner = opening_owner(&app, &transaction);
         let opening_origin = app.owner_origin(opening_owner).unwrap();
 
         assert_eq!(old_encode_calls.get(), 1);
         assert_eq!(old_decode_calls.get(), 0);
         assert_eq!(new_encode_calls.get(), 0);
         assert_eq!(new_decode_calls.get(), 0);
-        assert!(transaction.resource_migration.is_some());
+        assert!(has_resource_migration(&app, &transaction));
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
             Poll::Pending
@@ -3661,6 +4169,7 @@ mod tests {
     #[test]
     fn abandoning_a_sealed_migration_discards_opening_carriers_without_reaping_old_owner() {
         let mut app = Application::new();
+        app.set_extension_transaction_timeout_for_test(Duration::ZERO);
         let mut old_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
             EXTENSION,
             "transaction-test-extension",
@@ -3725,7 +4234,7 @@ mod tests {
             )
             .unwrap();
         let transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
-        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        let opening_origin = app.owner_origin(opening_owner(&app, &transaction)).unwrap();
         assert_eq!(
             app.census()
                 .count(opening_origin, CodeCarrierKind::TypedState),
@@ -3737,6 +4246,13 @@ mod tests {
             2
         );
         drop(transaction);
+        assert!(
+            app.restart_reason().is_none(),
+            "public handle Drop leaves terminal authority in the runtime ledger"
+        );
+
+        let poll = app.poll_async_work();
+        assert_eq!(poll.state(), crate::AsyncWorkState::RestartRequired);
 
         assert_eq!(
             app.extension_restart_reason(),
@@ -3775,6 +4291,247 @@ mod tests {
             Ok(crate::owner::OwnerState::Closing)
         );
         assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn forgotten_reset_handle_reaches_bounded_runtime_owned_abandonment() {
+        let mut app = Application::new();
+        app.set_extension_transaction_timeout_for_test(Duration::ZERO);
+        let (transaction, opening_origin) = begin_unpolled_reset_transaction(&mut app);
+        let fingerprint = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+
+        assert_eq!(transaction_count(&app), 1);
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            1
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            1
+        );
+        forget_public_transaction(transaction);
+        assert!(app.restart_reason().is_none());
+        assert_eq!(transaction_count(&app), 1);
+
+        let poll = app.poll_async_work();
+
+        assert_eq!(poll.state(), crate::AsyncWorkState::RestartRequired);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::TransactionDeadlineExceeded {
+                departing: vec![EXTENSION],
+            })
+        );
+        assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+    }
+
+    #[test]
+    fn never_polled_handle_observes_the_runtime_owned_deadline_disposition() {
+        let mut app = Application::new();
+        app.set_extension_transaction_timeout_for_test(Duration::ZERO);
+        let (mut transaction, _opening_origin) = begin_unpolled_reset_transaction(&mut app);
+
+        assert_eq!(
+            app.poll_async_work().state(),
+            crate::AsyncWorkState::RestartRequired
+        );
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("expired transaction must report its terminal disposition: {other:?}"),
+        };
+
+        assert!(rejected.extensions().is_empty());
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::Extension(
+                    ExtensionRestartReason::TransactionDeadlineExceeded {
+                        departing: vec![EXTENSION],
+                    },
+                ),
+            })
+        );
+    }
+
+    #[test]
+    fn explicit_poll_cannot_commit_after_the_runtime_owned_deadline() {
+        let mut app = Application::new();
+        app.set_extension_transaction_timeout_for_test(Duration::ZERO);
+        let (mut transaction, opening_origin) = begin_unpolled_reset_transaction(&mut app);
+        let fingerprint = app.extension_graph_fingerprint();
+
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("expired transaction must not publish on a late poll: {other:?}"),
+        };
+
+        assert!(rejected.extensions().is_empty());
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::TransactionDeadlineExceeded {
+                departing: vec![EXTENSION],
+            })
+        );
+        assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+    }
+
+    #[test]
+    fn late_poll_teardown_panic_removes_transaction_slot() {
+        struct PanicTaskOutput;
+
+        impl Drop for PanicTaskOutput {
+            fn drop(&mut self) {
+                panic!("late-poll Task output drop panic");
+            }
+        }
+
+        const TASK: ContributionId = ContributionId::from_u128(0xfee9);
+
+        let mut app = Application::new();
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(TASK, ExtensionContributionKind::Task)
+            .unwrap();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+        let (task, ticket) = app
+            .activate_extension(activation, |cx| {
+                cx.register_task::<PanicTaskOutput>(TASK, "late-poll teardown panic")
+            })
+            .unwrap();
+        let owner = task.origin().owner();
+        ticket.into_runnable(|_| PanicTaskOutput, Arc::new(TestDispatcher), None)();
+
+        app.set_extension_transaction_timeout_for_test(Duration::ZERO);
+        let mut transaction = app.begin_uninstall_extension(EXTENSION).unwrap();
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.poll_extension_transaction(&mut transaction);
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(transaction_count(&app), 0);
+        let first_fault = RuntimeRestartReason::AsyncWorkAccounting { owner };
+        assert_eq!(app.restart_reason(), Some(first_fault.clone()));
+
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("terminal late-poll handle must not retain a Busy slot: {other:?}"),
+        };
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                reason: first_fault,
+            })
+        );
+    }
+
+    #[test]
+    fn existing_restart_prevents_a_pending_transaction_from_publishing() {
+        let mut app = Application::new();
+        let (mut transaction, opening_origin) = begin_unpolled_reset_transaction(&mut app);
+        let fingerprint = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let first_fault = RuntimeRestartReason::UiPlacementWorkFailed;
+        app.runtime().request_restart(first_fault.clone());
+
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("restart-pending transaction must fail without publication: {other:?}"),
+        };
+
+        assert!(rejected.extensions().is_empty());
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                reason: first_fault.clone(),
+            })
+        );
+        assert_eq!(app.restart_reason(), Some(first_fault));
+        assert_eq!(app.extension_graph_fingerprint(), fingerprint);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+    }
+
+    #[test]
+    fn forgotten_handle_does_not_retain_runtime_or_opening_codec() {
+        let codec_drops = Rc::new(Cell::new(0));
+        {
+            let mut app = Application::new();
+            app.install_extension(extension_with_migratable_resource(
+                0,
+                1,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
+            let probe = DropProbe(Rc::clone(&codec_drops));
+            let codec = TypedResourceMigrationCodec::new(
+                [MIGRATABLE_RESOURCE.schema()],
+                move |value: &TestResource| {
+                    let _retain_probe = &probe;
+                    Ok(value.0.to_le_bytes().to_vec())
+                },
+                |_, payload| {
+                    let bytes: [u8; 4] = payload
+                        .try_into()
+                        .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                    Ok(TestResource(u32::from_le_bytes(bytes)))
+                },
+            );
+            let transaction = app
+                .begin_replace_extension(extension_with_migratable_resource(1, 2, false, codec))
+                .unwrap();
+
+            forget_public_transaction(transaction);
+            assert_eq!(transaction_count(&app), 1);
+        }
+
+        assert_eq!(
+            codec_drops.get(),
+            1,
+            "runtime shutdown must drain the ledger-owned opening codec exactly once"
+        );
     }
 
     #[test]
@@ -4164,7 +4921,7 @@ mod tests {
             )
             .unwrap();
         let mut transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
-        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        let opening_origin = app.owner_origin(opening_owner(&app, &transaction)).unwrap();
 
         let rejected = match app.poll_extension_transaction(&mut transaction) {
             Poll::Ready(Err(rejected)) => rejected,
@@ -4312,7 +5069,7 @@ mod tests {
             .unwrap();
 
         let mut transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
-        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        let opening_origin = app.owner_origin(opening_owner(&app, &transaction)).unwrap();
         let rejected = match app.poll_extension_transaction(&mut transaction) {
             Poll::Ready(Err(rejected)) => rejected,
             _ => panic!("the second migration decoder must terminate the transaction"),
@@ -4443,7 +5200,7 @@ mod tests {
             )
             .unwrap();
         let mut transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
-        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        let opening_origin = app.owner_origin(opening_owner(&app, &transaction)).unwrap();
 
         let panic = catch_unwind(AssertUnwindSafe(|| {
             let _ = app.poll_extension_transaction(&mut transaction);
@@ -4586,7 +5343,7 @@ mod tests {
 
         guard.finish();
         let mut transaction = app.begin_replace_extension(staged.pop().unwrap()).unwrap();
-        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        let opening_origin = app.owner_origin(opening_owner(&app, &transaction)).unwrap();
         assert_eq!(
             app.census()
                 .count(opening_origin, CodeCarrierKind::CodeRegistry),

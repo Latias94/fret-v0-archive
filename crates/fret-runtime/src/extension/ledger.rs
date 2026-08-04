@@ -795,6 +795,9 @@ pub enum ExtensionRestartReason {
     OwnerMappingMissing {
         extension: ExtensionId,
     },
+    TransactionDeadlineExceeded {
+        departing: Vec<ExtensionId>,
+    },
     ResourceMigration {
         extension: ExtensionId,
         resource: Option<ResourceId>,

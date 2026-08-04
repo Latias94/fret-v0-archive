@@ -150,12 +150,18 @@ and codec is exactly restored before one move-only batch seals, old work quiesce
 reaches zero, and opening decoders replace staged defaults inside the existing counted carriers
 before atomic Resource/graph publication. Post-close failure keeps all opening state runtime-owned,
 destroys every value and codec under one deferred-reaper batch, returns no retry Extension, and
-records the sticky first fault plus code-free decoder error. Normal transaction Drop records a
-transaction-level `Abandoned` reason and uses the same batch cleanup. This does not close U9a: the
-pending transaction and bounded abandonment deadline are not yet runtime-ledger-owned, so
-`mem::forget` or a never-polled public handle can still pin `ExtensionClosing`. Production
-Extension Subscription/session, complete attribution and pre-close retirement, interaction patch,
-and final epoch coordination also remain open.
+records the sticky first fault plus code-free decoder error. Runtime-owned terminal teardown records
+a transaction-level `Abandoned` reason for sealed migration and uses the same batch cleanup. Pending
+replace/uninstall state, opening carriers, close authority, and the bounded deadline are now
+runtime-ledger-owned behind an opaque no-Drop identity. Drop, `mem::forget`, never-poll, late-poll,
+sticky-restart, and runtime-shutdown paths converge on runtime-owned cleanup without retaining the
+runtime or pinning `ExtensionClosing`; late-poll teardown unwind removes the ledger slot before
+resuming the primary panic. The transaction timeout is independently finite when owner quiescence
+is unbounded, and official native/web event loops consume it instead of relying on delayed
+Dispatcher callbacks. Deadline expiry observes exact owner quiescence before the transaction
+fallback so Task and Subscription blockers retain first-fault priority. This does not close U9a:
+production Extension Subscription/session, complete attribution and pre-close retirement,
+interaction patch, and final epoch coordination remain open.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -240,10 +246,10 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Continue U9a.3 by moving pending Extension transaction state behind a runtime ledger identity and
-   bounded terminal deadline, so Drop, `mem::forget`, and a never-polled handle cannot retain the
-   runtime or leave `ExtensionClosing` indefinitely. Then land production Extension Subscription
-   activation backed by a runtime-owned session and durable required activation disposition.
+1. Continue U9a.3 by landing production Extension Subscription activation backed by a runtime-owned
+   session and durable required activation disposition. The session must automatically retain and
+   cancel exact-generation Task/Subscription work, while required activation cannot be silently
+   forgotten after graph commit.
    Preserve the completed required-missing retry and operational `Migrate` rules: reversible
    failures return the incoming Extension without changing the installed generation; destructive
    failures return no runtime-owned opening values and never downgrade to `Reset`.

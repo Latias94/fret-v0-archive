@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use fret_core::Event;
+use fret_core::{Event, time::Instant};
 use fret_render::{Renderer, SurfaceState, WgpuContext};
 use wasm_bindgen::JsCast as _;
 use wasm_bindgen::closure::Closure;
@@ -415,14 +415,44 @@ impl<D: WinitAppDriver> ApplicationHandler for WinitRunner<D> {
         {
             self.flush_raf_redraw_requests(window.as_ref());
         }
+        let runtime_deadline_due = self
+            .app
+            .next_quiescence_deadline()
+            .is_some_and(|deadline| deadline <= Instant::now());
+        if runtime_deadline_due {
+            let repoll_proxy = self.event_loop_proxy.as_ref();
+            let async_poll = self.async_work_turn.poll_once(&mut self.app, || {
+                if let Some(proxy) = repoll_proxy {
+                    proxy.wake_up();
+                } else {
+                    tracing::error!(
+                        "runtime deadline expired before the web event-loop proxy was bound"
+                    );
+                }
+            });
+            if async_poll.is_some_and(|poll| poll.made_progress())
+                && let Some(window) = self.window.as_ref()
+            {
+                self.request_sink_redraw(window.as_ref());
+            }
+        }
         // Winit Web can consume a local proxy wake inside the current event batch. Keep a redraw
         // queued and open another scheduled turn until the bounded runtime poll stops yielding.
         let wants_async_repoll = self.async_work_turn.repoll_pending();
         if wants_async_repoll && let Some(window) = self.window.as_ref() {
             self.request_sink_redraw(window.as_ref());
         }
+        let runtime_deadline = self.app.next_quiescence_deadline();
+        let runtime_deadline_due =
+            runtime_deadline.is_some_and(|deadline| deadline <= Instant::now());
         event_loop.set_control_flow(if wants_async_repoll {
             ControlFlow::Poll
+        } else if runtime_deadline_due {
+            // The current turn may already have spent its single runtime poll. Open a new host
+            // turn instead of repeatedly sleeping on an elapsed deadline.
+            ControlFlow::Poll
+        } else if let Some(deadline) = runtime_deadline {
+            ControlFlow::WaitUntil(deadline)
         } else {
             ControlFlow::Wait
         });

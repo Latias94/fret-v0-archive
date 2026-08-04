@@ -23,7 +23,7 @@ use crate::execution::{
     ASYNC_WORK_CALLBACK_BUDGET, ASYNC_WORK_ITERATION_LIMIT, ApplicationExecutionPorts,
     AsyncWorkCounts, AsyncWorkPoll, AsyncWorkState, DispatcherHandle, FutureSpawnerHandle,
 };
-use crate::extension::{ExtensionLedger, ExtensionRestartReason};
+use crate::extension::{ExtensionLedger, ExtensionRestartReason, ExtensionTransactionLedger};
 use crate::handler::{
     HandlerCx, HandlerEntry, HandlerError, HandlerFn, HandlerId, HandlerInvocation,
     HandlerMetadata, HandlerProtocolId, HandlerRegistry, HandlerRoute, HandlerTarget,
@@ -304,6 +304,7 @@ pub(crate) struct RuntimeInner {
     pub(crate) window_publications: RefCell<WindowPublicationStore>,
     pub(crate) window_subscriptions: RefCell<WindowSubscriptionRegistry>,
     pub(crate) extensions: RefCell<ExtensionLedger>,
+    pub(crate) extension_transactions: RefCell<ExtensionTransactionLedger>,
     pub(crate) handlers: RefCell<HandlerRegistry>,
     pub(crate) resource_migration_codecs: RefCell<ResourceMigrationCodecRegistry>,
     tasks: RefCell<TaskRegistry>,
@@ -326,7 +327,7 @@ pub(crate) struct RuntimeInner {
 }
 
 pub(crate) struct ExtensionCloseGuard {
-    runtime: Rc<RuntimeInner>,
+    runtime: Weak<RuntimeInner>,
     opening_owners: Vec<OwnerId>,
     abandonment_reason: ExtensionRestartReason,
     armed: bool,
@@ -339,7 +340,7 @@ impl ExtensionCloseGuard {
     ) -> Result<Self, RuntimeEntryError> {
         runtime.begin_extension_close()?;
         Ok(Self {
-            runtime,
+            runtime: Rc::downgrade(&runtime),
             opening_owners,
             abandonment_reason: ExtensionRestartReason::CommitPanic,
             armed: true,
@@ -350,12 +351,18 @@ impl ExtensionCloseGuard {
         self.abandonment_reason = reason;
     }
 
-    pub(crate) fn runtime_handle(&self) -> Rc<RuntimeInner> {
-        Rc::clone(&self.runtime)
+    pub(crate) fn runtime_handle(&self) -> Option<Rc<RuntimeInner>> {
+        self.runtime.upgrade()
+    }
+
+    pub(crate) fn disarm(mut self) {
+        self.armed = false;
     }
 
     pub(crate) fn finish(mut self) {
-        self.runtime.finish_extension_close();
+        if let Some(runtime) = self.runtime.upgrade() {
+            runtime.finish_extension_close();
+        }
         self.armed = false;
     }
 }
@@ -365,15 +372,16 @@ impl Drop for ExtensionCloseGuard {
         if !self.armed {
             return;
         }
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
-            self.runtime
-                .request_restart(self.abandonment_reason.clone())
+            runtime.request_restart(self.abandonment_reason.clone())
         })) {
             let _ = dispose_panic_payload(panic);
         }
         for owner in &self.opening_owners {
-            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| self.runtime.poison_owner(*owner)))
-            {
+            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| runtime.poison_owner(*owner))) {
                 let _ = dispose_panic_payload(panic);
             }
         }
@@ -423,6 +431,7 @@ impl Application {
                 window_publications: RefCell::new(WindowPublicationStore::new(runtime)),
                 window_subscriptions: RefCell::new(WindowSubscriptionRegistry::new(runtime)),
                 extensions: RefCell::new(ExtensionLedger::default()),
+                extension_transactions: RefCell::new(ExtensionTransactionLedger::default()),
                 handlers: RefCell::new(HandlerRegistry::default()),
                 resource_migration_codecs: RefCell::new(ResourceMigrationCodecRegistry::default()),
                 tasks: RefCell::new(TaskRegistry::new(runtime)),
@@ -1330,14 +1339,22 @@ impl Application {
         Ok(())
     }
 
-    /// Configure the maximum time an owner may remain in asynchronous quiescence.
+    /// Configure the maximum time for owner quiescence.
     pub fn set_quiescence_timeout(&mut self, timeout: Duration) {
         self.inner.quiescence_timeout.set(timeout);
     }
 
-    /// Return the next finite async-quiescence deadline that a host must schedule.
+    /// Return the next finite runtime teardown deadline that a host must schedule.
     pub fn next_quiescence_deadline(&self) -> Option<Instant> {
-        self.inner.task_groups.borrow().next_deadline()
+        let async_deadline = self.inner.task_groups.borrow().next_deadline();
+        let extension_deadline = self.inner.extension_transactions.borrow().next_deadline();
+        match (async_deadline, extension_deadline) {
+            (Some(async_deadline), Some(extension_deadline)) => {
+                Some(async_deadline.min(extension_deadline))
+            }
+            (Some(deadline), None) | (None, Some(deadline)) => Some(deadline),
+            (None, None) => None,
+        }
     }
 
     /// Validate and dispatch one platform completion without exposing stale payloads.
@@ -1631,6 +1648,7 @@ impl Application {
         let mut did_work = false;
 
         while iterations < ASYNC_WORK_ITERATION_LIMIT {
+            let expired_extension_transactions = self.expire_extension_transaction_deadlines();
             let task_limit = remaining.min(PER_LANE_ITERATION_QUOTA);
             let tasks = self.dispatch_entity_task_completions(task_limit);
             remaining = remaining.saturating_sub(tasks.callbacks);
@@ -1646,7 +1664,11 @@ impl Application {
             counts.record_maintenance_pass();
             iterations += 1;
 
-            let iteration_progress = tasks.did_work || sources.did_work || reaped || owners_reaped;
+            let iteration_progress = expired_extension_transactions > 0
+                || tasks.did_work
+                || sources.did_work
+                || reaped
+                || owners_reaped;
             did_work |= iteration_progress;
             if remaining == 0 || !iteration_progress {
                 break;
@@ -3570,8 +3592,9 @@ impl RuntimeInner {
     }
 
     fn shutdown(&mut self) -> Option<PanicPayload> {
+        let mut extension_transactions = std::mem::take(self.extension_transactions.get_mut());
+        let mut first_panic = extension_transactions.shutdown(self);
         let fallback_owner_order = self.owners.get_mut().begin_shutdown();
-        let mut first_panic = None;
         let mut unacknowledged_async_work = false;
 
         // External producers must lose reachability before their generic Subscription records are

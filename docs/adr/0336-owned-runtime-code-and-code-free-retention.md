@@ -266,6 +266,18 @@ accounting uncertainty poisons the exact opening owner and requires supervised r
 claiming a clean return. Diagnostic text retained by the carrier is copied into runtime-owned
 storage; it cannot borrow a static string from unloadable Extension code.
 
+After admission, a pending Extension replace or uninstall is itself runtime-owned retained state.
+The transaction ledger owns its prepared graph, opening owners and origins, sealed migration batch,
+opening Resource and codec carriers, close authority, and bounded deadline. The public handle is a
+generational identity with no destructor and cannot retain the runtime or independently drop user
+code. Deadline expiry and runtime shutdown remove the ledger entry before destroying its opening
+carriers under one runtime-wide owner-reap deferral. Expiry polls departing-owner quiescence before
+the transaction abandonment fallback, preserving any exact Task, Subscription, mapping, or teardown
+fault as the first recovery reason. The ledger owns a finite timeout independently of optionally
+unbounded owner quiescence and normalizes an unrepresentable duration to a finite runtime default.
+Native and web event loops consume the ledger's next deadline through the Application seam; a
+best-effort delayed Dispatcher callback is not sufficient lifetime authority.
+
 ADR 0342 defines the Element arena and sealed-node shape. A cache cannot hide or extend a frame
 lease; if replay needs user code, the owning placement renders again.
 
