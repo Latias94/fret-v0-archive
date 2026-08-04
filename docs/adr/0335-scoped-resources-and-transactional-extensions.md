@@ -297,6 +297,28 @@ rejection, never an implicit downgrade to `Reset`. A batch cannot clone, seriali
 batch, release an individual replayable token, restore into another transaction, or remain live
 after its replacement reaches a terminal disposition.
 
+`Migrate` has a distinct reversible capture boundary. It must not be implemented by inserting a
+snapshot step into the generic destructive transaction after owner close:
+
+```mermaid
+flowchart LR
+    A[Validate graph, exact scopes, routes, and codecs] --> B[Reserve opening owner]
+    B --> C[Close ordinary admission; old owner remains Open]
+    C --> D[Capture each source and restore its exact live slot]
+    D --> E[Seal one move-only batch]
+    E --> F[Close departing owner]
+    F --> G[Cancel, quiesce, destroy old typed state]
+    G --> H[Prove old owner census zero]
+    H --> I[Consume tokens once with opening-owner decoders]
+    I --> J[Atomic Resource and graph publication]
+```
+
+An ordinary route or codec error before `E` restores every source, abandons the partial batch,
+cleans the opening owner, and explicitly finishes the admission guard so the installed generation
+remains usable. Panic, restore failure, or accounting uncertainty at that boundary requires
+recovery. Only `SealedResourceMigrationBatch` authorizes `F`; a boolean flag or a replayable public
+`ResourceSnapshot` is not an equivalent proof.
+
 ```mermaid
 flowchart LR
     A[Inert builder declarations] --> B[Validated code-free graph]
@@ -316,7 +338,9 @@ contribution identity conflicts, owner coverage, migration availability, target 
 an infallible code-free live representation. Failure discards staging and changes no live state.
 
 A fresh install without a departing owner may atomically publish a validated snapshot and then open
-its owner. Replacement and uninstall are destructive transactions:
+its owner. `Reset` replacement and uninstall are destructive transactions after their pre-close
+validation; `Migrate` additionally requires the reversible capture-and-seal flow above before this
+sequence begins:
 
 ```mermaid
 flowchart LR

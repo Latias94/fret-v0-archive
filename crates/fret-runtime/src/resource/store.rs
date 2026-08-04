@@ -9,7 +9,8 @@ use crate::code_epoch::CodeEpoch;
 use crate::owner::{CodeOrigin, OwnerId, RuntimeId};
 
 use super::{
-    Resource, ResourceError, ResourceId, ResourceRetention, ResourceScopes, ScopeId, ScopeKind,
+    Resource, ResourceError, ResourceId, ResourceMigrationSourcePlan, ResourceRetention,
+    ResourceScopes, ScopeId, ScopeKind,
 };
 
 slotmap::new_key_type! {
@@ -113,6 +114,59 @@ pub(crate) struct RemovedTakenResource {
     pub(crate) origin: CodeOrigin,
     pub(crate) descriptor: OwnedResourceDescriptor,
     pub(crate) carrier: CarrierId,
+}
+
+/// One exact typed Resource value temporarily removed for pre-close migration encoding.
+///
+/// The slot record and every index stay live while this value is out. Restoring it unchanged is
+/// therefore a reversible operation that does not publish a Resource change or advance revision.
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by the staged U9a migration transaction")
+)]
+pub(crate) struct TakenErasedResource {
+    pub(crate) slot: ResourceSlotId,
+    pub(crate) scope: ScopeId,
+    pub(crate) origin: CodeOrigin,
+    pub(crate) revision: u64,
+    pub(crate) descriptor: OwnedResourceDescriptor,
+    pub(crate) type_id: TypeId,
+    pub(crate) value: Box<dyn Any>,
+    pub(crate) carrier: CarrierId,
+}
+
+impl std::fmt::Debug for TakenErasedResource {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("TakenErasedResource")
+            .field("slot", &self.slot)
+            .field("scope", &self.scope)
+            .field("origin", &self.origin)
+            .field("revision", &self.revision)
+            .field("descriptor", &self.descriptor)
+            .field("type_id", &self.type_id)
+            .field("carrier", &self.carrier)
+            .finish_non_exhaustive()
+    }
+}
+
+#[cfg_attr(
+    not(test),
+    allow(dead_code, reason = "used by the staged U9a migration transaction")
+)]
+pub(crate) struct RestoreErasedResourceError {
+    pub(crate) error: ResourceError,
+    pub(crate) taken: TakenErasedResource,
+}
+
+impl std::fmt::Debug for RestoreErasedResourceError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RestoreErasedResourceError")
+            .field("error", &self.error)
+            .field("taken", &self.taken)
+            .finish()
+    }
 }
 
 type FinishedResourceSnapshot<T> = (RemovedTakenResource, Box<T>);
@@ -417,6 +471,46 @@ impl ResourceStore {
         Self::take_entry(entry, slot, resource)
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "used by the staged U9a migration transaction")
+    )]
+    pub(crate) fn take_erased_for_migration(
+        &mut self,
+        source: &ResourceMigrationSourcePlan,
+    ) -> Result<TakenErasedResource, ResourceError> {
+        let entry = self.entry_mut(source.slot)?;
+        if entry.poisoned {
+            return Err(ResourceError::PoisonedSlot { slot: source.slot });
+        }
+        if entry.scope != source.target.scope
+            || entry.descriptor.id != source.target.resource
+            || entry.origin != source.origin
+            || entry.revision != source.revision
+        {
+            return Err(ResourceError::StaleSlot { slot: source.slot });
+        }
+        if entry.descriptor != source.descriptor {
+            return Err(ResourceError::DeclarationConflict {
+                resource: source.target.resource,
+            });
+        }
+        let value = entry
+            .value
+            .take()
+            .ok_or(ResourceError::Busy { slot: source.slot })?;
+        Ok(TakenErasedResource {
+            slot: source.slot,
+            scope: entry.scope,
+            origin: entry.origin,
+            revision: entry.revision,
+            descriptor: entry.descriptor.clone(),
+            type_id: entry.type_id,
+            value,
+            carrier: entry.carrier,
+        })
+    }
+
     fn take_entry<T: 'static>(
         entry: &mut StoredResource,
         slot: ResourceSlotId,
@@ -488,6 +582,44 @@ impl ResourceStore {
             self.mark_changed(slot, resource, scope, revision);
         }
         Ok(revision)
+    }
+
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "used by the staged U9a migration transaction")
+    )]
+    pub(crate) fn restore_erased_after_migration(
+        &mut self,
+        taken: TakenErasedResource,
+    ) -> Result<(), Box<RestoreErasedResourceError>> {
+        let slot = taken.slot;
+        let Some(entry) = self.entry_mut_opt(slot) else {
+            return Err(Box::new(RestoreErasedResourceError {
+                error: ResourceError::StaleSlot { slot },
+                taken,
+            }));
+        };
+        if entry.value.is_some() {
+            return Err(Box::new(RestoreErasedResourceError {
+                error: ResourceError::Busy { slot },
+                taken,
+            }));
+        }
+        if entry.poisoned
+            || entry.scope != taken.scope
+            || entry.origin != taken.origin
+            || entry.revision != taken.revision
+            || entry.descriptor != taken.descriptor
+            || entry.type_id != taken.type_id
+            || entry.carrier != taken.carrier
+        {
+            return Err(Box::new(RestoreErasedResourceError {
+                error: ResourceError::StaleSlot { slot },
+                taken,
+            }));
+        }
+        entry.value = Some(taken.value);
+        Ok(())
     }
 
     pub(crate) fn finish_snapshot<T: 'static>(

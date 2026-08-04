@@ -141,8 +141,13 @@ Extension replacement no longer silently resets state. Contract version 2 record
 `Reset` enters the existing destructive close; `Reject` and currently unsupported `Migrate` return
 the incoming Extension before opening/closing either generation and preserve the installed graph,
 revision, Resource value, owner state, ordinary admission, and restart state. This closes the
-replacement-admission ambiguity, not migration: a runtime-owned single-use Resource batch must make
-`Migrate` operational without exposing replayable per-slot tokens.
+replacement-admission ambiguity, not migration. The first migration substrate is now present:
+ResourceStore can temporarily take an exact erased source and restore the same slot without revision
+or invalidation, and one runtime-private move-only batch enforces declared targets, exact
+owner/epoch/revision binding, seal-before-close, transaction matching, single token consumption, and
+terminal empty proof. This substrate is intentionally not the public replayable `ResourceSnapshot`.
+`Migrate` remains a normal pre-close rejection until opening/departing owner-bound codec carriers and
+the `CapturePending -> Sealed -> close -> decode/commit` transaction states consume this mechanism.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
