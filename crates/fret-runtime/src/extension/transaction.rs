@@ -17,7 +17,8 @@ use super::{
     Cascade, ContributionMode, Extension, ExtensionCommit, ExtensionConflictIdentity,
     ExtensionError, ExtensionGraphFingerprint, ExtensionId, ExtensionKeymapEntry,
     ExtensionMenuEntry, ExtensionPoint, ExtensionPointCardinality, ExtensionPointEntry,
-    ExtensionPointError, ExtensionPointId, ExtensionRestartReason, RejectedExtensions,
+    ExtensionPointError, ExtensionPointId, ExtensionReplacementPolicy, ExtensionRestartReason,
+    RejectedExtensions,
 };
 
 struct PreparedExtensionTransaction {
@@ -314,6 +315,21 @@ impl Application {
                 },
                 extension,
             )));
+        }
+        match extension.manifest.replacement_policy_value() {
+            ExtensionReplacementPolicy::Reject => {
+                return Err(Box::new((
+                    ExtensionError::ReplacementRejected { extension: id },
+                    extension,
+                )));
+            }
+            ExtensionReplacementPolicy::Reset => {}
+            ExtensionReplacementPolicy::Migrate => {
+                return Err(Box::new((
+                    ExtensionError::ReplacementMigrationUnavailable { extension: id },
+                    extension,
+                )));
+            }
         }
         let mut snapshot = (*self.runtime().extensions.borrow().live.snapshot).clone();
         snapshot
@@ -1473,9 +1489,12 @@ mod tests {
     }
 
     fn extension_for(id: ExtensionId, name: &'static str, version: ExtensionVersion) -> Extension {
-        ExtensionRegistrar::new(ExtensionManifest::new(id, name, version))
-            .expect("test manifest is valid")
-            .finish()
+        ExtensionRegistrar::new(
+            ExtensionManifest::new(id, name, version)
+                .replacement_policy(ExtensionReplacementPolicy::Reset),
+        )
+        .expect("test manifest is valid")
+        .finish()
     }
 
     fn extension_with_resource() -> Extension {

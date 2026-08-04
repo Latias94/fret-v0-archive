@@ -272,6 +272,31 @@ coordinator when eligible or U11a supervised restart; a new Extension owner gene
 live-code authority. A schema-incompatible Resource or ExtensionPoint change uses a new stable
 declaration ID or an explicit migration; runtime generation advance is not schema compatibility.
 
+The incoming manifest also declares exactly one replacement disposition for the installed
+generation. The low-level runtime manifest constructor defaults to `Reject`; the final third-party
+builder requires an explicit choice before it can produce an in-process replacement artifact:
+
+- **Reject** returns the incoming Extension unchanged before allocating an opening session, closing
+  ordinary admission, or touching the installed graph, owner, Resources, work, or revision.
+- **Reset** validates the complete incoming graph, then performs the destructive transaction above.
+  No old typed or code-free state crosses the boundary. The new generation starts only from its
+  staged declarations, and any failure after owner close requires recovery rather than rollback.
+- **Migrate** validates the complete graph and every declared migration route, reserves the opening
+  session, and closes ordinary admission reversibly. While the installed owner is still open, one
+  runtime-owned batch captures all allowed state into versioned code-free payloads and binds every
+  move-only token to that exact replacement transaction. A validation or codec error that restores
+  every source slot abandons the batch and reopens the old generation; panic, accounting failure, or
+  inability to restore source state requires recovery. Only a sealed batch permits owner close.
+  After old work is cancelled and quiescent, old typed values are destroyed and zero census is
+  proven before graph swap. New-generation decode consumes each token at most once; decode,
+  publication, or activation failure after close requires recovery and never resurrects old state.
+
+`Migrate` never transfers a Task, Subscription, handler, callback, future, driver, decoded provider
+lease, typed handle, or old allocator ownership. Missing migration support is a normal pre-close
+rejection, never an implicit downgrade to `Reset`. A batch cannot clone, serialize itself as a new
+batch, release an individual replayable token, restore into another transaction, or remain live
+after its replacement reaches a terminal disposition.
+
 ```mermaid
 flowchart LR
     A[Inert builder declarations] --> B[Validated code-free graph]
@@ -449,3 +474,8 @@ Alignment requires reproducible evidence that:
     conservative path remains restart-only.
 16. In-process replacement rejects same-version and downgrade transactions. A same-version source
     rebuild reaches only the code-epoch coordinator or supervised restart.
+17. `Reject` and unsupported `Migrate` return the incoming Extension before opening/closing either
+    generation and preserve the exact graph, revision, Resources, work, and owner state. `Reset`
+    transfers no state. A supported `Migrate` seals one transaction-bound batch before owner close,
+    cannot clone or replay a token, destroys all old typed values before swap, and treats every
+    post-close decode/publication/activation failure as recovery-required.

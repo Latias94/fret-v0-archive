@@ -10,8 +10,8 @@ use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason};
 use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{
     Application, ContributionId, ExtensionActivationError, ExtensionError, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget,
-    ExtensionVersion,
+    ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
+    ExtensionScopeTarget, ExtensionVersion,
 };
 use fret_runtime::{census::CodeCarrierKind, owner::OwnerState};
 use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput};
@@ -34,11 +34,14 @@ const RESTART_TRIGGER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820a);
 const PUBLICATION_RETENTION_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820c);
 
 fn publication_retention_extension(version: u16) -> fret_runtime::Extension {
-    ExtensionRegistrar::new(ExtensionManifest::new(
-        PUBLICATION_RETENTION_EXTENSION,
-        "window-ui-publication-retention",
-        ExtensionVersion::new(1, version, 0),
-    ))
+    ExtensionRegistrar::new(
+        ExtensionManifest::new(
+            PUBLICATION_RETENTION_EXTENSION,
+            "window-ui-publication-retention",
+            ExtensionVersion::new(1, version, 0),
+        )
+        .replacement_policy(ExtensionReplacementPolicy::Reset),
+    )
     .unwrap()
     .finish()
 }

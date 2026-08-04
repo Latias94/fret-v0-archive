@@ -18,7 +18,7 @@ pub use ledger::{
 pub use manifest::{
     EXTENSION_RUNTIME_CONTRACT_VERSION, ExtensionContributionDeclaration,
     ExtensionContributionKind, ExtensionDependency, ExtensionManifest, ExtensionManifestError,
-    ExtensionVersion, ExtensionVersionReq,
+    ExtensionReplacementPolicy, ExtensionVersion, ExtensionVersionReq,
 };
 pub(crate) use point::ExtensionPointDescriptor;
 pub use point::{

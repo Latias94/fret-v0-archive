@@ -6,8 +6,9 @@ mod support;
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::{
     Application, ContributionId, Extension, ExtensionContributionKind, ExtensionError, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget,
-    ExtensionVersion, Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
+    ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
+    ExtensionScopeTarget, ExtensionVersion, Resource, ResourceId, ResourceRetention,
+    ResourceSchema, ResourceScopes,
 };
 
 const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
@@ -62,6 +63,7 @@ fn manifest(version: u16) -> ExtensionManifest {
         "replacement-extension",
         ExtensionVersion::new(1, version, 0),
     )
+    .replacement_policy(ExtensionReplacementPolicy::Reset)
 }
 
 fn finish(
@@ -120,6 +122,122 @@ fn replacement_validation_failure_keeps_v1_resource_and_graph_exactly_live() {
             .unwrap(),
         1
     );
+}
+
+#[test]
+fn default_reject_policy_preserves_the_installed_generation_before_close() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let v1 = finish(manifest(0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                ExtensionScopeTarget::App,
+                COUNTER,
+                Counter(1),
+            )
+            .unwrap();
+    });
+    let mut installed = app.install_extension(v1).unwrap();
+    let owner = installed.take_activation(EXTENSION_A).unwrap().owner();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let v2 = finish(
+        ExtensionManifest::new(
+            EXTENSION_A,
+            "replacement-extension",
+            ExtensionVersion::new(1, 1, 0),
+        ),
+        |registrar| {
+            registrar
+                .provide_resource(
+                    RESOURCE_CONTRIBUTION,
+                    ExtensionScopeTarget::App,
+                    COUNTER,
+                    Counter(2),
+                )
+                .unwrap();
+        },
+    );
+    let rejected = support::replace(&mut app, v2).unwrap_err();
+
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::ReplacementRejected {
+            extension: EXTENSION_A,
+        }
+    );
+    assert_eq!(rejected.into_extensions().len(), 1);
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert_eq!(
+        app.owner_state(owner),
+        Ok(fret_runtime::owner::OwnerState::Open)
+    );
+    assert_eq!(
+        app.read_resource(scope, COUNTER, |counter| counter.0)
+            .unwrap(),
+        1
+    );
+    assert!(app.user_dispatch_open());
+    assert!(app.extension_restart_reason().is_none());
+}
+
+#[test]
+fn migrate_policy_without_a_batch_preserves_the_installed_generation_before_close() {
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let v1 = finish(manifest(0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                ExtensionScopeTarget::App,
+                COUNTER,
+                Counter(1),
+            )
+            .unwrap();
+    });
+    let mut installed = app.install_extension(v1).unwrap();
+    let owner = installed.take_activation(EXTENSION_A).unwrap().owner();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+
+    let v2 = finish(
+        manifest(1).replacement_policy(ExtensionReplacementPolicy::Migrate),
+        |registrar| {
+            registrar
+                .provide_resource(
+                    RESOURCE_CONTRIBUTION,
+                    ExtensionScopeTarget::App,
+                    COUNTER,
+                    Counter(2),
+                )
+                .unwrap();
+        },
+    );
+    let rejected = support::replace(&mut app, v2).unwrap_err();
+
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::ReplacementMigrationUnavailable {
+            extension: EXTENSION_A,
+        }
+    );
+    assert_eq!(rejected.into_extensions().len(), 1);
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
+    assert_eq!(
+        app.owner_state(owner),
+        Ok(fret_runtime::owner::OwnerState::Open)
+    );
+    assert_eq!(
+        app.read_resource(scope, COUNTER, |counter| counter.0)
+            .unwrap(),
+        1
+    );
+    assert!(app.user_dispatch_open());
+    assert!(app.extension_restart_reason().is_none());
 }
 
 #[test]

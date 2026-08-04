@@ -40,11 +40,13 @@ phase; stale typed-state destructor panic fails closed at that boundary. Pending
 declarations transfer their user value with the exact accounting lease, compound callback teardown
 uses first-fault arbitration, and retired-product proof plus lifetime anchoring are established.
 Required-Resource failure now retains code-free current-placement interest and schedules once only
-after an eligible committed provider. The single-use Resource batch, production Extension
-subscription/session and replacement policy, complete attribution with pre-close retirement,
-interaction state, and final old-epoch-zero coordination still block U9a closure. Legacy callback
-generation remains quarantined U9b debt. Target-host renderer submission and presentation belong to
-M3 rather than the UI publication head.
+after an eligible committed provider. Extension replacement no longer has an implicit reset: the
+manifest records `Reject | Reset | Migrate`, only explicit `Reset` crosses owner close, and
+unsupported migration remains a normal pre-close rejection. The single-use Resource batch must make
+`Migrate` operational; production Extension subscription/session, complete attribution with
+pre-close retirement, interaction state, and final old-epoch-zero coordination still block U9a
+closure. Legacy callback generation remains quarantined U9b debt. Target-host renderer submission
+and presentation belong to M3 rather than the UI publication head.
 Production in-process patching remains disabled until U9b.
 
 ## M3 - Mandatory recovery, renderers, and hosts (pending)

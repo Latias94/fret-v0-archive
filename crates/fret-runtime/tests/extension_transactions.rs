@@ -389,7 +389,7 @@ fn dependency_version_and_runtime_contract_mismatches_are_atomic() {
     assert_eq!(rejected.into_extensions().len(), 2);
 
     let incompatible = finish(
-        manifest(EXTENSION_A, "incompatible", 0).runtime_contract(2, 2),
+        manifest(EXTENSION_A, "incompatible", 0).runtime_contract(3, 3),
         |_| {},
     );
     let rejected = app.install_extension(incompatible).unwrap_err();

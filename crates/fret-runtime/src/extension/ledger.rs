@@ -855,6 +855,14 @@ pub enum ExtensionError {
         extension: ExtensionId,
         current: super::ExtensionVersion,
     },
+    #[error(
+        "replacement Extension {extension} declares an in-process replacement policy of Reject"
+    )]
+    ReplacementRejected { extension: ExtensionId },
+    #[error(
+        "replacement Extension {extension} requires a Resource migration batch that is not yet available"
+    )]
+    ReplacementMigrationUnavailable { extension: ExtensionId },
     #[error("Extension {extension} does not support this runtime contract")]
     RuntimeContractMismatch { extension: ExtensionId },
     #[error("duplicate contribution identity {identity:?}")]

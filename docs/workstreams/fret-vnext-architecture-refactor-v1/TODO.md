@@ -136,6 +136,14 @@ scope rebind, placement detach, and Window retirement clear obsolete state. Firs
 failure remains an explicit retry because an aborted never-published placement has no retained
 author callback or current membership.
 
+Extension replacement no longer silently resets state. Contract version 2 records one incoming
+`Reject | Reset | Migrate` disposition and the low-level manifest defaults to `Reject`. Only explicit
+`Reset` enters the existing destructive close; `Reject` and currently unsupported `Migrate` return
+the incoming Extension before opening/closing either generation and preserve the installed graph,
+revision, Resource value, owner state, ordinary admission, and restart state. This closes the
+replacement-admission ambiguity, not migration: a runtime-owned single-use Resource batch must make
+`Migrate` operational without exposing replayable per-slot tokens.
+
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
 install inactive, become reachable only with the current Window head, and retire through the same
@@ -219,11 +227,12 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Continue U9a.3 with a single-use runtime-private Resource batch, production Extension
-   Subscription activation backed by a runtime-owned session, durable required activation
-   disposition, and explicit migrate/reset/reject replacement policy. Preserve the completed
-   required-missing retry rule: rejected candidates and transactions never replace or invalidate a
-   valid Window head, while only an eligible committed provider schedules the current placement.
+1. Continue U9a.3 with a single-use runtime-private Resource batch that makes the frozen `Migrate`
+   disposition operational, then production Extension Subscription activation backed by a
+   runtime-owned session and durable required activation disposition. Preserve the completed
+   required-missing retry and replacement-admission rules: rejected candidates and transactions
+   never replace or invalidate a valid Window head, and unsupported migration never downgrades to
+   `Reset`.
 2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,

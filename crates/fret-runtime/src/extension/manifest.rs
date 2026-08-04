@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use super::{ContributionId, ExtensionId};
 
 /// The portable Extension graph contract understood by this runtime generation.
-pub const EXTENSION_RUNTIME_CONTRACT_VERSION: u32 = 1;
+pub const EXTENSION_RUNTIME_CONTRACT_VERSION: u32 = 2;
 
 /// Semantic version for one Extension manifest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -124,6 +124,22 @@ pub enum ExtensionContributionKind {
     Registry,
 }
 
+/// Required disposition when this manifest replaces an installed Extension generation.
+///
+/// The low-level manifest constructor defaults to [`Self::Reject`]. Reset and migration must be
+/// selected deliberately so an upgrade cannot cross owner teardown while silently discarding or
+/// replaying state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[non_exhaustive]
+pub enum ExtensionReplacementPolicy {
+    /// Reject in-process replacement before the installed owner starts closing.
+    Reject,
+    /// Fully destroy the installed generation and start the replacement with fresh staged state.
+    Reset,
+    /// Move only declared, versioned, code-free state through one runtime-owned migration batch.
+    Migrate,
+}
+
 /// Stable ownership declaration synthesized by the inert registrar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ExtensionContributionDeclaration {
@@ -154,6 +170,7 @@ pub struct ExtensionManifest {
     runtime_contract_min: u32,
     runtime_contract_max: u32,
     priority: i32,
+    replacement_policy: ExtensionReplacementPolicy,
     dependencies: Vec<ExtensionDependency>,
     contributions: Vec<ExtensionContributionDeclaration>,
 }
@@ -167,6 +184,7 @@ impl ExtensionManifest {
             runtime_contract_min: EXTENSION_RUNTIME_CONTRACT_VERSION,
             runtime_contract_max: EXTENSION_RUNTIME_CONTRACT_VERSION,
             priority: 0,
+            replacement_policy: ExtensionReplacementPolicy::Reject,
             dependencies: Vec::new(),
             contributions: Vec::new(),
         }
@@ -180,6 +198,11 @@ impl ExtensionManifest {
 
     pub fn priority(mut self, priority: i32) -> Self {
         self.priority = priority;
+        self
+    }
+
+    pub fn replacement_policy(mut self, policy: ExtensionReplacementPolicy) -> Self {
+        self.replacement_policy = policy;
         self
     }
 
@@ -225,6 +248,10 @@ impl ExtensionManifest {
 
     pub const fn priority_value(&self) -> i32 {
         self.priority
+    }
+
+    pub const fn replacement_policy_value(&self) -> ExtensionReplacementPolicy {
+        self.replacement_policy
     }
 
     pub fn dependencies(&self) -> &[ExtensionDependency] {

@@ -162,9 +162,9 @@ pub use extension::{
     ExtensionId, ExtensionKeymapEntry, ExtensionManifest, ExtensionManifestError,
     ExtensionMenuEntry, ExtensionPoint, ExtensionPointCardinality, ExtensionPointDecodeError,
     ExtensionPointEntry, ExtensionPointError, ExtensionPointId, ExtensionPointOrdering,
-    ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget, ExtensionStageError,
-    ExtensionTransaction, ExtensionVersion, ExtensionVersionReq, RejectedExtensions,
-    RejectedResourceContribution,
+    ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason, ExtensionScopeTarget,
+    ExtensionStageError, ExtensionTransaction, ExtensionVersion, ExtensionVersionReq,
+    RejectedExtensions, RejectedResourceContribution,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,
