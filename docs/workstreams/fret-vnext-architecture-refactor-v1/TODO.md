@@ -141,21 +141,21 @@ failure remains an explicit retry because an aborted never-published placement h
 author callback or current membership.
 
 Extension replacement no longer silently resets state. Contract version 2 records one incoming
-`Reject | Reset | Migrate` disposition and the low-level manifest defaults to `Reject`. Only explicit
-`Reset` enters the existing destructive close; `Reject` and currently unsupported `Migrate` return
-the incoming Extension before opening/closing either generation and preserve the installed graph,
-revision, Resource value, owner state, ordinary admission, and restart state. This closes the
-replacement-admission ambiguity, not migration. The first migration substrate is now present:
-ResourceStore can temporarily take an exact erased source and restore the same slot without revision
-or invalidation, and one runtime-private move-only batch enforces declared targets, exact
-owner/epoch/revision binding, seal-before-close, transaction matching, single token consumption, and
-terminal empty proof. Typed migration codecs now erase into owner/epoch-bound `CodeRegistry`
-carriers while the graph retains only code-free route metadata. Incoming codecs are counted before
-pending quiescence, clean pre-close rejection returns them without residue, commit transfers the
-same carrier, and owner/scope/shutdown teardown destroys each registration through the serialized
-carrier batch. This substrate is intentionally not the public replayable `ResourceSnapshot`.
-`Migrate` remains a normal pre-close rejection until the transaction invokes the exact departing
-encoder and opening decoder through `CapturePending -> Sealed -> close -> decode/commit` states.
+`Reject | Reset | Migrate` disposition and the low-level manifest defaults to `Reject`. `Reject`,
+missing migration support, and clean encoder failure return the incoming Extension before
+destructive close and preserve the installed graph, revision, Resource values, owner state,
+ordinary admission, and restart state. `Reset` transfers no old state. `Migrate` is operational for
+exact scoped `SnapshotBytes` overlaps: departing encoders run under counted execution, every source
+and codec is exactly restored before one move-only batch seals, old work quiesces and typed state
+reaches zero, and opening decoders replace staged defaults inside the existing counted carriers
+before atomic Resource/graph publication. Post-close failure keeps all opening state runtime-owned,
+destroys every value and codec under one deferred-reaper batch, returns no retry Extension, and
+records the sticky first fault plus code-free decoder error. Normal transaction Drop records a
+transaction-level `Abandoned` reason and uses the same batch cleanup. This does not close U9a: the
+pending transaction and bounded abandonment deadline are not yet runtime-ledger-owned, so
+`mem::forget` or a never-polled public handle can still pin `ExtensionClosing`. Production
+Extension Subscription/session, complete attribution and pre-close retirement, interaction patch,
+and final epoch coordination also remain open.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -240,13 +240,13 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Continue U9a.3 by invoking the exact departing-owner encoder and opening-owner decoder from the
-   registered codec carriers, wiring the single-use Resource batch through
-   `CapturePending -> Sealed -> close -> decode/commit`. Then land production Extension Subscription
+1. Continue U9a.3 by moving pending Extension transaction state behind a runtime ledger identity and
+   bounded terminal deadline, so Drop, `mem::forget`, and a never-polled handle cannot retain the
+   runtime or leave `ExtensionClosing` indefinitely. Then land production Extension Subscription
    activation backed by a runtime-owned session and durable required activation disposition.
-   Preserve the completed required-missing retry, replacement-admission, and staged Resource/codec
-   carrier rules: rejected candidates and transactions never replace or invalidate a valid Window
-   head, and unsupported migration never downgrades to `Reset`.
+   Preserve the completed required-missing retry and operational `Migrate` rules: reversible
+   failures return the incoming Extension without changing the installed generation; destructive
+   failures return no runtime-owned opening values and never downgrade to `Reset`.
 2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,

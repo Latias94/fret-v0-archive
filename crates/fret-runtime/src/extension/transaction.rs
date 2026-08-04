@@ -1,3 +1,4 @@
+use std::any::{Any, TypeId};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
@@ -5,10 +6,20 @@ use std::sync::Arc;
 use std::task::Poll;
 
 use crate::CommandId;
-use crate::application::{Application, ExtensionCloseGuard};
-use crate::census::{CodeCarrierKind, TransferableCodeCarrier};
+use crate::application::{
+    Application, CarrierTeardownOutcome, ExtensionCloseGuard, OwnerReapPolicy, PanicPayload,
+    RuntimeInner,
+};
+use crate::census::{CodeCarrierKind, CodeLease, TransferableCodeCarrier};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
-use crate::resource::{ErasedResourceInsert, ResourceError, ResourceMigrationTarget, ScopeId};
+use crate::resource::{
+    CapturingResourceMigrationBatch, ErasedResourceInsert, ErasedResourceMigrationCodec,
+    ResourceError, ResourceMigrationBatchBinding, ResourceMigrationError,
+    ResourceMigrationSourcePlan, ResourceMigrationTarget, ResourceRetention,
+    ResourceSchemaSnapshot, ScopeId, SealedResourceMigrationBatch,
+};
+use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
+use crate::task::dispose_panic_payload;
 use crate::window_publication::WindowUiProductDepartureBlocker;
 
 use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
@@ -16,10 +27,100 @@ use super::registrar::{StagedContribution, StagedResource};
 use super::{
     Cascade, ContributionMode, Extension, ExtensionCommit, ExtensionConflictIdentity,
     ExtensionError, ExtensionGraphFingerprint, ExtensionId, ExtensionKeymapEntry,
-    ExtensionMenuEntry, ExtensionPoint, ExtensionPointCardinality, ExtensionPointEntry,
-    ExtensionPointError, ExtensionPointId, ExtensionReplacementPolicy, ExtensionRestartReason,
-    RejectedExtensions,
+    ExtensionMenuEntry, ExtensionMigrationFailurePhase, ExtensionPoint, ExtensionPointCardinality,
+    ExtensionPointEntry, ExtensionPointError, ExtensionPointId, ExtensionReplacementPolicy,
+    ExtensionRestartReason, RejectedExtensions,
 };
+
+struct PreparedResourceMigrationRoute {
+    source: ResourceMigrationSourcePlan,
+    target_contribution: super::ContributionId,
+    target_type: TypeId,
+}
+
+struct PreparedResourceMigration {
+    extension: ExtensionId,
+    source_owner: OwnerId,
+    base_revision: u64,
+    routes: Vec<PreparedResourceMigrationRoute>,
+}
+
+struct SealedResourceMigration {
+    extension: ExtensionId,
+    binding: ResourceMigrationBatchBinding,
+    routes: Vec<PreparedResourceMigrationRoute>,
+    batch: SealedResourceMigrationBatch,
+}
+
+enum ResourceMigrationCaptureFailure {
+    Rejected(ExtensionError),
+    Restart(ExtensionRestartReason),
+}
+
+struct ResourceMigrationDecodeFailure {
+    reason: ExtensionRestartReason,
+    error: ExtensionError,
+}
+
+impl ResourceMigrationDecodeFailure {
+    fn restart(reason: ExtensionRestartReason) -> Box<Self> {
+        Box::new(Self {
+            error: ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            },
+            reason,
+        })
+    }
+
+    fn with_error(reason: ExtensionRestartReason, error: ExtensionError) -> Box<Self> {
+        Box::new(Self { reason, error })
+    }
+}
+
+struct OpeningResourceCarriers {
+    values: Vec<TransferableCodeCarrier<Box<dyn Any>>>,
+    codecs: Vec<TransferableCodeCarrier<ErasedResourceMigrationCodec>>,
+}
+
+fn take_opening_resource_carriers(staged: &mut [Extension]) -> OpeningResourceCarriers {
+    let mut values = Vec::new();
+    let mut codecs = Vec::new();
+    for extension in staged {
+        for contribution in &mut extension.contributions {
+            let StagedContribution::Resource(resource) = contribution else {
+                continue;
+            };
+            if let Some(carrier) = resource.take_value_carrier_for_discard() {
+                values.push(carrier);
+            }
+            if let Some(carrier) = resource.take_migration_codec_carrier_for_discard() {
+                codecs.push(carrier);
+            }
+        }
+    }
+    OpeningResourceCarriers { values, codecs }
+}
+
+fn dispose_restart_only_carrier(outcome: CarrierTeardownOutcome) {
+    match outcome {
+        CarrierTeardownOutcome::Released | CarrierTeardownOutcome::AccountingFault => {}
+        CarrierTeardownOutcome::ValueDropPanicked(panic)
+        | CarrierTeardownOutcome::OwnerReapPanicked(panic) => {
+            let _ = dispose_panic_payload(panic);
+        }
+    }
+}
+
+fn discard_opening_resource_carriers(runtime: &RuntimeInner, carriers: OpeningResourceCarriers) {
+    let reap_deferral = runtime.defer_owner_reaping();
+    for carrier in carriers.values {
+        dispose_restart_only_carrier(carrier.finish(OwnerReapPolicy::Deferred));
+    }
+    for carrier in carriers.codecs {
+        dispose_restart_only_carrier(carrier.finish(OwnerReapPolicy::Deferred));
+    }
+    drop(reap_deferral);
+}
 
 struct PreparedExtensionTransaction {
     snapshot: Arc<ExtensionSnapshot>,
@@ -32,6 +133,7 @@ struct PreparedExtensionTransaction {
     removed: Vec<ExtensionId>,
     revision: u64,
     resource_scopes: BTreeMap<super::ContributionId, ScopeId>,
+    resource_migration: Option<PreparedResourceMigration>,
 }
 
 /// A close transaction that must be retained and polled until it commits or fails.
@@ -44,6 +146,7 @@ pub struct ExtensionTransaction {
     prepared: Option<PreparedExtensionTransaction>,
     opening_owners: Vec<(ExtensionId, OwnerId)>,
     opening_origins: BTreeMap<ExtensionId, CodeOrigin>,
+    resource_migration: Option<SealedResourceMigration>,
     close_guard: Option<ExtensionCloseGuard>,
     finished: bool,
 }
@@ -60,6 +163,23 @@ impl std::fmt::Debug for ExtensionTransaction {
             .field("departing", &departing)
             .field("finished", &self.finished)
             .finish_non_exhaustive()
+    }
+}
+
+impl Drop for ExtensionTransaction {
+    fn drop(&mut self) {
+        if self.finished {
+            return;
+        }
+        let Some(close_guard) = self.close_guard.take() else {
+            return;
+        };
+        let runtime = close_guard.runtime_handle();
+        drop(close_guard);
+        if let Some(prepared) = self.prepared.as_mut() {
+            let carriers = take_opening_resource_carriers(&mut prepared.staged);
+            discard_opening_resource_carriers(runtime.as_ref(), carriers);
+        }
     }
 }
 
@@ -165,13 +285,32 @@ impl Application {
                 })
             }),
             Err(panic) => {
-                for (_, owner) in &transaction.opening_owners {
-                    self.runtime().poison_owner(*owner);
+                if let Err(restart_panic) = catch_unwind(AssertUnwindSafe(|| {
+                    self.runtime()
+                        .request_restart(ExtensionRestartReason::CommitPanic)
+                })) {
+                    let _ = dispose_panic_payload(restart_panic);
                 }
-                self.runtime()
-                    .request_restart(ExtensionRestartReason::CommitPanic);
-                if let Some(guard) = transaction.close_guard.take() {
-                    guard.finish();
+                for (_, owner) in &transaction.opening_owners {
+                    if let Err(poison_panic) =
+                        catch_unwind(AssertUnwindSafe(|| self.runtime().poison_owner(*owner)))
+                    {
+                        let _ = dispose_panic_payload(poison_panic);
+                    }
+                }
+                let cleanup = catch_unwind(AssertUnwindSafe(|| {
+                    if let Some(prepared) = transaction.prepared.as_mut() {
+                        let carriers = take_opening_resource_carriers(&mut prepared.staged);
+                        discard_opening_resource_carriers(self.runtime(), carriers);
+                    }
+                }));
+                if let Err(cleanup_panic) = cleanup {
+                    let _ = dispose_panic_payload(cleanup_panic);
+                }
+                if let Some(guard) = transaction.close_guard.take()
+                    && let Err(guard_panic) = catch_unwind(AssertUnwindSafe(|| guard.finish()))
+                {
+                    let _ = dispose_panic_payload(guard_panic);
                 }
                 transaction.finished = true;
                 resume_unwind(panic)
@@ -297,7 +436,7 @@ impl Application {
             )));
         }
         let id = extension.manifest.id();
-        let current = {
+        let (current_version, current_record, current_owner) = {
             let ledger = self.runtime().extensions.borrow();
             let Some(current) = ledger.live.snapshot.extensions.get(&id) else {
                 return Err(Box::new((
@@ -305,18 +444,25 @@ impl Application {
                     extension,
                 )));
             };
-            current.manifest.version()
+            let Some(owner) = ledger.live.owners.get(&id).copied().flatten() else {
+                return Err(Box::new((
+                    ExtensionError::OwnerMappingMissing { extension: id },
+                    extension,
+                )));
+            };
+            (current.manifest.version(), current.clone(), owner)
         };
-        if extension.manifest.version() <= current {
+        if extension.manifest.version() <= current_version {
             return Err(Box::new((
                 ExtensionError::ReplacementVersionNotNewer {
                     extension: id,
-                    current,
+                    current: current_version,
                 },
                 extension,
             )));
         }
-        match extension.manifest.replacement_policy_value() {
+        let replacement_policy = extension.manifest.replacement_policy_value();
+        match replacement_policy {
             ExtensionReplacementPolicy::Reject => {
                 return Err(Box::new((
                     ExtensionError::ReplacementRejected { extension: id },
@@ -324,34 +470,43 @@ impl Application {
                 )));
             }
             ExtensionReplacementPolicy::Reset => {}
-            ExtensionReplacementPolicy::Migrate => {
-                return Err(Box::new((
-                    ExtensionError::ReplacementMigrationUnavailable { extension: id },
-                    extension,
-                )));
-            }
+            ExtensionReplacementPolicy::Migrate => {}
         }
         let mut snapshot = (*self.runtime().extensions.borrow().live.snapshot).clone();
         snapshot
             .extensions
             .insert(id, ExtensionRecord::from_extension(&extension));
-        self.finish_preparation(
-            snapshot,
-            vec![extension],
-            vec![id],
-            vec![id],
-            Vec::new(),
-            vec![id],
-            Vec::new(),
-        )
-        .map_err(|(reason, mut extensions)| {
-            Box::new((
-                reason,
-                extensions
-                    .pop()
-                    .expect("replacement preparation retains its staged Extension"),
-            ))
-        })
+        let mut prepared = self
+            .finish_preparation(
+                snapshot,
+                vec![extension],
+                vec![id],
+                vec![id],
+                Vec::new(),
+                vec![id],
+                Vec::new(),
+            )
+            .map_err(|(reason, mut extensions)| {
+                Box::new((
+                    reason,
+                    extensions
+                        .pop()
+                        .expect("replacement preparation retains its staged Extension"),
+                ))
+            })?;
+        if replacement_policy == ExtensionReplacementPolicy::Migrate {
+            match self.prepare_resource_migration(id, current_owner, &current_record, &prepared) {
+                Ok(migration) => prepared.resource_migration = Some(migration),
+                Err(reason) => {
+                    let extension = prepared
+                        .staged
+                        .pop()
+                        .expect("replacement preparation retains its staged Extension");
+                    return Err(Box::new((reason, extension)));
+                }
+            }
+        }
+        Ok(prepared)
     }
 
     fn prepare_uninstall(
@@ -499,7 +654,479 @@ impl Application {
             removed,
             revision,
             resource_scopes,
+            resource_migration: None,
         })
+    }
+
+    fn prepare_resource_migration(
+        &self,
+        extension: ExtensionId,
+        source_owner: OwnerId,
+        current: &ExtensionRecord,
+        prepared: &PreparedExtensionTransaction,
+    ) -> Result<PreparedResourceMigration, ExtensionError> {
+        let source_origin = self.owner_origin(source_owner)?;
+        let incoming = prepared
+            .staged
+            .iter()
+            .find(|candidate| candidate.manifest.id() == extension)
+            .expect("a replacement preparation retains its incoming Extension");
+        let mut routes = Vec::new();
+        for source_record in &current.resources {
+            let Some(target) =
+                incoming
+                    .contributions
+                    .iter()
+                    .find_map(|contribution| match contribution {
+                        StagedContribution::Resource(resource)
+                            if resource.target == source_record.target
+                                && resource.descriptor.id == source_record.descriptor.id =>
+                        {
+                            Some(resource)
+                        }
+                        _ => None,
+                    })
+            else {
+                continue;
+            };
+            let resource = source_record.descriptor.id;
+            if source_record.descriptor.retention != ResourceRetention::SnapshotBytes
+                || target.descriptor.retention != ResourceRetention::SnapshotBytes
+            {
+                return Err(ResourceMigrationError::SnapshotNotAllowed { resource }.into());
+            }
+            let source_descriptor = source_record
+                .migration
+                .as_ref()
+                .ok_or(ResourceMigrationError::CodecMissing { resource })?;
+            let target_descriptor = target
+                .migration_descriptor()
+                .ok_or(ResourceMigrationError::CodecMissing { resource })?;
+            let scope = prepared
+                .resource_scopes
+                .get(&target.contribution)
+                .copied()
+                .expect("a validated staged Resource has one exact scope");
+            if self
+                .resolve_extension_scope_target(source_record.target)
+                .map_err(ResourceError::from)?
+                != scope
+            {
+                return Err(ResourceError::SnapshotScopeMismatch { scope }.into());
+            }
+            let source_scope = self
+                .runtime()
+                .resource_scopes
+                .borrow()
+                .snapshot_descriptor(scope)
+                .map_err(ResourceError::from)?;
+            let source = self.runtime().resources.borrow().prepare_migration_source(
+                scope,
+                source_origin,
+                &source_record.descriptor,
+                source_scope,
+            )?;
+            let source_schema = ResourceSchemaSnapshot::new(
+                source.descriptor.schema_name.as_ref(),
+                source.descriptor.schema_version,
+            );
+            if !target_descriptor.accepts(&source_schema) {
+                return Err(ResourceMigrationError::RouteMissing {
+                    resource,
+                    source_schema: source_schema.name().to_owned(),
+                    source_version: source_schema.version(),
+                    target_schema: target_descriptor.target_schema().name().to_owned(),
+                    target_version: target_descriptor.target_schema().version(),
+                }
+                .into());
+            }
+            let codecs = self.runtime().resource_migration_codecs.borrow();
+            codecs.validate_for_invocation(source.target, source_origin, source.type_id)?;
+            if codecs.descriptor(source.target) != Some(source_descriptor) {
+                return Err(ResourceMigrationError::CodecDescriptorMismatch { resource }.into());
+            }
+            drop(codecs);
+            routes.push(PreparedResourceMigrationRoute {
+                source,
+                target_contribution: target.contribution,
+                target_type: target.type_id,
+            });
+        }
+        routes.sort_by_key(|route| route.target_contribution);
+        Ok(PreparedResourceMigration {
+            extension,
+            source_owner,
+            base_revision: self.extension_graph_revision(),
+            routes,
+        })
+    }
+
+    fn capture_resource_migration(
+        &mut self,
+        prepared: &PreparedExtensionTransaction,
+        opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
+        migration: PreparedResourceMigration,
+    ) -> Result<SealedResourceMigration, ResourceMigrationCaptureFailure> {
+        let opening_origin = opening_origins
+            .get(&migration.extension)
+            .copied()
+            .expect("a prepared migration has one opening Extension origin");
+        let source_origin = self
+            .owner_origin(migration.source_owner)
+            .map_err(|error| ResourceMigrationCaptureFailure::Rejected(error.into()))?;
+        let binding = ResourceMigrationBatchBinding {
+            source_root: migration.source_owner,
+            target_root: opening_origin.owner(),
+            epoch: source_origin.epoch(),
+            base_revision: migration.base_revision,
+            target_revision: prepared.revision,
+        };
+        let mut batch = CapturingResourceMigrationBatch::new(
+            binding,
+            migration.routes.iter().map(|route| route.source.target),
+        )
+        .map_err(|_| {
+            ResourceMigrationCaptureFailure::Restart(
+                self.resource_migration_restart_reason(
+                    migration.extension,
+                    migration
+                        .routes
+                        .first()
+                        .map(|route| route.source.target.resource),
+                    ExtensionMigrationFailurePhase::BatchInvariant,
+                ),
+            )
+        })?;
+        for route in &migration.routes {
+            let payload = self.capture_resource_migration_route(migration.extension, route)?;
+            batch.record(&route.source, payload).map_err(|_| {
+                ResourceMigrationCaptureFailure::Restart(self.resource_migration_restart_reason(
+                    migration.extension,
+                    Some(route.source.target.resource),
+                    ExtensionMigrationFailurePhase::BatchInvariant,
+                ))
+            })?;
+        }
+        let batch = batch.seal().map_err(|_| {
+            ResourceMigrationCaptureFailure::Restart(
+                self.resource_migration_restart_reason(
+                    migration.extension,
+                    migration
+                        .routes
+                        .first()
+                        .map(|route| route.source.target.resource),
+                    ExtensionMigrationFailurePhase::BatchInvariant,
+                ),
+            )
+        })?;
+        Ok(SealedResourceMigration {
+            extension: migration.extension,
+            binding,
+            routes: migration.routes,
+            batch,
+        })
+    }
+
+    fn capture_resource_migration_route(
+        &mut self,
+        extension: ExtensionId,
+        route: &PreparedResourceMigrationRoute,
+    ) -> Result<Box<[u8]>, ResourceMigrationCaptureFailure> {
+        let resource = route.source.target.resource;
+        let runtime = self.runtime();
+        let accounting_reason = self.resource_migration_restart_reason(
+            extension,
+            Some(resource),
+            ExtensionMigrationFailurePhase::AccountingFault,
+        );
+        let active = runtime.register_static_code(
+            route.source.origin,
+            CodeCarrierKind::ActiveExecution,
+            "Extension Resource migration encode",
+        );
+        let reap_deferral = runtime.defer_owner_reaping();
+        let taken_resource = match runtime.resources.try_borrow_mut() {
+            Ok(mut resources) => resources.take_erased_for_migration(&route.source),
+            Err(_) => Err(ResourceError::Busy {
+                slot: route.source.slot,
+            }),
+        };
+        let taken_resource = match taken_resource {
+            Ok(taken) => taken,
+            Err(error) => {
+                drop(reap_deferral);
+                let execution_released = self.finish_resource_migration_execution(
+                    active,
+                    true,
+                    accounting_reason.clone(),
+                    None,
+                );
+                return if execution_released && self.restart_reason().is_none() {
+                    Err(ResourceMigrationCaptureFailure::Rejected(error.into()))
+                } else {
+                    Err(ResourceMigrationCaptureFailure::Restart(accounting_reason))
+                };
+            }
+        };
+        let taken_codec = match runtime.resource_migration_codecs.try_borrow_mut() {
+            Ok(mut codecs) => codecs.take_for_invocation(
+                route.source.target,
+                route.source.origin,
+                route.source.type_id,
+            ),
+            Err(_) => Err(ResourceMigrationError::CodecBusy { resource }),
+        };
+        let taken_codec = match taken_codec {
+            Ok(codec) => codec,
+            Err(error) => {
+                let restored = match runtime.resources.try_borrow_mut() {
+                    Ok(mut resources) => {
+                        match resources.restore_erased_after_migration(taken_resource) {
+                            Ok(()) => true,
+                            Err(failure) => {
+                                std::mem::forget(failure);
+                                false
+                            }
+                        }
+                    }
+                    Err(_) => {
+                        std::mem::forget(taken_resource);
+                        false
+                    }
+                };
+                if !restored {
+                    let reason = self.resource_migration_restart_reason(
+                        extension,
+                        Some(resource),
+                        ExtensionMigrationFailurePhase::SourceRestoreFailed,
+                    );
+                    runtime.poison_owner(route.source.origin.owner());
+                    runtime.request_restart(reason.clone());
+                    drop(reap_deferral);
+                    self.finish_resource_migration_execution(
+                        active,
+                        false,
+                        accounting_reason,
+                        None,
+                    );
+                    return Err(ResourceMigrationCaptureFailure::Restart(reason));
+                }
+                drop(reap_deferral);
+                let execution_released = self.finish_resource_migration_execution(
+                    active,
+                    true,
+                    accounting_reason.clone(),
+                    None,
+                );
+                return if execution_released && self.restart_reason().is_none() {
+                    Err(ResourceMigrationCaptureFailure::Rejected(error.into()))
+                } else {
+                    Err(ResourceMigrationCaptureFailure::Restart(accounting_reason))
+                };
+            }
+        };
+        let encoded = catch_unwind(AssertUnwindSafe(|| {
+            taken_codec.value().encode(taken_resource.value.as_ref())
+        }));
+        if encoded.is_err() {
+            runtime.poison_owner(route.source.origin.owner());
+            runtime.request_restart(self.resource_migration_restart_reason(
+                extension,
+                Some(resource),
+                ExtensionMigrationFailurePhase::EncodePanicked,
+            ));
+        }
+
+        let resource_restored = match runtime.resources.try_borrow_mut() {
+            Ok(mut resources) => match resources.restore_erased_after_migration(taken_resource) {
+                Ok(()) => true,
+                Err(failure) => {
+                    std::mem::forget(failure);
+                    false
+                }
+            },
+            Err(_) => {
+                std::mem::forget(taken_resource);
+                false
+            }
+        };
+        if !resource_restored {
+            runtime.poison_owner(route.source.origin.owner());
+            runtime.request_restart(self.resource_migration_restart_reason(
+                extension,
+                Some(resource),
+                ExtensionMigrationFailurePhase::SourceRestoreFailed,
+            ));
+        }
+        let codec_origin = taken_codec.origin();
+        let codec_restored = match runtime.resource_migration_codecs.try_borrow_mut() {
+            Ok(mut codecs) => match codecs.restore_after_invocation(taken_codec) {
+                Ok(()) => true,
+                Err(failure) => {
+                    std::mem::forget(failure);
+                    false
+                }
+            },
+            Err(_) => {
+                std::mem::forget(taken_codec);
+                false
+            }
+        };
+        if !codec_restored {
+            runtime.poison_owner(codec_origin.owner());
+            runtime.request_restart(self.resource_migration_restart_reason(
+                extension,
+                Some(resource),
+                ExtensionMigrationFailurePhase::CodecRestoreFailed,
+            ));
+        }
+        let cleanup_released = resource_restored && codec_restored;
+        let cleanup_failure_reason = if !resource_restored {
+            Some(self.resource_migration_restart_reason(
+                extension,
+                Some(resource),
+                ExtensionMigrationFailurePhase::SourceRestoreFailed,
+            ))
+        } else if !codec_restored {
+            Some(self.resource_migration_restart_reason(
+                extension,
+                Some(resource),
+                ExtensionMigrationFailurePhase::CodecRestoreFailed,
+            ))
+        } else {
+            None
+        };
+        let accounting_reason = self.resource_migration_restart_reason(
+            extension,
+            Some(resource),
+            ExtensionMigrationFailurePhase::AccountingFault,
+        );
+        drop(reap_deferral);
+        match encoded {
+            Ok(Ok(payload)) => {
+                let execution_released = self.finish_resource_migration_execution(
+                    active,
+                    cleanup_released,
+                    accounting_reason.clone(),
+                    None,
+                );
+                if let Some(reason) = cleanup_failure_reason {
+                    Err(ResourceMigrationCaptureFailure::Restart(reason))
+                } else if execution_released && self.restart_reason().is_none() {
+                    Ok(payload)
+                } else {
+                    Err(ResourceMigrationCaptureFailure::Restart(accounting_reason))
+                }
+            }
+            Ok(Err(error)) => {
+                let execution_released = self.finish_resource_migration_execution(
+                    active,
+                    cleanup_released,
+                    accounting_reason.clone(),
+                    None,
+                );
+                if let Some(reason) = cleanup_failure_reason {
+                    Err(ResourceMigrationCaptureFailure::Restart(reason))
+                } else if execution_released && self.restart_reason().is_none() {
+                    Err(ResourceMigrationCaptureFailure::Rejected(
+                        error.into_migration_error(resource).into(),
+                    ))
+                } else {
+                    Err(ResourceMigrationCaptureFailure::Restart(accounting_reason))
+                }
+            }
+            Err(panic) => {
+                self.finish_resource_migration_execution(
+                    active,
+                    cleanup_released,
+                    accounting_reason,
+                    Some(panic),
+                );
+                unreachable!("a captured migration encoder panic must resume")
+            }
+        }
+    }
+
+    fn resource_migration_restart_reason(
+        &self,
+        extension: ExtensionId,
+        resource: Option<crate::resource::ResourceId>,
+        phase: ExtensionMigrationFailurePhase,
+    ) -> ExtensionRestartReason {
+        ExtensionRestartReason::ResourceMigration {
+            extension,
+            resource,
+            phase,
+            error: None,
+        }
+    }
+
+    fn resource_migration_error_restart_reason(
+        &self,
+        extension: ExtensionId,
+        resource: crate::resource::ResourceId,
+        phase: ExtensionMigrationFailurePhase,
+        error: ResourceMigrationError,
+    ) -> ExtensionRestartReason {
+        ExtensionRestartReason::ResourceMigration {
+            extension,
+            resource: Some(resource),
+            phase,
+            error: Some(Box::new(error)),
+        }
+    }
+
+    fn current_restart_error(&self, fallback: ExtensionError) -> ExtensionError {
+        match self.restart_reason() {
+            Some(RuntimeRestartReason::Extension(reason)) => {
+                ExtensionError::RestartRequired { reason }
+            }
+            Some(reason) => {
+                ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending { reason })
+            }
+            None => fallback,
+        }
+    }
+
+    fn finish_resource_migration_execution(
+        &self,
+        active: CodeLease,
+        cleanup_released: bool,
+        accounting_reason: ExtensionRestartReason,
+        first_panic: Option<PanicPayload>,
+    ) -> bool {
+        let origin = active.origin();
+        let unregister = catch_unwind(AssertUnwindSafe(|| active.unregister_without_reap()));
+        let active_released = match unregister {
+            Ok(Ok(())) => true,
+            Ok(Err(_)) => {
+                self.runtime().request_restart(accounting_reason.clone());
+                let accounting = catch_unwind(AssertUnwindSafe(|| {
+                    self.runtime()
+                        .record_carrier_accounting_fault(origin.owner())
+                }));
+                if let Err(panic) = accounting {
+                    let _ = dispose_panic_payload(panic);
+                }
+                false
+            }
+            Err(panic) => {
+                self.runtime().request_restart(accounting_reason);
+                let _ = dispose_panic_payload(panic);
+                let accounting = catch_unwind(AssertUnwindSafe(|| {
+                    self.runtime()
+                        .record_carrier_accounting_fault(origin.owner())
+                }));
+                if let Err(panic) = accounting {
+                    let _ = dispose_panic_payload(panic);
+                }
+                false
+            }
+        };
+        if let Some(panic) = first_panic {
+            resume_unwind(panic);
+        }
+        cleanup_released && active_released
     }
 
     fn begin_extension_transaction(
@@ -577,7 +1204,7 @@ impl Application {
             }
             resume_unwind(panic);
         }
-        let close_guard = match self
+        let mut close_guard = match self
             .begin_extension_close_guard(opening_owners.iter().map(|(_, owner)| *owner).collect())
         {
             Ok(guard) => guard,
@@ -590,6 +1217,46 @@ impl Application {
             }
         };
 
+        let resource_migration = if let Some(migration) = prepared.resource_migration.take() {
+            let captured = catch_unwind(AssertUnwindSafe(|| {
+                self.capture_resource_migration(&prepared, &opening_origins, migration)
+            }));
+            match captured {
+                Ok(Ok(migration)) => Some(migration),
+                Ok(Err(ResourceMigrationCaptureFailure::Rejected(error))) => {
+                    return Err(self.abort_preclose_extension_transaction(
+                        &opening_owners,
+                        close_guard,
+                        error,
+                        prepared.staged,
+                    ));
+                }
+                Ok(Err(ResourceMigrationCaptureFailure::Restart(reason))) => {
+                    return Err(self.restart_preclose_extension_transaction(
+                        &opening_owners,
+                        close_guard,
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                        prepared.staged,
+                    ));
+                }
+                Err(panic) => {
+                    self.runtime()
+                        .request_restart(ExtensionRestartReason::CommitPanic);
+                    let cleanup = catch_unwind(AssertUnwindSafe(|| {
+                        Self::release_staged_resource_admissions(&mut prepared.staged);
+                        self.cleanup_opening_owners(&opening_owners);
+                        close_guard.finish();
+                    }));
+                    if let Err(cleanup_panic) = cleanup {
+                        std::mem::forget(cleanup_panic);
+                    }
+                    resume_unwind(panic);
+                }
+            }
+        } else {
+            None
+        };
         for extension in prepared.departing.iter().copied() {
             let owner_result = { self.runtime().extensions.borrow().owner(extension) };
             let owner = match owner_result {
@@ -628,11 +1295,20 @@ impl Application {
             }
         }
 
+        if let Some(migration) = resource_migration.as_ref() {
+            close_guard.set_abandonment_reason(self.resource_migration_restart_reason(
+                migration.extension,
+                None,
+                ExtensionMigrationFailurePhase::Abandoned,
+            ));
+        }
+
         Ok(ExtensionTransaction {
             runtime_owner: self.owner(),
             prepared: Some(prepared),
             opening_owners,
             opening_origins,
+            resource_migration,
             close_guard: Some(close_guard),
             finished: false,
         })
@@ -762,6 +1438,24 @@ impl Application {
             }
         }
 
+        if let Some(migration) = transaction.resource_migration.take() {
+            let decoded = {
+                let prepared = transaction
+                    .prepared
+                    .as_mut()
+                    .expect("an active Extension transaction retains its preparation");
+                self.decode_resource_migration(prepared, &transaction.opening_origins, migration)
+            };
+            if let Err(failure) = decoded {
+                let ResourceMigrationDecodeFailure { reason, error } = *failure;
+                return Poll::Ready(Err(self.fail_postclose_extension_transaction(
+                    transaction,
+                    reason,
+                    error,
+                )));
+            }
+        }
+
         let mut prepared = transaction
             .prepared
             .take()
@@ -838,19 +1532,241 @@ impl Application {
         Poll::Ready(Ok(commit))
     }
 
-    fn fail_extension_transaction(
+    fn decode_resource_migration(
+        &mut self,
+        prepared: &mut PreparedExtensionTransaction,
+        opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
+        mut migration: SealedResourceMigration,
+    ) -> Result<(), Box<ResourceMigrationDecodeFailure>> {
+        let origin = opening_origins
+            .get(&migration.extension)
+            .copied()
+            .expect("a sealed migration has one opening Extension origin");
+        for route in &migration.routes {
+            let resource_id = route.source.target.resource;
+            let input = migration
+                .batch
+                .consume(migration.binding, route.source.target)
+                .map_err(|_| {
+                    let reason = self.resource_migration_restart_reason(
+                        migration.extension,
+                        Some(resource_id),
+                        ExtensionMigrationFailurePhase::BatchInvariant,
+                    );
+                    ResourceMigrationDecodeFailure::restart(reason)
+                })?;
+            let scope = prepared
+                .resource_scopes
+                .get(&route.target_contribution)
+                .copied();
+            let resource = prepared
+                .staged
+                .iter_mut()
+                .find(|extension| extension.manifest.id() == migration.extension)
+                .and_then(|extension| {
+                    extension
+                        .contributions
+                        .iter_mut()
+                        .find_map(|contribution| match contribution {
+                            StagedContribution::Resource(resource)
+                                if resource.contribution == route.target_contribution =>
+                            {
+                                Some(resource)
+                            }
+                            _ => None,
+                        })
+                });
+            let Some(resource) = resource else {
+                let reason = self.resource_migration_restart_reason(
+                    migration.extension,
+                    Some(resource_id),
+                    ExtensionMigrationFailurePhase::BatchInvariant,
+                );
+                return Err(ResourceMigrationDecodeFailure::restart(reason));
+            };
+            if scope != Some(route.source.target.scope)
+                || resource.descriptor.id != resource_id
+                || resource.type_id != route.target_type
+            {
+                let reason = self.resource_migration_restart_reason(
+                    migration.extension,
+                    Some(resource_id),
+                    ExtensionMigrationFailurePhase::BatchInvariant,
+                );
+                return Err(ResourceMigrationDecodeFailure::restart(reason));
+            }
+            let Some(codec) = resource.admitted_migration_codec(origin) else {
+                let reason = self.resource_migration_restart_reason(
+                    migration.extension,
+                    Some(resource_id),
+                    ExtensionMigrationFailurePhase::DecodeFailed,
+                );
+                return Err(ResourceMigrationDecodeFailure::restart(reason));
+            };
+            let runtime = self.runtime();
+            let active = runtime.register_static_code(
+                origin,
+                CodeCarrierKind::ActiveExecution,
+                "Extension Resource migration decode",
+            );
+            let accounting_reason = self.resource_migration_restart_reason(
+                migration.extension,
+                Some(resource_id),
+                ExtensionMigrationFailurePhase::AccountingFault,
+            );
+            let reap_deferral = runtime.defer_owner_reaping();
+            let decoded = catch_unwind(AssertUnwindSafe(|| codec.decode(input)));
+            match decoded {
+                Ok(Ok(decoded)) => {
+                    if decoded.as_ref().type_id() != route.target_type {
+                        let reason = self.resource_migration_restart_reason(
+                            migration.extension,
+                            Some(resource_id),
+                            ExtensionMigrationFailurePhase::DecodeFailed,
+                        );
+                        runtime.request_restart(reason.clone());
+                        let dropped = catch_unwind(AssertUnwindSafe(|| drop(decoded)));
+                        drop(reap_deferral);
+                        match dropped {
+                            Ok(()) => {
+                                self.finish_resource_migration_execution(
+                                    active,
+                                    true,
+                                    accounting_reason,
+                                    None,
+                                );
+                            }
+                            Err(panic) => {
+                                self.finish_resource_migration_execution(
+                                    active,
+                                    false,
+                                    accounting_reason,
+                                    Some(panic),
+                                );
+                                unreachable!("a decoded Resource drop panic must resume")
+                            }
+                        }
+                        return Err(ResourceMigrationDecodeFailure::restart(reason));
+                    }
+                    let replaced = catch_unwind(AssertUnwindSafe(|| {
+                        resource.replace_admitted_value(origin, decoded)
+                    }));
+                    let old = match replaced {
+                        Ok(old) => old,
+                        Err(panic) => {
+                            let reason = self.resource_migration_restart_reason(
+                                migration.extension,
+                                Some(resource_id),
+                                ExtensionMigrationFailurePhase::DecodeFailed,
+                            );
+                            runtime.request_restart(reason);
+                            drop(reap_deferral);
+                            self.finish_resource_migration_execution(
+                                active,
+                                false,
+                                accounting_reason,
+                                Some(panic),
+                            );
+                            unreachable!("a staged Resource replacement panic must resume")
+                        }
+                    };
+                    let dropped = catch_unwind(AssertUnwindSafe(|| drop(old)));
+                    match dropped {
+                        Ok(()) => {
+                            drop(reap_deferral);
+                            let execution_released = self.finish_resource_migration_execution(
+                                active,
+                                true,
+                                accounting_reason.clone(),
+                                None,
+                            );
+                            if !execution_released || self.restart_reason().is_some() {
+                                let error =
+                                    self.current_restart_error(ExtensionError::RestartRequired {
+                                        reason: accounting_reason.clone(),
+                                    });
+                                return Err(ResourceMigrationDecodeFailure::with_error(
+                                    accounting_reason,
+                                    error,
+                                ));
+                            }
+                        }
+                        Err(panic) => {
+                            let reason = self.resource_migration_restart_reason(
+                                migration.extension,
+                                Some(resource_id),
+                                ExtensionMigrationFailurePhase::StagedValueDropPanicked,
+                            );
+                            runtime.request_restart(reason);
+                            drop(reap_deferral);
+                            self.finish_resource_migration_execution(
+                                active,
+                                false,
+                                accounting_reason,
+                                Some(panic),
+                            );
+                            unreachable!("a staged Resource value drop panic must resume")
+                        }
+                    }
+                }
+                Ok(Err(error)) => {
+                    let reason = self.resource_migration_error_restart_reason(
+                        migration.extension,
+                        resource_id,
+                        ExtensionMigrationFailurePhase::DecodeFailed,
+                        error.into_migration_error(resource_id),
+                    );
+                    runtime.request_restart(reason.clone());
+                    drop(reap_deferral);
+                    self.finish_resource_migration_execution(active, true, accounting_reason, None);
+                    let error = self.current_restart_error(ExtensionError::RestartRequired {
+                        reason: reason.clone(),
+                    });
+                    return Err(ResourceMigrationDecodeFailure::with_error(reason, error));
+                }
+                Err(panic) => {
+                    let reason = self.resource_migration_restart_reason(
+                        migration.extension,
+                        Some(resource_id),
+                        ExtensionMigrationFailurePhase::DecodePanicked,
+                    );
+                    runtime.request_restart(reason);
+                    drop(reap_deferral);
+                    self.finish_resource_migration_execution(
+                        active,
+                        false,
+                        accounting_reason,
+                        Some(panic),
+                    );
+                    unreachable!("a captured migration decoder panic must resume")
+                }
+            }
+        }
+        migration.batch.finish().map_err(|_| {
+            let reason = self.resource_migration_restart_reason(
+                migration.extension,
+                None,
+                ExtensionMigrationFailurePhase::BatchInvariant,
+            );
+            ResourceMigrationDecodeFailure::restart(reason)
+        })
+    }
+
+    fn fail_postclose_extension_transaction(
         &mut self,
         transaction: &mut ExtensionTransaction,
         reason: ExtensionRestartReason,
         error: ExtensionError,
     ) -> (ExtensionError, Vec<Extension>) {
         self.runtime().request_restart(reason);
+        let error = self.current_restart_error(error);
         let mut prepared = transaction
             .prepared
             .take()
             .expect("an active Extension transaction retains its preparation");
-        let mut staged = std::mem::take(&mut prepared.staged);
-        Self::release_staged_resource_admissions(&mut staged);
+        let carriers = take_opening_resource_carriers(&mut prepared.staged);
+        drop(prepared.staged);
+        discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(&transaction.opening_owners);
         transaction
             .close_guard
@@ -858,7 +1774,32 @@ impl Application {
             .expect("an active Extension transaction retains its close guard")
             .finish();
         transaction.finished = true;
-        (error, staged)
+        (error, Vec::new())
+    }
+
+    fn fail_extension_transaction(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        reason: ExtensionRestartReason,
+        error: ExtensionError,
+    ) -> (ExtensionError, Vec<Extension>) {
+        self.runtime().request_restart(reason);
+        let error = self.current_restart_error(error);
+        let mut prepared = transaction
+            .prepared
+            .take()
+            .expect("an active Extension transaction retains its preparation");
+        let carriers = take_opening_resource_carriers(&mut prepared.staged);
+        drop(prepared.staged);
+        discard_opening_resource_carriers(self.runtime(), carriers);
+        self.cleanup_opening_owners(&transaction.opening_owners);
+        transaction
+            .close_guard
+            .take()
+            .expect("an active Extension transaction retains its close guard")
+            .finish();
+        transaction.finished = true;
+        (error, Vec::new())
     }
 
     fn install_extension_resource(
@@ -934,6 +1875,43 @@ impl Application {
         released
     }
 
+    fn abort_preclose_extension_transaction(
+        &mut self,
+        opening: &[(ExtensionId, OwnerId)],
+        close_guard: ExtensionCloseGuard,
+        error: ExtensionError,
+        mut staged: Vec<Extension>,
+    ) -> (ExtensionError, Vec<Extension>) {
+        let admissions_released = Self::release_staged_resource_admissions(&mut staged);
+        let opening_released = self.cleanup_opening_owners(opening);
+        close_guard.finish();
+        if admissions_released && opening_released {
+            return (error, staged);
+        }
+        let reason = ExtensionRestartReason::CommitPanic;
+        self.runtime().request_restart(reason.clone());
+        let error = self.current_restart_error(ExtensionError::RestartRequired { reason });
+        (error, staged)
+    }
+
+    fn restart_preclose_extension_transaction(
+        &mut self,
+        opening: &[(ExtensionId, OwnerId)],
+        close_guard: ExtensionCloseGuard,
+        reason: ExtensionRestartReason,
+        error: ExtensionError,
+        mut staged: Vec<Extension>,
+    ) -> (ExtensionError, Vec<Extension>) {
+        self.runtime().request_restart(reason);
+        let error = self.current_restart_error(error);
+        let carriers = take_opening_resource_carriers(&mut staged);
+        drop(staged);
+        discard_opening_resource_carriers(self.runtime(), carriers);
+        self.cleanup_opening_owners(opening);
+        close_guard.finish();
+        (error, Vec::new())
+    }
+
     fn extension_restart_failure_with_opening(
         &mut self,
         opening: &[(ExtensionId, crate::owner::OwnerId)],
@@ -942,9 +1920,12 @@ impl Application {
         mut staged: Vec<Extension>,
     ) -> (ExtensionError, Vec<Extension>) {
         self.runtime().request_restart(reason.clone());
-        Self::release_staged_resource_admissions(&mut staged);
+        let error = self.current_restart_error(error);
+        let carriers = take_opening_resource_carriers(&mut staged);
+        drop(staged);
+        discard_opening_resource_carriers(self.runtime(), carriers);
         self.cleanup_opening_owners(opening);
-        (error, staged)
+        (error, Vec::new())
     }
 
     fn preclose_extension_failure_with_opening(
@@ -1540,8 +2521,69 @@ mod tests {
         1,
         ResourceScopes::APP,
     );
+    const MIGRATABLE_RESOURCE_V2: Resource<TestResource> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0xfee4),
+        "transaction-test-migratable-resource",
+        2,
+        ResourceScopes::APP,
+    );
+    const SECOND_MIGRATABLE_RESOURCE: Resource<TestResource> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0xfee5),
+        "transaction-test-second-migratable-resource",
+        1,
+        ResourceScopes::APP,
+    );
+    const DROP_MIGRATABLE_RESOURCE: Resource<MigrationDropResource> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0xfee7),
+        "transaction-test-drop-migratable-resource",
+        1,
+        ResourceScopes::APP,
+    );
+    const SECOND_DROP_MIGRATABLE_RESOURCE: Resource<MigrationDropResource> =
+        Resource::snapshot_bytes(
+            ResourceId::from_u128(0xfee8),
+            "transaction-test-second-drop-migratable-resource",
+            1,
+            ResourceScopes::APP,
+        );
+    const RESTART_DROP_MIGRATABLE_RESOURCE: Resource<MigrationRestartResource> =
+        Resource::snapshot_bytes(
+            ResourceId::from_u128(0xfeea),
+            "transaction-test-restart-drop-migratable-resource",
+            1,
+            ResourceScopes::APP,
+        );
 
     struct TestResource(u32);
+
+    struct MigrationDropResource {
+        value: u32,
+        panic_on_drop: bool,
+        drops: Rc<Cell<usize>>,
+    }
+
+    struct MigrationRestartResource {
+        value: u32,
+        restart_on_drop: Option<(
+            crate::application::ApplicationLifetimeAnchor,
+            ExtensionRestartReason,
+        )>,
+    }
+
+    impl Drop for MigrationDropResource {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            assert!(!self.panic_on_drop, "staged migration default drop panic");
+        }
+    }
+
+    impl Drop for MigrationRestartResource {
+        fn drop(&mut self) {
+            if let Some((runtime, reason)) = self.restart_on_drop.take() {
+                runtime.request_restart(reason);
+            }
+        }
+    }
 
     struct DropProbe(Rc<Cell<usize>>);
 
@@ -1616,8 +2658,16 @@ mod tests {
         encode_calls: Rc<Cell<usize>>,
         decode_calls: Rc<Cell<usize>>,
     ) -> TypedResourceMigrationCodec<TestResource> {
+        migration_codec_for(MIGRATABLE_RESOURCE, encode_calls, decode_calls)
+    }
+
+    fn migration_codec_for(
+        resource: Resource<TestResource>,
+        encode_calls: Rc<Cell<usize>>,
+        decode_calls: Rc<Cell<usize>>,
+    ) -> TypedResourceMigrationCodec<TestResource> {
         TypedResourceMigrationCodec::new(
-            [MIGRATABLE_RESOURCE.schema()],
+            [resource.schema()],
             move |value: &TestResource| {
                 encode_calls.set(encode_calls.get() + 1);
                 Ok(value.0.to_le_bytes().to_vec())
@@ -1638,15 +2688,30 @@ mod tests {
         subscription: bool,
         codec: TypedResourceMigrationCodec<TestResource>,
     ) -> Extension {
+        extension_with_migratable_resource_policy(
+            version,
+            value,
+            subscription,
+            (version > 0).then_some(ExtensionReplacementPolicy::Reset),
+            codec,
+        )
+    }
+
+    fn extension_with_migratable_resource_policy(
+        version: u16,
+        value: u32,
+        subscription: bool,
+        policy: Option<ExtensionReplacementPolicy>,
+        codec: TypedResourceMigrationCodec<TestResource>,
+    ) -> Extension {
         let manifest = ExtensionManifest::new(
             EXTENSION,
             "transaction-test-extension",
             ExtensionVersion::new(1, version, 0),
         );
-        let manifest = if version > 0 {
-            manifest.replacement_policy(ExtensionReplacementPolicy::Reset)
-        } else {
-            manifest
+        let manifest = match policy {
+            Some(policy) => manifest.replacement_policy(policy),
+            None => manifest,
         };
         let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
         registrar
@@ -1666,6 +2731,48 @@ mod tests {
                 )
                 .unwrap();
         }
+        registrar.finish()
+    }
+
+    fn migrating_extension_with_v2_resource(
+        value: u32,
+        codec: TypedResourceMigrationCodec<TestResource>,
+    ) -> Extension {
+        let manifest = ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 1, 0),
+        )
+        .replacement_policy(ExtensionReplacementPolicy::Migrate);
+        let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
+        registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                MIGRATABLE_RESOURCE_V2,
+                TestResource(value),
+                codec,
+            )
+            .unwrap();
+        registrar.finish()
+    }
+
+    fn migrating_extension_without_codec(value: u32) -> Extension {
+        let manifest = ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 1, 0),
+        )
+        .replacement_policy(ExtensionReplacementPolicy::Migrate);
+        let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
+        registrar
+            .provide_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                MIGRATABLE_RESOURCE,
+                TestResource(value),
+            )
+            .unwrap();
         registrar.finish()
     }
 
@@ -1814,6 +2921,7 @@ mod tests {
                 reason: reason.clone(),
             }
         );
+        assert_eq!(rejected.into_extensions().len(), 1);
         assert_eq!(app.extension_restart_reason(), Some(reason));
         assert_eq!(app.extension_graph_fingerprint(), before);
         assert_eq!(app.extension_graph_revision(), revision);
@@ -1915,6 +3023,7 @@ mod tests {
                 reason: reason.clone(),
             }
         );
+        assert_eq!(rejected.into_extensions().len(), 1);
         assert_eq!(app.extension_restart_reason(), Some(reason));
         assert_eq!(app.extension_graph_fingerprint(), before);
         assert_eq!(app.extension_graph_revision(), revision);
@@ -2189,7 +3298,7 @@ mod tests {
     }
 
     #[test]
-    fn staged_resource_and_codec_stay_counted_across_pending_and_commit() {
+    fn reset_staged_resource_and_codec_stay_counted_across_pending_and_commit() {
         let mut app = Application::new();
         let encode_calls = Rc::new(Cell::new(0));
         let decode_calls = Rc::new(Cell::new(0));
@@ -2317,6 +3426,1110 @@ mod tests {
         );
         assert_eq!(encode_calls.get(), 0, "Reset must not invoke an encoder");
         assert_eq!(decode_calls.get(), 0, "Reset must not invoke a decoder");
+    }
+
+    #[test]
+    fn migrate_captures_before_pending_and_decodes_after_old_owner_zero() {
+        let mut app = Application::new();
+        let old_encode_calls = Rc::new(Cell::new(0));
+        let old_decode_calls = Rc::new(Cell::new(0));
+        let new_encode_calls = Rc::new(Cell::new(0));
+        let new_decode_calls = Rc::new(Cell::new(0));
+        let mut commit = app
+            .install_extension(extension_with_migratable_resource(
+                0,
+                41,
+                true,
+                migration_codec(Rc::clone(&old_encode_calls), Rc::clone(&old_decode_calls)),
+            ))
+            .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+        let (_subscription, ticket) = app
+            .activate_extension(activation, |cx| {
+                cx.register_subscription(
+                    ContributionId::from_u128(0xfee3),
+                    "pending migration subscription",
+                )
+            })
+            .unwrap();
+        let mut driver =
+            ticket.into_local_driver(|| async { Ok(()) }, Arc::new(TestDispatcher), None);
+
+        let mut transaction = app
+            .begin_replace_extension(extension_with_migratable_resource_policy(
+                1,
+                99,
+                false,
+                Some(ExtensionReplacementPolicy::Migrate),
+                migration_codec(Rc::clone(&new_encode_calls), Rc::clone(&new_decode_calls)),
+            ))
+            .unwrap();
+        let opening_owner = transaction.opening_owners[0].1;
+        let opening_origin = app.owner_origin(opening_owner).unwrap();
+
+        assert_eq!(old_encode_calls.get(), 1);
+        assert_eq!(old_decode_calls.get(), 0);
+        assert_eq!(new_encode_calls.get(), 0);
+        assert_eq!(new_decode_calls.get(), 0);
+        assert!(transaction.resource_migration.is_some());
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        assert_eq!(new_decode_calls.get(), 0);
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            1,
+            "the restored old value remains counted while quiescence is pending"
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            1,
+            "the restored old encoder remains counted while quiescence is pending"
+        );
+
+        let waker = std::task::Waker::noop();
+        let mut context = std::task::Context::from_waker(waker);
+        assert!(matches!(
+            std::future::Future::poll(std::pin::Pin::new(&mut driver), &mut context),
+            Poll::Ready(())
+        ));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+
+        assert_eq!(
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
+                .unwrap(),
+            41,
+            "Migrate must publish decoded old state instead of the staged Reset default"
+        );
+        assert_eq!(old_encode_calls.get(), 1);
+        assert_eq!(old_decode_calls.get(), 0);
+        assert_eq!(new_encode_calls.get(), 0);
+        assert_eq!(new_decode_calls.get(), 1);
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            1
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            1
+        );
+    }
+
+    #[test]
+    fn migrate_consumes_an_explicit_schema_route_instead_of_the_staged_default() {
+        let mut app = Application::new();
+        app.install_extension(extension_with_migratable_resource(
+            0,
+            7,
+            false,
+            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+        ))
+        .unwrap();
+        let decode_calls = Rc::new(Cell::new(0));
+        let decode_calls_for_codec = Rc::clone(&decode_calls);
+        let v2_codec = TypedResourceMigrationCodec::new(
+            [MIGRATABLE_RESOURCE.schema()],
+            |_value: &TestResource| Ok(Vec::new()),
+            move |source, payload| {
+                decode_calls_for_codec.set(decode_calls_for_codec.get() + 1);
+                assert_eq!(source.version(), 1);
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                Ok(TestResource(u32::from_le_bytes(bytes) + 100))
+            },
+        );
+
+        let mut transaction = app
+            .begin_replace_extension(migrating_extension_with_v2_resource(999, v2_codec))
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+
+        assert_eq!(decode_calls.get(), 1);
+        assert_eq!(
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE_V2, |value| value.0)
+                .unwrap(),
+            107
+        );
+    }
+
+    #[test]
+    fn migrate_missing_decoder_is_a_clean_preclose_rejection() {
+        let mut app = Application::new();
+        app.install_extension(extension_with_migratable_resource(
+            0,
+            13,
+            false,
+            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+        ))
+        .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+
+        let rejected = app
+            .begin_replace_extension(migrating_extension_without_codec(99))
+            .unwrap_err();
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::Migration(Box::new(ResourceMigrationError::CodecMissing {
+                resource: MIGRATABLE_RESOURCE.id(),
+            }))
+        );
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
+                .unwrap(),
+            13
+        );
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn migrate_missing_schema_route_is_a_clean_preclose_rejection() {
+        let mut app = Application::new();
+        app.install_extension(extension_with_migratable_resource(
+            0,
+            19,
+            false,
+            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+        ))
+        .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let v2_codec = TypedResourceMigrationCodec::new(
+            [ResourceSchema::new("unrelated-resource-schema", 1)],
+            |_value: &TestResource| Ok(Vec::new()),
+            |_, _| Ok(TestResource(0)),
+        );
+
+        let rejected = app
+            .begin_replace_extension(migrating_extension_with_v2_resource(99, v2_codec))
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::Migration(error)
+                if matches!(
+                    error.as_ref(),
+                    ResourceMigrationError::RouteMissing {
+                        resource,
+                        source_version: 1,
+                        target_version: 2,
+                        ..
+                    } if *resource == MIGRATABLE_RESOURCE.id()
+                )
+        ));
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
+                .unwrap(),
+            19
+        );
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn abandoning_a_sealed_migration_discards_opening_carriers_without_reaping_old_owner() {
+        let mut app = Application::new();
+        let mut old_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                MIGRATABLE_RESOURCE,
+                TestResource(29),
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            )
+            .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee6),
+                ExtensionScopeTarget::App,
+                SECOND_MIGRATABLE_RESOURCE,
+                TestResource(31),
+                migration_codec_for(
+                    SECOND_MIGRATABLE_RESOURCE,
+                    Rc::new(Cell::new(0)),
+                    Rc::new(Cell::new(0)),
+                ),
+            )
+            .unwrap();
+        app.install_extension(old_registrar.finish()).unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+
+        let mut new_registrar = ExtensionRegistrar::new(
+            ExtensionManifest::new(
+                EXTENSION,
+                "transaction-test-extension",
+                ExtensionVersion::new(1, 1, 0),
+            )
+            .replacement_policy(ExtensionReplacementPolicy::Migrate),
+        )
+        .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                MIGRATABLE_RESOURCE,
+                TestResource(99),
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            )
+            .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee6),
+                ExtensionScopeTarget::App,
+                SECOND_MIGRATABLE_RESOURCE,
+                TestResource(101),
+                migration_codec_for(
+                    SECOND_MIGRATABLE_RESOURCE,
+                    Rc::new(Cell::new(0)),
+                    Rc::new(Cell::new(0)),
+                ),
+            )
+            .unwrap();
+        let transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
+        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            2
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            2
+        );
+        drop(transaction);
+
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ResourceMigration {
+                extension: EXTENSION,
+                resource: None,
+                phase: ExtensionMigrationFailurePhase::Abandoned,
+                error: None,
+            })
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            0,
+            "abandonment must release every opening Resource as one deferred batch"
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0,
+            "abandonment must release every opening codec as one deferred batch"
+        );
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            2,
+            "restart-only abandonment must not reap the departing owner"
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            2,
+            "restart-only abandonment must retain departing codecs for process teardown"
+        );
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Closing)
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn migrate_encode_error_restores_old_generation_and_returns_incoming_extension() {
+        let mut app = Application::new();
+        let encode_calls = Rc::new(Cell::new(0));
+        let encode_calls_for_codec = Rc::clone(&encode_calls);
+        let old_codec = TypedResourceMigrationCodec::new(
+            [MIGRATABLE_RESOURCE.schema()],
+            move |_value: &TestResource| {
+                encode_calls_for_codec.set(encode_calls_for_codec.get() + 1);
+                Err(ResourceCodecError::new("encode rejected"))
+            },
+            |_, _| Ok(TestResource(0)),
+        );
+        app.install_extension(extension_with_migratable_resource(0, 17, false, old_codec))
+            .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+
+        let rejected = app
+            .begin_replace_extension(extension_with_migratable_resource_policy(
+                1,
+                99,
+                false,
+                Some(ExtensionReplacementPolicy::Migrate),
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::Migration(error)
+                if matches!(
+                    error.as_ref(),
+                    ResourceMigrationError::Codec { error, .. }
+                        if error == &ResourceCodecError::new("encode rejected")
+                )
+        ));
+        assert_eq!(rejected.into_extensions().len(), 1);
+        assert_eq!(encode_calls.get(), 1);
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
+                .unwrap(),
+            17
+        );
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            1
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            1
+        );
+        assert!(app.user_dispatch_open());
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn migrate_encoder_restart_discards_opening_generation_and_preserves_first_fault() {
+        let mut app = Application::new();
+        let runtime = app.lifetime_anchor();
+        let old_codec = TypedResourceMigrationCodec::new(
+            [MIGRATABLE_RESOURCE.schema()],
+            move |value: &TestResource| {
+                runtime.request_restart(ExtensionRestartReason::CommitPanic);
+                Ok(value.0.to_le_bytes().to_vec())
+            },
+            |_, _| Ok(TestResource(0)),
+        );
+        app.install_extension(extension_with_migratable_resource(0, 17, false, old_codec))
+            .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+
+        let rejected = app
+            .begin_replace_extension(extension_with_migratable_resource_policy(
+                1,
+                99,
+                false,
+                Some(ExtensionReplacementPolicy::Migrate),
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap_err();
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::CommitPanic,
+            }
+        );
+        assert!(
+            rejected.into_extensions().is_empty(),
+            "a restart-only capture outcome must destroy admitted opening values in the runtime"
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::CommitPanic)
+        );
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            1
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            1
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn migrate_second_encode_error_restores_every_source_and_discards_partial_tokens() {
+        let mut app = Application::new();
+        let first_encode_calls = Rc::new(Cell::new(0));
+        let second_encode_calls = Rc::new(Cell::new(0));
+        let second_encode_calls_for_codec = Rc::clone(&second_encode_calls);
+        let second_codec = TypedResourceMigrationCodec::new(
+            [SECOND_MIGRATABLE_RESOURCE.schema()],
+            move |_value: &TestResource| {
+                second_encode_calls_for_codec.set(second_encode_calls_for_codec.get() + 1);
+                Err(ResourceCodecError::new("second encode rejected"))
+            },
+            |_, _| Ok(TestResource(0)),
+        );
+        let mut old_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                MIGRATABLE_RESOURCE,
+                TestResource(3),
+                migration_codec(Rc::clone(&first_encode_calls), Rc::new(Cell::new(0))),
+            )
+            .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee6),
+                ExtensionScopeTarget::App,
+                SECOND_MIGRATABLE_RESOURCE,
+                TestResource(5),
+                second_codec,
+            )
+            .unwrap();
+        app.install_extension(old_registrar.finish()).unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+
+        let mut new_registrar = ExtensionRegistrar::new(
+            ExtensionManifest::new(
+                EXTENSION,
+                "transaction-test-extension",
+                ExtensionVersion::new(1, 1, 0),
+            )
+            .replacement_policy(ExtensionReplacementPolicy::Migrate),
+        )
+        .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                MIGRATABLE_RESOURCE,
+                TestResource(30),
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            )
+            .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee6),
+                ExtensionScopeTarget::App,
+                SECOND_MIGRATABLE_RESOURCE,
+                TestResource(50),
+                migration_codec_for(
+                    SECOND_MIGRATABLE_RESOURCE,
+                    Rc::new(Cell::new(0)),
+                    Rc::new(Cell::new(0)),
+                ),
+            )
+            .unwrap();
+
+        let rejected = app
+            .begin_replace_extension(new_registrar.finish())
+            .unwrap_err();
+
+        assert!(matches!(
+            rejected.reason(),
+            ExtensionError::Migration(error)
+                if matches!(
+                    error.as_ref(),
+                    ResourceMigrationError::Codec { resource, error }
+                        if *resource == SECOND_MIGRATABLE_RESOURCE.id()
+                            && error == &ResourceCodecError::new("second encode rejected")
+                )
+        ));
+        assert_eq!(first_encode_calls.get(), 1);
+        assert_eq!(second_encode_calls.get(), 1);
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
+                .unwrap(),
+            3
+        );
+        assert_eq!(
+            app.read_resource(app.app_scope(), SECOND_MIGRATABLE_RESOURCE, |value| value.0,)
+                .unwrap(),
+            5
+        );
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            2
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            2
+        );
+        assert!(app.restart_reason().is_none());
+    }
+
+    #[test]
+    fn migrate_decode_error_after_close_requires_restart_without_publishing_default() {
+        let mut app = Application::new();
+        let old_encode_calls = Rc::new(Cell::new(0));
+        app.install_extension(extension_with_migratable_resource(
+            0,
+            23,
+            false,
+            migration_codec(Rc::clone(&old_encode_calls), Rc::new(Cell::new(0))),
+        ))
+        .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+        let revision = app.extension_graph_revision();
+        let decode_calls = Rc::new(Cell::new(0));
+        let decode_calls_for_codec = Rc::clone(&decode_calls);
+        let new_codec = TypedResourceMigrationCodec::new(
+            [MIGRATABLE_RESOURCE.schema()],
+            |_value: &TestResource| Ok(Vec::new()),
+            move |_, _| {
+                decode_calls_for_codec.set(decode_calls_for_codec.get() + 1);
+                Err(ResourceCodecError::new("decode rejected"))
+            },
+        );
+        let mut transaction = app
+            .begin_replace_extension(extension_with_migratable_resource_policy(
+                1,
+                99,
+                false,
+                Some(ExtensionReplacementPolicy::Migrate),
+                new_codec,
+            ))
+            .unwrap();
+
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            _ => panic!("migration decode failure must terminate the transaction"),
+        };
+        let reason = ExtensionRestartReason::ResourceMigration {
+            extension: EXTENSION,
+            resource: Some(MIGRATABLE_RESOURCE.id()),
+            phase: ExtensionMigrationFailurePhase::DecodeFailed,
+            error: Some(Box::new(ResourceMigrationError::Codec {
+                resource: MIGRATABLE_RESOURCE.id(),
+                error: ResourceCodecError::new("decode rejected"),
+            })),
+        };
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert!(
+            rejected.into_extensions().is_empty(),
+            "post-close migration failure must not return runtime-owned opening values"
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(old_encode_calls.get(), 1);
+        assert_eq!(decode_calls.get(), 1);
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            0,
+            "decode starts only after old typed state is destroyed"
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            0,
+            "decode starts only after the old encoder is destroyed"
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn migrate_success_returns_the_sticky_restart_reason_from_default_drop() {
+        let mut app = Application::new();
+        let old_codec = TypedResourceMigrationCodec::new(
+            [RESTART_DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationRestartResource| Ok(value.value.to_le_bytes().to_vec()),
+            |_, _| unreachable!("the departing codec must not decode"),
+        );
+        let mut old_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfeeb),
+                ExtensionScopeTarget::App,
+                RESTART_DROP_MIGRATABLE_RESOURCE,
+                MigrationRestartResource {
+                    value: 53,
+                    restart_on_drop: None,
+                },
+                old_codec,
+            )
+            .unwrap();
+        app.install_extension(old_registrar.finish()).unwrap();
+
+        let new_codec = TypedResourceMigrationCodec::new(
+            [RESTART_DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationRestartResource| Ok(value.value.to_le_bytes().to_vec()),
+            |_, payload| {
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                Ok(MigrationRestartResource {
+                    value: u32::from_le_bytes(bytes),
+                    restart_on_drop: None,
+                })
+            },
+        );
+        let mut new_registrar = ExtensionRegistrar::new(
+            ExtensionManifest::new(
+                EXTENSION,
+                "transaction-test-extension",
+                ExtensionVersion::new(1, 1, 0),
+            )
+            .replacement_policy(ExtensionReplacementPolicy::Migrate),
+        )
+        .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfeeb),
+                ExtensionScopeTarget::App,
+                RESTART_DROP_MIGRATABLE_RESOURCE,
+                MigrationRestartResource {
+                    value: 59,
+                    restart_on_drop: Some((
+                        app.lifetime_anchor(),
+                        ExtensionRestartReason::CommitPanic,
+                    )),
+                },
+                new_codec,
+            )
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
+        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            _ => panic!("the staged default restart must terminate the transaction"),
+        };
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::CommitPanic,
+            },
+            "the returned error must match the sticky first restart reason"
+        );
+        assert!(rejected.into_extensions().is_empty());
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::CommitPanic)
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+    }
+
+    #[test]
+    fn migrate_second_decode_error_destroys_every_opening_resource_in_runtime() {
+        let mut app = Application::new();
+        let old_first_drops = Rc::new(Cell::new(0));
+        let old_second_drops = Rc::new(Cell::new(0));
+        let old_first_codec = TypedResourceMigrationCodec::new(
+            [DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationDropResource| Ok(value.value.to_le_bytes().to_vec()),
+            |_, _| unreachable!("the departing codec must not decode"),
+        );
+        let old_second_codec = TypedResourceMigrationCodec::new(
+            [SECOND_DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationDropResource| Ok(value.value.to_le_bytes().to_vec()),
+            |_, _| unreachable!("the departing codec must not decode"),
+        );
+        let mut old_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                DROP_MIGRATABLE_RESOURCE,
+                MigrationDropResource {
+                    value: 43,
+                    panic_on_drop: false,
+                    drops: Rc::clone(&old_first_drops),
+                },
+                old_first_codec,
+            )
+            .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee9),
+                ExtensionScopeTarget::App,
+                SECOND_DROP_MIGRATABLE_RESOURCE,
+                MigrationDropResource {
+                    value: 47,
+                    panic_on_drop: false,
+                    drops: Rc::clone(&old_second_drops),
+                },
+                old_second_codec,
+            )
+            .unwrap();
+        app.install_extension(old_registrar.finish()).unwrap();
+
+        let staged_first_drops = Rc::new(Cell::new(0));
+        let staged_second_drops = Rc::new(Cell::new(0));
+        let decoded_first_drops = Rc::new(Cell::new(0));
+        let decoded_first_drops_for_codec = Rc::clone(&decoded_first_drops);
+        let first_decode_calls = Rc::new(Cell::new(0));
+        let first_decode_calls_for_codec = Rc::clone(&first_decode_calls);
+        let second_decode_calls = Rc::new(Cell::new(0));
+        let second_decode_calls_for_codec = Rc::clone(&second_decode_calls);
+        let new_first_codec = TypedResourceMigrationCodec::new(
+            [DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationDropResource| Ok(value.value.to_le_bytes().to_vec()),
+            move |_, payload| {
+                first_decode_calls_for_codec.set(first_decode_calls_for_codec.get() + 1);
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                Ok(MigrationDropResource {
+                    value: u32::from_le_bytes(bytes),
+                    panic_on_drop: false,
+                    drops: Rc::clone(&decoded_first_drops_for_codec),
+                })
+            },
+        );
+        let new_second_codec = TypedResourceMigrationCodec::new(
+            [SECOND_DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationDropResource| Ok(value.value.to_le_bytes().to_vec()),
+            move |_, _| {
+                second_decode_calls_for_codec.set(second_decode_calls_for_codec.get() + 1);
+                Err(ResourceCodecError::new("second decode rejected"))
+            },
+        );
+        let mut new_registrar = ExtensionRegistrar::new(
+            ExtensionManifest::new(
+                EXTENSION,
+                "transaction-test-extension",
+                ExtensionVersion::new(1, 1, 0),
+            )
+            .replacement_policy(ExtensionReplacementPolicy::Migrate),
+        )
+        .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                DROP_MIGRATABLE_RESOURCE,
+                MigrationDropResource {
+                    value: 101,
+                    panic_on_drop: false,
+                    drops: Rc::clone(&staged_first_drops),
+                },
+                new_first_codec,
+            )
+            .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee9),
+                ExtensionScopeTarget::App,
+                SECOND_DROP_MIGRATABLE_RESOURCE,
+                MigrationDropResource {
+                    value: 103,
+                    panic_on_drop: false,
+                    drops: Rc::clone(&staged_second_drops),
+                },
+                new_second_codec,
+            )
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
+        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            _ => panic!("the second migration decoder must terminate the transaction"),
+        };
+        let reason = ExtensionRestartReason::ResourceMigration {
+            extension: EXTENSION,
+            resource: Some(SECOND_DROP_MIGRATABLE_RESOURCE.id()),
+            phase: ExtensionMigrationFailurePhase::DecodeFailed,
+            error: Some(Box::new(ResourceMigrationError::Codec {
+                resource: SECOND_DROP_MIGRATABLE_RESOURCE.id(),
+                error: ResourceCodecError::new("second decode rejected"),
+            })),
+        };
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert!(
+            rejected.into_extensions().is_empty(),
+            "a partially decoded opening generation must remain runtime-owned"
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(first_decode_calls.get(), 1);
+        assert_eq!(second_decode_calls.get(), 1);
+        assert_eq!(old_first_drops.get(), 1);
+        assert_eq!(old_second_drops.get(), 1);
+        assert_eq!(staged_first_drops.get(), 1);
+        assert_eq!(staged_second_drops.get(), 1);
+        assert_eq!(decoded_first_drops.get(), 1);
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            0,
+            "post-close failure must destroy every opening Resource carrier"
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0,
+            "post-close failure must destroy every opening migration codec"
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn migrate_staged_default_drop_panic_discards_decoded_carrier_and_preserves_primary() {
+        let mut app = Application::new();
+        let old_drops = Rc::new(Cell::new(0));
+        let old_decode_drops = Rc::new(Cell::new(0));
+        let old_decode_drops_for_codec = Rc::clone(&old_decode_drops);
+        let old_codec = TypedResourceMigrationCodec::new(
+            [DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationDropResource| Ok(value.value.to_le_bytes().to_vec()),
+            move |_, payload| {
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                Ok(MigrationDropResource {
+                    value: u32::from_le_bytes(bytes),
+                    panic_on_drop: false,
+                    drops: Rc::clone(&old_decode_drops_for_codec),
+                })
+            },
+        );
+        let mut old_registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        old_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                DROP_MIGRATABLE_RESOURCE,
+                MigrationDropResource {
+                    value: 37,
+                    panic_on_drop: false,
+                    drops: Rc::clone(&old_drops),
+                },
+                old_codec,
+            )
+            .unwrap();
+        app.install_extension(old_registrar.finish()).unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+
+        let staged_drops = Rc::new(Cell::new(0));
+        let decoded_drops = Rc::new(Cell::new(0));
+        let decoded_drops_for_codec = Rc::clone(&decoded_drops);
+        let new_codec = TypedResourceMigrationCodec::new(
+            [DROP_MIGRATABLE_RESOURCE.schema()],
+            |value: &MigrationDropResource| Ok(value.value.to_le_bytes().to_vec()),
+            move |_, payload| {
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                Ok(MigrationDropResource {
+                    value: u32::from_le_bytes(bytes),
+                    panic_on_drop: false,
+                    drops: Rc::clone(&decoded_drops_for_codec),
+                })
+            },
+        );
+        let mut new_registrar = ExtensionRegistrar::new(
+            ExtensionManifest::new(
+                EXTENSION,
+                "transaction-test-extension",
+                ExtensionVersion::new(1, 1, 0),
+            )
+            .replacement_policy(ExtensionReplacementPolicy::Migrate),
+        )
+        .unwrap();
+        new_registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                DROP_MIGRATABLE_RESOURCE,
+                MigrationDropResource {
+                    value: 99,
+                    panic_on_drop: true,
+                    drops: Rc::clone(&staged_drops),
+                },
+                new_codec,
+            )
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(new_registrar.finish()).unwrap();
+        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.poll_extension_transaction(&mut transaction);
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ResourceMigration {
+                extension: EXTENSION,
+                resource: Some(DROP_MIGRATABLE_RESOURCE.id()),
+                phase: ExtensionMigrationFailurePhase::StagedValueDropPanicked,
+                error: None,
+            })
+        );
+        assert_eq!(old_drops.get(), 1);
+        assert_eq!(staged_drops.get(), 1);
+        assert_eq!(decoded_drops.get(), 1);
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            0,
+            "the panic boundary must discard the decoded opening carrier without reaping"
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            0,
+            "the panic boundary must discard the opening codec in the same deferred batch"
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn migrate_encoder_panic_restores_sources_and_keeps_precise_first_fault() {
+        let mut app = Application::new();
+        let old_codec = TypedResourceMigrationCodec::new(
+            [MIGRATABLE_RESOURCE.schema()],
+            |_value: &TestResource| -> Result<Vec<u8>, ResourceCodecError> {
+                panic!("migration encoder panic")
+            },
+            |_, _| Ok(TestResource(0)),
+        );
+        app.install_extension(extension_with_migratable_resource(0, 31, false, old_codec))
+            .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = app.begin_replace_extension(extension_with_migratable_resource_policy(
+                1,
+                99,
+                false,
+                Some(ExtensionReplacementPolicy::Migrate),
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ));
+        }));
+
+        assert!(panic.is_err());
+        let reason = ExtensionRestartReason::ResourceMigration {
+            extension: EXTENSION,
+            resource: Some(MIGRATABLE_RESOURCE.id()),
+            phase: ExtensionMigrationFailurePhase::EncodePanicked,
+            error: None,
+        };
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            1,
+            "the old value must be restored before the encoder panic resumes"
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            1,
+            "the old encoder must be restored before its panic resumes"
+        );
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Poisoned)
+        );
+        assert!(!app.user_dispatch_open());
     }
 
     #[test]

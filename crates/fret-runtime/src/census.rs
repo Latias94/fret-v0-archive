@@ -486,6 +486,20 @@ impl<T> TransferableCodeCarrier<T> {
             .expect("a transferable code carrier owns one value")
     }
 
+    /// Replace the carried value without changing its owner/epoch registration.
+    ///
+    /// The caller must keep the returned value inside an active execution boundary until its
+    /// destructor has completed. This is used by Resource migration so decoded state enters the
+    /// already-counted opening-owner carrier before the staged default value is released.
+    pub(crate) fn replace_value(&mut self, replacement: T) -> T {
+        std::mem::replace(
+            self.value
+                .as_mut()
+                .expect("a transferable code carrier owns one value"),
+            replacement,
+        )
+    }
+
     pub(crate) fn into_registered_parts(
         mut self,
         runtime: &RuntimeInner,

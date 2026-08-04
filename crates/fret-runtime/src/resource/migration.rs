@@ -13,7 +13,7 @@ use std::sync::Arc;
 use crate::application::RuntimeInner;
 use crate::census::{CarrierId, TransferableCodeCarrier};
 use crate::code_epoch::CodeEpoch;
-use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId, TakeCodeError};
+use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId, RestoreCodeError, TakeCodeError};
 use crate::owner::{CodeOrigin, OwnerId};
 
 use super::{
@@ -321,6 +321,32 @@ pub(crate) enum ResourceMigrationCodecInvokeError {
     Codec(ResourceCodecError),
 }
 
+impl ResourceMigrationCodecInvokeError {
+    pub(crate) fn into_migration_error(self, resource: ResourceId) -> ResourceMigrationError {
+        match self {
+            Self::TypeMismatch { .. } => ResourceMigrationError::CodecTypeMismatch { resource },
+            Self::TargetMismatch { actual, .. } => ResourceMigrationError::ResourceMismatch {
+                source_resource: actual,
+                target_resource: resource,
+            },
+            Self::RouteMissing {
+                source_schema,
+                source_version,
+                target_schema,
+                target_version,
+                ..
+            } => ResourceMigrationError::RouteMissing {
+                resource,
+                source_schema,
+                source_version,
+                target_schema,
+                target_version,
+            },
+            Self::Codec(error) => ResourceMigrationError::Codec { resource, error },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct ResourceMigrationCodecId {
     origin: CodeOrigin,
@@ -336,6 +362,44 @@ struct ResourceMigrationCodecRegistration {
 
 pub(crate) type ResourceMigrationCodecEntry =
     CodeEntry<ErasedResourceMigrationCodec, ResourceMigrationTarget>;
+
+/// One exact encoder temporarily removed while its departing Resource is captured.
+///
+/// The registry slot and carrier registration remain live. Callers must restore this value before
+/// returning from the reversible capture boundary or quarantine it behind a restart-only census
+/// blocker.
+pub(crate) struct TakenResourceMigrationCodec {
+    id: ResourceMigrationCodecId,
+    target: ResourceMigrationTarget,
+    type_id: TypeId,
+    descriptor: OwnedResourceMigrationCodecDescriptor,
+    entry: ResourceMigrationCodecEntry,
+}
+
+impl TakenResourceMigrationCodec {
+    pub(crate) fn origin(&self) -> CodeOrigin {
+        self.entry.origin
+    }
+
+    pub(crate) fn value(&self) -> &ErasedResourceMigrationCodec {
+        &self.entry.value
+    }
+}
+
+pub(crate) struct RestoreResourceMigrationCodecError {
+    pub(crate) error: ResourceMigrationError,
+    pub(crate) taken: TakenResourceMigrationCodec,
+}
+
+impl std::fmt::Debug for RestoreResourceMigrationCodecError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RestoreResourceMigrationCodecError")
+            .field("error", &self.error)
+            .field("target", &self.taken.target)
+            .finish_non_exhaustive()
+    }
+}
 
 #[derive(Default)]
 pub(crate) struct ResourceMigrationCodecRegistry {
@@ -410,6 +474,138 @@ impl ResourceMigrationCodecRegistry {
         self.registrations
             .get(&target)
             .map(|registration| registration.type_id)
+    }
+
+    pub(crate) fn validate_for_invocation(
+        &self,
+        target: ResourceMigrationTarget,
+        expected_origin: CodeOrigin,
+        expected_type: TypeId,
+    ) -> Result<(), ResourceMigrationError> {
+        let registration =
+            self.registrations
+                .get(&target)
+                .ok_or(ResourceMigrationError::CodecMissing {
+                    resource: target.resource,
+                })?;
+        if registration.id.origin != expected_origin {
+            return Err(ResourceMigrationError::CodecOriginMismatch {
+                resource: target.resource,
+            });
+        }
+        if registration.type_id != expected_type {
+            return Err(ResourceMigrationError::CodecTypeMismatch {
+                resource: target.resource,
+            });
+        }
+        let (origin, metadata) = self
+            .entries
+            .resolve(registration.id.slot)
+            .map_err(|error| match error {
+                TakeCodeError::Stale => ResourceMigrationError::CodecMissing {
+                    resource: target.resource,
+                },
+                TakeCodeError::Busy => ResourceMigrationError::CodecBusy {
+                    resource: target.resource,
+                },
+            })?;
+        if origin != expected_origin || metadata != target {
+            return Err(ResourceMigrationError::CodecOriginMismatch {
+                resource: target.resource,
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn take_for_invocation(
+        &mut self,
+        target: ResourceMigrationTarget,
+        expected_origin: CodeOrigin,
+        expected_type: TypeId,
+    ) -> Result<TakenResourceMigrationCodec, ResourceMigrationError> {
+        self.validate_for_invocation(target, expected_origin, expected_type)?;
+        let registration = self
+            .registrations
+            .get(&target)
+            .cloned()
+            .expect("a validated migration codec retains one registration");
+        let entry = self
+            .entries
+            .take(registration.id.slot)
+            .map_err(|error| match error {
+                TakeCodeError::Stale => ResourceMigrationError::CodecMissing {
+                    resource: target.resource,
+                },
+                TakeCodeError::Busy => ResourceMigrationError::CodecBusy {
+                    resource: target.resource,
+                },
+            })?;
+        debug_assert_eq!(entry.origin, expected_origin);
+        debug_assert_eq!(entry.metadata, target);
+        Ok(TakenResourceMigrationCodec {
+            id: registration.id,
+            target,
+            type_id: registration.type_id,
+            descriptor: registration.descriptor,
+            entry,
+        })
+    }
+
+    pub(crate) fn restore_after_invocation(
+        &mut self,
+        taken: TakenResourceMigrationCodec,
+    ) -> Result<(), Box<RestoreResourceMigrationCodecError>> {
+        let Some(registration) = self.registrations.get(&taken.target) else {
+            return Err(Box::new(RestoreResourceMigrationCodecError {
+                error: ResourceMigrationError::CodecMissing {
+                    resource: taken.target.resource,
+                },
+                taken,
+            }));
+        };
+        if registration.id != taken.id
+            || registration.type_id != taken.type_id
+            || registration.descriptor != taken.descriptor
+            || taken.entry.origin != taken.id.origin
+            || taken.entry.metadata != taken.target
+        {
+            return Err(Box::new(RestoreResourceMigrationCodecError {
+                error: ResourceMigrationError::CodecOriginMismatch {
+                    resource: taken.target.resource,
+                },
+                taken,
+            }));
+        }
+        let slot = taken.id.slot;
+        let value = taken.entry.value;
+        self.entries.restore(slot, value).map_err(|error| {
+            let (error, value) = match error {
+                RestoreCodeError::Stale(value) => (
+                    ResourceMigrationError::CodecMissing {
+                        resource: taken.target.resource,
+                    },
+                    value,
+                ),
+                RestoreCodeError::Busy(value) => (
+                    ResourceMigrationError::CodecBusy {
+                        resource: taken.target.resource,
+                    },
+                    value,
+                ),
+            };
+            Box::new(RestoreResourceMigrationCodecError {
+                error,
+                taken: TakenResourceMigrationCodec {
+                    entry: ResourceMigrationCodecEntry {
+                        value,
+                        origin: taken.entry.origin,
+                        metadata: taken.entry.metadata,
+                        carrier: taken.entry.carrier,
+                    },
+                    ..taken
+                },
+            })
+        })
     }
 
     pub(crate) fn carrier_ids_for_owners(
@@ -546,6 +742,21 @@ pub enum ResourceMigrationError {
         target_schema: String,
         target_version: u32,
     },
+    #[error("Resource {resource:?} has no live migration codec")]
+    CodecMissing { resource: ResourceId },
+    #[error("Resource {resource:?} migration codec is already being invoked")]
+    CodecBusy { resource: ResourceId },
+    #[error("Resource {resource:?} migration codec belongs to another owner or epoch")]
+    CodecOriginMismatch { resource: ResourceId },
+    #[error("Resource {resource:?} migration codec descriptor does not match the live graph")]
+    CodecDescriptorMismatch { resource: ResourceId },
+    #[error("Resource {resource:?} migration codec has a different Rust target type")]
+    CodecTypeMismatch { resource: ResourceId },
+    #[error("Resource {resource:?} migration codec failed: {error}")]
+    Codec {
+        resource: ResourceId,
+        error: ResourceCodecError,
+    },
 }
 
 /// Exact live target for one Resource entry inside an Extension replacement transaction.
@@ -585,6 +796,7 @@ pub(crate) struct ResourceMigrationSourcePlan {
     pub(crate) origin: CodeOrigin,
     pub(crate) revision: u64,
     pub(crate) descriptor: OwnedResourceDescriptor,
+    pub(crate) type_id: TypeId,
     pub(crate) source_scope: ResourceSnapshotScope,
     pub(crate) target: ResourceMigrationTarget,
 }
@@ -889,6 +1101,7 @@ mod tests {
             origin: source_origin,
             revision: first.revision(&app).unwrap(),
             descriptor: OwnedResourceDescriptor::from_resource(FIRST),
+            type_id: TypeId::of::<u32>(),
             source_scope: snapshot_scope,
             target: ResourceMigrationTarget::new(scope, FIRST.id()),
         };
@@ -897,6 +1110,7 @@ mod tests {
             origin: source_origin,
             revision: second.revision(&app).unwrap(),
             descriptor: OwnedResourceDescriptor::from_resource(SECOND),
+            type_id: TypeId::of::<u32>(),
             source_scope: snapshot_scope,
             target: ResourceMigrationTarget::new(scope, SECOND.id()),
         };

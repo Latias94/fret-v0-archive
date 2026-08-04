@@ -9,8 +9,8 @@ use crate::code_epoch::CodeEpoch;
 use crate::owner::{CodeOrigin, OwnerId, RuntimeId};
 
 use super::{
-    Resource, ResourceError, ResourceId, ResourceMigrationSourcePlan, ResourceRetention,
-    ResourceScopes, ScopeId, ScopeKind,
+    Resource, ResourceError, ResourceId, ResourceMigrationSourcePlan, ResourceMigrationTarget,
+    ResourceRetention, ResourceScopes, ResourceSnapshotScope, ScopeId, ScopeKind,
 };
 
 slotmap::new_key_type! {
@@ -449,6 +449,44 @@ impl ResourceStore {
             })
     }
 
+    pub(crate) fn prepare_migration_source(
+        &self,
+        scope: ScopeId,
+        expected_origin: CodeOrigin,
+        expected_descriptor: &OwnedResourceDescriptor,
+        source_scope: ResourceSnapshotScope,
+    ) -> Result<ResourceMigrationSourcePlan, ResourceError> {
+        let resource = expected_descriptor.id;
+        let slot = self
+            .by_binding
+            .get(&(scope, resource))
+            .copied()
+            .map(|slot| ResourceSlotId::new(self.runtime, slot))
+            .ok_or(ResourceError::NotProvided { resource, scope })?;
+        let entry = self.entry(slot)?;
+        if entry.poisoned {
+            return Err(ResourceError::PoisonedSlot { slot });
+        }
+        if entry.value.is_none() {
+            return Err(ResourceError::Busy { slot });
+        }
+        if entry.scope != scope || entry.origin != expected_origin {
+            return Err(ResourceError::StaleSlot { slot });
+        }
+        if &entry.descriptor != expected_descriptor {
+            return Err(ResourceError::DeclarationConflict { resource });
+        }
+        Ok(ResourceMigrationSourcePlan {
+            slot,
+            origin: entry.origin,
+            revision: entry.revision,
+            descriptor: entry.descriptor.clone(),
+            type_id: entry.type_id,
+            source_scope,
+            target: ResourceMigrationTarget::new(scope, resource),
+        })
+    }
+
     pub(crate) fn take<T: 'static>(
         &mut self,
         slot: ResourceSlotId,
@@ -487,6 +525,7 @@ impl ResourceStore {
             || entry.descriptor.id != source.target.resource
             || entry.origin != source.origin
             || entry.revision != source.revision
+            || entry.type_id != source.type_id
         {
             return Err(ResourceError::StaleSlot { slot: source.slot });
         }

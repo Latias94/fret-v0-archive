@@ -12,8 +12,8 @@ pub use id::{ContributionId, ExtensionId, ExtensionPointId};
 pub(crate) use ledger::ExtensionLedger;
 pub use ledger::{
     Cascade, ExtensionCommand, ExtensionCommit, ExtensionConflictIdentity, ExtensionError,
-    ExtensionGraphFingerprint, ExtensionKeymapEntry, ExtensionMenuEntry, ExtensionRestartReason,
-    RejectedExtensions,
+    ExtensionGraphFingerprint, ExtensionKeymapEntry, ExtensionMenuEntry,
+    ExtensionMigrationFailurePhase, ExtensionRestartReason, RejectedExtensions,
 };
 pub use manifest::{
     EXTENSION_RUNTIME_CONTRACT_VERSION, ExtensionContributionDeclaration,

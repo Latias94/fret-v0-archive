@@ -15,9 +15,10 @@ use crate::restart::RuntimeEntryError;
 pub(crate) use dependency::{ResourceDependencyConsumer, ResourceDependencyGraph};
 pub use id::ResourceId;
 pub(crate) use migration::{
-    ErasedResourceMigrationCodec, OwnedResourceMigrationCodecDescriptor,
+    CapturingResourceMigrationBatch, ErasedResourceMigrationCodec,
+    OwnedResourceMigrationCodecDescriptor, ResourceMigrationBatchBinding,
     ResourceMigrationCodecEntry, ResourceMigrationCodecRegistry, ResourceMigrationSourcePlan,
-    ResourceMigrationTarget, TypedResourceMigrationCodec,
+    ResourceMigrationTarget, SealedResourceMigrationBatch, TypedResourceMigrationCodec,
 };
 pub use migration::{ResourceMigrationError, ResourceMigrationRegistry};
 pub(crate) use observe::ResourceObservationState;

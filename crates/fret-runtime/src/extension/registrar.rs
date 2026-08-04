@@ -551,6 +551,32 @@ impl StagedResource {
         }
     }
 
+    pub(crate) fn take_value_carrier_for_discard(
+        &mut self,
+    ) -> Option<TransferableCodeCarrier<Box<dyn Any>>> {
+        let state = self.value.take()?;
+        match state {
+            StagedResourceValue::Admitted(carrier) => Some(carrier),
+            StagedResourceValue::Unadmitted(value) => {
+                self.value = Some(StagedResourceValue::Unadmitted(value));
+                None
+            }
+        }
+    }
+
+    pub(crate) fn take_migration_codec_carrier_for_discard(
+        &mut self,
+    ) -> Option<TransferableCodeCarrier<ErasedResourceMigrationCodec>> {
+        let state = self.migration.take()?;
+        match state {
+            StagedResourceMigrationCodec::Admitted(carrier) => Some(carrier),
+            StagedResourceMigrationCodec::Unadmitted(codec) => {
+                self.migration = Some(StagedResourceMigrationCodec::Unadmitted(codec));
+                None
+            }
+        }
+    }
+
     pub(crate) fn take_registered_migration_codec(
         &mut self,
         expected_origin: CodeOrigin,
@@ -568,6 +594,54 @@ impl StagedResource {
             Some(StagedResourceMigrationCodec::Unadmitted(codec)) => {
                 self.migration = Some(StagedResourceMigrationCodec::Unadmitted(codec));
                 panic!("a staged Resource migration codec must be admitted before commit")
+            }
+        }
+    }
+
+    pub(crate) fn admitted_migration_codec(
+        &self,
+        expected_origin: CodeOrigin,
+    ) -> Option<&ErasedResourceMigrationCodec> {
+        match self.migration.as_ref()? {
+            StagedResourceMigrationCodec::Admitted(carrier) => {
+                assert_eq!(
+                    carrier.origin(),
+                    expected_origin,
+                    "a staged Resource migration codec must belong to its opening Extension owner"
+                );
+                Some(carrier.value_ref())
+            }
+            StagedResourceMigrationCodec::Unadmitted(_) => {
+                panic!("a staged Resource migration codec must be admitted before invocation")
+            }
+        }
+    }
+
+    pub(crate) fn replace_admitted_value(
+        &mut self,
+        expected_origin: CodeOrigin,
+        replacement: Box<dyn Any>,
+    ) -> Box<dyn Any> {
+        assert_eq!(
+            replacement.as_ref().type_id(),
+            self.type_id,
+            "a decoded Resource value must match its staged declaration"
+        );
+        match self
+            .value
+            .as_mut()
+            .expect("a staged Resource retains one value until commit")
+        {
+            StagedResourceValue::Admitted(carrier) => {
+                assert_eq!(
+                    carrier.origin(),
+                    expected_origin,
+                    "a staged Resource carrier must belong to its opening Extension owner"
+                );
+                carrier.replace_value(replacement)
+            }
+            StagedResourceValue::Unadmitted(_) => {
+                panic!("a staged Resource must be admitted before migration decode")
             }
         }
     }

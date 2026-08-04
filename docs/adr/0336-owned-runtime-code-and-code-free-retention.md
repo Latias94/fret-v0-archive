@@ -194,6 +194,15 @@ scope teardown, uninstall, and shutdown. Destruction order within one owner batc
 typed Resource values, then migration codecs, followed by one final owner-reap attempt only after
 every carrier released cleanly.
 
+Migration encoder and decoder calls run under the exact generation's counted `ActiveExecution`
+lease. Cleanup unregisters that outer lease without reaping, preserves the first callback,
+destructor, or accounting fault, and performs no nested owner reap while user drop glue is active.
+Before an opening decoder returns, its typed result replaces the staged default inside the already
+counted opening-owner `TypedState` carrier; the displaced default is destroyed inside the same
+execution boundary. A decoder rejection records its code-free migration error in restart evidence.
+After destructive close, partial decode failure destroys every opening value and codec as one
+deferred-reaper batch and never converts runtime-created state back into a caller-owned Extension.
+
 Handler resolution validates owner, registry generation, epoch, category, typed signature, target,
 scope, and current publication membership before constructing a frame-local invocation. Stale or
 mismatched IDs never fall back to embedded callbacks or subtree searches. Typed action payloads

@@ -10,7 +10,8 @@ use crate::keymap::{Binding, KeymapBindingSignature};
 use crate::menu::{Menu, MenuRole};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId};
 use crate::resource::{
-    OwnedResourceDescriptor, OwnedResourceMigrationCodecDescriptor, ResourceError, ScopeId,
+    OwnedResourceDescriptor, OwnedResourceMigrationCodecDescriptor, ResourceError, ResourceId,
+    ResourceMigrationError, ScopeId,
 };
 use crate::restart::RuntimeEntryError;
 #[cfg(test)]
@@ -794,6 +795,12 @@ pub enum ExtensionRestartReason {
     OwnerMappingMissing {
         extension: ExtensionId,
     },
+    ResourceMigration {
+        extension: ExtensionId,
+        resource: Option<ResourceId>,
+        phase: ExtensionMigrationFailurePhase,
+        error: Option<Box<ResourceMigrationError>>,
+    },
     /// Live external Window UI products cannot yet prove zero for a departing Extension owner.
     UnattributedWindowUiProducts {
         departing: Vec<ExtensionId>,
@@ -804,6 +811,20 @@ pub enum ExtensionRestartReason {
         retained_extensions: Vec<ExtensionId>,
         product_count: usize,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExtensionMigrationFailurePhase {
+    EncodePanicked,
+    SourceRestoreFailed,
+    CodecRestoreFailed,
+    DecodeFailed,
+    DecodePanicked,
+    StagedValueDropPanicked,
+    AccountingFault,
+    Abandoned,
+    BatchInvariant,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -863,10 +884,6 @@ pub enum ExtensionError {
         "replacement Extension {extension} declares an in-process replacement policy of Reject"
     )]
     ReplacementRejected { extension: ExtensionId },
-    #[error(
-        "replacement Extension {extension} requires a Resource migration batch that is not yet available"
-    )]
-    ReplacementMigrationUnavailable { extension: ExtensionId },
     #[error("Extension {extension} does not support this runtime contract")]
     RuntimeContractMismatch { extension: ExtensionId },
     #[error("duplicate contribution identity {identity:?}")]
@@ -916,6 +933,8 @@ pub enum ExtensionError {
     #[error(transparent)]
     Resource(#[from] ResourceError),
     #[error(transparent)]
+    Migration(Box<ResourceMigrationError>),
+    #[error(transparent)]
     Point(#[from] ExtensionPointError),
     #[error(transparent)]
     Owner(#[from] OwnerError),
@@ -925,7 +944,17 @@ pub enum ExtensionError {
     RuntimeUnavailable(#[from] RuntimeEntryError),
 }
 
-/// Caller-owned staged Extensions returned when a transaction does not commit.
+impl From<ResourceMigrationError> for ExtensionError {
+    fn from(error: ResourceMigrationError) -> Self {
+        Self::Migration(Box::new(error))
+    }
+}
+
+/// Staged Extensions returned when a transaction rejects before destructive close begins.
+///
+/// Once old owner teardown starts, runtime-created or admitted values cannot safely become
+/// caller-owned again. A post-close restart outcome therefore retains and destroys those values
+/// inside the runtime and exposes an empty `extensions` collection.
 pub struct RejectedExtensions {
     reason: ExtensionError,
     extensions: Vec<Extension>,
@@ -940,10 +969,12 @@ impl RejectedExtensions {
         &self.reason
     }
 
+    /// Returns retryable staged Extensions only for failures before destructive close.
     pub fn extensions(&self) -> &[Extension] {
         &self.extensions
     }
 
+    /// Takes retryable staged Extensions, or an empty collection after destructive close.
     pub fn into_extensions(self) -> Vec<Extension> {
         self.extensions
     }

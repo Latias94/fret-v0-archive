@@ -43,16 +43,17 @@ across pending quiescence and transfer the same carrier at commit, and retired-p
 lifetime anchoring are established.
 Required-Resource failure now retains code-free current-placement interest and schedules once only
 after an eligible committed provider. Extension replacement no longer has an implicit reset: the
-manifest records `Reject | Reset | Migrate`, only explicit `Reset` crosses owner close, and
-unsupported migration remains a normal pre-close rejection. Exact erased capture/unchanged restore
-and the move-only capturing/sealed Resource batch substrate now exist. Migration codecs are now
-owner/epoch-bound registry carriers with code-free graph metadata, reversible pre-close admission,
-same-carrier commit, and serialized owner/scope/shutdown teardown, but the Extension transaction
-still must invoke them through capture/seal/decode to make `Migrate` operational. Production Extension
-subscription/session, complete attribution with pre-close retirement, interaction state, and final
-old-epoch-zero coordination still block U9a closure. Legacy callback generation remains quarantined
-U9b debt. Target-host renderer submission and presentation belong to M3 rather than the UI
-publication head.
+manifest records `Reject | Reset | Migrate`; reversible rejection preserves the installed
+generation, `Reset` transfers no old state, and exact scoped `SnapshotBytes` migration now executes
+departing encode, exact restore, seal-before-close, old-owner zero, opening decode into the counted
+carrier, and atomic publication. Post-close failure keeps opening values runtime-owned, returns no
+retry Extension, and preserves exact first-fault evidence. Normal transaction Drop destroys all
+opening Resource/codec carriers under one deferred-reaper batch and records transaction-level
+`Abandoned`. Runtime-ledger ownership plus a bounded deadline for forgotten or never-polled
+transactions, production Extension subscription/session, complete attribution with pre-close
+retirement, interaction state, and final old-epoch-zero coordination still block U9a closure.
+Legacy callback generation remains quarantined U9b debt. Target-host renderer submission and
+presentation belong to M3 rather than the UI publication head.
 Production in-process patching remains disabled until U9b.
 
 ## M3 - Mandatory recovery, renderers, and hosts (pending)

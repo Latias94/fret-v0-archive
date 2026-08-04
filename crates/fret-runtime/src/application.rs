@@ -328,6 +328,7 @@ pub(crate) struct RuntimeInner {
 pub(crate) struct ExtensionCloseGuard {
     runtime: Rc<RuntimeInner>,
     opening_owners: Vec<OwnerId>,
+    abandonment_reason: ExtensionRestartReason,
     armed: bool,
 }
 
@@ -340,8 +341,17 @@ impl ExtensionCloseGuard {
         Ok(Self {
             runtime,
             opening_owners,
+            abandonment_reason: ExtensionRestartReason::CommitPanic,
             armed: true,
         })
+    }
+
+    pub(crate) fn set_abandonment_reason(&mut self, reason: ExtensionRestartReason) {
+        self.abandonment_reason = reason;
+    }
+
+    pub(crate) fn runtime_handle(&self) -> Rc<RuntimeInner> {
+        Rc::clone(&self.runtime)
     }
 
     pub(crate) fn finish(mut self) {
@@ -352,12 +362,20 @@ impl ExtensionCloseGuard {
 
 impl Drop for ExtensionCloseGuard {
     fn drop(&mut self) {
-        if self.armed {
-            for owner in &self.opening_owners {
-                self.runtime.poison_owner(*owner);
-            }
+        if !self.armed {
+            return;
+        }
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
             self.runtime
-                .request_restart(ExtensionRestartReason::CommitPanic);
+                .request_restart(self.abandonment_reason.clone())
+        })) {
+            let _ = dispose_panic_payload(panic);
+        }
+        for owner in &self.opening_owners {
+            if let Err(panic) = catch_unwind(AssertUnwindSafe(|| self.runtime.poison_owner(*owner)))
+            {
+                let _ = dispose_panic_payload(panic);
+            }
         }
     }
 }
@@ -3758,7 +3776,8 @@ mod panic_tests {
 
     use super::{Application, CarrierTeardownOutcome, OwnerReapPolicy, resume_first_panic};
     use crate::census::{CodeCarrierKind, FrameCarrierFinish};
-    use crate::owner::{OwnerError, OwnerState};
+    use crate::extension::ExtensionRestartReason;
+    use crate::owner::{OwnerError, OwnerKind, OwnerState};
     use crate::restart::RuntimeRestartReason;
 
     struct PanicPayloadBomb(Arc<AtomicUsize>);
@@ -3794,6 +3813,34 @@ mod panic_tests {
     }
 
     struct CountOnlyDrop(Rc<Cell<usize>>);
+
+    #[test]
+    fn extension_close_guard_drop_isolates_internal_borrow_panics() {
+        let mut app = Application::new();
+        let owner = app
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        let guard = app.begin_extension_close_guard(vec![owner]).unwrap();
+        let runtime = Rc::clone(app.runtime());
+        let gate_borrow = runtime.runtime_gate.borrow();
+        let owners_borrow = runtime.owners.borrow();
+
+        let dropped = catch_unwind(AssertUnwindSafe(|| drop(guard)));
+
+        assert!(dropped.is_ok());
+        drop(owners_borrow);
+        drop(gate_borrow);
+        assert_eq!(app.owner_state(owner), Ok(OwnerState::Open));
+        assert_eq!(app.restart_reason(), None);
+
+        runtime.request_restart(ExtensionRestartReason::CommitPanic);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::Extension(
+                ExtensionRestartReason::CommitPanic
+            ))
+        );
+    }
 
     impl Drop for CountOnlyDrop {
         fn drop(&mut self) {

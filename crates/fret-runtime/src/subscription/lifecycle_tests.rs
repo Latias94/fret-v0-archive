@@ -791,7 +791,9 @@ fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
 
     assert!(matches!(
         error,
-        crate::ExtensionError::RestartRequired { .. }
+        crate::ExtensionError::RuntimeUnavailable(crate::RuntimeEntryError::RestartPending {
+            reason: RuntimeRestartReason::Quiescence(_),
+        })
     ));
     assert_eq!(app.extension_graph_fingerprint(), before);
     assert_eq!(app.extension_graph_revision(), revision);

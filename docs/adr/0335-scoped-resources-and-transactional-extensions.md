@@ -297,6 +297,14 @@ rejection, never an implicit downgrade to `Reset`. A batch cannot clone, seriali
 batch, release an individual replayable token, restore into another transaction, or remain live
 after its replacement reaches a terminal disposition.
 
+A rejection result returns staged Extensions only while the transaction remains before destructive
+owner close. After old owner teardown starts, decoded or admitted opening values remain
+runtime-owned, are destroyed under one deferred-reaper boundary, and the restart outcome exposes an
+empty retry set. The runtime ledger, not caller RAII, owns the transaction's terminal disposition:
+the public wait handle eventually carries only an opaque transaction identity, while a bounded
+deadline handles Drop, `mem::forget`, and a caller that never polls again without leaving admission
+permanently closed or retaining the runtime indefinitely.
+
 Migration executable code is split by generation rather than retained in the code-free Extension
 graph. The departing generation's encoder lives in its exact owner/epoch code registry until
 reversible capture has restored every source slot and sealed the batch. The incoming decoder is
@@ -518,12 +526,17 @@ Alignment requires reproducible evidence that:
     conservative path remains restart-only.
 16. In-process replacement rejects same-version and downgrade transactions. A same-version source
     rebuild reaches only the code-epoch coordinator or supervised restart.
-17. `Reject` and unsupported `Migrate` return the incoming Extension before opening/closing either
-    generation and preserve the exact graph, revision, Resources, work, and owner state. `Reset`
-    transfers no state. A supported `Migrate` seals one transaction-bound batch before owner close,
-    cannot clone or replay a token, destroys all old typed values before swap, and treats every
-    post-close decode/publication/activation failure as recovery-required.
+17. `Reject`, missing migration support, and a clean migration encoder failure return the incoming
+    Extension before destructive owner close and preserve the exact graph, revision, Resources,
+    work, and owner state. `Reset` transfers no state. `Migrate` seals one transaction-bound batch
+    before owner close, cannot clone or replay a token, destroys all old typed values before decode,
+    and treats every post-close decode/publication/activation failure as recovery-required with no
+    caller-owned retry Extension.
 18. Migration encoders and decoders are exact owner/epoch `CodeRegistry` carriers, never callbacks in
     the code-free graph. Incoming codecs are counted before a transaction may remain pending, clean
     pre-close rejection returns them without residue, commit transfers the same carrier, and scope,
     owner, uninstall, and shutdown teardown destroy each registered codec exactly once.
+19. Replacement transaction state and its deadline are runtime-ledger-owned. Dropping, forgetting,
+    or never polling the public wait handle reaches one bounded abandonment/recovery disposition,
+    releases opening carriers as one no-reap batch, and cannot leave the runtime indefinitely in
+    `ExtensionClosing`.

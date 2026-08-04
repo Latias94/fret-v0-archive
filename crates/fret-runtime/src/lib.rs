@@ -160,11 +160,11 @@ pub use extension::{
     ExtensionCommit, ExtensionConflictIdentity, ExtensionContributionDeclaration,
     ExtensionContributionKind, ExtensionDependency, ExtensionError, ExtensionGraphFingerprint,
     ExtensionId, ExtensionKeymapEntry, ExtensionManifest, ExtensionManifestError,
-    ExtensionMenuEntry, ExtensionPoint, ExtensionPointCardinality, ExtensionPointDecodeError,
-    ExtensionPointEntry, ExtensionPointError, ExtensionPointId, ExtensionPointOrdering,
-    ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason, ExtensionScopeTarget,
-    ExtensionStageError, ExtensionTransaction, ExtensionVersion, ExtensionVersionReq,
-    RejectedExtensions, RejectedResourceContribution,
+    ExtensionMenuEntry, ExtensionMigrationFailurePhase, ExtensionPoint, ExtensionPointCardinality,
+    ExtensionPointDecodeError, ExtensionPointEntry, ExtensionPointError, ExtensionPointId,
+    ExtensionPointOrdering, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
+    ExtensionScopeTarget, ExtensionStageError, ExtensionTransaction, ExtensionVersion,
+    ExtensionVersionReq, RejectedExtensions, RejectedResourceContribution,
 };
 pub use font_bootstrap::{
     FontCatalogUpdate, FontFamilyDefaultsPolicy, apply_font_catalog_update,

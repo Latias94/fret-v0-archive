@@ -4,6 +4,7 @@ use std::rc::Rc;
 mod support;
 
 use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
+use fret_runtime::resource::ResourceMigrationError;
 use fret_runtime::{
     Application, ContributionId, Extension, ExtensionContributionKind, ExtensionError, ExtensionId,
     ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
@@ -185,7 +186,7 @@ fn default_reject_policy_preserves_the_installed_generation_before_close() {
 }
 
 #[test]
-fn migrate_policy_without_a_batch_preserves_the_installed_generation_before_close() {
+fn migrate_policy_without_snapshot_resources_preserves_the_installed_generation_before_close() {
     let mut app = Application::new();
     let scope = app.app_scope();
     let v1 = finish(manifest(0), |registrar| {
@@ -220,9 +221,9 @@ fn migrate_policy_without_a_batch_preserves_the_installed_generation_before_clos
 
     assert_eq!(
         rejected.reason(),
-        &ExtensionError::ReplacementMigrationUnavailable {
-            extension: EXTENSION_A,
-        }
+        &ExtensionError::Migration(Box::new(ResourceMigrationError::SnapshotNotAllowed {
+            resource: COUNTER.id(),
+        }))
     );
     assert_eq!(rejected.into_extensions().len(), 1);
     assert_eq!(app.extension_graph_fingerprint(), before);
@@ -376,7 +377,15 @@ fn resource_drop_panic_is_caught_as_restart_required_and_never_opens_v2() {
             },
         }
     ));
-    assert_eq!(*drops.borrow(), 1);
+    assert!(
+        rejected.extensions().is_empty(),
+        "a destructive restart must not return the admitted opening Extension"
+    );
+    assert_eq!(
+        *drops.borrow(),
+        2,
+        "the old Resource and the admitted opening value must each be destroyed once"
+    );
     assert_eq!(app.extension_graph_fingerprint(), before);
     assert_eq!(
         app.extension_restart_reason(),
