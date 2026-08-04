@@ -480,6 +480,12 @@ impl<T> TransferableCodeCarrier<T> {
             .expect("a live code lease owns one registered carrier")
     }
 
+    pub(crate) fn value_ref(&self) -> &T {
+        self.value
+            .as_ref()
+            .expect("a transferable code carrier owns one value")
+    }
+
     pub(crate) fn into_registered_parts(
         mut self,
         runtime: &RuntimeInner,

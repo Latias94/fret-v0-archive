@@ -45,8 +45,10 @@ Required-Resource failure now retains code-free current-placement interest and s
 after an eligible committed provider. Extension replacement no longer has an implicit reset: the
 manifest records `Reject | Reset | Migrate`, only explicit `Reset` crosses owner close, and
 unsupported migration remains a normal pre-close rejection. Exact erased capture/unchanged restore
-and the move-only capturing/sealed Resource batch substrate now exist, but owner-bound codecs and the
-Extension transaction still must make `Migrate` operational. Production Extension
+and the move-only capturing/sealed Resource batch substrate now exist. Migration codecs are now
+owner/epoch-bound registry carriers with code-free graph metadata, reversible pre-close admission,
+same-carrier commit, and serialized owner/scope/shutdown teardown, but the Extension transaction
+still must invoke them through capture/seal/decode to make `Migrate` operational. Production Extension
 subscription/session, complete attribution with pre-close retirement, interaction state, and final
 old-epoch-zero coordination still block U9a closure. Legacy callback generation remains quarantined
 U9b debt. Target-host renderer submission and presentation belong to M3 rather than the UI

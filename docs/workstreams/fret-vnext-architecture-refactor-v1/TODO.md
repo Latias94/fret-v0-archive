@@ -149,9 +149,13 @@ replacement-admission ambiguity, not migration. The first migration substrate is
 ResourceStore can temporarily take an exact erased source and restore the same slot without revision
 or invalidation, and one runtime-private move-only batch enforces declared targets, exact
 owner/epoch/revision binding, seal-before-close, transaction matching, single token consumption, and
-terminal empty proof. This substrate is intentionally not the public replayable `ResourceSnapshot`.
-`Migrate` remains a normal pre-close rejection until opening/departing owner-bound codec carriers and
-the `CapturePending -> Sealed -> close -> decode/commit` transaction states consume this mechanism.
+terminal empty proof. Typed migration codecs now erase into owner/epoch-bound `CodeRegistry`
+carriers while the graph retains only code-free route metadata. Incoming codecs are counted before
+pending quiescence, clean pre-close rejection returns them without residue, commit transfers the
+same carrier, and owner/scope/shutdown teardown destroys each registration through the serialized
+carrier batch. This substrate is intentionally not the public replayable `ResourceSnapshot`.
+`Migrate` remains a normal pre-close rejection until the transaction invokes the exact departing
+encoder and opening decoder through `CapturePending -> Sealed -> close -> decode/commit` states.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -236,13 +240,13 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Continue U9a.3 with opening/departing owner-bound migration codec carriers and wire the existing
-   single-use Resource batch through `CapturePending -> Sealed -> close -> decode/commit`. Then land
-   production Extension Subscription activation backed by a runtime-owned session and durable
-   required activation disposition. Preserve the completed required-missing retry,
-   replacement-admission, and staged-Resource carrier rules: rejected candidates and transactions
-   never replace or invalidate a valid Window head, and unsupported migration never downgrades to
-   `Reset`.
+1. Continue U9a.3 by invoking the exact departing-owner encoder and opening-owner decoder from the
+   registered codec carriers, wiring the single-use Resource batch through
+   `CapturePending -> Sealed -> close -> decode/commit`. Then land production Extension Subscription
+   activation backed by a runtime-owned session and durable required activation disposition.
+   Preserve the completed required-missing retry, replacement-admission, and staged Resource/codec
+   carrier rules: rejected candidates and transactions never replace or invalidate a valid Window
+   head, and unsupported migration never downgrades to `Reset`.
 2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,

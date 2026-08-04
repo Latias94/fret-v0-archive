@@ -9,7 +9,9 @@ use crate::handler::HandlerId;
 use crate::keymap::{Binding, KeymapBindingSignature};
 use crate::menu::{Menu, MenuRole};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId};
-use crate::resource::{OwnedResourceDescriptor, ResourceError, ScopeId};
+use crate::resource::{
+    OwnedResourceDescriptor, OwnedResourceMigrationCodecDescriptor, ResourceError, ScopeId,
+};
 use crate::restart::RuntimeEntryError;
 #[cfg(test)]
 use crate::subscription::SubscriptionId;
@@ -29,6 +31,7 @@ pub(crate) struct ResourceContributionRecord {
     pub(crate) contribution: ContributionId,
     pub(crate) target: ExtensionScopeTarget,
     pub(crate) descriptor: OwnedResourceDescriptor,
+    pub(crate) migration: Option<OwnedResourceMigrationCodecDescriptor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +65,7 @@ impl ExtensionRecord {
                         contribution: resource.contribution,
                         target: resource.target,
                         descriptor: resource.descriptor.clone(),
+                        migration: resource.migration_descriptor().cloned(),
                     });
                 }
                 StagedContribution::Command(command) => record.commands.push(command.clone()),

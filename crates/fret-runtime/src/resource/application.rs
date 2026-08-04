@@ -236,6 +236,11 @@ impl Application {
                 .resources
                 .borrow()
                 .validate_remove_scopes_and_owners(plan.close_order(), &teardown_owners)?;
+            self.runtime()
+                .resource_migration_codecs
+                .borrow()
+                .validate_remove_scopes_and_owners(plan.close_order(), &teardown_owners)
+                .map_err(|_| ResourceError::from(OwnerError::BusyCode { owner: scope_owner }))?;
             planned.push(PendingUiWindowShutdownTarget {
                 window,
                 close: plan,

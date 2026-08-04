@@ -184,6 +184,16 @@ trees, dispatch/focus/hit-test products, caches, semantics, scene products, queu
 retain only code-free data and generational IDs. Topology-dependent products are reachable only
 through ADR 0344's current `WindowPublicationId`.
 
+A Resource migration codec is one transferable value-plus-lease carrier, never a raw function
+pointer paired with an independently droppable carrier ID. Its code-free route descriptor may be
+copied into the Extension graph, but the encoder/decoder closure remains in the exact owner/epoch
+registry. Incoming codecs register under the opening owner before a transaction may wait; clean
+pre-close rejection unregisters without running the owner reaper and returns the intact codec;
+commit moves the same carrier into the registry. Registry removal participates in owner preflight,
+scope teardown, uninstall, and shutdown. Destruction order within one owner batch is handlers,
+typed Resource values, then migration codecs, followed by one final owner-reap attempt only after
+every carrier released cleanly.
+
 Handler resolution validates owner, registry generation, epoch, category, typed signature, target,
 scope, and current publication membership before constructing a frame-local invocation. Stale or
 mismatched IDs never fall back to embedded callbacks or subtree searches. Typed action payloads

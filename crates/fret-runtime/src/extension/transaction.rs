@@ -8,7 +8,7 @@ use crate::CommandId;
 use crate::application::{Application, ExtensionCloseGuard};
 use crate::census::{CodeCarrierKind, TransferableCodeCarrier};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
-use crate::resource::{ErasedResourceInsert, ResourceError, ScopeId};
+use crate::resource::{ErasedResourceInsert, ResourceError, ResourceMigrationTarget, ScopeId};
 use crate::window_publication::WindowUiProductDepartureBlocker;
 
 use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
@@ -867,15 +867,25 @@ impl Application {
         origin: crate::owner::CodeOrigin,
         mut resource: StagedResource,
     ) {
+        let target = ResourceMigrationTarget::new(scope, resource.descriptor.id);
+        let type_id = resource.type_id;
         let (carrier, value) = resource.take_registered_value(self.runtime(), origin);
+        let migration_codec = resource.take_registered_migration_codec(origin);
         self.runtime().resources.borrow_mut().insert_erased(
             scope,
             resource.descriptor,
-            resource.type_id,
+            type_id,
             origin,
             value,
             carrier,
         );
+        if let Some(codec) = migration_codec {
+            self.runtime()
+                .resource_migration_codecs
+                .borrow_mut()
+                .insert(self.runtime(), target, origin, type_id, codec)
+                .expect("a validated staged Resource migration codec must install once");
+        }
     }
 
     fn admit_staged_resource_values(
@@ -899,6 +909,14 @@ impl Application {
                 );
                 let value = resource.take_unadmitted_value();
                 resource.admit_value(TransferableCodeCarrier::new(lease, value));
+                if let Some(codec) = resource.take_unadmitted_migration_codec() {
+                    let lease = self.runtime().register_code_carrier(
+                        origin,
+                        CodeCarrierKind::CodeRegistry,
+                        format!("{} migration codec", resource.descriptor.diagnostic_name),
+                    );
+                    resource.admit_migration_codec(TransferableCodeCarrier::new(lease, codec));
+                }
             }
         }
     }
@@ -909,6 +927,7 @@ impl Application {
             for contribution in &mut extension.contributions {
                 if let StagedContribution::Resource(resource) = contribution {
                     released &= resource.release_value_admission();
+                    released &= resource.release_migration_codec_admission();
                 }
             }
         }
@@ -1488,6 +1507,9 @@ fn dependent_closure(snapshot: &ExtensionSnapshot, extension: ExtensionId) -> Ve
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use super::*;
     use crate::execution::{DispatchPriority, Dispatcher, Runnable};
     use crate::extension::{
@@ -1495,7 +1517,8 @@ mod tests {
         ExtensionScopeTarget, ExtensionVersion,
     };
     use crate::resource::{
-        Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes, ScopeKey,
+        Resource, ResourceCodecError, ResourceId, ResourceRetention, ResourceSchema,
+        ResourceScopes, ScopeKey, TypedResourceMigrationCodec,
     };
     use crate::window_publication::{
         WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowUiAuthority,
@@ -1511,8 +1534,22 @@ mod tests {
         ResourceScopes::APP,
         ResourceRetention::Transient,
     );
+    const MIGRATABLE_RESOURCE: Resource<TestResource> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0xfee4),
+        "transaction-test-migratable-resource",
+        1,
+        ResourceScopes::APP,
+    );
 
     struct TestResource(u32);
+
+    struct DropProbe(Rc<Cell<usize>>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
 
     #[derive(Default)]
     struct TestDispatcher;
@@ -1575,27 +1612,60 @@ mod tests {
         registrar.finish()
     }
 
-    fn extension_with_resource_and_subscription(value: u32) -> Extension {
-        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+    fn migration_codec(
+        encode_calls: Rc<Cell<usize>>,
+        decode_calls: Rc<Cell<usize>>,
+    ) -> TypedResourceMigrationCodec<TestResource> {
+        TypedResourceMigrationCodec::new(
+            [MIGRATABLE_RESOURCE.schema()],
+            move |value: &TestResource| {
+                encode_calls.set(encode_calls.get() + 1);
+                Ok(value.0.to_le_bytes().to_vec())
+            },
+            move |_, payload| {
+                decode_calls.set(decode_calls.get() + 1);
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                Ok(TestResource(u32::from_le_bytes(bytes)))
+            },
+        )
+    }
+
+    fn extension_with_migratable_resource(
+        version: u16,
+        value: u32,
+        subscription: bool,
+        codec: TypedResourceMigrationCodec<TestResource>,
+    ) -> Extension {
+        let manifest = ExtensionManifest::new(
             EXTENSION,
             "transaction-test-extension",
-            ExtensionVersion::new(1, 0, 0),
-        ))
-        .expect("test manifest is valid");
+            ExtensionVersion::new(1, version, 0),
+        );
+        let manifest = if version > 0 {
+            manifest.replacement_policy(ExtensionReplacementPolicy::Reset)
+        } else {
+            manifest
+        };
+        let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
         registrar
-            .provide_resource(
+            .provide_migratable_resource(
                 ContributionId::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
-                RESOURCE,
+                MIGRATABLE_RESOURCE,
                 TestResource(value),
+                codec,
             )
             .unwrap();
-        registrar
-            .declare_owned_capability(
-                ContributionId::from_u128(0xfee3),
-                ExtensionContributionKind::Subscription,
-            )
-            .unwrap();
+        if subscription {
+            registrar
+                .declare_owned_capability(
+                    ContributionId::from_u128(0xfee3),
+                    ExtensionContributionKind::Subscription,
+                )
+                .unwrap();
+        }
         registrar.finish()
     }
 
@@ -2119,11 +2189,20 @@ mod tests {
     }
 
     #[test]
-    fn staged_resource_value_stays_counted_across_pending_and_commit() {
+    fn staged_resource_and_codec_stay_counted_across_pending_and_commit() {
         let mut app = Application::new();
+        let encode_calls = Rc::new(Cell::new(0));
+        let decode_calls = Rc::new(Cell::new(0));
         let mut commit = app
-            .install_extension(extension_with_resource_and_subscription(1))
+            .install_extension(extension_with_migratable_resource(
+                0,
+                1,
+                true,
+                migration_codec(Rc::clone(&encode_calls), Rc::clone(&decode_calls)),
+            ))
             .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
         let activation = commit.take_activation(EXTENSION).unwrap();
         let (_subscription, ticket) = app
             .activate_extension(activation, |cx| {
@@ -2137,7 +2216,12 @@ mod tests {
             ticket.into_local_driver(|| async { Ok(()) }, Arc::new(TestDispatcher), None);
 
         let mut transaction = app
-            .begin_replace_extension(extension_with_resource_version(1, 2))
+            .begin_replace_extension(extension_with_migratable_resource(
+                1,
+                2,
+                false,
+                migration_codec(Rc::clone(&encode_calls), Rc::clone(&decode_calls)),
+            ))
             .unwrap();
         let opening_owner = transaction.opening_owners[0].1;
         let opening_origin = app.owner_origin(opening_owner).unwrap();
@@ -2155,9 +2239,15 @@ mod tests {
             .unwrap();
 
         assert!(staged_resource.value_is_admitted());
+        assert!(staged_resource.migration_is_admitted());
         assert_eq!(
             app.census()
                 .count(opening_origin, CodeCarrierKind::TypedState),
+            1
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
             1
         );
 
@@ -2171,6 +2261,12 @@ mod tests {
             1,
             "the staged value must remain counted across driver turns"
         );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            1,
+            "the staged codec must remain counted across driver turns"
+        );
 
         let waker = std::task::Waker::noop();
         let mut context = std::task::Context::from_waker(waker);
@@ -2183,7 +2279,7 @@ mod tests {
             Poll::Ready(Ok(_))
         ));
         assert_eq!(
-            app.read_resource(app.app_scope(), RESOURCE, |value| value.0)
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
                 .unwrap(),
             2
         );
@@ -2193,17 +2289,55 @@ mod tests {
             1,
             "commit transfers the same registration into ResourceStore"
         );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            1,
+            "commit transfers the same registration into the codec registry"
+        );
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+        let target = ResourceMigrationTarget::new(app.app_scope(), MIGRATABLE_RESOURCE.id());
+        let codecs = app.runtime().resource_migration_codecs.borrow();
+        assert_eq!(codecs.registration_origin(target), Some(opening_origin));
+        assert_eq!(
+            codecs.registration_type(target),
+            Some(std::any::TypeId::of::<TestResource>())
+        );
+        assert_eq!(
+            codecs.descriptor(target).unwrap().target_schema().version(),
+            1
+        );
+        assert_eq!(encode_calls.get(), 0, "Reset must not invoke an encoder");
+        assert_eq!(decode_calls.get(), 0, "Reset must not invoke a decoder");
     }
 
     #[test]
-    fn preclose_guard_rejection_returns_unadmitted_resource_without_census_residue() {
+    fn preclose_guard_rejection_returns_unadmitted_resource_and_codec_without_census_residue() {
         let mut app = Application::new();
-        app.install_extension(extension_with_resource_version(0, 1))
-            .unwrap();
+        app.install_extension(extension_with_migratable_resource(
+            0,
+            1,
+            false,
+            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+        ))
+        .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
         let prepared = app
-            .prepare_replace(extension_with_resource_version(1, 2))
+            .prepare_replace(extension_with_migratable_resource(
+                1,
+                2,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
             .unwrap();
         let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
 
@@ -2220,6 +2354,12 @@ mod tests {
             1,
             "the failed opening owner must leave only the installed Resource carrier"
         );
+        assert_eq!(
+            app.census()
+                .count(old_origin, CodeCarrierKind::CodeRegistry),
+            1,
+            "the failed opening owner must leave only the installed codec carrier"
+        );
         let staged_resource = staged[0]
             .contributions
             .iter()
@@ -2229,18 +2369,84 @@ mod tests {
             })
             .unwrap();
         assert!(!staged_resource.value_is_admitted());
+        assert!(!staged_resource.migration_is_admitted());
 
         guard.finish();
         let mut transaction = app.begin_replace_extension(staged.pop().unwrap()).unwrap();
+        let opening_origin = app.owner_origin(transaction.opening_owners[0].1).unwrap();
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::CodeRegistry),
+            1,
+            "retry must admit the returned codec exactly once"
+        );
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),
             Poll::Ready(Ok(_))
         ));
         assert_eq!(
-            app.read_resource(app.app_scope(), RESOURCE, |value| value.0)
+            app.read_resource(app.app_scope(), MIGRATABLE_RESOURCE, |value| value.0)
                 .unwrap(),
             2
         );
+    }
+
+    #[test]
+    fn uninstall_drops_the_registered_migration_codec_exactly_once() {
+        let drops = Rc::new(Cell::new(0));
+        let probe = DropProbe(Rc::clone(&drops));
+        let codec = TypedResourceMigrationCodec::new(
+            [MIGRATABLE_RESOURCE.schema()],
+            move |value: &TestResource| {
+                let _retain_probe = &probe;
+                Ok(value.0.to_le_bytes().to_vec())
+            },
+            |_, payload| {
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                Ok(TestResource(u32::from_le_bytes(bytes)))
+            },
+        );
+        let mut app = Application::new();
+        app.install_extension(extension_with_migratable_resource(0, 1, false, codec))
+            .unwrap();
+        assert_eq!(drops.get(), 0);
+
+        let mut transaction = app.begin_uninstall_extension(EXTENSION).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+
+        assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn runtime_shutdown_drops_the_registered_migration_codec_exactly_once() {
+        let drops = Rc::new(Cell::new(0));
+        {
+            let probe = DropProbe(Rc::clone(&drops));
+            let codec = TypedResourceMigrationCodec::new(
+                [MIGRATABLE_RESOURCE.schema()],
+                move |value: &TestResource| {
+                    let _retain_probe = &probe;
+                    Ok(value.0.to_le_bytes().to_vec())
+                },
+                |_, payload| {
+                    let bytes: [u8; 4] = payload
+                        .try_into()
+                        .map_err(|_| ResourceCodecError::new("expected four Resource bytes"))?;
+                    Ok(TestResource(u32::from_le_bytes(bytes)))
+                },
+            );
+            let mut app = Application::new();
+            app.install_extension(extension_with_migratable_resource(0, 1, false, codec))
+                .unwrap();
+            assert_eq!(drops.get(), 0);
+        }
+
+        assert_eq!(drops.get(), 1);
     }
 
     #[test]

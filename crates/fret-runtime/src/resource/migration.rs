@@ -6,14 +6,20 @@
     )
 )]
 
-use std::collections::{HashMap, HashSet};
+use std::any::{Any, TypeId};
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
+use crate::application::RuntimeInner;
+use crate::census::{CarrierId, TransferableCodeCarrier};
 use crate::code_epoch::CodeEpoch;
+use crate::code_registry::{CodeEntry, CodeRegistry, CodeSlotId, TakeCodeError};
 use crate::owner::{CodeOrigin, OwnerId};
 
 use super::{
-    OwnedResourceDescriptor, Resource, ResourceId, ResourceRetention, ResourceSchema,
-    ResourceSchemaSnapshot, ResourceSlotId, ResourceSnapshot, ResourceSnapshotScope, ScopeId,
+    OwnedResourceDescriptor, Resource, ResourceCodecError, ResourceId, ResourceRetention,
+    ResourceSchema, ResourceSchemaSnapshot, ResourceSlotId, ResourceSnapshot,
+    ResourceSnapshotScope, ScopeId,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -101,6 +107,419 @@ impl ResourceMigrationRegistry {
             })
         }
     }
+}
+
+/// Typed, caller-owned migration code before an Extension transaction admits it.
+///
+/// This is runtime-private mechanism. The final third-party spelling belongs to U8a's focused
+/// `fret::resource` author surface rather than the low-level registrar.
+type TypedResourceMigrationEncode<T> = dyn Fn(&T) -> Result<Vec<u8>, ResourceCodecError>;
+type TypedResourceMigrationDecode<T> =
+    dyn Fn(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError>;
+
+pub(crate) struct TypedResourceMigrationCodec<T> {
+    accepted_sources: Vec<ResourceSchema>,
+    encode: Box<TypedResourceMigrationEncode<T>>,
+    decode: Box<TypedResourceMigrationDecode<T>>,
+}
+
+impl<T: 'static> TypedResourceMigrationCodec<T> {
+    pub(crate) fn new(
+        accepted_sources: impl IntoIterator<Item = ResourceSchema>,
+        encode: impl Fn(&T) -> Result<Vec<u8>, ResourceCodecError> + 'static,
+        decode: impl Fn(&ResourceSchemaSnapshot, &[u8]) -> Result<T, ResourceCodecError> + 'static,
+    ) -> Self {
+        Self {
+            accepted_sources: accepted_sources.into_iter().collect(),
+            encode: Box::new(encode),
+            decode: Box::new(decode),
+        }
+    }
+
+    pub(crate) fn validate(&self, target: Resource<T>) -> Result<(), ResourceMigrationError> {
+        target
+            .validate()
+            .map_err(|_| ResourceMigrationError::InvalidDeclaration {
+                resource: target.id(),
+            })?;
+        if target.retention() != ResourceRetention::SnapshotBytes {
+            return Err(ResourceMigrationError::SnapshotNotAllowed {
+                resource: target.id(),
+            });
+        }
+        if self
+            .accepted_sources
+            .iter()
+            .any(|source| source.name().trim().is_empty() || source.version() == 0)
+        {
+            return Err(ResourceMigrationError::InvalidDeclaration {
+                resource: target.id(),
+            });
+        }
+        Ok(())
+    }
+
+    pub(crate) fn erase(
+        self,
+        target: Resource<T>,
+    ) -> Result<ErasedResourceMigrationCodec, ResourceMigrationError> {
+        self.validate(target)?;
+        let mut accepted_sources = self
+            .accepted_sources
+            .into_iter()
+            .map(|source| ResourceSchemaSnapshot::new(source.name(), source.version()))
+            .collect::<Vec<_>>();
+        accepted_sources.sort_by(|left, right| {
+            (left.name(), left.version()).cmp(&(right.name(), right.version()))
+        });
+        accepted_sources.dedup_by(|left, right| {
+            left.name() == right.name() && left.version() == right.version()
+        });
+        let descriptor = OwnedResourceMigrationCodecDescriptor {
+            resource: target.id(),
+            target_schema: ResourceSchemaSnapshot::new(
+                target.schema().name(),
+                target.schema().version(),
+            ),
+            accepted_sources: Arc::from(accepted_sources),
+        };
+        let resource = target.id();
+        let encode = self.encode;
+        let decode = self.decode;
+        Ok(ErasedResourceMigrationCodec {
+            descriptor,
+            target_type: TypeId::of::<T>(),
+            encode: Box::new(move |value| {
+                let value = value
+                    .downcast_ref::<T>()
+                    .ok_or(ResourceMigrationCodecInvokeError::TypeMismatch { resource })?;
+                let encoded = encode(value).map_err(ResourceMigrationCodecInvokeError::Codec)?;
+                let payload = encoded.as_slice().to_vec().into_boxed_slice();
+                drop(encoded);
+                Ok(payload)
+            }),
+            decode: Box::new(move |input| {
+                let value = decode(input.source_schema(), input.payload())
+                    .map_err(ResourceMigrationCodecInvokeError::Codec)?;
+                Ok(Box::new(value))
+            }),
+        })
+    }
+}
+
+/// Owned, code-free route metadata retained outside the codec registry entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct OwnedResourceMigrationCodecDescriptor {
+    resource: ResourceId,
+    target_schema: ResourceSchemaSnapshot,
+    accepted_sources: Arc<[ResourceSchemaSnapshot]>,
+}
+
+impl OwnedResourceMigrationCodecDescriptor {
+    pub(crate) fn resource(&self) -> ResourceId {
+        self.resource
+    }
+
+    pub(crate) fn target_schema(&self) -> &ResourceSchemaSnapshot {
+        &self.target_schema
+    }
+
+    pub(crate) fn accepted_sources(&self) -> &[ResourceSchemaSnapshot] {
+        &self.accepted_sources
+    }
+
+    pub(crate) fn accepts(&self, source: &ResourceSchemaSnapshot) -> bool {
+        (self.target_schema.name() == source.name()
+            && self.target_schema.version() == source.version())
+            || self.accepted_sources.iter().any(|accepted| {
+                accepted.name() == source.name() && accepted.version() == source.version()
+            })
+    }
+}
+
+type ErasedResourceMigrationEncode =
+    dyn Fn(&dyn Any) -> Result<Box<[u8]>, ResourceMigrationCodecInvokeError>;
+type ErasedResourceMigrationDecode =
+    dyn Fn(ResourceMigrationInput) -> Result<Box<dyn Any>, ResourceMigrationCodecInvokeError>;
+
+/// Owner-bound executable codec stored only in the runtime code registry.
+pub(crate) struct ErasedResourceMigrationCodec {
+    descriptor: OwnedResourceMigrationCodecDescriptor,
+    target_type: TypeId,
+    encode: Box<ErasedResourceMigrationEncode>,
+    decode: Box<ErasedResourceMigrationDecode>,
+}
+
+impl ErasedResourceMigrationCodec {
+    pub(crate) fn descriptor(&self) -> &OwnedResourceMigrationCodecDescriptor {
+        &self.descriptor
+    }
+
+    pub(crate) fn target_type(&self) -> TypeId {
+        self.target_type
+    }
+
+    pub(crate) fn encode(
+        &self,
+        value: &dyn Any,
+    ) -> Result<Box<[u8]>, ResourceMigrationCodecInvokeError> {
+        (self.encode)(value)
+    }
+
+    pub(crate) fn decode(
+        &self,
+        input: ResourceMigrationInput,
+    ) -> Result<Box<dyn Any>, ResourceMigrationCodecInvokeError> {
+        if input.target().resource != self.descriptor.resource {
+            return Err(ResourceMigrationCodecInvokeError::TargetMismatch {
+                expected: self.descriptor.resource,
+                actual: input.target().resource,
+            });
+        }
+        if !self.descriptor.accepts(input.source_schema()) {
+            return Err(ResourceMigrationCodecInvokeError::RouteMissing {
+                resource: self.descriptor.resource,
+                source_schema: input.source_schema().name().to_owned(),
+                source_version: input.source_schema().version(),
+                target_schema: self.descriptor.target_schema.name().to_owned(),
+                target_version: self.descriptor.target_schema.version(),
+            });
+        }
+        (self.decode)(input)
+    }
+}
+
+impl std::fmt::Debug for ErasedResourceMigrationCodec {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ErasedResourceMigrationCodec")
+            .field("descriptor", &self.descriptor)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum ResourceMigrationCodecInvokeError {
+    #[error("Resource migration codec expected typed value for {resource:?}")]
+    TypeMismatch { resource: ResourceId },
+    #[error("Resource migration codec target mismatch: expected {expected:?}, got {actual:?}")]
+    TargetMismatch {
+        expected: ResourceId,
+        actual: ResourceId,
+    },
+    #[error(
+        "Resource {resource:?} has no codec route from {source_schema}@{source_version} to {target_schema}@{target_version}"
+    )]
+    RouteMissing {
+        resource: ResourceId,
+        source_schema: String,
+        source_version: u32,
+        target_schema: String,
+        target_version: u32,
+    },
+    #[error("Resource migration codec failed: {0}")]
+    Codec(ResourceCodecError),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ResourceMigrationCodecId {
+    origin: CodeOrigin,
+    slot: CodeSlotId,
+}
+
+#[derive(Debug, Clone)]
+struct ResourceMigrationCodecRegistration {
+    id: ResourceMigrationCodecId,
+    type_id: TypeId,
+    descriptor: OwnedResourceMigrationCodecDescriptor,
+}
+
+pub(crate) type ResourceMigrationCodecEntry =
+    CodeEntry<ErasedResourceMigrationCodec, ResourceMigrationTarget>;
+
+#[derive(Default)]
+pub(crate) struct ResourceMigrationCodecRegistry {
+    entries: CodeRegistry<ErasedResourceMigrationCodec, ResourceMigrationTarget>,
+    registrations: HashMap<ResourceMigrationTarget, ResourceMigrationCodecRegistration>,
+}
+
+impl ResourceMigrationCodecRegistry {
+    pub(crate) fn insert(
+        &mut self,
+        runtime: &RuntimeInner,
+        target: ResourceMigrationTarget,
+        expected_origin: CodeOrigin,
+        expected_type: TypeId,
+        carrier: TransferableCodeCarrier<ErasedResourceMigrationCodec>,
+    ) -> Result<ResourceMigrationCodecId, Box<ResourceMigrationCodecInsertFailure>> {
+        let error = if self.registrations.contains_key(&target) {
+            Some(ResourceMigrationCodecRegistryError::DuplicateTarget { target })
+        } else if !carrier.belongs_to(runtime) {
+            Some(ResourceMigrationCodecRegistryError::ForeignRuntime { target })
+        } else if carrier.origin() != expected_origin {
+            Some(ResourceMigrationCodecRegistryError::OriginMismatch { target })
+        } else if carrier.value_ref().descriptor().resource() != target.resource {
+            Some(ResourceMigrationCodecRegistryError::DescriptorMismatch { target })
+        } else if carrier.value_ref().target_type() != expected_type {
+            Some(ResourceMigrationCodecRegistryError::TypeMismatch { target })
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            return Err(Box::new(ResourceMigrationCodecInsertFailure {
+                error,
+                carrier,
+            }));
+        }
+
+        let descriptor = carrier.value_ref().descriptor().clone();
+        let (origin, raw_carrier, codec) = carrier.into_registered_parts(runtime);
+        let slot = self.entries.insert(codec, origin, target, raw_carrier);
+        let id = ResourceMigrationCodecId { origin, slot };
+        let previous = self.registrations.insert(
+            target,
+            ResourceMigrationCodecRegistration {
+                id,
+                type_id: expected_type,
+                descriptor,
+            },
+        );
+        debug_assert!(previous.is_none());
+        Ok(id)
+    }
+
+    pub(crate) fn descriptor(
+        &self,
+        target: ResourceMigrationTarget,
+    ) -> Option<&OwnedResourceMigrationCodecDescriptor> {
+        self.registrations
+            .get(&target)
+            .map(|registration| &registration.descriptor)
+    }
+
+    pub(crate) fn registration_origin(
+        &self,
+        target: ResourceMigrationTarget,
+    ) -> Option<CodeOrigin> {
+        self.registrations
+            .get(&target)
+            .map(|registration| registration.id.origin)
+    }
+
+    pub(crate) fn registration_type(&self, target: ResourceMigrationTarget) -> Option<TypeId> {
+        self.registrations
+            .get(&target)
+            .map(|registration| registration.type_id)
+    }
+
+    pub(crate) fn carrier_ids_for_owners(
+        &self,
+        owners: &[OwnerId],
+    ) -> Result<Vec<CarrierId>, TakeCodeError> {
+        self.entries.carrier_ids_for_owners(owners)
+    }
+
+    pub(crate) fn validate_remove_scopes_and_owners(
+        &self,
+        scopes: &[ScopeId],
+        owners: &[OwnerId],
+    ) -> Result<(), TakeCodeError> {
+        self.selected_slots(scopes, owners).map(|_| ())
+    }
+
+    pub(crate) fn remove_scopes_and_owners(
+        &mut self,
+        scopes: &[ScopeId],
+        owners: &[OwnerId],
+    ) -> Result<Vec<ResourceMigrationCodecEntry>, TakeCodeError> {
+        let slots = self.selected_slots(scopes, owners)?;
+        let mut removed = Vec::with_capacity(slots.len());
+        for slot in slots {
+            let entry = self.entries.remove(slot)?;
+            let registration = self.registrations.remove(&entry.metadata);
+            debug_assert!(registration.is_some());
+            removed.push(entry);
+        }
+        Ok(removed)
+    }
+
+    pub(crate) fn remove_owners(
+        &mut self,
+        owners: &[OwnerId],
+    ) -> Result<Vec<ResourceMigrationCodecEntry>, TakeCodeError> {
+        let entries = self.entries.remove_owners(owners)?;
+        for entry in &entries {
+            let registration = self.registrations.remove(&entry.metadata);
+            debug_assert!(registration.is_some());
+        }
+        Ok(entries)
+    }
+
+    pub(crate) fn remove_all(&mut self) -> Result<Vec<ResourceMigrationCodecEntry>, TakeCodeError> {
+        let entries = self.entries.remove_all()?;
+        self.registrations.clear();
+        Ok(entries)
+    }
+
+    fn selected_slots(
+        &self,
+        scopes: &[ScopeId],
+        owners: &[OwnerId],
+    ) -> Result<BTreeSet<CodeSlotId>, TakeCodeError> {
+        let scopes: HashSet<_> = scopes.iter().copied().collect();
+        let owners: HashSet<_> = owners.iter().copied().collect();
+        let mut slots = BTreeSet::new();
+        for (target, registration) in &self.registrations {
+            if !scopes.contains(&target.scope) && !owners.contains(&registration.id.origin.owner())
+            {
+                continue;
+            }
+            let (origin, metadata) = self.entries.resolve(registration.id.slot)?;
+            if origin != registration.id.origin || metadata != *target {
+                return Err(TakeCodeError::Stale);
+            }
+            slots.insert(registration.id.slot);
+        }
+        Ok(slots)
+    }
+}
+
+pub(crate) struct ResourceMigrationCodecInsertFailure {
+    error: ResourceMigrationCodecRegistryError,
+    carrier: TransferableCodeCarrier<ErasedResourceMigrationCodec>,
+}
+
+impl ResourceMigrationCodecInsertFailure {
+    pub(crate) fn error(&self) -> &ResourceMigrationCodecRegistryError {
+        &self.error
+    }
+
+    pub(crate) fn into_carrier(self) -> TransferableCodeCarrier<ErasedResourceMigrationCodec> {
+        self.carrier
+    }
+}
+
+impl std::fmt::Debug for ResourceMigrationCodecInsertFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ResourceMigrationCodecInsertFailure")
+            .field("error", &self.error)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum ResourceMigrationCodecRegistryError {
+    #[error("Resource migration codec target {target:?} already has a live registration")]
+    DuplicateTarget { target: ResourceMigrationTarget },
+    #[error("Resource migration codec target {target:?} belongs to another runtime")]
+    ForeignRuntime { target: ResourceMigrationTarget },
+    #[error("Resource migration codec target {target:?} belongs to another owner or epoch")]
+    OriginMismatch { target: ResourceMigrationTarget },
+    #[error("Resource migration codec descriptor does not match target {target:?}")]
+    DescriptorMismatch { target: ResourceMigrationTarget },
+    #[error("Resource migration codec typed value does not match target {target:?}")]
+    TypeMismatch { target: ResourceMigrationTarget },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -397,12 +816,16 @@ pub(crate) enum ResourceMigrationBatchError {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
     use static_assertions::assert_not_impl_any;
 
     use super::*;
     use crate::Application;
+    use crate::census::{CodeCarrierKind, TransferableCodeCarrierRelease};
     use crate::owner::OwnerKind;
-    use crate::resource::{ResourceScopes, ScopeKey};
+    use crate::resource::{ResourceScopes, ScopeKey, WorkspaceClosePolicy};
 
     const FIRST: Resource<u32> = Resource::snapshot_bytes(
         ResourceId::from_u128(0x9a01),
@@ -415,6 +838,18 @@ mod tests {
         "migration-batch-second",
         1,
         ResourceScopes::APP,
+    );
+    const FIRST_V2: Resource<u32> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0x9a01),
+        "migration-batch-first",
+        2,
+        ResourceScopes::APP,
+    );
+    const SECOND_V2: Resource<u32> = Resource::snapshot_bytes(
+        ResourceId::from_u128(0x9a02),
+        "migration-batch-second",
+        2,
+        ResourceScopes::ALL,
     );
 
     struct Fixture {
@@ -478,6 +913,338 @@ mod tests {
         assert_not_impl_any!(CapturingResourceMigrationBatch: Clone, Copy);
         assert_not_impl_any!(SealedResourceMigrationBatch: Clone, Copy);
         assert_not_impl_any!(ResourceMigrationInput: Clone, Copy);
+    }
+
+    #[test]
+    fn typed_codec_erases_exact_types_and_checks_routes_before_user_decode() {
+        let fixture = fixture();
+        let decode_calls = Rc::new(Cell::new(0));
+        let counted_decode = Rc::clone(&decode_calls);
+        let codec = TypedResourceMigrationCodec::new(
+            [FIRST.schema()],
+            |value: &u32| Ok(value.to_le_bytes().to_vec()),
+            move |_, payload| {
+                counted_decode.set(counted_decode.get() + 1);
+                let bytes: [u8; 4] = payload
+                    .try_into()
+                    .map_err(|_| ResourceCodecError::new("expected four bytes"))?;
+                Ok(u32::from_le_bytes(bytes))
+            },
+        )
+        .erase(FIRST_V2)
+        .unwrap();
+
+        assert_eq!(codec.descriptor().resource(), FIRST.id());
+        assert_eq!(codec.descriptor().target_schema().version(), 2);
+        assert_eq!(codec.descriptor().accepted_sources().len(), 1);
+        assert_eq!(codec.target_type(), TypeId::of::<u32>());
+        assert_eq!(
+            codec.encode(&41_u32).unwrap().as_ref(),
+            41_u32.to_le_bytes()
+        );
+        assert!(matches!(
+            codec.encode(&String::from("wrong type")),
+            Err(ResourceMigrationCodecInvokeError::TypeMismatch { resource })
+                if resource == FIRST.id()
+        ));
+
+        let mut valid =
+            CapturingResourceMigrationBatch::new(fixture.binding, [fixture.first.target]).unwrap();
+        valid
+            .record(
+                &fixture.first,
+                42_u32.to_le_bytes().to_vec().into_boxed_slice(),
+            )
+            .unwrap();
+        let input = valid
+            .seal()
+            .unwrap()
+            .consume(fixture.binding, fixture.first.target)
+            .unwrap();
+        let decoded = codec.decode(input).unwrap();
+        assert_eq!(decoded.downcast_ref::<u32>(), Some(&42));
+        assert_eq!(decode_calls.get(), 1);
+
+        let mut missing_route = fixture.first.clone();
+        missing_route.descriptor.schema_version = 99;
+        let mut batch =
+            CapturingResourceMigrationBatch::new(fixture.binding, [fixture.first.target]).unwrap();
+        batch
+            .record(&missing_route, Vec::new().into_boxed_slice())
+            .unwrap();
+        let input = batch
+            .seal()
+            .unwrap()
+            .consume(fixture.binding, fixture.first.target)
+            .unwrap();
+        assert!(matches!(
+            codec.decode(input),
+            Err(ResourceMigrationCodecInvokeError::RouteMissing {
+                source_version: 99,
+                ..
+            })
+        ));
+        assert_eq!(decode_calls.get(), 1);
+
+        let mut batch =
+            CapturingResourceMigrationBatch::new(fixture.binding, [fixture.second.target]).unwrap();
+        batch
+            .record(&fixture.second, Vec::new().into_boxed_slice())
+            .unwrap();
+        let input = batch
+            .seal()
+            .unwrap()
+            .consume(fixture.binding, fixture.second.target)
+            .unwrap();
+        assert!(matches!(
+            codec.decode(input),
+            Err(ResourceMigrationCodecInvokeError::TargetMismatch { expected, actual })
+                if expected == FIRST.id() && actual == SECOND.id()
+        ));
+        assert_eq!(decode_calls.get(), 1);
+    }
+
+    #[test]
+    fn codec_registry_rejects_foreign_carriers_and_removes_scope_or_owner_entries() {
+        let mut app = Application::new();
+        let app_scope = app.app_scope();
+        let workspace = app
+            .create_workspace_scope(ScopeKey::from_u128(0x9a10), "migration codec workspace")
+            .unwrap();
+        let first_owner = app
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        let second_owner = app
+            .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
+            .unwrap();
+        let first_origin = app.owner_origin(first_owner).unwrap();
+        let second_origin = app.owner_origin(second_owner).unwrap();
+        let mut registry = ResourceMigrationCodecRegistry::default();
+
+        let rejected_lease = app.runtime().register_code_carrier(
+            first_origin,
+            CodeCarrierKind::CodeRegistry,
+            "rejected migration codec",
+        );
+        let rejected = TransferableCodeCarrier::new(
+            rejected_lease,
+            TypedResourceMigrationCodec::new(
+                [FIRST.schema()],
+                |value: &u32| Ok(value.to_le_bytes().to_vec()),
+                |_, _| Ok(0),
+            )
+            .erase(FIRST_V2)
+            .unwrap(),
+        );
+        let rejected_carrier = rejected.carrier_id();
+        let failure = registry
+            .insert(
+                app.runtime(),
+                ResourceMigrationTarget::new(app_scope, FIRST.id()),
+                second_origin,
+                TypeId::of::<u32>(),
+                rejected,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            failure.error(),
+            ResourceMigrationCodecRegistryError::OriginMismatch { .. }
+        ));
+        let rejected = failure.into_carrier();
+        assert_eq!(rejected.carrier_id(), rejected_carrier);
+        assert!(matches!(
+            rejected.release_value_without_reap(),
+            TransferableCodeCarrierRelease::Released(_)
+        ));
+
+        let first_target = ResourceMigrationTarget::new(app_scope, FIRST.id());
+        let first_lease = app.runtime().register_code_carrier(
+            first_origin,
+            CodeCarrierKind::CodeRegistry,
+            "first migration codec",
+        );
+        registry
+            .insert(
+                app.runtime(),
+                first_target,
+                first_origin,
+                TypeId::of::<u32>(),
+                TransferableCodeCarrier::new(
+                    first_lease,
+                    TypedResourceMigrationCodec::new(
+                        [FIRST.schema()],
+                        |value: &u32| Ok(value.to_le_bytes().to_vec()),
+                        |_, _| Ok(0),
+                    )
+                    .erase(FIRST_V2)
+                    .unwrap(),
+                ),
+            )
+            .unwrap();
+
+        let second_target = ResourceMigrationTarget::new(workspace, SECOND.id());
+        let second_lease = app.runtime().register_code_carrier(
+            second_origin,
+            CodeCarrierKind::CodeRegistry,
+            "second migration codec",
+        );
+        registry
+            .insert(
+                app.runtime(),
+                second_target,
+                second_origin,
+                TypeId::of::<u32>(),
+                TransferableCodeCarrier::new(
+                    second_lease,
+                    TypedResourceMigrationCodec::new(
+                        [SECOND.schema()],
+                        |value: &u32| Ok(value.to_le_bytes().to_vec()),
+                        |_, _| Ok(0),
+                    )
+                    .erase(SECOND_V2)
+                    .unwrap(),
+                ),
+            )
+            .unwrap();
+
+        assert_eq!(
+            registry.registration_origin(first_target),
+            Some(first_origin)
+        );
+        assert_eq!(
+            registry.registration_type(first_target),
+            Some(TypeId::of::<u32>())
+        );
+        assert_eq!(
+            registry
+                .descriptor(second_target)
+                .unwrap()
+                .target_schema()
+                .version(),
+            2
+        );
+        registry
+            .validate_remove_scopes_and_owners(&[workspace], &[first_owner])
+            .unwrap();
+        let removed = registry
+            .remove_scopes_and_owners(&[workspace], &[first_owner])
+            .unwrap();
+        assert_eq!(removed.len(), 2);
+        assert!(registry.descriptor(first_target).is_none());
+        assert!(registry.descriptor(second_target).is_none());
+        for entry in removed {
+            drop(entry.value);
+            app.runtime().unregister_carrier(entry.carrier).unwrap();
+        }
+        assert_eq!(
+            app.census()
+                .count(first_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+        assert_eq!(
+            app.census()
+                .count(second_origin, CodeCarrierKind::CodeRegistry),
+            0
+        );
+
+        let mut foreign_app = Application::new();
+        let foreign_owner = foreign_app
+            .create_owner_internal(OwnerKind::Extension, Some(foreign_app.owner()))
+            .unwrap();
+        let foreign_origin = foreign_app.owner_origin(foreign_owner).unwrap();
+        let foreign_lease = foreign_app.runtime().register_code_carrier(
+            foreign_origin,
+            CodeCarrierKind::CodeRegistry,
+            "foreign migration codec",
+        );
+        let foreign = TransferableCodeCarrier::new(
+            foreign_lease,
+            TypedResourceMigrationCodec::new(
+                [FIRST.schema()],
+                |value: &u32| Ok(value.to_le_bytes().to_vec()),
+                |_, _| Ok(0),
+            )
+            .erase(FIRST_V2)
+            .unwrap(),
+        );
+        let failure = registry
+            .insert(
+                app.runtime(),
+                first_target,
+                foreign_origin,
+                TypeId::of::<u32>(),
+                foreign,
+            )
+            .unwrap_err();
+        assert!(matches!(
+            failure.error(),
+            ResourceMigrationCodecRegistryError::ForeignRuntime { .. }
+        ));
+        assert!(matches!(
+            failure.into_carrier().release_value_without_reap(),
+            TransferableCodeCarrierRelease::Released(_)
+        ));
+    }
+
+    #[test]
+    fn workspace_close_destroys_the_scope_codec_through_runtime_teardown() {
+        struct CodecDrop(Rc<Cell<usize>>);
+
+        impl Drop for CodecDrop {
+            fn drop(&mut self) {
+                self.0.set(self.0.get() + 1);
+            }
+        }
+
+        let drops = Rc::new(Cell::new(0));
+        let probe = CodecDrop(Rc::clone(&drops));
+        let mut app = Application::new();
+        let workspace = app
+            .create_workspace_scope(ScopeKey::from_u128(0x9a20), "codec teardown workspace")
+            .unwrap();
+        let slot = app.provide_resource(workspace, SECOND_V2, 7_u32).unwrap();
+        let origin = app.owner_origin(app.owner()).unwrap();
+        let target = ResourceMigrationTarget::new(workspace, SECOND.id());
+        let codec = TypedResourceMigrationCodec::new(
+            [SECOND.schema()],
+            move |value: &u32| {
+                let _retain_probe = &probe;
+                Ok(value.to_le_bytes().to_vec())
+            },
+            |_, _| Ok(0_u32),
+        )
+        .erase(SECOND_V2)
+        .unwrap();
+        let lease = app.runtime().register_code_carrier(
+            origin,
+            CodeCarrierKind::CodeRegistry,
+            "workspace migration codec",
+        );
+        app.runtime()
+            .resource_migration_codecs
+            .borrow_mut()
+            .insert(
+                app.runtime(),
+                target,
+                origin,
+                TypeId::of::<u32>(),
+                TransferableCodeCarrier::new(lease, codec),
+            )
+            .unwrap();
+
+        app.close_workspace_scope(workspace, WorkspaceClosePolicy::CloseWindows)
+            .unwrap();
+
+        assert!(!slot.is_live(&app));
+        assert!(
+            app.runtime()
+                .resource_migration_codecs
+                .borrow()
+                .descriptor(target)
+                .is_none()
+        );
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
+        assert_eq!(drops.get(), 1);
     }
 
     #[test]

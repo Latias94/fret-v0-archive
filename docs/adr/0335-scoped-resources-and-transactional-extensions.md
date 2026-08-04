@@ -297,6 +297,16 @@ rejection, never an implicit downgrade to `Reset`. A batch cannot clone, seriali
 batch, release an individual replayable token, restore into another transaction, or remain live
 after its replacement reaches a terminal disposition.
 
+Migration executable code is split by generation rather than retained in the code-free Extension
+graph. The departing generation's encoder lives in its exact owner/epoch code registry until
+reversible capture has restored every source slot and sealed the batch. The incoming decoder is
+admitted as an opening-owner `CodeRegistry` carrier before ordinary admission closes and remains
+counted across pending quiescence. The live graph retains only owned schema-route metadata. A clean
+pre-close rejection unregisters the incoming codec without reaping and returns it with the staged
+Resource; commit transfers that same carrier into the runtime codec registry. Scope close, owner
+teardown, uninstall, and runtime shutdown remove the matching registry entry and destroy it through
+the same panic-isolated carrier batch as the Resource value.
+
 `Migrate` has a distinct reversible capture boundary. It must not be implemented by inserting a
 snapshot step into the generic destructive transaction after owner close:
 
@@ -343,8 +353,9 @@ validated, but before ordinary admission closes, the transaction moves each valu
 opening-owner `TypedState` carrier. That exact value-plus-lease pair survives pending quiescence and
 becomes the installed Resource carrier on commit. A pre-close rejection returns the original value
 only after a no-reap unregister succeeds; accounting uncertainty is recovery-required. This same
-opening-owner admission rule applies to future migration decoder outputs and prevents a pending
-transaction from retaining an uncounted typed value.
+opening-owner admission rule applies to the declared migration codec and future decoder outputs,
+preventing a pending transaction from retaining either uncounted executable code or an uncounted
+typed value.
 
 A fresh install without a departing owner may atomically publish a validated snapshot and then open
 its owner. `Reset` replacement and uninstall are destructive transactions after their pre-close
@@ -512,3 +523,7 @@ Alignment requires reproducible evidence that:
     transfers no state. A supported `Migrate` seals one transaction-bound batch before owner close,
     cannot clone or replay a token, destroys all old typed values before swap, and treats every
     post-close decode/publication/activation failure as recovery-required.
+18. Migration encoders and decoders are exact owner/epoch `CodeRegistry` carriers, never callbacks in
+    the code-free graph. Incoming codecs are counted before a transaction may remain pending, clean
+    pre-close rejection returns them without residue, commit transfers the same carrier, and scope,
+    owner, uninstall, and shutdown teardown destroy each registered codec exactly once.

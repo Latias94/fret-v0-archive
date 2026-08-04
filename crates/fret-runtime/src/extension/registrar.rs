@@ -11,7 +11,10 @@ use crate::commands::CommandMeta;
 use crate::keymap::Binding;
 use crate::menu::Menu;
 use crate::owner::CodeOrigin;
-use crate::resource::{OwnedResourceDescriptor, Resource, ResourceError};
+use crate::resource::{
+    ErasedResourceMigrationCodec, OwnedResourceDescriptor, OwnedResourceMigrationCodecDescriptor,
+    Resource, ResourceError, TypedResourceMigrationCodec,
+};
 
 use super::{
     ContributionId, ContributionMode, ExtensionContributionDeclaration, ExtensionContributionKind,
@@ -143,6 +146,62 @@ impl ExtensionRegistrar {
                 descriptor: OwnedResourceDescriptor::from_resource(resource),
                 type_id: TypeId::of::<T>(),
                 value: Some(StagedResourceValue::Unadmitted(Box::new(value))),
+                migration: None,
+            }));
+        Ok(())
+    }
+
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "U8a will expose the focused Resource authoring wrapper after U9a closes"
+        )
+    )]
+    pub(crate) fn provide_migratable_resource<T: 'static>(
+        &mut self,
+        contribution: ContributionId,
+        target: ExtensionScopeTarget,
+        resource: Resource<T>,
+        value: T,
+        migration: TypedResourceMigrationCodec<T>,
+    ) -> Result<(), Box<RejectedMigratableResourceContribution<T>>> {
+        if let Err(reason) = self.validate_contribution_id(contribution) {
+            return Err(Box::new(RejectedMigratableResourceContribution::new(
+                contribution,
+                reason,
+                value,
+                migration,
+            )));
+        }
+        if let Err(reason) = resource.validate() {
+            return Err(Box::new(RejectedMigratableResourceContribution::new(
+                contribution,
+                ExtensionStageError::Resource(reason),
+                value,
+                migration,
+            )));
+        }
+        if let Err(reason) = migration.validate(resource) {
+            return Err(Box::new(RejectedMigratableResourceContribution::new(
+                contribution,
+                ExtensionStageError::Migration(reason),
+                value,
+                migration,
+            )));
+        }
+        let migration = migration
+            .erase(resource)
+            .expect("a validated Resource migration codec must erase infallibly");
+        self.contribution_ids.insert(contribution);
+        self.contributions
+            .push(StagedContribution::Resource(StagedResource {
+                contribution,
+                target,
+                descriptor: OwnedResourceDescriptor::from_resource(resource),
+                type_id: TypeId::of::<T>(),
+                value: Some(StagedResourceValue::Unadmitted(Box::new(value))),
+                migration: Some(StagedResourceMigrationCodec::Unadmitted(migration)),
             }));
         Ok(())
     }
@@ -372,11 +431,17 @@ pub(crate) struct StagedResource {
     pub(crate) descriptor: OwnedResourceDescriptor,
     pub(crate) type_id: TypeId,
     value: Option<StagedResourceValue>,
+    migration: Option<StagedResourceMigrationCodec>,
 }
 
 enum StagedResourceValue {
     Unadmitted(Box<dyn Any>),
     Admitted(TransferableCodeCarrier<Box<dyn Any>>),
+}
+
+enum StagedResourceMigrationCodec {
+    Unadmitted(ErasedResourceMigrationCodec),
+    Admitted(TransferableCodeCarrier<ErasedResourceMigrationCodec>),
 }
 
 impl StagedResource {
@@ -418,6 +483,47 @@ impl StagedResource {
         released
     }
 
+    pub(crate) fn take_unadmitted_migration_codec(
+        &mut self,
+    ) -> Option<ErasedResourceMigrationCodec> {
+        match self.migration.take() {
+            None => None,
+            Some(StagedResourceMigrationCodec::Unadmitted(codec)) => Some(codec),
+            Some(StagedResourceMigrationCodec::Admitted(carrier)) => {
+                self.migration = Some(StagedResourceMigrationCodec::Admitted(carrier));
+                panic!("a staged Resource migration codec can be admitted only once")
+            }
+        }
+    }
+
+    pub(crate) fn admit_migration_codec(
+        &mut self,
+        carrier: TransferableCodeCarrier<ErasedResourceMigrationCodec>,
+    ) {
+        assert!(
+            self.migration.is_none(),
+            "a staged Resource codec admission consumes its unadmitted codec first"
+        );
+        self.migration = Some(StagedResourceMigrationCodec::Admitted(carrier));
+    }
+
+    pub(crate) fn release_migration_codec_admission(&mut self) -> bool {
+        let Some(state) = self.migration.take() else {
+            return true;
+        };
+        let (codec, released) = match state {
+            StagedResourceMigrationCodec::Unadmitted(codec) => (codec, true),
+            StagedResourceMigrationCodec::Admitted(carrier) => {
+                match carrier.release_value_without_reap() {
+                    TransferableCodeCarrierRelease::Released(codec) => (codec, true),
+                    TransferableCodeCarrierRelease::AccountingFault(codec) => (codec, false),
+                }
+            }
+        };
+        self.migration = Some(StagedResourceMigrationCodec::Unadmitted(codec));
+        released
+    }
+
     pub(crate) fn take_registered_value(
         &mut self,
         runtime: &RuntimeInner,
@@ -445,9 +551,47 @@ impl StagedResource {
         }
     }
 
+    pub(crate) fn take_registered_migration_codec(
+        &mut self,
+        expected_origin: CodeOrigin,
+    ) -> Option<TransferableCodeCarrier<ErasedResourceMigrationCodec>> {
+        match self.migration.take() {
+            None => None,
+            Some(StagedResourceMigrationCodec::Admitted(carrier)) => {
+                assert_eq!(
+                    carrier.origin(),
+                    expected_origin,
+                    "a staged Resource migration codec must belong to its opening Extension owner"
+                );
+                Some(carrier)
+            }
+            Some(StagedResourceMigrationCodec::Unadmitted(codec)) => {
+                self.migration = Some(StagedResourceMigrationCodec::Unadmitted(codec));
+                panic!("a staged Resource migration codec must be admitted before commit")
+            }
+        }
+    }
+
+    pub(crate) fn migration_descriptor(&self) -> Option<&OwnedResourceMigrationCodecDescriptor> {
+        match self.migration.as_ref()? {
+            StagedResourceMigrationCodec::Unadmitted(codec) => Some(codec.descriptor()),
+            StagedResourceMigrationCodec::Admitted(carrier) => {
+                Some(carrier.value_ref().descriptor())
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn value_is_admitted(&self) -> bool {
         matches!(self.value, Some(StagedResourceValue::Admitted(_)))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn migration_is_admitted(&self) -> bool {
+        matches!(
+            self.migration,
+            Some(StagedResourceMigrationCodec::Admitted(_))
+        )
     }
 }
 
@@ -536,6 +680,65 @@ impl<T> std::fmt::Debug for RejectedResourceContribution<T> {
     }
 }
 
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "U8a will expose the focused Resource authoring wrapper after U9a closes"
+    )
+)]
+pub(crate) struct RejectedMigratableResourceContribution<T> {
+    contribution: ContributionId,
+    reason: ExtensionStageError,
+    value: T,
+    migration: TypedResourceMigrationCodec<T>,
+}
+
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "U8a will expose the focused Resource authoring wrapper after U9a closes"
+    )
+)]
+impl<T> RejectedMigratableResourceContribution<T> {
+    fn new(
+        contribution: ContributionId,
+        reason: ExtensionStageError,
+        value: T,
+        migration: TypedResourceMigrationCodec<T>,
+    ) -> Self {
+        Self {
+            contribution,
+            reason,
+            value,
+            migration,
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn into_parts(
+        self,
+    ) -> (
+        ContributionId,
+        ExtensionStageError,
+        T,
+        TypedResourceMigrationCodec<T>,
+    ) {
+        (self.contribution, self.reason, self.value, self.migration)
+    }
+}
+
+impl<T> std::fmt::Debug for RejectedMigratableResourceContribution<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RejectedMigratableResourceContribution")
+            .field("contribution", &self.contribution)
+            .field("reason", &self.reason)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 #[non_exhaustive]
 pub enum ExtensionStageError {
@@ -545,6 +748,8 @@ pub enum ExtensionStageError {
     Point(#[from] ExtensionPointError),
     #[error(transparent)]
     Resource(#[from] ResourceError),
+    #[error(transparent)]
+    Migration(#[from] crate::resource::ResourceMigrationError),
     #[error("invalid nil contribution ID {contribution}")]
     InvalidContributionId { contribution: ContributionId },
     #[error("duplicate contribution ID {contribution}")]
@@ -608,9 +813,12 @@ mod tests {
     use crate::WhenExpr;
     use crate::extension::{
         ContributionId, ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar,
-        ExtensionVersion,
+        ExtensionScopeTarget, ExtensionVersion,
     };
     use crate::menu::{Menu, MenuItem};
+    use crate::resource::{
+        Resource, ResourceId, ResourceMigrationError, ResourceScopes, TypedResourceMigrationCodec,
+    };
     use std::sync::Arc;
 
     #[test]
@@ -661,5 +869,46 @@ mod tests {
                 kind: ExtensionContributionKind::Registry,
             })
         );
+    }
+
+    #[test]
+    fn rejected_migratable_resource_returns_the_original_value_and_codec() {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            ExtensionId::from_u128(0x9f10),
+            "migration-rejection-test",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        let resource_id = ResourceId::from_u128(0x9f11);
+        let transient =
+            Resource::transient(resource_id, "migration-rejection", ResourceScopes::APP);
+        let retained =
+            Resource::snapshot_bytes(resource_id, "migration-rejection", 1, ResourceScopes::APP);
+        let codec = TypedResourceMigrationCodec::new(
+            [],
+            |value: &u32| Ok(value.to_le_bytes().to_vec()),
+            |_, _| Ok(0_u32),
+        );
+
+        let rejected = registrar
+            .provide_migratable_resource(
+                ContributionId::from_u128(0x9f12),
+                ExtensionScopeTarget::App,
+                transient,
+                41_u32,
+                codec,
+            )
+            .unwrap_err();
+        let (contribution, reason, value, codec) = rejected.into_parts();
+
+        assert_eq!(contribution, ContributionId::from_u128(0x9f12));
+        assert!(matches!(
+            reason,
+            ExtensionStageError::Migration(ResourceMigrationError::SnapshotNotAllowed {
+                resource
+            }) if resource == resource_id
+        ));
+        assert_eq!(value, 41);
+        codec.erase(retained).unwrap();
     }
 }
