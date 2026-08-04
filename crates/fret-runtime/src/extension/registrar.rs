@@ -5,9 +5,12 @@ use std::sync::Arc;
 use serde::Serialize;
 
 use crate::CommandId;
+use crate::application::RuntimeInner;
+use crate::census::{CarrierId, TransferableCodeCarrier, TransferableCodeCarrierRelease};
 use crate::commands::CommandMeta;
 use crate::keymap::Binding;
 use crate::menu::Menu;
+use crate::owner::CodeOrigin;
 use crate::resource::{OwnedResourceDescriptor, Resource, ResourceError};
 
 use super::{
@@ -139,8 +142,7 @@ impl ExtensionRegistrar {
                 target,
                 descriptor: OwnedResourceDescriptor::from_resource(resource),
                 type_id: TypeId::of::<T>(),
-                carrier_label: resource.diagnostic_name(),
-                value: Box::new(value),
+                value: Some(StagedResourceValue::Unadmitted(Box::new(value))),
             }));
         Ok(())
     }
@@ -369,8 +371,84 @@ pub(crate) struct StagedResource {
     pub(crate) target: ExtensionScopeTarget,
     pub(crate) descriptor: OwnedResourceDescriptor,
     pub(crate) type_id: TypeId,
-    pub(crate) carrier_label: &'static str,
-    pub(crate) value: Box<dyn Any>,
+    value: Option<StagedResourceValue>,
+}
+
+enum StagedResourceValue {
+    Unadmitted(Box<dyn Any>),
+    Admitted(TransferableCodeCarrier<Box<dyn Any>>),
+}
+
+impl StagedResource {
+    pub(crate) fn take_unadmitted_value(&mut self) -> Box<dyn Any> {
+        match self
+            .value
+            .take()
+            .expect("a staged Resource retains one value until commit")
+        {
+            StagedResourceValue::Unadmitted(value) => value,
+            StagedResourceValue::Admitted(carrier) => {
+                self.value = Some(StagedResourceValue::Admitted(carrier));
+                panic!("a staged Resource value can be admitted only once")
+            }
+        }
+    }
+
+    pub(crate) fn admit_value(&mut self, carrier: TransferableCodeCarrier<Box<dyn Any>>) {
+        assert!(
+            self.value.is_none(),
+            "a staged Resource admission consumes its unadmitted value first"
+        );
+        self.value = Some(StagedResourceValue::Admitted(carrier));
+    }
+
+    pub(crate) fn release_value_admission(&mut self) -> bool {
+        let state = self
+            .value
+            .take()
+            .expect("a staged Resource retains one value until commit");
+        let (value, released) = match state {
+            StagedResourceValue::Unadmitted(value) => (value, true),
+            StagedResourceValue::Admitted(carrier) => match carrier.release_value_without_reap() {
+                TransferableCodeCarrierRelease::Released(value) => (value, true),
+                TransferableCodeCarrierRelease::AccountingFault(value) => (value, false),
+            },
+        };
+        self.value = Some(StagedResourceValue::Unadmitted(value));
+        released
+    }
+
+    pub(crate) fn take_registered_value(
+        &mut self,
+        runtime: &RuntimeInner,
+        expected_origin: CodeOrigin,
+    ) -> (CarrierId, Box<dyn Any>) {
+        match self
+            .value
+            .take()
+            .expect("a staged Resource retains one value until commit")
+        {
+            StagedResourceValue::Admitted(carrier) => {
+                assert_eq!(
+                    carrier.origin(),
+                    expected_origin,
+                    "a staged Resource carrier must belong to its opening Extension owner"
+                );
+                let (origin, carrier, value) = carrier.into_registered_parts(runtime);
+                debug_assert_eq!(origin, expected_origin);
+                (carrier, value)
+            }
+            StagedResourceValue::Unadmitted(value) => {
+                self.value = Some(StagedResourceValue::Unadmitted(value));
+                panic!("a staged Resource must be admitted before commit")
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn value_is_admitted(&self) -> bool {
+        matches!(self.value, Some(StagedResourceValue::Admitted(_)))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -437,6 +437,12 @@ pub(crate) struct TransferableCodeCarrier<T> {
     value: Option<T>,
 }
 
+#[must_use = "carrier release must distinguish clean ownership return from accounting failure"]
+pub(crate) enum TransferableCodeCarrierRelease<T> {
+    Released(T),
+    AccountingFault(T),
+}
+
 impl<T> TransferableCodeCarrier<T> {
     pub(crate) fn new(lease: CodeLease, value: T) -> Self {
         Self {
@@ -494,6 +500,36 @@ impl<T> TransferableCodeCarrier<T> {
         (origin, carrier, value)
     }
 
+    /// Return the value to its caller without destroying it or running the owner reaper.
+    ///
+    /// This is the reversible half of an admitted declaration. A ledger failure still returns the
+    /// value, but poisons the exact owner and forces the caller to report a restart-only outcome.
+    pub(crate) fn release_value_without_reap(mut self) -> TransferableCodeCarrierRelease<T> {
+        let lease = self
+            .lease
+            .take()
+            .expect("a transferable code carrier owns one lease");
+        let value = self
+            .value
+            .take()
+            .expect("a transferable code carrier owns one value");
+        let origin = lease.origin();
+        let runtime = lease.runtime();
+        let unregister = catch_unwind(AssertUnwindSafe(|| lease.unregister_without_reap()));
+        match unregister {
+            Ok(Ok(())) => TransferableCodeCarrierRelease::Released(value),
+            Ok(Err(_)) => {
+                record_transferable_accounting_fault(runtime.as_ref(), origin.owner());
+                TransferableCodeCarrierRelease::AccountingFault(value)
+            }
+            Err(panic) => {
+                record_transferable_accounting_fault(runtime.as_ref(), origin.owner());
+                let _ = dispose_panic_payload(panic);
+                TransferableCodeCarrierRelease::AccountingFault(value)
+            }
+        }
+    }
+
     pub(crate) fn finish(mut self, reap: OwnerReapPolicy) -> CarrierTeardownOutcome {
         self.finish_inner(reap)
     }
@@ -538,6 +574,17 @@ impl<T> TransferableCodeCarrier<T> {
                 .expect("a transferable code carrier owns one lease")
                 .ledger,
         )
+    }
+}
+
+fn record_transferable_accounting_fault(runtime: Option<&Rc<RuntimeInner>>, owner: OwnerId) {
+    let Some(runtime) = runtime else {
+        return;
+    };
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+        runtime.record_carrier_accounting_fault(owner)
+    })) {
+        let _ = dispose_panic_payload(panic);
     }
 }
 
@@ -791,5 +838,71 @@ mod tests {
             1,
             "a failed terminal destructor must not authenticate carrier release"
         );
+    }
+
+    #[test]
+    fn transferable_carrier_can_return_value_without_drop_or_owner_reap() {
+        let drops = Rc::new(Cell::new(0));
+        let app = Application::new();
+        let origin = app.origin();
+        let carrier = TransferableCodeCarrier::new(
+            app.runtime().register_static_code(
+                origin,
+                CodeCarrierKind::TypedState,
+                "reversible transferable carrier",
+            ),
+            DropProbe(Rc::clone(&drops)),
+        );
+        let ledger = carrier.ledger_for_test();
+
+        let value = match carrier.release_value_without_reap() {
+            TransferableCodeCarrierRelease::Released(value) => value,
+            TransferableCodeCarrierRelease::AccountingFault(_) => {
+                panic!("a live carrier must release cleanly")
+            }
+        };
+
+        assert_eq!(drops.get(), 0);
+        assert_eq!(
+            ledger.borrow().count(origin, CodeCarrierKind::TypedState),
+            0
+        );
+        drop(value);
+        assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn transferable_value_return_preserves_value_when_accounting_is_stale() {
+        let drops = Rc::new(Cell::new(0));
+        let app = Application::new();
+        let origin = app.origin();
+        let carrier = TransferableCodeCarrier::new(
+            app.runtime().register_static_code(
+                origin,
+                CodeCarrierKind::TypedState,
+                "stale reversible transferable carrier",
+            ),
+            DropProbe(Rc::clone(&drops)),
+        );
+        app.runtime()
+            .unregister_carrier(carrier.carrier_id())
+            .unwrap();
+
+        let value = match carrier.release_value_without_reap() {
+            TransferableCodeCarrierRelease::Released(_) => {
+                panic!("a stale carrier cannot authenticate clean release")
+            }
+            TransferableCodeCarrierRelease::AccountingFault(value) => value,
+        };
+
+        assert_eq!(drops.get(), 0);
+        assert_eq!(
+            app.restart_reason(),
+            Some(crate::restart::RuntimeRestartReason::AsyncWorkAccounting {
+                owner: origin.owner(),
+            })
+        );
+        drop(value);
+        assert_eq!(drops.get(), 1);
     }
 }

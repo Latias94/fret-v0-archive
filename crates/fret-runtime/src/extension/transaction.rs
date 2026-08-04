@@ -6,7 +6,7 @@ use std::task::Poll;
 
 use crate::CommandId;
 use crate::application::{Application, ExtensionCloseGuard};
-use crate::census::CodeCarrierKind;
+use crate::census::{CodeCarrierKind, TransferableCodeCarrier};
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind};
 use crate::resource::{ErasedResourceInsert, ResourceError, ScopeId};
 use crate::window_publication::WindowUiProductDepartureBlocker;
@@ -537,14 +537,14 @@ impl Application {
                 ));
             }
             Err(panic) => {
+                self.runtime()
+                    .request_restart(ExtensionRestartReason::CommitPanic);
                 let cleanup = catch_unwind(AssertUnwindSafe(|| {
                     self.cleanup_opening_owners(&opening_owners)
                 }));
                 if let Err(cleanup_panic) = cleanup {
                     std::mem::forget(cleanup_panic);
                 }
-                self.runtime()
-                    .request_restart(ExtensionRestartReason::CommitPanic);
                 resume_unwind(panic);
             }
         }
@@ -561,6 +561,21 @@ impl Application {
                     prepared.staged,
                 ));
             }
+        }
+        let admission = catch_unwind(AssertUnwindSafe(|| {
+            self.admit_staged_resource_values(&mut prepared, &opening_origins)
+        }));
+        if let Err(panic) = admission {
+            self.runtime()
+                .request_restart(ExtensionRestartReason::CommitPanic);
+            let cleanup = catch_unwind(AssertUnwindSafe(|| {
+                Self::release_staged_resource_admissions(&mut prepared.staged);
+                self.cleanup_opening_owners(&opening_owners)
+            }));
+            if let Err(cleanup_panic) = cleanup {
+                std::mem::forget(cleanup_panic);
+            }
+            resume_unwind(panic);
         }
         let close_guard = match self
             .begin_extension_close_guard(opening_owners.iter().map(|(_, owner)| *owner).collect())
@@ -834,7 +849,8 @@ impl Application {
             .prepared
             .take()
             .expect("an active Extension transaction retains its preparation");
-        let staged = std::mem::take(&mut prepared.staged);
+        let mut staged = std::mem::take(&mut prepared.staged);
+        Self::release_staged_resource_admissions(&mut staged);
         self.cleanup_opening_owners(&transaction.opening_owners);
         transaction
             .close_guard
@@ -849,21 +865,54 @@ impl Application {
         &mut self,
         scope: ScopeId,
         origin: crate::owner::CodeOrigin,
-        resource: StagedResource,
+        mut resource: StagedResource,
     ) {
-        let carrier = self.runtime().register_carrier(
-            origin,
-            CodeCarrierKind::TypedState,
-            resource.carrier_label,
-        );
+        let (carrier, value) = resource.take_registered_value(self.runtime(), origin);
         self.runtime().resources.borrow_mut().insert_erased(
             scope,
             resource.descriptor,
             resource.type_id,
             origin,
-            resource.value,
+            value,
             carrier,
         );
+    }
+
+    fn admit_staged_resource_values(
+        &mut self,
+        prepared: &mut PreparedExtensionTransaction,
+        opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
+    ) {
+        for extension in &mut prepared.staged {
+            let origin = opening_origins
+                .get(&extension.manifest.id())
+                .copied()
+                .expect("staged Extension owner mappings are validated before admission");
+            for contribution in &mut extension.contributions {
+                let StagedContribution::Resource(resource) = contribution else {
+                    continue;
+                };
+                let lease = self.runtime().register_code_carrier(
+                    origin,
+                    CodeCarrierKind::TypedState,
+                    resource.descriptor.diagnostic_name.to_string(),
+                );
+                let value = resource.take_unadmitted_value();
+                resource.admit_value(TransferableCodeCarrier::new(lease, value));
+            }
+        }
+    }
+
+    fn release_staged_resource_admissions(staged: &mut [Extension]) -> bool {
+        let mut released = true;
+        for extension in staged {
+            for contribution in &mut extension.contributions {
+                if let StagedContribution::Resource(resource) = contribution {
+                    released &= resource.release_value_admission();
+                }
+            }
+        }
+        released
     }
 
     fn extension_restart_failure_with_opening(
@@ -871,9 +920,10 @@ impl Application {
         opening: &[(ExtensionId, crate::owner::OwnerId)],
         reason: ExtensionRestartReason,
         error: ExtensionError,
-        staged: Vec<Extension>,
+        mut staged: Vec<Extension>,
     ) -> (ExtensionError, Vec<Extension>) {
         self.runtime().request_restart(reason.clone());
+        Self::release_staged_resource_admissions(&mut staged);
         self.cleanup_opening_owners(opening);
         (error, staged)
     }
@@ -882,9 +932,10 @@ impl Application {
         &mut self,
         opening: &[(ExtensionId, crate::owner::OwnerId)],
         error: ExtensionError,
-        staged: Vec<Extension>,
+        mut staged: Vec<Extension>,
     ) -> (ExtensionError, Vec<Extension>) {
-        if self.cleanup_opening_owners(opening) {
+        let admissions_released = Self::release_staged_resource_admissions(&mut staged);
+        if admissions_released && self.cleanup_opening_owners(opening) {
             return (error, staged);
         }
         let reason = ExtensionRestartReason::CommitPanic;
@@ -1461,7 +1512,7 @@ mod tests {
         ResourceRetention::Transient,
     );
 
-    struct TestResource;
+    struct TestResource(u32);
 
     #[derive(Default)]
     struct TestDispatcher;
@@ -1498,6 +1549,33 @@ mod tests {
     }
 
     fn extension_with_resource() -> Extension {
+        extension_with_resource_version(0, 1)
+    }
+
+    fn extension_with_resource_version(version: u16, value: u32) -> Extension {
+        let manifest = ExtensionManifest::new(
+            EXTENSION,
+            "transaction-test-extension",
+            ExtensionVersion::new(1, version, 0),
+        );
+        let manifest = if version > 0 {
+            manifest.replacement_policy(ExtensionReplacementPolicy::Reset)
+        } else {
+            manifest
+        };
+        let mut registrar = ExtensionRegistrar::new(manifest).expect("test manifest is valid");
+        registrar
+            .provide_resource(
+                ContributionId::from_u128(0xfee2),
+                ExtensionScopeTarget::App,
+                RESOURCE,
+                TestResource(value),
+            )
+            .unwrap();
+        registrar.finish()
+    }
+
+    fn extension_with_resource_and_subscription(value: u32) -> Extension {
         let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
             EXTENSION,
             "transaction-test-extension",
@@ -1509,7 +1587,13 @@ mod tests {
                 ContributionId::from_u128(0xfee2),
                 ExtensionScopeTarget::App,
                 RESOURCE,
-                TestResource,
+                TestResource(value),
+            )
+            .unwrap();
+        registrar
+            .declare_owned_capability(
+                ContributionId::from_u128(0xfee3),
+                ExtensionContributionKind::Subscription,
             )
             .unwrap();
         registrar.finish()
@@ -2032,6 +2116,131 @@ mod tests {
             Some(ExtensionRestartReason::CommitPanic)
         );
         assert_eq!(app.extension_graph_revision(), 0);
+    }
+
+    #[test]
+    fn staged_resource_value_stays_counted_across_pending_and_commit() {
+        let mut app = Application::new();
+        let mut commit = app
+            .install_extension(extension_with_resource_and_subscription(1))
+            .unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+        let (_subscription, ticket) = app
+            .activate_extension(activation, |cx| {
+                cx.register_subscription(
+                    ContributionId::from_u128(0xfee3),
+                    "pending replacement subscription",
+                )
+            })
+            .unwrap();
+        let mut driver =
+            ticket.into_local_driver(|| async { Ok(()) }, Arc::new(TestDispatcher), None);
+
+        let mut transaction = app
+            .begin_replace_extension(extension_with_resource_version(1, 2))
+            .unwrap();
+        let opening_owner = transaction.opening_owners[0].1;
+        let opening_origin = app.owner_origin(opening_owner).unwrap();
+        let staged_resource = transaction
+            .prepared
+            .as_ref()
+            .unwrap()
+            .staged
+            .iter()
+            .flat_map(|extension| &extension.contributions)
+            .find_map(|contribution| match contribution {
+                StagedContribution::Resource(resource) => Some(resource),
+                _ => None,
+            })
+            .unwrap();
+
+        assert!(staged_resource.value_is_admitted());
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            1
+        );
+
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            1,
+            "the staged value must remain counted across driver turns"
+        );
+
+        let waker = std::task::Waker::noop();
+        let mut context = std::task::Context::from_waker(waker);
+        assert!(matches!(
+            std::future::Future::poll(std::pin::Pin::new(&mut driver), &mut context),
+            Poll::Ready(())
+        ));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(
+            app.read_resource(app.app_scope(), RESOURCE, |value| value.0)
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            app.census()
+                .count(opening_origin, CodeCarrierKind::TypedState),
+            1,
+            "commit transfers the same registration into ResourceStore"
+        );
+    }
+
+    #[test]
+    fn preclose_guard_rejection_returns_unadmitted_resource_without_census_residue() {
+        let mut app = Application::new();
+        app.install_extension(extension_with_resource_version(0, 1))
+            .unwrap();
+        let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let old_origin = app.owner_origin(old_owner).unwrap();
+        let prepared = app
+            .prepare_replace(extension_with_resource_version(1, 2))
+            .unwrap();
+        let guard = app.begin_extension_close_guard(Vec::new()).unwrap();
+
+        let (error, mut staged) = app.begin_extension_transaction(prepared).unwrap_err();
+
+        assert!(matches!(error, ExtensionError::RuntimeUnavailable(_)));
+        assert!(app.restart_reason().is_none());
+        assert_eq!(
+            app.owner_state(old_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.census().count(old_origin, CodeCarrierKind::TypedState),
+            1,
+            "the failed opening owner must leave only the installed Resource carrier"
+        );
+        let staged_resource = staged[0]
+            .contributions
+            .iter()
+            .find_map(|contribution| match contribution {
+                StagedContribution::Resource(resource) => Some(resource),
+                _ => None,
+            })
+            .unwrap();
+        assert!(!staged_resource.value_is_admitted());
+
+        guard.finish();
+        let mut transaction = app.begin_replace_extension(staged.pop().unwrap()).unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Ok(_))
+        ));
+        assert_eq!(
+            app.read_resource(app.app_scope(), RESOURCE, |value| value.0)
+                .unwrap(),
+            2
+        );
     }
 
     #[test]

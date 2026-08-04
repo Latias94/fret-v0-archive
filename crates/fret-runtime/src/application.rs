@@ -1900,6 +1900,15 @@ impl RuntimeInner {
         kind: CodeCarrierKind,
         label: &'static str,
     ) -> CodeLease {
+        self.register_code_carrier(origin, kind, label)
+    }
+
+    pub(crate) fn register_code_carrier(
+        &self,
+        origin: CodeOrigin,
+        kind: CodeCarrierKind,
+        label: impl Into<std::borrow::Cow<'static, str>>,
+    ) -> CodeLease {
         let carrier = self.register_carrier(origin, kind, label);
         CodeLease::new(&self.census, carrier, origin, self.self_weak.clone())
     }

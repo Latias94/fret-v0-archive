@@ -91,7 +91,11 @@ handler/source cleanup use the appropriate boundary. Pending Window Handler and 
 declarations now move one `TransferableCodeCarrier<T>` that owns both the user value and its exact
 lease. They validate the registering runtime before census mutation, transfer only at the registry or
 activation boundary, and use the original ledger after `Application` teardown. A terminal value-drop
-panic remains isolated and counted. Compound Entity, Resource, Task, and Entity-Task callbacks hold a
+panic remains isolated and counted. Staged Extension Resource values remain caller-owned through
+inert validation, then move into an opening-owner `TypedState` carrier before the close guard can span
+a driver turn. Pre-close rejection uses no-reap unregister before returning the original value;
+commit transfers the same carrier into `ResourceStore`, and accounting uncertainty requests restart.
+Compound Entity, Resource, Task, and Entity-Task callbacks hold a
 runtime-wide reaper deferral through callback cleanup, explicitly no-reap unregister the outer
 `ActiveExecution`, and run one final reaper only after every required cleanup releases. Callback
 panic remains primary over cleanup, accounting, and unrelated owner-reaper failures; incomplete Task
@@ -232,10 +236,11 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Continue U9a.3 with a single-use runtime-private Resource batch that makes the frozen `Migrate`
-   disposition operational, then production Extension Subscription activation backed by a
-   runtime-owned session and durable required activation disposition. Preserve the completed
-   required-missing retry and replacement-admission rules: rejected candidates and transactions
+1. Continue U9a.3 with opening/departing owner-bound migration codec carriers and wire the existing
+   single-use Resource batch through `CapturePending -> Sealed -> close -> decode/commit`. Then land
+   production Extension Subscription activation backed by a runtime-owned session and durable
+   required activation disposition. Preserve the completed required-missing retry,
+   replacement-admission, and staged-Resource carrier rules: rejected candidates and transactions
    never replace or invalidate a valid Window head, and unsupported migration never downgrades to
    `Reset`.
 2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,

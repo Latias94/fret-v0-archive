@@ -337,6 +337,15 @@ cycles and versions, Resource scope/schema/ownership, ExtensionPoint cardinality
 contribution identity conflicts, owner coverage, migration availability, target restrictions, and
 an infallible code-free live representation. Failure discards staging and changes no live state.
 
+Staging and runtime admission are distinct ownership states. A staged Resource value is caller-owned
+while the registrar and graph validator are inert. After every opening owner is reserved and
+validated, but before ordinary admission closes, the transaction moves each value into one
+opening-owner `TypedState` carrier. That exact value-plus-lease pair survives pending quiescence and
+becomes the installed Resource carrier on commit. A pre-close rejection returns the original value
+only after a no-reap unregister succeeds; accounting uncertainty is recovery-required. This same
+opening-owner admission rule applies to future migration decoder outputs and prevents a pending
+transaction from retaining an uncounted typed value.
+
 A fresh install without a departing owner may atomically publish a validated snapshot and then open
 its owner. `Reset` replacement and uninstall are destructive transactions after their pre-close
 validation; `Migrate` additionally requires the reversible capture-and-seal flow above before this

@@ -38,7 +38,9 @@ accessibility dispatch, stateless action-state mutation, semantics, command snap
 text input, ManagedSurface state, and virtual-list diagnostics now use one borrowed exact-product
 phase; stale typed-state destructor panic fails closed at that boundary. Pending Handler and source
 declarations transfer their user value with the exact accounting lease, compound callback teardown
-uses first-fault arbitration, and retired-product proof plus lifetime anchoring are established.
+uses first-fault arbitration, staged Extension Resource values stay counted under their opening owner
+across pending quiescence and transfer the same carrier at commit, and retired-product proof plus
+lifetime anchoring are established.
 Required-Resource failure now retains code-free current-placement interest and schedules once only
 after an eligible committed provider. Extension replacement no longer has an implicit reset: the
 manifest records `Reject | Reset | Migrate`, only explicit `Reset` crosses owner close, and

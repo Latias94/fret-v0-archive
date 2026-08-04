@@ -237,6 +237,16 @@ created it. A final implementation cannot store a weak runtime, raw `CarrierId`,
 three independently droppable fields: that shape permits user drop glue to outlive the owner arena,
 restart gate, and census authority.
 
+An inert Extension Resource value remains caller-owned until transaction admission has reserved and
+validated its opening owner. Before the close guard can span a driver turn, admission pairs that
+erased value with one `TypedState` lease for the exact opening owner and epoch. The move-only pair
+stays intact across `Poll::Pending`; successful commit transfers the same registration into the
+`ResourceStore` rather than replacing it with a later registration. A reversible pre-close rejection
+unregisters without owner reaping and returns the same still-live value to caller ownership. Any
+accounting uncertainty poisons the exact opening owner and requires supervised restart instead of
+claiming a clean return. Diagnostic text retained by the carrier is copied into runtime-owned
+storage; it cannot borrow a static string from unloadable Extension code.
+
 ADR 0342 defines the Element arena and sealed-node shape. A cache cannot hide or extend a frame
 lease; if replay needs user code, the owning placement renders again.
 
