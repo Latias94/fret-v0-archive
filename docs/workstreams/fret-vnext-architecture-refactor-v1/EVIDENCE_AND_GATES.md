@@ -13,13 +13,14 @@ memory lives under `docs/knowledge/engineering/`.
 | Area | Command | Observed result |
 | --- | --- | --- |
 | Format | `cargo fmt --all -- --check` | Pass |
-| Runtime View publication | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 38 tests |
+| Runtime View publication | `cargo nextest run -p fret-runtime --test view_publication` | Pass: 46 tests |
 | Runtime handler publication | `cargo nextest run -p fret-runtime --test window_handler_publication --no-fail-fast` | Pass: 16 tests |
 | Window UI publication and shutdown | `cargo nextest run -p fret-ui --test window_ui_publication` | Pass: 25 tests |
 | Stateful/stateless listener publication | `cargo nextest run -p fret-ui --test stateless_listener_publication --test view_listener_publication --test render_once_into_element --no-fail-fast` | Pass: 13 tests |
 | Current-head platform text input | `cargo nextest run -p fret-ui -E 'test(/current_head_.*platform_text_input/) or test(/platform_phase_unavailable_models/)' --test-threads=1 --no-fail-fast` | Pass: 4 tests. Query and both edit paths use the exact publication product while the legacy runtime is borrowed; bound queries synchronize current model revisions, and leased or stale model cleanup removes only publication-local timer targets; same-ID replacement cannot reach retired hook state; panic preserves the primary payload and records the exact Window/publication/platform-text-input phase |
 | Current-head paint and action state | `cargo nextest run -p fret-ui -E 'test(/current_head_.*paint/) or test(/action_state_writes/) or test(/current_head_stateless_action/)' --test-threads=1 --no-fail-fast` | Pass: 4 tests. Paint reads only the current product and appends to the caller-owned Scene; same-ID replacement cannot reach retired paint or action state. Paint panic records the exact Window/publication/paint phase and resumes the primary payload. Stateless Window-root handlers mutate timer/transient state through the admitting phase even while the legacy `ElementRuntime` is borrowed |
 | Component Resource publication | `cargo nextest run -p fret-ui --test component_resource_observation --no-fail-fast` | Pass: 7 tests. Direct and nested components observe App, Workspace, and Window scopes, and each committed scoped update invalidates only the exact publication placement |
+| Required Resource retry | `cargo nextest run -p fret-runtime -E 'binary(view_publication) or test(required_missing_retry_waits_for_extension_resource_commit)' --test-threads=1 --no-fail-fast` | Pass: 47 tests. A failed current-placement lookup leaves the Window head unchanged and retains only code-free coordinates. Unrelated scopes and a rejected Extension batch schedule nothing; an eligible direct or committed Extension provider schedules once. Newer failure rearms, successful lookup or committed omission clears, and prepared abort, rebind, detach, and retirement preserve the declared boundary |
 | Retained virtual list | `cargo nextest run -p fret-ui --lib -E 'test(/virtual_list/)' --no-fail-fast` | Pass: 69 tests |
 | Frame-local provider | `cargo nextest run -p fret-ui --lib -E 'test(/provider/)' --no-fail-fast` | Pass: 8 tests |
 | Runtime frame carrier | `cargo nextest run -p fret-runtime --lib -E 'test(/frame_carrier/) or test(/frame_value/)' --no-fail-fast` | Pass: 10 tests |
@@ -28,7 +29,7 @@ memory lives under `docs/knowledge/engineering/`.
 | External Window publication census | `cargo nextest run -p fret-ui --test window_ui_publication`; `cargo nextest run -p fret-ui publication::tests::`; `cargo nextest run -p fret-runtime window_publication --test-threads=1 --no-fail-fast`; `python3 tools/test_vnext_authoring.py` | Safe publication requires the retention-registered prepared typestate. Complete attribution is non-cloneable and safe code cannot attach it to a prepared product; incomplete registration remains the ordinary path. Replacement produces one exact old-product proof before activation. Partial multi-origin cleanup and index-removal panic keep named blockers, poison admission, and run no new activator |
 | Application/UI lifetime and Extension departure | `cargo nextest run -p fret-runtime -E 'test(/extension::transaction::tests/) or test(/window_publication::authority::tests/)' --test-threads=1 --no-fail-fast`; `cargo nextest run -p fret-ui -E 'test(/publication::tests::/) or binary(window_ui_publication)' --test-threads=1 --no-fail-fast` | Pass: 19 runtime and 43 UI tests. One strong anchor keeps accounting alive through Application-first drop and UI abandonment. Per-publication inventories validate Extension/origin pairs and exact generations before registration; complete disjoint products do not block departure, while exact intersections and incomplete production products request restart before owner close. Two-Extension/one-Window and one-Extension/two-Window tests preserve graph, revision, and departing owners; fresh install stays available |
 | Compound callback teardown | `cargo nextest run -p fret-runtime --test resource_epoch_migration --test resource_observation --test entity_lifecycle --test task_lifecycle --test entity_task_authoring --test-threads=1 --no-fail-fast`; `cargo nextest run -p fret-runtime application::panic_tests::compound_execution_accounting_fault_preserves_primary_and_skips_reaper --test-threads=1` | Pass: 84 integration tests plus the focused accounting test. Entity and Resource preserve callback panic across a final reaper fault; Task and Entity-Task no-reap unregister their outer lease, retain incomplete Task records, skip reaping, and keep the precise callback restart reason |
-| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 2,014 tests |
+| Runtime and UI all tests | `cargo nextest run -p fret-runtime -p fret-ui --test-threads=1 --no-fail-fast` | Pass: 2,023 tests |
 | Runtime, UI, and facade lint | `cargo clippy -p fret-runtime -p fret-ui -p fret --all-targets -- -D warnings` | Pass |
 | Facade without defaults | `cargo check -p fret --no-default-features` | Pass |
 | Node policy cleanup | `cargo nextest run -p fret-node --lib -E 'test(/surface_policy/)'` | Pass: 24 tests |
@@ -156,15 +157,17 @@ one-shot gates are also deleted rather than preserved as historical release poli
   A validated complete/incomplete per-publication index and exact Extension-generation carriers now
   distinguish disjoint products from exact blockers. Production products remain incomplete, and
   exact intersections remain restart-only until retained-field provenance and all-Window pre-close
-  retirement close. Final epoch coordination also remains open.
+  retirement close. Required-missing current-placement retry now schedules once after an eligible
+  direct or committed Extension provider without publishing the failed candidate; unrelated,
+  rejected, rebound, detached, and retired cases schedule nothing. The single-use Resource batch,
+  production Extension Subscription/session and replacement disposition, and final epoch
+  coordination remain open.
 - U9b is pending. `WindowElementState.next_state` and `WindowElementState.rendered_state` still
   retain arbitrary typed values and back old state/model APIs across component, domain, app, and
   gallery consumers. Those consumers belong to the U14a/U14b/U16/U21/U22 owner-migration or deletion
   waves. Do not preserve the doctrine behind a counted Entity binding, retained erased container,
   compatibility adapter, or raw ID seam. U9b physically deletes the maps, APIs, type registry,
   generic cache membership, implementation-only tests, and temporary checker after consumer zero.
-- Required Resource absence still needs dependency-aware retry semantics without replacing the
-  current Window head on a failed candidate.
 - Automated source analysis no longer claims authoring safety or ergonomics. U24a still must run
   the packaged cold-author and GPUI comparison, a real native startup/restart executable, the final
   public restart baseline, and the third-party Extension with public artifacts and no-assistance

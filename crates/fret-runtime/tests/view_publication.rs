@@ -2,7 +2,9 @@ mod support;
 
 use fret_core::AppWindowId;
 use fret_runtime::application::Application;
-use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, ScopeKey};
+use fret_runtime::resource::{
+    Resource, ResourceError, ResourceId, ResourceScopes, ScopeId, ScopeKey,
+};
 use fret_runtime::window_publication::{
     InvalidatedViewPlacement, PreparedWindowPublication, RenderAttemptId, ViewPlacementId,
     WindowPublicationDraft, WindowPublicationError, WindowPublicationId, WindowUiAuthority,
@@ -81,6 +83,28 @@ fn assert_invalidations(
             "missing invalidation {expected_coordinate:?} in {actual:?}"
         );
     }
+}
+
+fn record_required_counter_miss(
+    app: &mut Application,
+    authority: &WindowUiAuthority,
+    window: ScopeId,
+    placement: ViewPlacementId,
+) -> RenderAttemptId {
+    let draft = app.begin_window_publication(authority, window).unwrap();
+    let mut attempt = app.begin_view_render(&draft, placement).unwrap();
+    let attempt_id = attempt.id();
+    let error = attempt
+        .read_resource(COUNTER, |counter| counter.0)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        WindowPublicationError::Resource(ResourceError::Missing { resource, scope })
+            if resource == COUNTER.id() && scope == window
+    ));
+    drop(attempt);
+    drop(draft);
+    attempt_id
 }
 
 #[test]
@@ -1549,6 +1573,301 @@ fn optional_resource_absence_participates_in_prepare_freshness() {
             placement: stale
         }) if stale == placement
     ));
+}
+
+#[test]
+fn required_missing_interest_schedules_only_an_eligible_current_placement_once() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let unrelated_workspace = app
+        .create_workspace_scope(workspace_key(8), "unrelated workspace")
+        .unwrap();
+    let window = app
+        .create_window_scope(window_key(38), "required Resource window", None)
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let (publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[entity.id()]);
+    let placement = placements[0];
+
+    record_required_counter_miss(&mut app, &authority, window, placement);
+    assert_invalidations(&mut app, &[]);
+
+    app.provide_resource(unrelated_workspace, COUNTER, Counter(1))
+        .unwrap();
+    assert_invalidations(&mut app, &[]);
+
+    app.provide_resource(window, COUNTER, Counter(2)).unwrap();
+    assert_invalidations(&mut app, &[(window, placement, publication)]);
+
+    app.provide_resource(app.app_scope(), COUNTER, Counter(3))
+        .unwrap();
+    assert_invalidations(&mut app, &[]);
+}
+
+#[test]
+fn newer_required_missing_attempt_rearms_and_success_clears_interest() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(window_key(39), "required Resource retry window", None)
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let (publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[entity.id()]);
+    let placement = placements[0];
+
+    let first = record_required_counter_miss(&mut app, &authority, window, placement);
+    app.provide_resource(window, COUNTER, Counter(1)).unwrap();
+    assert_invalidations(&mut app, &[(window, placement, publication)]);
+    app.remove_resource(window, COUNTER).unwrap();
+    assert_invalidations(&mut app, &[]);
+
+    let second = record_required_counter_miss(&mut app, &authority, window, placement);
+    assert!(second.sequence() > first.sequence());
+    app.provide_resource(window, COUNTER, Counter(2)).unwrap();
+    assert_invalidations(&mut app, &[(window, placement, publication)]);
+
+    let draft = app.begin_window_publication(&authority, window).unwrap();
+    let mut successful = app.begin_view_render(&draft, placement).unwrap();
+    assert_eq!(
+        successful
+            .read_resource(COUNTER, |counter| counter.0)
+            .unwrap(),
+        2
+    );
+    assert!(successful.id().sequence() > second.sequence());
+    drop(successful);
+    drop(draft);
+
+    app.remove_resource(window, COUNTER).unwrap();
+    app.provide_resource(window, COUNTER, Counter(3)).unwrap();
+    assert_invalidations(&mut app, &[]);
+}
+
+#[test]
+fn only_a_committed_render_that_omits_the_resource_clears_missing_interest() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(window_key(43), "required Resource omission window", None)
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let (current_publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[entity.id()]);
+    let placement = placements[0];
+
+    record_required_counter_miss(&mut app, &authority, window, placement);
+    let abandoned = app.begin_window_publication(&authority, window).unwrap();
+    let abandoned_attempt = app.begin_view_render(&abandoned, placement).unwrap();
+    let abandoned = app
+        .prepare_window_publication(&authority, abandoned, vec![abandoned_attempt.seal()])
+        .unwrap();
+    drop(abandoned);
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(current_publication)
+    );
+
+    app.provide_resource(window, COUNTER, Counter(1)).unwrap();
+    assert_invalidations(&mut app, &[(window, placement, current_publication)]);
+    app.remove_resource(window, COUNTER).unwrap();
+
+    record_required_counter_miss(&mut app, &authority, window, placement);
+    let committed = app.begin_window_publication(&authority, window).unwrap();
+    let committed_publication = committed.id();
+    let committed_attempt = app.begin_view_render(&committed, placement).unwrap();
+    let committed = app
+        .prepare_window_publication(&authority, committed, vec![committed_attempt.seal()])
+        .unwrap();
+    drop(unsafe { committed.publish_code_free_for_test() });
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(committed_publication)
+    );
+
+    app.provide_resource(window, COUNTER, Counter(2)).unwrap();
+    assert_invalidations(&mut app, &[]);
+}
+
+#[test]
+fn scheduled_missing_interest_moves_to_the_new_current_head() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(
+            window_key(44),
+            "required Resource head migration window",
+            None,
+        )
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let (_, placements) = publish_new_placements(&mut app, &authority, window, &[entity.id()]);
+    let placement = placements[0];
+
+    let older = app.begin_window_publication(&authority, window).unwrap();
+    let older_attempt = app.begin_view_render(&older, placement).unwrap().seal();
+    record_required_counter_miss(&mut app, &authority, window, placement);
+    app.provide_resource(window, COUNTER, Counter(1)).unwrap();
+
+    let newer_head = older.id();
+    let older = app
+        .prepare_window_publication(&authority, older, vec![older_attempt])
+        .unwrap();
+    drop(unsafe { older.publish_code_free_for_test() });
+
+    assert_invalidations(&mut app, &[(window, placement, newer_head)]);
+}
+
+#[test]
+fn aborted_attempts_cannot_record_or_clear_missing_interest() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(window_key(45), "aborted required Resource window", None)
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let (publication, placements) =
+        publish_new_placements(&mut app, &authority, window, &[entity.id()]);
+    let placement = placements[0];
+
+    let aborted = app.begin_window_publication(&authority, window).unwrap();
+    let mut aborted_attempt = app.begin_view_render(&aborted, placement).unwrap();
+    drop(aborted);
+    assert!(matches!(
+        aborted_attempt.read_resource(COUNTER, |counter| counter.0),
+        Err(WindowPublicationError::Resource(
+            ResourceError::Missing { .. }
+        ))
+    ));
+    drop(aborted_attempt);
+    app.provide_resource(window, COUNTER, Counter(1)).unwrap();
+    assert_invalidations(&mut app, &[]);
+    app.remove_resource(window, COUNTER).unwrap();
+
+    let valid = app.begin_window_publication(&authority, window).unwrap();
+    let mut valid_attempt = app.begin_view_render(&valid, placement).unwrap();
+    let stale = app.begin_window_publication(&authority, window).unwrap();
+    let mut stale_attempt = app.begin_view_render(&stale, placement).unwrap();
+    drop(stale);
+    assert!(matches!(
+        valid_attempt.read_resource(COUNTER, |counter| counter.0),
+        Err(WindowPublicationError::Resource(
+            ResourceError::Missing { .. }
+        ))
+    ));
+    drop(valid_attempt);
+    drop(valid);
+    assert_eq!(
+        stale_attempt
+            .read_optional_resource(COUNTER, |counter| counter.0)
+            .unwrap(),
+        None
+    );
+    drop(stale_attempt);
+
+    app.provide_resource(window, COUNTER, Counter(2)).unwrap();
+    assert_invalidations(&mut app, &[(window, placement, publication)]);
+}
+
+#[test]
+fn stale_attempt_cannot_rearm_interest_after_a_newer_head_commits() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(window_key(46), "stale required Resource window", None)
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let (_, placements) = publish_new_placements(&mut app, &authority, window, &[entity.id()]);
+    let placement = placements[0];
+
+    let stale = app.begin_window_publication(&authority, window).unwrap();
+    let mut stale_attempt = app.begin_view_render(&stale, placement).unwrap();
+    let current = app.begin_window_publication(&authority, window).unwrap();
+    let current_attempt = app.begin_view_render(&current, placement).unwrap();
+    let current = app
+        .prepare_window_publication(&authority, current, vec![current_attempt.seal()])
+        .unwrap();
+    drop(unsafe { current.publish_code_free_for_test() });
+
+    assert!(matches!(
+        stale_attempt.read_resource(COUNTER, |counter| counter.0),
+        Err(WindowPublicationError::Resource(
+            ResourceError::Missing { .. }
+        ))
+    ));
+    drop(stale_attempt);
+    drop(stale);
+    app.provide_resource(window, COUNTER, Counter(1)).unwrap();
+
+    assert_invalidations(&mut app, &[]);
+}
+
+#[test]
+fn scope_rebind_clears_required_missing_interest() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let workspace = app
+        .create_workspace_scope(workspace_key(9), "replacement workspace")
+        .unwrap();
+    let window = app
+        .create_window_scope(window_key(40), "rebound required Resource window", None)
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let (_, placements) = publish_new_placements(&mut app, &authority, window, &[entity.id()]);
+
+    record_required_counter_miss(&mut app, &authority, window, placements[0]);
+    app.reattach_window_scope(window, Some(workspace)).unwrap();
+    app.provide_resource(workspace, COUNTER, Counter(1))
+        .unwrap();
+
+    assert_invalidations(&mut app, &[]);
+}
+
+#[test]
+fn detach_and_retirement_clear_required_missing_interests() {
+    let mut app = Application::new();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let detached_window = app
+        .create_window_scope(window_key(41), "detached required Resource window", None)
+        .unwrap();
+    let retired_window = app
+        .create_window_scope(window_key(42), "retired required Resource window", None)
+        .unwrap();
+    let detached_entity = app.new_entity(0_u64).unwrap();
+    let retired_entity = app.new_entity(1_u64).unwrap();
+    let (detached_publication, detached_placements) = publish_new_placements(
+        &mut app,
+        &authority,
+        detached_window,
+        &[detached_entity.id()],
+    );
+    let (_, retired_placements) =
+        publish_new_placements(&mut app, &authority, retired_window, &[retired_entity.id()]);
+
+    record_required_counter_miss(
+        &mut app,
+        &authority,
+        detached_window,
+        detached_placements[0],
+    );
+    record_required_counter_miss(&mut app, &authority, retired_window, retired_placements[0]);
+
+    drop(detached_entity);
+    assert_invalidations(
+        &mut app,
+        &[(
+            detached_window,
+            detached_placements[0],
+            detached_publication,
+        )],
+    );
+    app.close_ui_managed_window_scope(&authority, retired_window)
+        .unwrap();
+    app.provide_resource(app.app_scope(), COUNTER, Counter(1))
+        .unwrap();
+
+    assert_invalidations(&mut app, &[]);
 }
 
 #[test]

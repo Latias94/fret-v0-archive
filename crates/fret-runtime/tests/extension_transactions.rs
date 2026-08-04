@@ -9,6 +9,7 @@ use fret_runtime::handler::{HandlerCategory, HandlerRoute, HandlerTarget};
 use fret_runtime::keymap::{Binding, PlatformFilter};
 use fret_runtime::menu::{Menu, MenuRole};
 use fret_runtime::resource::{ResourceError, ScopeKey, WorkspaceClosePolicy};
+use fret_runtime::window_publication::{WindowPublicationError, WindowUiAuthority};
 use fret_runtime::{
     Application, CommandId, CommandMeta, ContributionId, ContributionMode, Extension,
     ExtensionError, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality,
@@ -17,6 +18,7 @@ use fret_runtime::{
     ResourceRetention, ResourceSchema, ResourceScopes,
 };
 use serde::{Deserialize, Serialize};
+use support::PublishCodeFreeForTest;
 
 const EXTENSION_A: ExtensionId = ExtensionId::from_u128(0xa);
 const EXTENSION_B: ExtensionId = ExtensionId::from_u128(0xb);
@@ -183,6 +185,95 @@ fn conflicting_batch_is_invisible_to_every_live_surface() {
         None
     );
     assert!(app.take_resource_changes().is_empty());
+}
+
+#[test]
+fn required_missing_retry_waits_for_extension_resource_commit() {
+    let mut app = Application::new();
+    let authority: WindowUiAuthority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(
+            ScopeKey::from_u128(0x230),
+            "Extension Resource retry window",
+            None,
+        )
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let initial = app.begin_window_publication(&authority, window).unwrap();
+    let publication = initial.id();
+    let placement = app.create_view_placement(&initial, entity.id()).unwrap();
+    let initial_attempt = app.begin_view_render(&initial, placement).unwrap();
+    let prepared = app
+        .prepare_window_publication(&authority, initial, vec![initial_attempt.seal()])
+        .unwrap();
+    drop(unsafe { prepared.publish_code_free_for_test() });
+
+    let failed = app.begin_window_publication(&authority, window).unwrap();
+    let mut failed_attempt = app.begin_view_render(&failed, placement).unwrap();
+    assert!(matches!(
+        failed_attempt.read_resource(COUNTER, |counter| counter.0),
+        Err(WindowPublicationError::Resource(ResourceError::Missing {
+            resource,
+            scope,
+        })) if resource == COUNTER.id() && scope == window
+    ));
+    drop(failed_attempt);
+    drop(failed);
+
+    let resource_provider = finish(manifest(EXTENSION_A, "resource-provider", 0), |registrar| {
+        registrar
+            .provide_resource(
+                RESOURCE_CONTRIBUTION,
+                ExtensionScopeTarget::App,
+                COUNTER,
+                Counter(7),
+            )
+            .unwrap();
+        registrar
+            .command(
+                COMMAND_CONTRIBUTION,
+                CommandId::from("test.required-resource-conflict"),
+                CommandMeta::new("Provider"),
+                ContributionMode::Exclusive,
+            )
+            .unwrap();
+    });
+    let conflicting = finish(
+        manifest(EXTENSION_B, "conflicting-provider", 0),
+        |registrar| {
+            registrar
+                .command(
+                    ContributionId::from_u128(0x231),
+                    CommandId::from("test.required-resource-conflict"),
+                    CommandMeta::new("Conflict"),
+                    ContributionMode::Exclusive,
+                )
+                .unwrap();
+        },
+    );
+
+    let rejected = app
+        .install_extensions(vec![resource_provider, conflicting])
+        .unwrap_err();
+    assert!(matches!(
+        rejected.reason(),
+        ExtensionError::ExclusiveConflict { .. }
+    ));
+    assert!(app.take_invalidated_view_placements().is_empty());
+
+    let mut returned = rejected.into_extensions();
+    let provider_index = returned
+        .iter()
+        .position(|extension| extension.manifest().id() == EXTENSION_A)
+        .expect("the rejected provider Extension must be returned unchanged");
+    let provider = returned.remove(provider_index);
+    app.install_extension(provider).unwrap();
+
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].window_scope(), window);
+    assert_eq!(invalidated[0].placement_id(), placement);
+    assert_eq!(invalidated[0].publication_id(), publication);
 }
 
 #[test]

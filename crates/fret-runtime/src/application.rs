@@ -3354,6 +3354,7 @@ impl RuntimeInner {
         if resources.is_empty() {
             return;
         }
+        self.invalidate_unsatisfied_resource_interests_for_resources(&resources);
         let candidates = self
             .resource_dependencies
             .borrow()
@@ -3384,6 +3385,7 @@ impl RuntimeInner {
         if scopes.is_empty() {
             return;
         }
+        self.clear_unsatisfied_resource_interests_for_scopes(&scopes);
         let candidates = self
             .resource_dependencies
             .borrow()

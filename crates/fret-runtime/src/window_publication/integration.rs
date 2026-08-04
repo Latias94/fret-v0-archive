@@ -9,7 +9,9 @@ use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
 use crate::handler::HandlerError;
 use crate::owner::{OwnerId, OwnerKind};
-use crate::resource::{ScopeError, ScopeId, ScopeKind};
+use crate::resource::{
+    ResourceDependency, ResourceId, ResourceObservationState, ScopeError, ScopeId, ScopeKind,
+};
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
@@ -584,6 +586,78 @@ impl Application {
 }
 
 impl RuntimeInner {
+    pub(crate) fn record_unsatisfied_resource_interest(
+        &self,
+        publication: WindowPublicationId,
+        attempt: super::RenderAttemptId,
+        request_scope: ScopeId,
+        resource: ResourceId,
+        resolution_stamp: u64,
+    ) {
+        if !self
+            .window_scope_resolution_stamp(request_scope)
+            .is_ok_and(|current| current == resolution_stamp)
+        {
+            return;
+        }
+        self.window_publications
+            .borrow_mut()
+            .record_unsatisfied_resource_interest(
+                publication,
+                attempt,
+                request_scope,
+                resource,
+                resolution_stamp,
+            );
+    }
+
+    pub(crate) fn clear_unsatisfied_resource_interest(
+        &self,
+        publication: WindowPublicationId,
+        attempt: super::RenderAttemptId,
+        resource: ResourceId,
+    ) {
+        self.window_publications
+            .borrow_mut()
+            .clear_unsatisfied_resource_interest(publication, attempt, resource);
+    }
+
+    pub(crate) fn invalidate_unsatisfied_resource_interests_for_resources(
+        &self,
+        resources: &HashSet<ResourceId>,
+    ) {
+        let candidates = self
+            .window_publications
+            .borrow()
+            .unsatisfied_resource_interest_candidates(resources);
+        let eligible = candidates
+            .into_iter()
+            .filter(|candidate| {
+                self.window_scope_resolution_stamp(candidate.request_scope)
+                    .is_ok_and(|stamp| stamp == candidate.resolution_stamp)
+                    && self
+                        .resource_dependency_state(ResourceDependency::new(
+                            candidate.request_scope,
+                            candidate.resource,
+                            ResourceObservationState::Missing,
+                        ))
+                        .is_ok_and(|state| state != ResourceObservationState::Missing)
+            })
+            .collect::<Vec<_>>();
+        self.window_publications
+            .borrow_mut()
+            .schedule_unsatisfied_resource_interests(&eligible);
+    }
+
+    pub(crate) fn clear_unsatisfied_resource_interests_for_scopes(
+        &self,
+        scopes: &HashSet<ScopeId>,
+    ) {
+        self.window_publications
+            .borrow_mut()
+            .clear_unsatisfied_resource_interests_for_scopes(scopes);
+    }
+
     pub(crate) fn ui_window_scope_for_platform_window_cleanup(
         &self,
         platform_window: AppWindowId,

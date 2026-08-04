@@ -39,10 +39,12 @@ text input, ManagedSurface state, and virtual-list diagnostics now use one borro
 phase; stale typed-state destructor panic fails closed at that boundary. Pending Handler and source
 declarations transfer their user value with the exact accounting lease, compound callback teardown
 uses first-fault arbitration, and retired-product proof plus lifetime anchoring are established.
-Required-Resource retry, production Extension subscription/replacement policy, complete attribution
-with pre-close retirement, interaction state, and final old-epoch-zero coordination still block U9a
-closure. Legacy callback generation remains quarantined U9b debt. Target-host renderer submission
-and presentation belong to M3 rather than the UI publication head.
+Required-Resource failure now retains code-free current-placement interest and schedules once only
+after an eligible committed provider. The single-use Resource batch, production Extension
+subscription/session and replacement policy, complete attribution with pre-close retirement,
+interaction state, and final old-epoch-zero coordination still block U9a closure. Legacy callback
+generation remains quarantined U9b debt. Target-host renderer submission and presentation belong to
+M3 rather than the UI publication head.
 Production in-process patching remains disabled until U9b.
 
 ## M3 - Mandatory recovery, renderers, and hosts (pending)

@@ -6,7 +6,7 @@ use fret_core::AppWindowId;
 
 use crate::entity::EntityId;
 use crate::owner::{OwnerId, RuntimeId};
-use crate::resource::{ResourceDependency, ScopeId};
+use crate::resource::{ResourceDependency, ResourceId, ScopeId};
 
 use super::attempt::SealedViewRenderAttempt;
 use super::contract::{ViewPlacementSlot, WindowPublicationSlot};
@@ -38,6 +38,22 @@ struct PlacementRecord {
     detached: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct UnsatisfiedResourceInterest {
+    attempt: RenderAttemptId,
+    request_scope: ScopeId,
+    resolution_stamp: u64,
+    scheduled_for: Option<WindowPublicationId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct UnsatisfiedResourceInterestCandidate {
+    pub(super) attempt: RenderAttemptId,
+    pub(super) request_scope: ScopeId,
+    pub(super) resource: ResourceId,
+    pub(super) resolution_stamp: u64,
+}
+
 pub(super) struct PreparedPlacementProduct {
     pub(super) placement: ViewPlacementId,
     pub(super) owner: EntityId,
@@ -63,6 +79,7 @@ pub(super) struct PublicationRecord {
     subscriptions: HashMap<WindowSubscriptionIdentity, PublishedWindowSubscription>,
     subscription_source_ranks: HashMap<WindowSubscriptionSourceId, usize>,
     subscription_activation_sources: Vec<WindowSubscriptionSourceId>,
+    required_resource_retry_migrations: Vec<(ViewPlacementId, ResourceId)>,
 }
 
 pub(super) struct PreparedPublicationProducts {
@@ -97,6 +114,8 @@ pub(crate) struct WindowPublicationStore {
     platform_window_by_scope: HashMap<ScopeId, AppWindowId>,
     ui_authority_attached: bool,
     pub(super) ui_managed_windows: HashSet<ScopeId>,
+    unsatisfied_resource_interests:
+        HashMap<(ViewPlacementId, ResourceId), UnsatisfiedResourceInterest>,
     invalidated: Vec<InvalidatedViewPlacement>,
     invalidated_set: HashSet<(ViewPlacementId, WindowPublicationId)>,
 }
@@ -114,6 +133,7 @@ impl WindowPublicationStore {
             platform_window_by_scope: HashMap::new(),
             ui_authority_attached: false,
             ui_managed_windows: HashSet::new(),
+            unsatisfied_resource_interests: HashMap::new(),
             invalidated: Vec::new(),
             invalidated_set: HashSet::new(),
         }
@@ -162,6 +182,7 @@ impl WindowPublicationStore {
 
     fn remove_placement_record(&mut self, placement: ViewPlacementId) -> Option<OwnerId> {
         let record = self.placements.remove(placement.slot)?;
+        self.clear_unsatisfied_resource_interests_for_placement(placement);
         let remove_entity_index = self
             .placements_by_entity
             .get_mut(&record.entity)
@@ -200,6 +221,7 @@ impl WindowPublicationStore {
             self.queue_invalidation(placement, publication);
         }
         self.placement_mut(placement)?.detached = true;
+        self.clear_unsatisfied_resource_interests_for_placement(placement);
         let remove_entity_index =
             self.placements_by_entity
                 .get_mut(&entity)
@@ -248,6 +270,7 @@ impl WindowPublicationStore {
             subscriptions: HashMap::new(),
             subscription_source_ranks: HashMap::new(),
             subscription_activation_sources: Vec::new(),
+            required_resource_retry_migrations: Vec::new(),
         });
         WindowPublicationId::new(self.runtime, slot)
     }
@@ -459,6 +482,26 @@ impl WindowPublicationStore {
         }) {
             return Err(WindowPublicationError::PreparedPublicationExists { window });
         }
+        let mut required_resource_retry_migrations = Vec::new();
+        required_resource_retry_migrations
+            .try_reserve(self.unsatisfied_resource_interests.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for ((placement, resource), interest) in &self.unsatisfied_resource_interests {
+            if interest.scheduled_for.is_some()
+                && products.iter().any(|product| {
+                    product.placement == *placement
+                        && interest.attempt.sequence > product.attempt.sequence
+                })
+            {
+                required_resource_retry_migrations.push((*placement, *resource));
+            }
+        }
+        self.invalidated
+            .try_reserve(required_resource_retry_migrations.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        self.invalidated_set
+            .try_reserve(required_resource_retry_migrations.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
         let retained: HashSet<_> = products.iter().map(|product| product.placement).collect();
         let omitted_candidates: Vec<_> = created_placements
             .into_iter()
@@ -510,6 +553,7 @@ impl WindowPublicationStore {
         record.subscriptions = subscription_index.products;
         record.subscription_source_ranks = subscription_index.source_ranks;
         record.subscription_activation_sources = subscription_index.activation_sources;
+        record.required_resource_retry_migrations = required_resource_retry_migrations;
         record.state = PublicationState::Prepared;
         Ok(PreparedPublicationProducts {
             resource_dependencies,
@@ -521,22 +565,58 @@ impl WindowPublicationStore {
         &mut self,
         publication: WindowPublicationId,
     ) -> Option<WindowPublicationId> {
-        let (window, expected_head) = {
+        let (window, expected_head, required_resource_retry_migrations) = {
             let record = self
-                .publication(publication)
+                .publications
+                .get_mut(publication.slot)
                 .expect("a prepared publication must remain live until publish");
             assert_eq!(record.state, PublicationState::Prepared);
-            (record.window, record.expected_head)
+            (
+                record.window,
+                record.expected_head,
+                std::mem::take(&mut record.required_resource_retry_migrations),
+            )
         };
         let current = self.head(window);
         assert_eq!(
             current, expected_head,
             "a prepared publication head cannot change before its infallible swap"
         );
-        self.heads
+        let retired = self
+            .heads
             .get_mut(&window)
             .expect("prepare must reserve the Window head before publish")
-            .replace(publication)
+            .replace(publication);
+        {
+            let record = self
+                .publications
+                .get(publication.slot)
+                .expect("the published head must retain its prepared products");
+            self.unsatisfied_resource_interests
+                .retain(|(placement, _), interest| {
+                    record
+                        .placements
+                        .get(placement)
+                        .is_none_or(|product| interest.attempt.sequence > product.attempt.sequence)
+                });
+        }
+        for (placement, resource) in required_resource_retry_migrations {
+            let migrate = self
+                .unsatisfied_resource_interests
+                .get_mut(&(placement, resource))
+                .is_some_and(|interest| {
+                    if interest.scheduled_for.is_some() {
+                        interest.scheduled_for = Some(publication);
+                        true
+                    } else {
+                        false
+                    }
+                });
+            if migrate {
+                self.queue_invalidation(placement, publication);
+            }
+        }
+        retired
     }
 
     pub(super) fn head(&self, window: ScopeId) -> Option<WindowPublicationId> {
@@ -634,6 +714,134 @@ impl WindowPublicationStore {
         }
     }
 
+    pub(super) fn record_unsatisfied_resource_interest(
+        &mut self,
+        publication: WindowPublicationId,
+        attempt: RenderAttemptId,
+        request_scope: ScopeId,
+        resource: ResourceId,
+        resolution_stamp: u64,
+    ) {
+        if !self.attempt_can_mutate_unsatisfied_resource_interest(publication, attempt) {
+            return;
+        }
+        let Ok(placement) = self.placement(attempt.placement) else {
+            return;
+        };
+        if placement.window != request_scope {
+            return;
+        }
+
+        let key = (attempt.placement, resource);
+        if self
+            .unsatisfied_resource_interests
+            .get(&key)
+            .is_some_and(|current| current.attempt.sequence >= attempt.sequence)
+        {
+            return;
+        }
+        self.unsatisfied_resource_interests.insert(
+            key,
+            UnsatisfiedResourceInterest {
+                attempt,
+                request_scope,
+                resolution_stamp,
+                scheduled_for: None,
+            },
+        );
+    }
+
+    pub(super) fn clear_unsatisfied_resource_interest(
+        &mut self,
+        publication: WindowPublicationId,
+        attempt: RenderAttemptId,
+        resource: ResourceId,
+    ) {
+        if !self.attempt_can_mutate_unsatisfied_resource_interest(publication, attempt) {
+            return;
+        }
+        let key = (attempt.placement, resource);
+        if self
+            .unsatisfied_resource_interests
+            .get(&key)
+            .is_some_and(|current| current.attempt.sequence <= attempt.sequence)
+        {
+            self.unsatisfied_resource_interests.remove(&key);
+        }
+    }
+
+    pub(super) fn clear_unsatisfied_resource_interests_for_scopes(
+        &mut self,
+        scopes: &HashSet<ScopeId>,
+    ) {
+        self.unsatisfied_resource_interests
+            .retain(|_, interest| !scopes.contains(&interest.request_scope));
+    }
+
+    pub(super) fn unsatisfied_resource_interest_candidates(
+        &self,
+        resources: &HashSet<ResourceId>,
+    ) -> Vec<UnsatisfiedResourceInterestCandidate> {
+        let mut candidates = self
+            .unsatisfied_resource_interests
+            .iter()
+            .filter_map(|((placement, resource), interest)| {
+                (resources.contains(resource) && interest.scheduled_for.is_none()).then_some((
+                    self.placements
+                        .get(placement.slot)
+                        .map_or(u64::MAX, |record| record.rank),
+                    UnsatisfiedResourceInterestCandidate {
+                        attempt: interest.attempt,
+                        request_scope: interest.request_scope,
+                        resource: *resource,
+                        resolution_stamp: interest.resolution_stamp,
+                    },
+                ))
+            })
+            .collect::<Vec<_>>();
+        candidates.sort_by_key(|(rank, _)| *rank);
+        candidates
+            .into_iter()
+            .map(|(_, candidate)| candidate)
+            .collect()
+    }
+
+    pub(super) fn schedule_unsatisfied_resource_interests(
+        &mut self,
+        candidates: &[UnsatisfiedResourceInterestCandidate],
+    ) {
+        for candidate in candidates {
+            let key = (candidate.attempt.placement, candidate.resource);
+            let exact_unscheduled =
+                self.unsatisfied_resource_interests
+                    .get(&key)
+                    .is_some_and(|interest| {
+                        interest.attempt == candidate.attempt
+                            && interest.request_scope == candidate.request_scope
+                            && interest.resolution_stamp == candidate.resolution_stamp
+                            && interest.scheduled_for.is_none()
+                    });
+            if !exact_unscheduled {
+                continue;
+            }
+            let Some(publication) = self.head(candidate.request_scope) else {
+                self.unsatisfied_resource_interests.remove(&key);
+                continue;
+            };
+            if !self.is_current(publication, candidate.attempt.placement) {
+                self.unsatisfied_resource_interests.remove(&key);
+                continue;
+            }
+
+            self.queue_invalidation(candidate.attempt.placement, publication);
+            if let Some(interest) = self.unsatisfied_resource_interests.get_mut(&key)
+                && interest.attempt == candidate.attempt
+            {
+                interest.scheduled_for = Some(publication);
+            }
+        }
+    }
+
     pub(super) fn take_invalidated(&mut self) -> Vec<InvalidatedViewPlacement> {
         let mut invalidated = std::mem::take(&mut self.invalidated);
         invalidated
@@ -653,6 +861,36 @@ impl WindowPublicationStore {
                 publication,
             });
         }
+    }
+
+    fn clear_unsatisfied_resource_interests_for_placement(&mut self, placement: ViewPlacementId) {
+        self.unsatisfied_resource_interests
+            .retain(|(current, _), _| *current != placement);
+    }
+
+    fn attempt_can_mutate_unsatisfied_resource_interest(
+        &self,
+        publication: WindowPublicationId,
+        attempt: RenderAttemptId,
+    ) -> bool {
+        let Ok(candidate) = self.publication(publication) else {
+            return false;
+        };
+        if candidate.state != PublicationState::Draft
+            || self.head(candidate.window) != candidate.expected_head
+        {
+            return false;
+        }
+        let Some(current) = self.head(candidate.window) else {
+            return false;
+        };
+        if !self.is_current(current, attempt.placement) {
+            return false;
+        }
+        self.publication(current)
+            .ok()
+            .and_then(|record| record.placements.get(&attempt.placement))
+            .is_some_and(|product| attempt.sequence > product.attempt.sequence)
     }
 
     fn remove_invalidations_for_publication(&mut self, publication: WindowPublicationId) {

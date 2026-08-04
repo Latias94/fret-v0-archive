@@ -56,7 +56,8 @@ and exact placement invalidation follows every committed scoped update. Compiler
 prove root availability of the 12-noun vNext vocabulary, representative capability and raw-integration exclusions, and downstream
 coherence without parsing Rust source. Complete Window publication products, exact placement
 identity, atomic head replacement, owner-bound work, and tear-out identity already have runtime
-evidence. Required-missing Resource interest and retry belong solely to U9a under R9. Packaged
+evidence. Required-missing Resource interest and retry are now implemented under U9a/R9 rather than
+being misattributed to U8 authoring closure. Packaged
 cold-author judgment belongs to U24a; complete hosts, consumer migration, and old-facade deletion
 belong to their later units and did not block U8 closure. No second prelude, feature-gated vNext
 facade, or old-to-new forwarding layer was added.
@@ -124,6 +125,16 @@ its typed values, provider provenance, static pointers, and other retained field
 exhaustive inventory. This closes the attribution-index substrate only; U9a still has generic state,
 frozen Window runtimes, legacy action hooks, production attribution, pre-close retirement, and final
 old-epoch-zero coordination open.
+
+Required Resource failure on a current placement now records one code-free interest keyed by the
+placement generation, declaration, lookup-start Window, resolution stamp, and monotonic attempt.
+The failed draft publishes no dependency or product and leaves the current head unchanged. An
+eligible direct provider or committed Extension Resource graph schedules the current placement at
+most once; unrelated and rejected Extension providers schedule nothing. A newer failure rearms the
+interest, while successful required/optional lookup, successful publication without the dependency,
+scope rebind, placement detach, and Window retirement clear obsolete state. First-publication
+failure remains an explicit retry because an aborted never-published placement has no retained
+author callback or current membership.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -208,9 +219,11 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Complete U9a.3 with required-missing Resource interest/retry, a single-use runtime-private
-   Resource batch, production Extension Subscription activation, and explicit migrate/reset/reject
-   replacement policy without replacing a valid Window head on failure.
+1. Continue U9a.3 with a single-use runtime-private Resource batch, production Extension
+   Subscription activation backed by a runtime-owned session, durable required activation
+   disposition, and explicit migrate/reset/reject replacement policy. Preserve the completed
+   required-missing retry rule: rejected candidates and transactions never replace or invalidate a
+   valid Window head, while only an eligible committed provider schedules the current placement.
 2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,

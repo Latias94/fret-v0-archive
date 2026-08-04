@@ -4,7 +4,7 @@ use std::rc::{Rc, Weak};
 
 use crate::application::RuntimeInner;
 use crate::entity::{Entity, EntityId, EntityRenderPin};
-use crate::resource::{Resource, ResourceDependency, ScopeId};
+use crate::resource::{Resource, ResourceDependency, ResourceError, ScopeId};
 use crate::task::dispose_panic_payload;
 
 use super::{RenderAttemptId, WindowPublicationError, WindowPublicationId};
@@ -36,9 +36,28 @@ impl ViewRenderAttempt {
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, WindowPublicationError> {
         let runtime = self.runtime()?;
-        let (dependency, value) = runtime.read_resource_for_view(self.window, resource, read)?;
-        self.track_resource_dependency(dependency);
-        Ok(value)
+        match runtime.read_resource_for_view(self.window, resource, read) {
+            Ok((dependency, value)) => {
+                runtime.clear_unsatisfied_resource_interest(
+                    self.publication,
+                    self.id,
+                    resource.id(),
+                );
+                self.track_resource_dependency(dependency);
+                Ok(value)
+            }
+            Err(error @ ResourceError::Missing { .. }) => {
+                runtime.record_unsatisfied_resource_interest(
+                    self.publication,
+                    self.id,
+                    self.window,
+                    resource.id(),
+                    self.scope_stamp,
+                );
+                Err(error.into())
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     pub fn read_optional_resource<T: 'static, R>(
@@ -49,6 +68,7 @@ impl ViewRenderAttempt {
         let runtime = self.runtime()?;
         let (dependency, value) =
             runtime.read_optional_resource_for_view(self.window, resource, read)?;
+        runtime.clear_unsatisfied_resource_interest(self.publication, self.id, resource.id());
         self.track_resource_dependency(dependency);
         Ok(value)
     }
