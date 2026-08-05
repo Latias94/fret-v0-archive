@@ -482,17 +482,30 @@ impl Default for ExtensionLedger {
 }
 
 impl ExtensionLedger {
-    pub(crate) fn commit_sessions(
-        &mut self,
-        snapshot: &ExtensionSnapshot,
-        owners: &BTreeMap<ExtensionId, Option<OwnerId>>,
-        opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
-        revision: u64,
-    ) -> BTreeMap<ExtensionId, super::ExtensionActivation> {
+    pub(crate) fn commit_owner_index(&mut self, owners: &BTreeMap<ExtensionId, Option<OwnerId>>) {
         self.sessions.retain(|extension, session| {
             owners.get(extension).copied().flatten() == Some(session.origin.owner())
         });
 
+        self.extension_by_owner.clear();
+        for (extension, owner) in owners {
+            let Some(owner) = owner else {
+                continue;
+            };
+            let replaced = self.extension_by_owner.insert(*owner, *extension);
+            debug_assert!(
+                replaced.is_none(),
+                "one owner generation cannot back multiple live Extensions"
+            );
+        }
+    }
+
+    pub(crate) fn begin_opening_sessions(
+        &mut self,
+        snapshot: &ExtensionSnapshot,
+        opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
+        revision: u64,
+    ) -> BTreeMap<ExtensionId, super::ExtensionActivation> {
         let mut activations = BTreeMap::new();
         for (extension, origin) in opening_origins {
             let record = snapshot
@@ -511,17 +524,6 @@ impl ExtensionLedger {
             debug_assert!(
                 replaced.is_none(),
                 "a prepared opening generation cannot retain the previous Extension session"
-            );
-        }
-        self.extension_by_owner.clear();
-        for (extension, owner) in owners {
-            let Some(owner) = owner else {
-                continue;
-            };
-            let replaced = self.extension_by_owner.insert(*owner, *extension);
-            debug_assert!(
-                replaced.is_none(),
-                "one owner generation cannot back multiple live Extensions"
             );
         }
         activations
@@ -1111,6 +1113,11 @@ pub enum ExtensionRestartReason {
         departing: Vec<ExtensionId>,
         product_count: usize,
     },
+    /// Retired Window UI products did not all publish a replacement before admission reopened.
+    WindowUiReconstructionIncomplete {
+        departing: Vec<ExtensionId>,
+        product_count: usize,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1216,6 +1223,12 @@ pub enum ExtensionError {
     WindowUiRetirementRequestAlreadyIssued,
     #[error("Extension transaction received a mismatched Window UI retirement proof")]
     WindowUiRetirementProofMismatch,
+    #[error("Extension transaction has no unissued Window UI reconstruction request")]
+    WindowUiReconstructionNotPending,
+    #[error("Extension transaction already issued its Window UI reconstruction request")]
+    WindowUiReconstructionRequestAlreadyIssued,
+    #[error("Extension transaction received a mismatched Window UI reconstruction proof")]
+    WindowUiReconstructionProofMismatch,
     #[error("live Extension {extension} has no owner mapping")]
     OwnerMappingMissing { extension: ExtensionId },
     #[error("the activation ticket for Extension {extension} is stale")]

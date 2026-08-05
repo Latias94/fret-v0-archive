@@ -9,6 +9,10 @@ use std::task::Poll;
 use fret_core::time::{Duration, Instant};
 use slotmap::SlotMap;
 
+mod window_ui_epoch;
+
+use self::window_ui_epoch::ExtensionWindowUiEpochState;
+
 use crate::CommandId;
 use crate::application::{
     Application, CarrierTeardownOutcome, ExtensionCloseGuard, OwnerReapPolicy, PanicPayload,
@@ -25,9 +29,9 @@ use crate::resource::{
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
 use crate::window_publication::{
-    ExtensionWindowUiRetirementExpectation, ExtensionWindowUiRetirementProof,
-    ExtensionWindowUiRetirementRequest, PreparedExtensionWindowUiRetirement,
-    WindowUiProductDeparture,
+    ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
+    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
+    PreparedExtensionWindowUiRetirement, WindowUiProductDeparture,
 };
 
 use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
@@ -304,6 +308,17 @@ impl ExtensionTransactionLedger {
     fn set_timeout(&mut self, timeout: Duration) {
         self.timeout = timeout;
     }
+
+    #[cfg(test)]
+    fn expire_now(&mut self, transaction: &ExtensionTransaction) {
+        let stored = self
+            .transactions
+            .get_mut(transaction.id.slot)
+            .expect("a forced test deadline requires one live Extension transaction");
+        stored.deadline = Some(ExtensionTransactionDeadline {
+            expires_at: Instant::now(),
+        });
+    }
 }
 
 fn remember_shutdown_carrier<T>(
@@ -383,112 +398,36 @@ struct PreparedExtensionTransaction {
     window_ui_retirement: Option<PreparedExtensionWindowUiRetirement>,
 }
 
+struct PendingExtensionCommit {
+    revision: u64,
+    installed: Vec<ExtensionId>,
+    replaced: Vec<ExtensionId>,
+    removed: Vec<ExtensionId>,
+}
+
+impl PendingExtensionCommit {
+    fn finish(
+        self,
+        activations: BTreeMap<ExtensionId, super::ExtensionActivation>,
+    ) -> ExtensionCommit {
+        ExtensionCommit::new(
+            self.revision,
+            self.installed,
+            self.replaced,
+            self.removed,
+            activations,
+        )
+    }
+}
+
 struct RuntimeExtensionTransaction {
     prepared: Option<PreparedExtensionTransaction>,
     opening_owners: Vec<(ExtensionId, OwnerId)>,
     opening_origins: BTreeMap<ExtensionId, CodeOrigin>,
     resource_migration: Option<SealedResourceMigration>,
-    window_ui_retirement: ExtensionWindowUiRetirementState,
+    window_ui_epoch: ExtensionWindowUiEpochState,
+    pending_commit: Option<PendingExtensionCommit>,
     close_guard: Option<ExtensionCloseGuard>,
-}
-
-enum ExtensionWindowUiRetirementState {
-    NotRequired,
-    RequestAvailable(PreparedExtensionWindowUiRetirement),
-    AwaitingProof(ExtensionWindowUiRetirementExpectation),
-    ProofAccepted(ExtensionWindowUiRetirementExpectation),
-    Complete,
-}
-
-impl ExtensionWindowUiRetirementState {
-    fn take_request(
-        &mut self,
-        runtime: &Rc<RuntimeInner>,
-        revision: u64,
-        departing: Vec<ExtensionId>,
-    ) -> Result<Option<ExtensionWindowUiRetirementRequest>, ExtensionError> {
-        let current = std::mem::replace(self, Self::NotRequired);
-        match current {
-            Self::NotRequired => Ok(None),
-            Self::RequestAvailable(plan) => {
-                let (request, expectation) = plan.issue(runtime, revision, departing);
-                *self = Self::AwaitingProof(expectation);
-                Ok(Some(request))
-            }
-            Self::AwaitingProof(expectation) => {
-                *self = Self::AwaitingProof(expectation);
-                Err(ExtensionError::WindowUiRetirementRequestAlreadyIssued)
-            }
-            Self::ProofAccepted(expectation) => {
-                *self = Self::ProofAccepted(expectation);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::Complete => {
-                *self = Self::Complete;
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-        }
-    }
-
-    fn accept_proof(
-        &mut self,
-        proof: ExtensionWindowUiRetirementProof,
-    ) -> Result<(), ExtensionError> {
-        let current = std::mem::replace(self, Self::NotRequired);
-        match current {
-            Self::AwaitingProof(expectation) if expectation.matches(&proof) => {
-                *self = Self::ProofAccepted(expectation);
-                Ok(())
-            }
-            Self::AwaitingProof(expectation) => {
-                let reason = expectation.restart_reason();
-                expectation.request_restart();
-                *self = Self::AwaitingProof(expectation);
-                Err(ExtensionError::RestartRequired { reason })
-            }
-            Self::NotRequired => {
-                *self = Self::NotRequired;
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::RequestAvailable(plan) => {
-                *self = Self::RequestAvailable(plan);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::ProofAccepted(expectation) => {
-                *self = Self::ProofAccepted(expectation);
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
-            }
-            Self::Complete => {
-                *self = Self::Complete;
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
-            }
-        }
-    }
-
-    fn waits_for_proof(&self) -> bool {
-        matches!(self, Self::RequestAvailable(_) | Self::AwaitingProof(_))
-    }
-
-    fn incomplete_restart_reason(
-        &self,
-        departing: &[ExtensionId],
-    ) -> Option<ExtensionRestartReason> {
-        match self {
-            Self::RequestAvailable(plan) => {
-                let mut departing = departing.to_vec();
-                departing.sort_unstable();
-                departing.dedup();
-                Some(ExtensionRestartReason::WindowUiRetirementIncomplete {
-                    departing,
-                    product_count: plan.product_count(),
-                })
-            }
-            Self::AwaitingProof(expectation) | Self::ProofAccepted(expectation) => {
-                Some(expectation.restart_reason())
-            }
-            Self::NotRequired | Self::Complete => None,
-        }
-    }
 }
 
 /// An opaque handle for observing one runtime-owned Extension transaction.
@@ -632,8 +571,8 @@ impl Application {
             (prepared.revision, prepared.departing.clone())
         };
         state
-            .window_ui_retirement
-            .take_request(&runtime, revision, departing)
+            .window_ui_epoch
+            .take_retirement_request(&runtime, revision, departing)
     }
 
     /// Accepts the sealed all-product proof before any departing Extension owner enters Closing.
@@ -658,7 +597,71 @@ impl Application {
                 return Err(ExtensionError::WindowUiRetirementNotPending);
             }
         };
-        state.window_ui_retirement.accept_proof(proof)
+        let accepted = state.window_ui_epoch.accept_retirement_proof(proof);
+        drop(transactions);
+        accepted.map_err(|error| self.current_restart_error(error))
+    }
+
+    /// Takes the one runtime-issued Window UI reconstruction request after graph apply.
+    #[doc(hidden)]
+    pub fn take_extension_window_ui_reconstruction_request(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+    ) -> Result<Option<ExtensionWindowUiReconstructionRequest>, ExtensionError> {
+        assert_eq!(
+            transaction.id.runtime_owner,
+            self.owner(),
+            "an Extension Window UI reconstruction request belongs to its originating Application"
+        );
+        let mut transactions = self.runtime().extension_transactions.borrow_mut();
+        let state = match transactions.state_mut(transaction.id) {
+            Ok(state) => state,
+            Err(ExtensionTransactionTakeError::Busy) => {
+                panic!("an Extension Window UI reconstruction request cannot be taken recursively")
+            }
+            Err(ExtensionTransactionTakeError::Missing) => {
+                return Err(ExtensionError::WindowUiReconstructionNotPending);
+            }
+        };
+        state.window_ui_epoch.take_reconstruction_request()
+    }
+
+    /// Accepts the sealed all-Window reconstruction proof before ordinary dispatch may reopen.
+    #[doc(hidden)]
+    pub fn accept_extension_window_ui_reconstruction(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        proof: ExtensionWindowUiReconstructionProof,
+    ) -> Result<(), ExtensionError> {
+        assert_eq!(
+            transaction.id.runtime_owner,
+            self.owner(),
+            "an Extension Window UI reconstruction proof belongs to its originating Application"
+        );
+        let mut transactions = self.runtime().extension_transactions.borrow_mut();
+        let state = match transactions.state_mut(transaction.id) {
+            Ok(state) => state,
+            Err(ExtensionTransactionTakeError::Busy) => {
+                panic!("an Extension Window UI reconstruction proof cannot be accepted recursively")
+            }
+            Err(ExtensionTransactionTakeError::Missing) => {
+                return Err(ExtensionError::WindowUiReconstructionNotPending);
+            }
+        };
+        let accepted = state.window_ui_epoch.accept_reconstruction_proof(proof);
+        if accepted.is_ok()
+            && let Some(reason) = state
+                .window_ui_epoch
+                .post_reconstruction_abandonment_reason()
+        {
+            state
+                .close_guard
+                .as_mut()
+                .expect("an active Extension transaction retains its close guard")
+                .set_abandonment_reason(reason);
+        }
+        drop(transactions);
+        accepted.map_err(|error| self.current_restart_error(error))
     }
 
     /// Advance a pending replace or uninstall without blocking the UI thread.
@@ -818,7 +821,7 @@ impl Application {
             .map(|prepared| prepared.departing.clone())
             .unwrap_or_default();
         if let Some(reason) = transaction
-            .window_ui_retirement
+            .window_ui_epoch
             .incomplete_restart_reason(&departing)
         {
             self.runtime().request_restart(reason);
@@ -1833,8 +1836,8 @@ impl Application {
         } else {
             None
         };
-        let window_ui_retirement = match prepared.window_ui_retirement.take() {
-            Some(plan) => ExtensionWindowUiRetirementState::RequestAvailable(plan),
+        let window_ui_epoch = match prepared.window_ui_retirement.take() {
+            Some(plan) => ExtensionWindowUiEpochState::RetirementRequestAvailable(plan),
             None => {
                 if let Err(error) = self.begin_departing_extension_owners(&prepared.departing) {
                     let (reason, error) = *error;
@@ -1845,12 +1848,12 @@ impl Application {
                         prepared.staged,
                     ));
                 }
-                ExtensionWindowUiRetirementState::NotRequired
+                ExtensionWindowUiEpochState::NotRequired
             }
         };
 
-        let abandonment_reason = match &window_ui_retirement {
-            ExtensionWindowUiRetirementState::RequestAvailable(plan) => {
+        let abandonment_reason = match &window_ui_epoch {
+            ExtensionWindowUiEpochState::RetirementRequestAvailable(plan) => {
                 let mut departing = prepared.departing.clone();
                 departing.sort_unstable();
                 departing.dedup();
@@ -1879,7 +1882,8 @@ impl Application {
             opening_owners,
             opening_origins,
             resource_migration,
-            window_ui_retirement,
+            window_ui_epoch,
+            pending_commit: None,
             close_guard: Some(close_guard),
         };
         let transaction = self
@@ -1899,6 +1903,22 @@ impl Application {
     }
 
     #[cfg(test)]
+    pub(crate) fn expire_extension_transaction_now_for_test(
+        &mut self,
+        transaction: &ExtensionTransaction,
+    ) {
+        assert_eq!(
+            transaction.id.runtime_owner,
+            self.owner(),
+            "a forced Extension transaction deadline belongs to its originating Application"
+        );
+        self.runtime()
+            .extension_transactions
+            .borrow_mut()
+            .expire_now(transaction);
+    }
+
+    #[cfg(test)]
     pub(crate) fn set_extension_activation_timeout_for_test(&mut self, timeout: Duration) {
         self.runtime()
             .extensions
@@ -1910,18 +1930,58 @@ impl Application {
         &mut self,
         transaction: &mut RuntimeExtensionTransaction,
     ) -> Poll<Result<ExtensionCommit, (ExtensionError, Vec<Extension>)>> {
+        if transaction.pending_commit.is_some() {
+            if transaction.window_ui_epoch.waits_for_reconstruction_proof() {
+                return Poll::Pending;
+            }
+            let current = std::mem::replace(
+                &mut transaction.window_ui_epoch,
+                ExtensionWindowUiEpochState::Complete,
+            );
+            match current {
+                ExtensionWindowUiEpochState::ReconstructionProofAccepted(_) => {
+                    let pending_commit = transaction
+                        .pending_commit
+                        .take()
+                        .expect("a reconstructed Extension transaction retains its pending commit");
+                    let activations = {
+                        let mut ledger = self.runtime().extensions.borrow_mut();
+                        let snapshot = Arc::clone(&ledger.live.snapshot);
+                        ledger.begin_opening_sessions(
+                            &snapshot,
+                            &transaction.opening_origins,
+                            pending_commit.revision,
+                        )
+                    };
+                    let commit = pending_commit.finish(activations);
+                    transaction
+                        .close_guard
+                        .take()
+                        .expect("an active Extension transaction retains its close guard")
+                        .finish();
+                    return Poll::Ready(Ok(commit));
+                }
+                other => {
+                    transaction.window_ui_epoch = other;
+                    panic!(
+                        "a graph-committed Extension transaction must await or accept reconstruction"
+                    );
+                }
+            }
+        }
+
         let departing = transaction
             .prepared
             .as_ref()
             .expect("an active Extension transaction retains its preparation")
             .departing
             .clone();
-        if transaction.window_ui_retirement.waits_for_proof() {
+        if transaction.window_ui_epoch.waits_for_retirement_proof() {
             return Poll::Pending;
         }
         if matches!(
-            transaction.window_ui_retirement,
-            ExtensionWindowUiRetirementState::ProofAccepted(_)
+            transaction.window_ui_epoch,
+            ExtensionWindowUiEpochState::RetirementProofAccepted(_)
         ) {
             if let Err(error) = self.begin_departing_extension_owners(&departing) {
                 let (reason, error) = *error;
@@ -1931,7 +1991,16 @@ impl Application {
                     error,
                 )));
             }
-            transaction.window_ui_retirement = ExtensionWindowUiRetirementState::Complete;
+            let current = std::mem::replace(
+                &mut transaction.window_ui_epoch,
+                ExtensionWindowUiEpochState::Complete,
+            );
+            let ExtensionWindowUiEpochState::RetirementProofAccepted(expectation) = current else {
+                unreachable!("the checked retirement proof state must remain stable")
+            };
+            transaction.window_ui_epoch = ExtensionWindowUiEpochState::ClosingAfterRetirement(
+                expectation.into_reconstruction(),
+            );
         }
         let mut departing_quiescence = BTreeMap::new();
         for extension in departing.iter().copied() {
@@ -2106,29 +2175,54 @@ impl Application {
         self.runtime()
             .invalidate_resource_dependencies_for_resources(changed_resources);
 
-        let commit_activations = {
+        {
             let mut ledger = self.runtime().extensions.borrow_mut();
-            let activations = ledger.commit_sessions(
-                &prepared.snapshot,
-                &prepared.owners,
-                &transaction.opening_origins,
-                prepared.revision,
-            );
+            ledger.commit_owner_index(&prepared.owners);
             ledger.live = LiveExtensionState {
                 snapshot: prepared.snapshot,
                 owners: prepared.owners,
                 activated_capabilities: retained_activations,
             };
             ledger.revision = prepared.revision;
-            activations
+        }
+        let pending_commit = PendingExtensionCommit {
+            revision: prepared.revision,
+            installed: prepared.installed,
+            replaced: prepared.replaced,
+            removed: prepared.removed,
         };
-        let commit = ExtensionCommit::new(
-            prepared.revision,
-            prepared.installed,
-            prepared.replaced,
-            prepared.removed,
-            commit_activations,
-        );
+        if matches!(
+            transaction.window_ui_epoch,
+            ExtensionWindowUiEpochState::ClosingAfterRetirement(_)
+        ) {
+            let current = std::mem::replace(
+                &mut transaction.window_ui_epoch,
+                ExtensionWindowUiEpochState::Complete,
+            );
+            let ExtensionWindowUiEpochState::ClosingAfterRetirement(plan) = current else {
+                unreachable!("the checked reconstruction plan must remain stable")
+            };
+            let abandonment_reason = plan.restart_reason();
+            transaction.window_ui_epoch =
+                ExtensionWindowUiEpochState::ReconstructionRequestAvailable(plan);
+            transaction.pending_commit = Some(pending_commit);
+            transaction
+                .close_guard
+                .as_mut()
+                .expect("an active Extension transaction retains its close guard")
+                .set_abandonment_reason(abandonment_reason);
+            return Poll::Pending;
+        }
+        let activations = {
+            let mut ledger = self.runtime().extensions.borrow_mut();
+            let snapshot = Arc::clone(&ledger.live.snapshot);
+            ledger.begin_opening_sessions(
+                &snapshot,
+                &transaction.opening_origins,
+                pending_commit.revision,
+            )
+        };
+        let commit = pending_commit.finish(activations);
         transaction
             .close_guard
             .take()
@@ -2388,14 +2482,17 @@ impl Application {
     ) -> (ExtensionError, Vec<Extension>) {
         let error =
             ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending { reason });
-        let mut prepared = transaction
-            .prepared
-            .take()
-            .expect("an active Extension transaction retains its preparation");
-        let carriers = take_opening_resource_carriers(&mut prepared.staged);
-        drop(prepared.staged);
-        discard_opening_resource_carriers(self.runtime(), carriers);
-        self.cleanup_opening_owners(&transaction.opening_owners);
+        if let Some(mut prepared) = transaction.prepared.take() {
+            let carriers = take_opening_resource_carriers(&mut prepared.staged);
+            drop(prepared.staged);
+            discard_opening_resource_carriers(self.runtime(), carriers);
+            self.cleanup_opening_owners(&transaction.opening_owners);
+        } else {
+            debug_assert!(
+                transaction.pending_commit.is_some(),
+                "only a graph-committed reconstruction barrier may lack preparation"
+            );
+        }
         transaction
             .close_guard
             .take()
@@ -3131,6 +3228,7 @@ mod tests {
         ResourceScopes, ScopeKey, TypedResourceMigrationCodec,
     };
     use crate::window_publication::{
+        ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
         ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementRequest,
         WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowUiAuthority,
         WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
@@ -3974,6 +4072,39 @@ mod tests {
         request.accept(proof).unwrap();
     }
 
+    fn take_synthetic_extension_window_ui_reconstruction(
+        app: &mut Application,
+        transaction: &mut ExtensionTransaction,
+        retention: WindowUiRetention,
+    ) -> ExtensionWindowUiReconstructionRequest {
+        let mut retirement = app
+            .take_extension_window_ui_retirement_request(transaction)
+            .unwrap()
+            .expect("the complete synthetic product requires exact retirement");
+        retire_external_window_ui_product_for_extension(app, &mut retirement, retention);
+        let proof = retirement.seal().unwrap();
+        app.accept_extension_window_ui_retirement(transaction, proof)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(transaction),
+            Poll::Pending
+        ));
+        app.take_extension_window_ui_reconstruction_request(transaction)
+            .unwrap()
+            .expect("graph apply must issue one reconstruction request")
+    }
+
+    fn seal_synthetic_extension_window_ui_reconstruction(
+        mut request: ExtensionWindowUiReconstructionRequest,
+    ) -> ExtensionWindowUiReconstructionProof {
+        let targets = request.targets().to_vec();
+        for coordinate in targets {
+            let target = request.take_target(coordinate).unwrap();
+            request.accept(target.acknowledge_for_test()).unwrap();
+        }
+        request.seal().unwrap()
+    }
+
     #[test]
     fn active_extension_carrier_requires_safe_point_before_replacement() {
         let mut app = Application::new();
@@ -4138,7 +4269,7 @@ mod tests {
     }
 
     #[test]
-    fn complete_multi_extension_product_retires_only_for_its_departing_origin() {
+    fn complete_multi_extension_product_requires_reconstruction_before_admission_reopens() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef1);
         let mut app = Application::new();
         let _ = app.install_extension(extension(0)).unwrap();
@@ -4169,6 +4300,9 @@ mod tests {
         assert_eq!(request.departing_extensions(), &[EXTENSION]);
         assert_eq!(request.retained_extensions(), &[EXTENSION]);
         assert_eq!(request.targets().len(), 1);
+        let participant = authority
+            .prepare_extension_window_ui_participant(&app, &request)
+            .unwrap();
         retire_external_window_ui_product_for_extension(&mut app, &mut request, retention);
         let proof = request.seal().unwrap();
         app.accept_extension_window_ui_retirement(&mut transaction, proof)
@@ -4178,12 +4312,34 @@ mod tests {
             Ok(crate::owner::OwnerState::Open),
             "proof acceptance must precede owner Closing"
         );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        assert!(
+            !app.user_dispatch_open(),
+            "retirement alone must not reopen ordinary dispatch"
+        );
+        assert_eq!(app.window_publication_head(window).unwrap(), None);
+        let reconstruction = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue the matching reconstruction request");
+        assert!(participant.matches_reconstruction_request(&reconstruction));
+        let proof = seal_synthetic_extension_window_ui_reconstruction(reconstruction);
+        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+            .unwrap();
+        assert!(
+            !app.user_dispatch_open(),
+            "proof acceptance precedes the final transaction poll"
+        );
         let commit = match app.poll_extension_transaction(&mut transaction) {
             Poll::Ready(Ok(commit)) => commit,
-            other => panic!("a fully acknowledged retirement must unblock replacement: {other:?}"),
+            other => panic!("sealed reconstruction must unblock replacement: {other:?}"),
         };
         assert_eq!(commit.replaced(), &[EXTENSION]);
         assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
         assert_eq!(app.window_publication_head(window).unwrap(), None);
         assert_eq!(authority.managed_window_scopes(&app).unwrap(), vec![window]);
         assert_eq!(
@@ -4195,6 +4351,54 @@ mod tests {
             app.platform_window_for_scope(window).unwrap(),
             platform_window
         );
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn opening_activation_deadline_starts_only_after_reconstruction_proof() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0x3444_711d);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        app.set_extension_activation_timeout_for_test(Duration::ZERO);
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_711d, attribution);
+        let mut registrar = ExtensionRegistrar::new(
+            ExtensionManifest::new(
+                EXTENSION,
+                "reconstruction-activation-extension",
+                ExtensionVersion::new(1, 1, 0),
+            )
+            .replacement_policy(ExtensionReplacementPolicy::Reset),
+        )
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(registrar.finish()).unwrap();
+        let request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+
+        assert_eq!(
+            app.expire_extension_activation_deadlines(),
+            0,
+            "graph apply must not start opening activation deadlines before UI reconstruction"
+        );
+        assert_eq!(app.extension_restart_reason(), None);
+        let proof = seal_synthetic_extension_window_ui_reconstruction(request);
+        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+            .unwrap();
+        let mut commit = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Ok(commit)) => commit,
+            other => panic!("reconstruction proof must release the activation ticket: {other:?}"),
+        };
+        assert!(commit.take_activation(EXTENSION).is_some());
         app.shutdown_ui_managed_window_scopes(&authority, &[window])
             .unwrap();
         drop(authority);
@@ -4319,13 +4523,34 @@ mod tests {
         let proof = request.seal().unwrap();
         app.accept_extension_window_ui_retirement(&mut transaction, proof)
             .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        assert!(!app.user_dispatch_open());
+        let mut reconstruction = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("both retired Windows require reconstruction");
+        assert_eq!(reconstruction.targets().len(), 2);
+        let targets = reconstruction.targets().to_vec();
+        for coordinate in targets {
+            let target = reconstruction.take_target(coordinate).unwrap();
+            reconstruction
+                .accept(target.acknowledge_for_test())
+                .unwrap();
+        }
+        let proof = reconstruction.seal().unwrap();
+        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+            .unwrap();
         let commit = match app.poll_extension_transaction(&mut transaction) {
             Poll::Ready(Ok(commit)) => commit,
-            other => panic!("the complete two-Window proof must unblock replacement: {other:?}"),
+            other => panic!("the complete two-Window reconstruction must commit: {other:?}"),
         };
 
         assert_eq!(commit.replaced(), &[EXTENSION]);
         assert_eq!(app.extension_restart_reason(), None);
+        assert!(app.user_dispatch_open());
         assert_eq!(app.window_publication_head(first_window).unwrap(), None);
         assert_eq!(app.window_publication_head(second_window).unwrap(), None);
         let managed = authority.managed_window_scopes(&app).unwrap();
@@ -4336,6 +4561,286 @@ mod tests {
         app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
             .unwrap();
         drop(authority);
+    }
+
+    #[test]
+    fn duplicate_reconstruction_publication_fails_closed() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let first_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (first_window, first_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_711f,
+            first_attribution,
+        );
+        let second_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (second_window, second_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_7120,
+            second_attribution,
+        );
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut retirement = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both products require exact retirement");
+        retire_external_window_ui_product_for_extension(&mut app, &mut retirement, first_retention);
+        retire_external_window_ui_product_for_extension(
+            &mut app,
+            &mut retirement,
+            second_retention,
+        );
+        let proof = retirement.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, proof)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let mut reconstruction = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("both retired products require reconstruction");
+        let targets = reconstruction.targets().to_vec();
+        let first = reconstruction.take_target(targets[0]).unwrap();
+        let second = reconstruction.take_target(targets[1]).unwrap();
+        let duplicate_publication = first.coordinate().source_publication();
+        reconstruction
+            .accept(first.acknowledge_replacement_for_test(duplicate_publication))
+            .unwrap();
+
+        assert!(matches!(
+            reconstruction.accept(
+                second.acknowledge_replacement_for_test(duplicate_publication)
+            ),
+            Err(crate::window_publication::WindowPublicationError::ExtensionWindowUiReconstructionProofMismatch { .. })
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 2,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn dropped_reconstruction_request_fails_closed_without_reopening_dispatch() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7118, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+
+        assert!(!app.user_dispatch_open());
+        drop(request);
+
+        let reason = ExtensionRestartReason::WindowUiReconstructionIncomplete {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+        assert_eq!(app.extension_restart_reason(), Some(reason.clone()));
+        let runtime_reason = RuntimeRestartReason::Extension(reason);
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("dropped reconstruction must terminate with restart: {other:?}"),
+        };
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                reason: runtime_reason,
+            })
+        );
+        assert!(!app.user_dispatch_open());
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    #[allow(
+        clippy::forget_non_drop,
+        reason = "the contract deliberately forgets both move-only observer handles so the runtime deadline must own termination"
+    )]
+    fn forgotten_reconstruction_request_reaches_runtime_owned_deadline() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7119, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        app.expire_extension_transaction_now_for_test(&transaction);
+
+        std::mem::forget(request);
+        std::mem::forget(transaction);
+
+        assert_eq!(app.expire_extension_transaction_deadlines(), 1);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(!app.user_dispatch_open());
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn accepted_reconstruction_proof_still_obeys_the_transaction_deadline() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_711e, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let proof = seal_synthetic_extension_window_ui_reconstruction(request);
+        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+            .unwrap();
+        app.expire_extension_transaction_now_for_test(&transaction);
+
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::TransactionDeadlineExceeded {
+                departing: vec![EXTENSION],
+            })
+        );
+        assert!(!app.user_dispatch_open());
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn foreign_reconstruction_proof_cannot_replace_the_first_fault() {
+        let mut first = Application::new();
+        let _ = first.install_extension(extension(0)).unwrap();
+        let first_attribution = complete_extension_attribution(&first, [EXTENSION]);
+        let (first_authority, first_window, first_retention) =
+            retain_external_window_ui_product_with_attribution(
+                &mut first,
+                0x3444_711a,
+                first_attribution,
+            );
+        let mut first_transaction = first.begin_replace_extension(extension(1)).unwrap();
+        let first_request = take_synthetic_extension_window_ui_reconstruction(
+            &mut first,
+            &mut first_transaction,
+            first_retention,
+        );
+
+        let mut second = Application::new();
+        let _ = second.install_extension(extension(0)).unwrap();
+        let second_attribution = complete_extension_attribution(&second, [EXTENSION]);
+        let (second_authority, second_window, second_retention) =
+            retain_external_window_ui_product_with_attribution(
+                &mut second,
+                0x3444_711b,
+                second_attribution,
+            );
+        let mut second_transaction = second.begin_replace_extension(extension(1)).unwrap();
+        let second_request = take_synthetic_extension_window_ui_reconstruction(
+            &mut second,
+            &mut second_transaction,
+            second_retention,
+        );
+        let foreign_proof = seal_synthetic_extension_window_ui_reconstruction(second_request);
+
+        first
+            .runtime()
+            .request_restart(ExtensionRestartReason::CommitPanic);
+        assert_eq!(
+            first.accept_extension_window_ui_reconstruction(&mut first_transaction, foreign_proof,),
+            Err(ExtensionError::RestartRequired {
+                reason: ExtensionRestartReason::CommitPanic,
+            })
+        );
+        assert_eq!(
+            first.extension_restart_reason(),
+            Some(ExtensionRestartReason::CommitPanic)
+        );
+        drop(first_request);
+        assert_eq!(
+            first.extension_restart_reason(),
+            Some(ExtensionRestartReason::CommitPanic)
+        );
+        assert!(matches!(
+            first.poll_extension_transaction(&mut first_transaction),
+            Poll::Ready(Err(_))
+        ));
+
+        second.expire_extension_transaction_now_for_test(&second_transaction);
+        assert_eq!(second.expire_extension_transaction_deadlines(), 1);
+        first
+            .shutdown_ui_managed_window_scopes(&first_authority, &[first_window])
+            .unwrap();
+        second
+            .shutdown_ui_managed_window_scopes(&second_authority, &[second_window])
+            .unwrap();
+        drop(first_authority);
+        drop(second_authority);
+    }
+
+    #[test]
+    fn runtime_shutdown_releases_a_pending_reconstruction_transaction() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, _window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_711c, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let runtime = Rc::downgrade(app.runtime());
+
+        drop(app);
+        assert!(
+            runtime.upgrade().is_some(),
+            "the Window UI lifetime anchor keeps shutdown authority alive"
+        );
+        drop(authority);
+        assert!(
+            runtime.upgrade().is_none(),
+            "neither the transaction handle nor reconstruction request may retain the runtime"
+        );
+        drop(request);
+        drop(transaction);
     }
 
     #[test]

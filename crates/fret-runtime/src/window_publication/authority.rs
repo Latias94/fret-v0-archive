@@ -253,6 +253,19 @@ impl ExtensionWindowUiRetirementBatchIdentity {
             runtime.request_restart(self.restart_reason());
         }
     }
+
+    fn reconstruction_restart_reason(&self) -> ExtensionRestartReason {
+        ExtensionRestartReason::WindowUiReconstructionIncomplete {
+            departing: self.departing.clone(),
+            product_count: self.targets.len(),
+        }
+    }
+
+    fn request_reconstruction_restart(&self) {
+        if let Some(runtime) = self.runtime.upgrade() {
+            runtime.request_restart(self.reconstruction_restart_reason());
+        }
+    }
 }
 
 impl std::fmt::Debug for ExtensionWindowUiRetirementBatchIdentity {
@@ -283,6 +296,51 @@ impl ExtensionWindowUiRetirementExpectation {
 
     pub(crate) fn request_restart(&self) {
         self.identity.request_restart();
+    }
+
+    pub(crate) fn into_reconstruction(self) -> PreparedExtensionWindowUiReconstruction {
+        PreparedExtensionWindowUiReconstruction {
+            retirement_identity: self.identity,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct PreparedExtensionWindowUiReconstruction {
+    retirement_identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+}
+
+impl PreparedExtensionWindowUiReconstruction {
+    pub(crate) fn restart_reason(&self) -> ExtensionRestartReason {
+        self.retirement_identity.reconstruction_restart_reason()
+    }
+
+    pub(crate) fn issue(
+        self,
+    ) -> (
+        ExtensionWindowUiReconstructionRequest,
+        ExtensionWindowUiReconstructionExpectation,
+    ) {
+        let targets = self
+            .retirement_identity
+            .targets
+            .iter()
+            .copied()
+            .map(ExtensionWindowUiReconstructionCoordinate::from_retirement)
+            .collect::<Vec<_>>();
+        let pending = targets.clone();
+        let identity = Rc::new(ExtensionWindowUiReconstructionBatchIdentity {
+            retirement: self.retirement_identity,
+            targets: targets.into_boxed_slice(),
+        });
+        (
+            ExtensionWindowUiReconstructionRequest {
+                identity: Some(Rc::clone(&identity)),
+                pending,
+                accepted: Vec::with_capacity(identity.targets.len()),
+            },
+            ExtensionWindowUiReconstructionExpectation { identity },
+        )
     }
 }
 
@@ -448,6 +506,13 @@ impl ExtensionWindowUiParticipantPreparation {
     pub fn windows(&self) -> &[ExtensionWindowUiParticipantWindow] {
         &self.windows
     }
+
+    pub fn matches_reconstruction_request(
+        &self,
+        request: &ExtensionWindowUiReconstructionRequest,
+    ) -> bool {
+        Rc::ptr_eq(&self.identity, &request.identity().retirement)
+    }
 }
 
 /// Single-use capability for destroying one exact product in a pre-close retirement batch.
@@ -529,6 +594,253 @@ pub struct ExtensionWindowUiRetirementItemProof {
 #[derive(Debug)]
 pub struct ExtensionWindowUiRetirementProof {
     identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+}
+
+/// Code-free source coordinate for one Window that must publish a replacement after Extension
+/// owner close.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ExtensionWindowUiReconstructionCoordinate {
+    window: ScopeId,
+    source_publication: WindowPublicationId,
+}
+
+impl ExtensionWindowUiReconstructionCoordinate {
+    fn from_retirement(coordinate: ExtensionWindowUiRetirementCoordinate) -> Self {
+        Self {
+            window: coordinate.window,
+            source_publication: coordinate.publication,
+        }
+    }
+
+    pub const fn window(self) -> ScopeId {
+        self.window
+    }
+
+    pub const fn source_publication(self) -> WindowPublicationId {
+        self.source_publication
+    }
+}
+
+struct ExtensionWindowUiReconstructionBatchIdentity {
+    retirement: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+    targets: Box<[ExtensionWindowUiReconstructionCoordinate]>,
+}
+
+impl ExtensionWindowUiReconstructionBatchIdentity {
+    fn restart_reason(&self) -> ExtensionRestartReason {
+        self.retirement.reconstruction_restart_reason()
+    }
+
+    fn request_restart(&self) {
+        self.retirement.request_reconstruction_restart();
+    }
+}
+
+impl std::fmt::Debug for ExtensionWindowUiReconstructionBatchIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ExtensionWindowUiReconstructionBatchIdentity")
+            .field("revision", &self.retirement.revision)
+            .field("departing", &self.retirement.departing)
+            .field("targets", &self.targets)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ExtensionWindowUiReconstructionExpectation {
+    identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+}
+
+impl ExtensionWindowUiReconstructionExpectation {
+    pub(crate) fn matches(&self, proof: &ExtensionWindowUiReconstructionProof) -> bool {
+        Rc::ptr_eq(&self.identity, &proof.identity)
+    }
+
+    pub(crate) fn restart_reason(&self) -> ExtensionRestartReason {
+        self.identity.restart_reason()
+    }
+
+    pub(crate) fn request_restart(&self) {
+        self.identity.request_restart();
+    }
+
+    pub(crate) fn transaction_deadline_reason(&self) -> ExtensionRestartReason {
+        ExtensionRestartReason::TransactionDeadlineExceeded {
+            departing: self.identity.retirement.departing.clone(),
+        }
+    }
+}
+
+/// Move-only request for proving one new publication for every Window retired by an Extension
+/// transaction.
+#[doc(hidden)]
+#[must_use = "every retired Window must publish a replacement and seal one reconstruction proof"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiReconstructionRequest {
+    identity: Option<Rc<ExtensionWindowUiReconstructionBatchIdentity>>,
+    pending: Vec<ExtensionWindowUiReconstructionCoordinate>,
+    accepted: Vec<(
+        ExtensionWindowUiReconstructionCoordinate,
+        WindowPublicationId,
+    )>,
+}
+
+impl ExtensionWindowUiReconstructionRequest {
+    fn identity(&self) -> &Rc<ExtensionWindowUiReconstructionBatchIdentity> {
+        self.identity
+            .as_ref()
+            .expect("an unsealed reconstruction request retains its batch identity")
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.identity().retirement.revision
+    }
+
+    pub fn departing_extensions(&self) -> &[ExtensionId] {
+        &self.identity().retirement.departing
+    }
+
+    pub fn targets(&self) -> &[ExtensionWindowUiReconstructionCoordinate] {
+        &self.identity().targets
+    }
+
+    pub fn take_target(
+        &mut self,
+        coordinate: ExtensionWindowUiReconstructionCoordinate,
+    ) -> Result<ExtensionWindowUiReconstructionTarget, WindowPublicationError> {
+        let Some(index) = self.pending.iter().position(|target| *target == coordinate) else {
+            self.identity().request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                    window: coordinate.window,
+                    source_publication: coordinate.source_publication,
+                },
+            );
+        };
+        self.pending.swap_remove(index);
+        Ok(ExtensionWindowUiReconstructionTarget {
+            identity: Rc::clone(self.identity()),
+            coordinate,
+        })
+    }
+
+    pub fn accept(
+        &mut self,
+        proof: ExtensionWindowUiReconstructionItemProof,
+    ) -> Result<(), WindowPublicationError> {
+        let coordinate = proof.coordinate;
+        let valid = Rc::ptr_eq(self.identity(), &proof.identity)
+            && self.identity().targets.contains(&coordinate)
+            && !self.pending.contains(&coordinate)
+            && !self.accepted.iter().any(|(accepted, replacement)| {
+                *accepted == coordinate || *replacement == proof.replacement_publication
+            });
+        if !valid {
+            self.identity().request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiReconstructionProofMismatch {
+                    window: coordinate.window,
+                    source_publication: coordinate.source_publication,
+                    replacement_publication: proof.replacement_publication,
+                },
+            );
+        }
+        self.accepted
+            .push((coordinate, proof.replacement_publication));
+        Ok(())
+    }
+
+    pub fn fail_reconstruction(&self) {
+        self.identity().request_restart();
+    }
+
+    pub fn seal(mut self) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
+        let identity = self
+            .identity
+            .take()
+            .expect("an unsealed reconstruction request retains its batch identity");
+        let remaining = identity.targets.len().saturating_sub(self.accepted.len());
+        if !self.pending.is_empty() || remaining != 0 {
+            identity.request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiReconstructionProofIncomplete {
+                    remaining,
+                },
+            );
+        }
+        Ok(ExtensionWindowUiReconstructionProof { identity })
+    }
+}
+
+impl Drop for ExtensionWindowUiReconstructionRequest {
+    fn drop(&mut self) {
+        if let Some(identity) = self.identity.as_ref() {
+            identity.request_restart();
+        }
+    }
+}
+
+/// Single-use capability for binding one retired source publication to its replacement.
+#[doc(hidden)]
+#[must_use = "publish the replacement before returning its acknowledgement to the batch"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiReconstructionTarget {
+    identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+    coordinate: ExtensionWindowUiReconstructionCoordinate,
+}
+
+impl ExtensionWindowUiReconstructionTarget {
+    pub const fn coordinate(&self) -> ExtensionWindowUiReconstructionCoordinate {
+        self.coordinate
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.identity.retirement.revision
+    }
+
+    pub fn departing_extensions(&self) -> &[ExtensionId] {
+        &self.identity.retirement.departing
+    }
+
+    #[cfg(test)]
+    pub(crate) fn acknowledge_for_test(self) -> ExtensionWindowUiReconstructionItemProof {
+        let replacement_publication = self.coordinate.source_publication;
+        self.acknowledge_replacement_for_test(replacement_publication)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn acknowledge_replacement_for_test(
+        self,
+        replacement_publication: WindowPublicationId,
+    ) -> ExtensionWindowUiReconstructionItemProof {
+        ExtensionWindowUiReconstructionItemProof {
+            identity: self.identity,
+            coordinate: self.coordinate,
+            replacement_publication,
+        }
+    }
+}
+
+/// One runtime-produced acknowledgement that an exact retired Window has a replacement
+/// publication candidate.
+#[doc(hidden)]
+#[must_use = "return this acknowledgement to its originating reconstruction request"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiReconstructionItemProof {
+    identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+    coordinate: ExtensionWindowUiReconstructionCoordinate,
+    replacement_publication: WindowPublicationId,
+}
+
+/// Sealed proof that every retired Window in one Extension transaction has a replacement
+/// publication.
+#[doc(hidden)]
+#[must_use = "submit this proof before the Extension transaction may reopen ordinary dispatch"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiReconstructionProof {
+    identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
 }
 
 /// Outcome of consuming one product retention receipt for Extension pre-close retirement.

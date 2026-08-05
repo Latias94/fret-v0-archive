@@ -36,7 +36,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-04
+Last amended: 2026-08-05
 
 Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
 ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
@@ -422,12 +422,21 @@ drop panic, nonzero census, activation failure, or any poison requires controlle
 runtime never claims to roll back cancellation or external unregistration. Fallible external work
 starts only after commit as owner-bound Tasks or Subscriptions.
 
-External Window UI products require an additional pre-close gate until their receipts attribute
-every retained carrier to its exact Extension owner. A fresh install has no departing owner and may
-proceed. A validated replacement, uninstall, or cascade with any outstanding unattributed Window UI
-product retirement obligation records the departing IDs and outstanding product count, keeps the old
-graph and owners open, closes ordinary admission, and requires supervised restart. The global count
-is conservative admission evidence, not proof that any particular Extension owner reached zero.
+External Window UI products require the all-Window epoch barrier amended by ADR 0344. A fresh install
+has no departing owner and may proceed. A validated replacement, uninstall, or cascade with any
+outstanding unattributed Window UI product retirement obligation records the departing IDs and
+outstanding product count, keeps the old graph and owners open, closes ordinary admission, and
+requires supervised restart. The global count is conservative admission evidence, not proof that
+any particular Extension owner reached zero.
+
+When every intersecting product is exactly attributed, one runtime-issued retirement proof may
+permit destructive owner close and graph apply, but it is not transaction success. The runtime must
+retain `ExtensionClosing`, the close guard, and a code-free pending commit until one originating
+reconstruction proof accounts for a replacement publication for every retired Window. Opening
+activation sessions and their deadlines begin only after that proof; request loss, deadline expiry,
+foreign proof, panic, or shutdown stays fail-closed under the first restart fault. The production UI
+continuation and proof producer do not yet exist, so exact intersections remain
+supervised-restart-only despite the runtime-side barrier.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an
@@ -558,8 +567,9 @@ Alignment requires reproducible evidence that:
     tear down exact instances without residue or double-drop.
 15. Package-only third-party Extension evidence covers conflict, activation, replacement, and
     uninstall without a mutable Application or owner-crate escape hatch. Normal replace/uninstall
-    evidence is accepted only after exact UI-product attribution; before that proof the current
-    conservative path remains restart-only.
+    evidence is accepted only after exact UI-product attribution, retirement, and one sealed
+    all-Window reconstruction proof. Before the production UI continuation can produce that proof,
+    the current conservative path remains restart-only.
 16. In-process replacement rejects same-version and downgrade transactions. A same-version source
     rebuild reaches only the code-epoch coordinator or supervised restart.
 17. `Reject`, missing migration support, and a clean migration encoder failure return the incoming

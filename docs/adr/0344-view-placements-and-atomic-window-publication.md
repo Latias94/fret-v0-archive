@@ -435,10 +435,20 @@ descriptor containing the source publication, last successful bounds, and root n
 preflight succeeds before any retirement target is consumed; missing, stale, foreign, or unmatched
 products therefore leave all old heads, products, Window enrollment, and platform bindings intact.
 The prepared batch exposes neither retirement targets nor proof acceptance, and dropping it requests
-`WindowUiRetirementIncomplete`. This is not the final all-Window participant: destructive retirement,
-post-close reconstruction, candidate sealing, interaction patching, atomic head visibility, source
-activation, and admission reopening remain unavailable, so exact production intersections stay
-supervised-restart-only.
+`WindowUiRetirementIncomplete`.
+
+The runtime transaction now enforces the post-retirement half even though the UI continuation is not
+implemented. Retirement proof permits owner close and graph apply, but the runtime retains
+`ExtensionClosing`, the close guard, and a code-free pending commit in
+`ReconstructionRequestAvailable` / `AwaitingReconstructionProof`. One exact replacement
+acknowledgement is required for every retired Window. Opening Extension activation sessions and
+deadlines begin only after the sealed reconstruction proof is accepted; the following poll returns
+the commit and reopens admission. Request drop, `mem::forget` plus the runtime deadline, foreign
+proof, panic, and shutdown remain fail-closed under `WindowUiReconstructionIncomplete`, with the
+first fault sticky. Production still has no proof producer: destructive UI retirement, replacement
+candidate construction, interaction patching, all-candidate sealing, atomic multi-Window
+head/source visibility, and host presentation remain unavailable. Exact production intersections
+therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

@@ -12,12 +12,14 @@ pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 #[doc(hidden)]
 pub use authority::{
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiParticipantWindow,
-    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementCoordinate,
-    ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementItemProof,
-    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
-    ExtensionWindowUiRetirementTarget, WindowUiAuthority, WindowUiExtensionOrigin,
-    WindowUiProductAttribution, WindowUiRetention, WindowUiRetentionFinish,
-    WindowUiRetirementFinish,
+    ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionItemProof,
+    ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
+    ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
+    ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
+    ExtensionWindowUiRetirementItemProof, ExtensionWindowUiRetirementProof,
+    ExtensionWindowUiRetirementRequest, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
+    WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
+    WindowUiRetentionFinish, WindowUiRetirementFinish,
 };
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,
@@ -39,7 +41,8 @@ pub use transaction::{
 };
 
 pub(crate) use authority::{
-    ExtensionWindowUiRetirementExpectation, PreparedExtensionWindowUiRetirement,
+    ExtensionWindowUiReconstructionExpectation, ExtensionWindowUiRetirementExpectation,
+    PreparedExtensionWindowUiReconstruction, PreparedExtensionWindowUiRetirement,
     WindowUiProductDeparture, WindowUiProductIndex,
 };
 pub(crate) use store::WindowPublicationStore;

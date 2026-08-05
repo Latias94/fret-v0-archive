@@ -127,8 +127,13 @@ every managed Window in stable scope-key order, validates the exact retire subse
 runtime/UI product coordinates, and captures code-free platform/scope/publication/bounds/root/
 interaction reconstruction data before any target can be consumed. Dropping that batch requests
 restart and every preparation failure preserves the old heads, products, enrollment, and platform
-bindings. The destructive retirement/reconstruction barrier is not present, so exact intersecting
-production products remain restart-only.
+bindings. Retirement proof is no longer a terminal success: after owner close and graph apply, the
+runtime retains `ExtensionClosing`, the close guard, and a code-free pending commit, then requires one
+sealed reconstruction acknowledgement per retired Window before returning `ExtensionCommit`.
+Opening Extension activation sessions and deadlines remain unstarted behind that barrier. Request
+drop, forgotten handles plus the bounded runtime deadline, foreign proof, panic, and shutdown fail
+closed under the sticky first fault. The UI has no production acknowledgement producer or destructive
+candidate continuation yet, so exact intersecting production products remain restart-only.
 Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
 prepared product. Preparation now binds the exact Entity, resolved Resource-provider, Handler, and
 Subscription origins to one runtime/Window/publication inventory. The ordinary production path may

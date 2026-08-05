@@ -344,6 +344,28 @@ pub enum WindowPublicationError {
     )]
     #[doc(hidden)]
     ExtensionWindowUiParticipantCapacity { window_count: usize },
+    #[error(
+        "Window UI source {source_publication:?} in scope {window:?} has no available Extension reconstruction target"
+    )]
+    #[doc(hidden)]
+    ExtensionWindowUiReconstructionTargetUnavailable {
+        window: ScopeId,
+        source_publication: WindowPublicationId,
+    },
+    #[error(
+        "Window UI source {source_publication:?} in scope {window:?} returned mismatched replacement {replacement_publication:?}"
+    )]
+    #[doc(hidden)]
+    ExtensionWindowUiReconstructionProofMismatch {
+        window: ScopeId,
+        source_publication: WindowPublicationId,
+        replacement_publication: WindowPublicationId,
+    },
+    #[error(
+        "Extension Window UI reconstruction proof is missing {remaining} publication acknowledgements"
+    )]
+    #[doc(hidden)]
+    ExtensionWindowUiReconstructionProofIncomplete { remaining: usize },
     #[error("unable to reserve Window UI management state for scope {window:?}")]
     UiManagementCapacity { window: ScopeId },
     #[error("Window scope {window:?} is not managed by this Window UI authority")]

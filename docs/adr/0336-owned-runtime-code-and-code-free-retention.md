@@ -159,9 +159,19 @@ product and captures only code-free reconstruction coordinates: platform Window,
 source publication, last successful bounds, root name, and `InteractionSnapshot`. Preparation does
 not take a retirement target, remove a head, release a receipt, or create a proof. Any mismatch
 leaves every old product intact and requests the named restart; dropping the prepared batch has the
-same fail-closed result because no reconstruction continuation exists yet. This closes only the
-all-Window preflight lifetime proof. Reverse teardown, owner close, graph commit, reconstruction,
-atomic multi-Window publication, and final admission reopening remain one future sealed barrier.
+same fail-closed result because the UI reconstruction continuation does not exist yet.
+
+The runtime-owned irreversible half is now a mandatory second typestate rather than an implicit
+success after retirement. Once the retirement proof permits owner close and graph apply, the runtime
+retains the close guard and a code-free pending commit, issues one reconstruction target for every
+retired Window, and keeps ordinary dispatch closed. Opening Extension activation sessions and their
+deadlines do not start in this interval. Only a sealed proof from the originating runtime, revision,
+and target set starts those sessions, returns the final `ExtensionCommit`, and releases the close
+guard. Dropped requests, forgotten handles, bounded deadline expiry, foreign proofs, panic, and
+runtime shutdown cannot reopen admission or replace the sticky first fault; incomplete work records
+`WindowUiReconstructionIncomplete`. The only acknowledgement producer is still a runtime test
+primitive. `fret-ui` has not yet retired the prepared batch, built all replacement candidates, or
+atomically published them, so exact production intersections remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 
