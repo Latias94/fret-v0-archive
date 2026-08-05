@@ -427,6 +427,19 @@ all-Window epoch participant. Production code-free products can now prove disjoi
 intersections still require that participant and its reconstruction path before replacement or
 uninstall can proceed in-process.
 
+The participant now has a preparation-only shell. A runtime-issued capability enumerates all
+UI-managed Windows, not merely the exact retirement subset, in deterministic `ScopeKey` order while
+ordinary dispatch remains closed. The UI side verifies the exact runtime head/product/platform
+coordinate for each Window and captures a code-free `InteractionSnapshot` plus reconstruction
+descriptor containing the source publication, last successful bounds, and root name. The complete
+preflight succeeds before any retirement target is consumed; missing, stale, foreign, or unmatched
+products therefore leave all old heads, products, Window enrollment, and platform bindings intact.
+The prepared batch exposes neither retirement targets nor proof acceptance, and dropping it requests
+`WindowUiRetirementIncomplete`. This is not the final all-Window participant: destructive retirement,
+post-close reconstruction, candidate sealing, interaction patching, atomic head visibility, source
+activation, and admission reopening remain unavailable, so exact production intersections stay
+supervised-restart-only.
+
 ### Multi-Window epoch rebuild is coordinated
 
 Window is the smallest UI visibility unit. A live-code coordinator may prepare several Window

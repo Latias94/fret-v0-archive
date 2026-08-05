@@ -336,6 +336,14 @@ pub enum WindowPublicationError {
     #[error("Extension Window UI retirement proof is missing {remaining} product acknowledgements")]
     #[doc(hidden)]
     ExtensionWindowUiRetirementProofIncomplete { remaining: usize },
+    #[error("Extension Window UI participant preparation belongs to another retirement batch")]
+    #[doc(hidden)]
+    ExtensionWindowUiParticipantMismatch,
+    #[error(
+        "unable to reserve Extension Window UI participant state for {window_count} managed Windows"
+    )]
+    #[doc(hidden)]
+    ExtensionWindowUiParticipantCapacity { window_count: usize },
     #[error("unable to reserve Window UI management state for scope {window:?}")]
     UiManagementCapacity { window: ScopeId },
     #[error("Window scope {window:?} is not managed by this Window UI authority")]

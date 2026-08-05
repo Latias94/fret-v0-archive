@@ -11,6 +11,7 @@ mod transaction;
 pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 #[doc(hidden)]
 pub use authority::{
+    ExtensionWindowUiParticipantPreparation, ExtensionWindowUiParticipantWindow,
     ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementCoordinate,
     ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementItemProof,
     ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,

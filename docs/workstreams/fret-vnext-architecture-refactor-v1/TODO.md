@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-04
+Last updated: 2026-08-05
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -122,8 +122,13 @@ ancestry and the live Extension ledger, and register exact generation carriers. 
 still block every departure; complete disjoint products do not. The runtime now issues a
 transaction-bound exact pre-close batch for complete intersections: each named current head must
 retire, preserve Window management/platform binding, release its receipt, and contribute to one
-sealed proof before owner close. The sealed all-Window coordinator is not present, so exact
-intersecting production products remain restart-only.
+sealed proof before owner close. A runtime-issued preparation-only all-Window shell now enumerates
+every managed Window in stable scope-key order, validates the exact retire subset and current
+runtime/UI product coordinates, and captures code-free platform/scope/publication/bounds/root/
+interaction reconstruction data before any target can be consumed. Dropping that batch requests
+restart and every preparation failure preserves the old heads, products, enrollment, and platform
+bindings. The destructive retirement/reconstruction barrier is not present, so exact intersecting
+production products remain restart-only.
 Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
 prepared product. Preparation now binds the exact Entity, resolved Resource-provider, Handler, and
 Subscription origins to one runtime/Window/publication inventory. The ordinary production path may
@@ -135,8 +140,8 @@ complete and no longer block an unrelated Extension replacement. Legacy typed st
 observation or model-backed elements, static SVG pointers, diagnostics callsite pointers, and test
 behavior remain explicitly incomplete and continue to force restart before departure. This closes
 the production retained-field/provenance inventory slice; U9a still has generic-state deletion,
-frozen Window runtimes, legacy action hooks, the sealed all-Window participant/reconstruction, and
-final old-epoch-zero coordination open.
+frozen Window runtimes, legacy action hooks, destructive all-Window retirement/reconstruction,
+atomic multi-Window publication/source activation, and final old-epoch-zero coordination open.
 
 Required Resource failure on a current placement now records one code-free interest keyed by the
 placement generation, declaration, lookup-start Window, resolution stamp, and monotonic attempt.
@@ -177,9 +182,10 @@ Production Extension Subscription activation uses a code-free inbox, counted cal
 diagnostics, and panic fencing. The runtime exact pre-close Window retirement typestate now proves
 the synthetic complete-product ordering and preserves the first fault on duplicate, foreign,
 partial, or cleanup-failed acknowledgements. Production attribution now selectively completes only
-the audited sealed class and keeps every known legacy/static/diagnostics gap conservative; it does
-not yet provide the sealed all-Window participant. This does not close U9a: ordered focus fallback,
-caret/selection/IME, scroll/attachment, the all-Window epoch participant/reconstruction, and final
+the audited sealed class and keeps every known legacy/static/diagnostics gap conservative. The
+prepare-only participant closes all-Window snapshot/preflight without exposing retirement or proof
+authority. This does not close U9a: ordered focus fallback, caret/selection/IME,
+scroll/attachment, destructive all-Window retirement/reconstruction, atomic visibility, and final
 epoch coordination remain open. U8a still owns the typed third-party
 builder, local contribution keys, activation slots, child sessions/factories, observation, and
 per-scope authoring contract.
@@ -279,9 +285,9 @@ into the U14a/U14b owners.
    candidate-bound move-only patch applies once before head publication. Fixed structural/name/View
    placement identity may restore eligible Pressable/Semantics focus; arbitrary `Hash`, unkeyed
    dynamic descendants, text editing targets, and pointer capture fail closed or reset. Continue
-   U9a.4 with ordered focus fallback, caret/selection/IME, scroll/attachment, the sealed all-Window
-   epoch participant, exact Window close/removal, reversible prepare, named blockers,
-   reconstruction, and one atomic head publication per Window. Preserve the completed
+   U9a.4 with ordered focus fallback, caret/selection/IME, scroll/attachment, destructive all-Window
+   retirement, exact Window close/removal, the reconstruction barrier, named blockers, and one
+   atomic head publication per Window. Preserve the completed reversible all-Window prepare shell,
    Application/UI lifetime anchor, post-swap proof, and validated single-use product index. The
    2026-08-05 runtime slice adds the exact pre-close request/proof typestate and Window-preserving
    current-head retirement for complete synthetic products; its focused proof covers two Windows,
@@ -289,9 +295,11 @@ into the U14a/U14b owners.
    preservation. The production retained-field/provenance inventory slice closed on 2026-08-05:
    runtime preparation binds exact Entity, Resource-provider, Handler, and Subscription origins to
    one runtime/Window/publication inventory, and `fret-ui` completes only the exhaustively audited
-   sealed product class. Continue by sealing the all-Window participant and reconstruction path;
+   sealed product class. The preparation-only participant now validates every managed Window and
+   captures code-free reconstruction coordinates without consuming a target. Continue by delaying
+   close-guard completion through reconstruction proof and sealing atomic multi-Window publication;
    incomplete legacy/static/diagnostics products and every exact intersection must keep the
-   conservative restart-only gate.
+   conservative restart-only gate until that barrier closes.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact

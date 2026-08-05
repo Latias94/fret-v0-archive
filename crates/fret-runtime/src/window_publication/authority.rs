@@ -3,11 +3,13 @@ use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
+use fret_core::AppWindowId;
+
 use crate::application::{Application, ApplicationLifetimeAnchor, RuntimeInner};
 use crate::census::{CarrierId, CodeCarrierKind};
 use crate::extension::{ExtensionId, ExtensionRestartReason};
 use crate::owner::{CodeOrigin, OwnerId};
-use crate::resource::ScopeId;
+use crate::resource::{ScopeId, ScopeKey};
 use crate::task::dispose_panic_payload;
 
 use super::transaction::{WindowPublicationRetirementProof, WindowPublicationRetirementRequest};
@@ -217,7 +219,7 @@ impl PreparedExtensionWindowUiRetirement {
             ExtensionWindowUiRetirementRequest {
                 identity: Rc::clone(&identity),
                 pending,
-                accepted: Vec::new(),
+                accepted: Vec::with_capacity(identity.targets.len()),
             },
             ExtensionWindowUiRetirementExpectation { identity },
         )
@@ -311,6 +313,23 @@ impl ExtensionWindowUiRetirementRequest {
         &self.identity.targets
     }
 
+    fn matches_runtime(&self, runtime: &Rc<RuntimeInner>) -> bool {
+        self.identity
+            .runtime
+            .upgrade()
+            .is_some_and(|expected| Rc::ptr_eq(&expected, runtime))
+    }
+
+    fn is_pristine_for_participant_preparation(&self) -> bool {
+        self.accepted.is_empty() && self.pending.as_slice() == self.identity.targets.as_ref()
+    }
+
+    /// Fail closed when the external Window UI participant cannot prepare the complete batch.
+    #[doc(hidden)]
+    pub fn fail_participant_preparation(&self) {
+        self.identity.request_restart();
+    }
+
     pub fn take_target(
         &mut self,
         coordinate: ExtensionWindowUiRetirementCoordinate,
@@ -368,6 +387,66 @@ impl ExtensionWindowUiRetirementRequest {
         Ok(ExtensionWindowUiRetirementProof {
             identity: self.identity,
         })
+    }
+}
+
+/// Code-free description of one Window included in Extension UI epoch preparation.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtensionWindowUiParticipantWindow {
+    scope_key: ScopeKey,
+    window: ScopeId,
+    platform_window: AppWindowId,
+    publication: Option<WindowPublicationId>,
+    retirement_target: bool,
+}
+
+impl ExtensionWindowUiParticipantWindow {
+    pub const fn scope_key(self) -> ScopeKey {
+        self.scope_key
+    }
+
+    pub const fn window_scope(self) -> ScopeId {
+        self.window
+    }
+
+    pub const fn platform_window(self) -> AppWindowId {
+        self.platform_window
+    }
+
+    pub const fn publication(self) -> Option<WindowPublicationId> {
+        self.publication
+    }
+
+    pub const fn is_retirement_target(self) -> bool {
+        self.retirement_target
+    }
+}
+
+/// Move-only, preparation-only description of every Window managed by one UI authority.
+#[doc(hidden)]
+#[must_use = "validate and retain the complete Window participant set until UI preparation finishes"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiParticipantPreparation {
+    identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+    windows: Box<[ExtensionWindowUiParticipantWindow]>,
+}
+
+impl ExtensionWindowUiParticipantPreparation {
+    pub fn revision(&self) -> u64 {
+        self.identity.revision
+    }
+
+    pub fn departing_extensions(&self) -> &[ExtensionId] {
+        &self.identity.departing
+    }
+
+    pub fn retained_extensions(&self) -> &[ExtensionId] {
+        &self.identity.retained_extensions
+    }
+
+    pub fn windows(&self) -> &[ExtensionWindowUiParticipantWindow] {
+        &self.windows
     }
 }
 
@@ -629,6 +708,92 @@ impl WindowUiAuthority {
             .window_publications
             .borrow()
             .managed_window_scopes())
+    }
+
+    /// Prepare one code-free description of every managed Window without changing any head.
+    ///
+    /// This capability is valid while an Extension transaction has closed ordinary dispatch. The
+    /// returned set includes disjoint Windows so a later epoch coordinator cannot expose mixed
+    /// generations by rebuilding only the exact retirement subset.
+    #[doc(hidden)]
+    pub fn prepare_extension_window_ui_participant(
+        &self,
+        app: &Application,
+        request: &ExtensionWindowUiRetirementRequest,
+    ) -> Result<ExtensionWindowUiParticipantPreparation, WindowPublicationError> {
+        let result = (|| {
+            self.validate(app)?;
+            let runtime = app.runtime();
+            if !request.matches_runtime(runtime)
+                || !request.is_pristine_for_participant_preparation()
+            {
+                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+            }
+
+            let store = runtime.window_publications.borrow();
+            let managed_windows = store.managed_window_scopes();
+            let mut windows = Vec::new();
+            windows
+                .try_reserve_exact(managed_windows.len())
+                .map_err(
+                    |_| WindowPublicationError::ExtensionWindowUiParticipantCapacity {
+                        window_count: managed_windows.len(),
+                    },
+                )?;
+
+            for window in managed_windows {
+                let scope_key = app.scope_key(window)?;
+                let platform_window = store.platform_window_for_scope(window)?;
+                let publication = store.head(window);
+                let retirement_target = publication.is_some_and(|publication| {
+                    request
+                        .targets()
+                        .contains(&ExtensionWindowUiRetirementCoordinate {
+                            window,
+                            publication,
+                        })
+                });
+                windows.push(ExtensionWindowUiParticipantWindow {
+                    scope_key,
+                    window,
+                    platform_window,
+                    publication,
+                    retirement_target,
+                });
+            }
+            windows.sort_unstable_by_key(|window| window.scope_key);
+            if windows
+                .windows(2)
+                .any(|pair| pair[0].scope_key == pair[1].scope_key)
+            {
+                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+            }
+
+            for (index, target) in request.targets().iter().enumerate() {
+                if request.targets()[..index].contains(target)
+                    || windows
+                        .iter()
+                        .filter(|window| {
+                            window.window == target.window
+                                && window.publication == Some(target.publication)
+                                && window.retirement_target
+                        })
+                        .count()
+                        != 1
+                {
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                }
+            }
+
+            Ok(ExtensionWindowUiParticipantPreparation {
+                identity: Rc::clone(&request.identity),
+                windows: windows.into_boxed_slice(),
+            })
+        })();
+        if result.is_err() {
+            request.fail_participant_preparation();
+        }
+        result
     }
 
     /// Fence ordinary runtime work after current-head UI execution panics.

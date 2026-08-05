@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::sync::Arc;
 
 use fret_core::{AppWindowId, Event, NodeId, Rect, UiServices};
 use fret_runtime::Application;
@@ -22,10 +23,16 @@ use crate::interaction_snapshot::{
 };
 use crate::{Theme, UiTree};
 
+#[cfg_attr(not(test), allow(dead_code))]
+mod epoch_participant;
+
 /// One complete detached Window UI product addressed by the runtime publication head.
 struct WindowUiPublication {
     id: WindowPublicationId,
+    platform_window: AppWindowId,
     window_scope: fret_runtime::resource::ScopeId,
+    bounds: Rect,
+    root_name: Arc<str>,
     candidate: DetachedWindowUiCandidate,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
@@ -37,7 +44,10 @@ struct WindowUiPublication {
 
 struct DetachedWindowUiPublication {
     id: WindowPublicationId,
+    platform_window: AppWindowId,
     window_scope: fret_runtime::resource::ScopeId,
+    bounds: Rect,
+    root_name: Arc<str>,
     candidate: DetachedWindowUiCandidate,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
@@ -65,7 +75,10 @@ impl DetachedWindowUiPublication {
     fn retained_field_inventory(&self) -> WindowUiProductInventory {
         let Self {
             id: _,
+            platform_window: _,
             window_scope: _,
+            bounds: _,
+            root_name: _,
             candidate,
             root: _,
             placements: _,
@@ -101,7 +114,10 @@ impl DetachedWindowUiPublication {
     fn with_retention(self, retention: WindowUiRetention) -> WindowUiPublication {
         let Self {
             id,
+            platform_window,
             window_scope,
+            bounds,
+            root_name,
             candidate,
             root,
             placements,
@@ -111,7 +127,10 @@ impl DetachedWindowUiPublication {
         } = self;
         WindowUiPublication {
             id,
+            platform_window,
             window_scope,
+            bounds,
+            root_name,
             candidate,
             root,
             placements,
@@ -488,7 +507,10 @@ impl WindowUiRuntime {
         }
         let detached_product = DetachedWindowUiPublication {
             id: publication,
+            platform_window: window,
             window_scope,
+            bounds,
+            root_name: Arc::from(root_name),
             candidate,
             root: mounted_root,
             placements,
@@ -578,7 +600,7 @@ impl WindowUiRuntime {
         bounds: Rect,
         scale_factor: f32,
     ) -> Result<(), AuthoringError> {
-        self.with_current_product_phase(
+        let laid_out = self.with_current_product_phase(
             app,
             window,
             UiWindowExecutionPhase::Layout,
@@ -586,6 +608,11 @@ impl WindowUiRuntime {
                 tree.layout_all_in_phase(app, services, phase, bounds, scale_factor);
             },
         )?;
+        if laid_out.is_some()
+            && let Some(product) = self.current_product_mut(app, window)?
+        {
+            product.bounds = bounds;
+        }
         Ok(())
     }
 
@@ -1061,7 +1088,10 @@ fn destroy_ui_publication(
 ) -> Result<WindowUiRetention, WindowUiRetentionFinish> {
     let WindowUiPublication {
         id: _,
+        platform_window: _,
         window_scope: _,
+        bounds: _,
+        root_name: _,
         candidate,
         root: _,
         placements,
@@ -1207,7 +1237,10 @@ mod tests {
         drop(authority);
         DetachedWindowUiPublication {
             id,
+            platform_window: AppWindowId::default(),
             window_scope,
+            bounds: Rect::default(),
+            root_name: Arc::from("inventory-root"),
             candidate: DetachedWindowUiCandidate {
                 tree: Default::default(),
                 frame: Default::default(),
@@ -2226,13 +2259,25 @@ mod tests {
             );
         }
         let mut services = LayoutPanicServices;
+        let layout_bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(480.0), Px(240.0)),
+        );
         windows
-            .layout_window(&mut app, window, &mut services, bounds, 1.0)
+            .layout_window(&mut app, window, &mut services, layout_bounds, 1.0)
             .unwrap();
+        assert_eq!(
+            windows
+                .current_product(&app, window)
+                .unwrap()
+                .unwrap()
+                .bounds,
+            layout_bounds
+        );
         let mut scene = Scene::default();
         app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
             windows
-                .paint_window(app, window, &mut services, bounds, &mut scene, 1.0)
+                .paint_window(app, window, &mut services, layout_bounds, &mut scene, 1.0)
                 .unwrap();
         });
         assert_eq!(old_calls.get(), 1);
@@ -3103,7 +3148,10 @@ mod tests {
         }
         let product = WindowUiPublication {
             id: publication,
+            platform_window: AppWindowId::default(),
             window_scope,
+            bounds: Rect::default(),
+            root_name: Arc::from("drop-isolation-root"),
             candidate: Default::default(),
             root: NodeId::default(),
             placements: HashMap::new(),

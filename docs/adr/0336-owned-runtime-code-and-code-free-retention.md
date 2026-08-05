@@ -151,6 +151,18 @@ and disjoint from an unrelated departure, but any incomplete product remains a g
 any exact intersection remains restart-only until the participant retires and reconstructs every
 affected Window.
 
+The first reversible participant phase is now explicit. While ordinary dispatch is closed, a
+runtime-issued preparation capability enumerates every UI-managed Window in stable `ScopeKey`
+order, validates its platform binding and current head, and marks the exact retirement subset from
+the originating request. `fret-ui` then verifies that every runtime head has one matching sibling
+product and captures only code-free reconstruction coordinates: platform Window, Window scope,
+source publication, last successful bounds, root name, and `InteractionSnapshot`. Preparation does
+not take a retirement target, remove a head, release a receipt, or create a proof. Any mismatch
+leaves every old product intact and requests the named restart; dropping the prepared batch has the
+same fail-closed result because no reconstruction continuation exists yet. This closes only the
+all-Window preflight lifetime proof. Reverse teardown, owner close, graph commit, reconstruction,
+atomic multi-Window publication, and final admission reopening remain one future sealed barrier.
+
 ### Owner, placement owner, epoch, and origin
 
 `OwnerId` is kernel-allocated and generational. Runtime, Extension, Entity, Resource scope, and
