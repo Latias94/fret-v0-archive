@@ -32,6 +32,7 @@ pub mod focus_visible;
 mod frame_cx;
 pub mod frame_pipeline;
 pub mod input_modality;
+mod interaction_snapshot;
 pub mod internal_drag;
 mod layout;
 pub mod managed_surface;

@@ -174,11 +174,22 @@ draft must be Resource-backed and migratable; it cannot be smuggled through an i
 The candidate derives one single-use `InteractionPatch` that targets the candidate Window,
 placement generation, and stable target key/role. Prepare validates every referenced target and
 fallback against the sealed candidate; commit applies the validated patch as a facet of the same
-head swap. Focus, selection, scroll, and declared Window/Workspace attachment may restore when the
-stable target reappears. Hover, press, animation, pointer capture, and transient overlays reset
-unless a separate explicit Resource contract owns their durable state. Neither snapshot nor patch
-may contain a callback, trait object, `TypeId`, typed View value, raw element-state payload, or
-cross-epoch drop glue.
+head swap. A prepared patch is bound to that exact detached candidate by an exclusive borrow or an
+equivalent sealed typestate; safe code cannot apply it to another tree, and consuming apply is
+infallible and single-use. Focus, selection, scroll, and declared Window/Workspace attachment may
+restore when the stable target reappears. Hover, press, animation, pointer capture, and transient
+overlays reset unless a separate explicit Resource contract owns their durable state. Neither
+snapshot nor patch may contain a callback, trait object, `TypeId`, typed View value, raw
+element-state payload, or cross-epoch drop glue.
+
+Transfer eligibility uses exact code-free provenance, not `GlobalElementId` or a `Hash` transcript
+alone. Fixed structural callsites, exact framework/name segments, and runtime-issued View placement
+IDs may participate directly. A View placement segment appends to the exact outer occurrence path;
+it never replaces that path, even when a `GlobalElementId` collision reuses the same Entity and
+placement. Dynamic author keys participate only after ADR 0334's sealed
+canonical `ElementKey` equality exists; the interim arbitrary-`Hash` path must fail closed, and an
+unkeyed runtime-sized collection permanently poisons every descendant identity in that branch.
+Probe rendering must roll back its interaction-target catalog together with its callsite counters.
 
 Focus restores in this order: the same eligible target, a valid trigger of a closing overlay, the
 nearest surviving active focus-scope default, the Window default, then clear focus. It never crosses
@@ -189,6 +200,13 @@ target and otherwise clamps or resets. A framework-owned active-descendant/focus
 by stable semantics identity. The platform screen-reader virtual cursor is not restored and requires
 re-announcement. A structural rebuild does not cross active IME preedit: it waits for an explicit
 host commit/cancel outcome or takes the bounded restart-only path.
+
+A staged focus-only implementation may restore an enabled programmatic-focus target while the rest
+of this patch remains open, but it must exclude text input, text area, text-input-region, and
+selectable-text targets until caret, selection, and IME disposition are implemented together.
+Traversal-only flags do not block programmatic focus: a roving pressable remains eligible when it is
+enabled, while `InteractivityGate` presence/interactivity and active-layer/modal reachability remain
+hard boundaries.
 
 Sealing ends user rendering and ordinary draft mutation. It validates and normalizes topology,
 keys, unique placements, observations, bindings, membership, session-state projections, resource

@@ -15,6 +15,7 @@ use crate::element::{
     ViewportSurfaceProps,
 };
 use crate::elements::{ElementContext, GlobalElementId};
+use crate::interaction_snapshot::InteractionTargetCatalog;
 use crate::view::{View, ViewCx, ViewRenderCore};
 
 mod handler;
@@ -83,6 +84,7 @@ pub(crate) struct ViewPlacementBinding {
 pub(crate) struct WindowLoweringProduct {
     pub(crate) elements: Vec<AnyElement>,
     pub(crate) placements: HashMap<GlobalElementId, ViewPlacementBinding>,
+    pub(crate) interaction_targets: InteractionTargetCatalog,
     pub(crate) attempts: Vec<SealedViewRenderAttempt>,
     pub(crate) pending_handlers: Vec<PendingWindowHandler>,
     pub(crate) pending_subscriptions: Vec<PendingWindowSubscription>,
@@ -369,6 +371,20 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
         });
     }
 
+    fn lower_unkeyed_batch_at<T>(
+        &mut self,
+        callsite: &'static Location<'static>,
+        value: T,
+        output: &mut Vec<AnyElement>,
+    ) where
+        T: IntoElement,
+    {
+        let build = &mut *self.build;
+        self.elements.unkeyed_collection_at(callsite, |elements| {
+            ElementLoweringCx::new(elements, build).lower_current(value, output);
+        });
+    }
+
     fn lower_keyed_at<K, T>(
         &mut self,
         callsite: &'static Location<'static>,
@@ -453,8 +469,10 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
 
         let build = &mut *self.build;
         self.elements
-            .framework_scope("fret-ui.view-output.v1", |elements| {
-                ElementLoweringCx::new(elements, build).lower_forward(view_output, output);
+            .with_interaction_view_placement(placement, |elements| {
+                elements.framework_scope("fret-ui.view-output.v1", |elements| {
+                    ElementLoweringCx::new(elements, build).lower_forward(view_output, output);
+                });
             });
         let core = self
             .build
@@ -770,9 +788,11 @@ where
     if let Some(error) = build.error.take() {
         return Err(error);
     }
+    let interaction_targets = elements.take_interaction_target_catalog();
     Ok(WindowLoweringProduct {
         elements: lowered,
         placements: build.candidate_placements,
+        interaction_targets,
         attempts: build.attempts,
         pending_handlers: build.pending_handlers,
         pending_subscriptions: build.pending_subscriptions,
@@ -859,7 +879,7 @@ pub mod children {
     {
         fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, out: &mut Vec<AnyElement>) {
             for value in self.values {
-                cx.lower_at(self.callsite, value, out);
+                cx.lower_unkeyed_batch_at(self.callsite, value, out);
                 if cx.has_failed() {
                     break;
                 }

@@ -167,9 +167,10 @@ panic. Exact-generation Task and Subscription work survives dropped public obser
 preserves natural Task completion, and is cancelled by replacement, uninstall, or shutdown.
 Production Extension Subscription activation uses a code-free inbox, counted callback route, exact
 diagnostics, and panic fencing. This does not close U9a: complete attribution and pre-close
-retirement, interaction patching, and final epoch coordination remain open. U8a still owns the
-typed third-party builder, local contribution keys, activation slots, child sessions/factories,
-observation, and per-scope authoring contract.
+retirement, ordered focus fallback, caret/selection/IME, scroll/attachment, the all-Window epoch
+participant, and final epoch coordination remain open. U8a still owns the typed third-party
+builder, local contribution keys, activation slots, child sessions/factories, observation, and
+per-scope authoring contract.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -261,12 +262,18 @@ into the U14a/U14b owners.
    completed required-missing retry and operational `Migrate` rules: reversible failures return the
    incoming Extension without changing the installed generation; destructive failures return no
    runtime-owned opening values and never downgrade to `Reset`.
-2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
-   exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
-   publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,
-   and validated single-use product index. Close the production retained-field/provenance inventory,
-   then add all-Window pre-close retirement so exact intersecting products can retire before Extension
-   owner close; incomplete products must keep the conservative restart-only gate.
+2. U9a.4's ordinary focus sub-slice closed on 2026-08-05: the current publication captures only
+   code-free coordinates/provenance/kind, prepare validates an exact detached candidate, and a
+   candidate-bound move-only patch applies once before head publication. Fixed structural/name/View
+   placement identity may restore eligible Pressable/Semantics focus; arbitrary `Hash`, unkeyed
+   dynamic descendants, text editing targets, and pointer capture fail closed or reset. Continue
+   U9a.4 with ordered focus fallback, caret/selection/IME, scroll/attachment, the sealed all-Window
+   epoch participant, exact Window close/removal, reversible prepare, named blockers,
+   reconstruction, and one atomic head publication per Window. Preserve the completed
+   Application/UI lifetime anchor, post-swap proof, and validated single-use product index. Close
+   the production retained-field/provenance inventory, then add all-Window pre-close retirement so
+   exact intersecting products can retire before Extension owner close; incomplete products must
+   keep the conservative restart-only gate.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact

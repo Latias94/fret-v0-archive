@@ -16,6 +16,7 @@ use fret_core::{
 };
 use fret_runtime::census::FrameCodeCarrier;
 use fret_runtime::ui_integration::finish_frame_carrier;
+use fret_runtime::window_publication::ViewPlacementId;
 use fret_runtime::{
     Application, CommandId, Effect, FrameId, Model, ModelId, ModelUpdateError, TimerToken,
 };
@@ -45,6 +46,10 @@ use crate::element::{
     SpacerProps, SpinnerProps, StackProps, StyledTextProps, SvgIconProps, SvgImageProps,
     TextAreaProps, TextInputProps, TextProps, ViewportSurfaceProps, VirtualListOptions,
     VirtualListProps, VisualTransformProps,
+};
+use crate::interaction_snapshot::{
+    InteractionIdentityLineage, InteractionIdentitySegment, InteractionPlacement,
+    InteractionTargetCatalog,
 };
 use crate::managed_surface::{
     ManagedSurfaceCommandAvailabilityCx, ManagedSurfaceCommandCx, ManagedSurfaceEventCx,
@@ -96,6 +101,9 @@ pub struct ElementContext<'a> {
     observation_owner_overrides: Vec<GlobalElementId>,
     state_slot_owners: HashMap<GlobalElementId, GlobalElementId>,
     callsite_counters: Vec<CallsiteCounters>,
+    interaction_lineages: Vec<InteractionIdentityLineage>,
+    interaction_placements: Vec<InteractionPlacement>,
+    interaction_targets: InteractionTargetCatalog,
     view_cache_should_reuse: Option<&'a mut dyn FnMut(NodeId) -> bool>,
 }
 
@@ -115,6 +123,18 @@ impl<'a> ElementContextAccess<'a> for ElementContext<'a> {
 }
 
 type CallsiteCounters = SmallVec<[(u64, u32); 16]>;
+
+enum InteractionIdentityStep {
+    Inherit(InteractionIdentitySegment),
+    StableName(InteractionIdentitySegment),
+    Poison,
+}
+
+enum InteractionCallsiteKind {
+    Positional,
+    StableName(Arc<str>),
+    Poison,
+}
 
 #[cfg(debug_assertions)]
 static NEXT_RENDER_PASS_ID: AtomicU64 = AtomicU64::new(1);
@@ -237,6 +257,9 @@ impl<'a> ElementContext<'a> {
             observation_owner_overrides: Vec::new(),
             state_slot_owners: HashMap::new(),
             callsite_counters: vec![CallsiteCounters::new()],
+            interaction_lineages: vec![InteractionIdentityLineage::Unstable],
+            interaction_placements: vec![InteractionPlacement::WindowRoot],
+            interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
         }
     }
@@ -316,8 +339,27 @@ impl<'a> ElementContext<'a> {
             observation_owner_overrides: Vec::new(),
             state_slot_owners: HashMap::new(),
             callsite_counters: vec![CallsiteCounters::new()],
+            interaction_lineages: vec![InteractionIdentityLineage::Unstable],
+            interaction_placements: vec![InteractionPlacement::WindowRoot],
+            interaction_targets: InteractionTargetCatalog::default(),
             view_cache_should_reuse: None,
         }
+    }
+
+    pub(crate) fn new_for_window_publication(
+        app: &'a mut Application,
+        window: AppWindowId,
+        bounds: Rect,
+        root: GlobalElementId,
+        root_name: &str,
+        window_state: &'a mut WindowElementState,
+    ) -> Self {
+        let mut cx = Self::new_for_existing_window_state(app, window, bounds, root, window_state);
+        let lineage = InteractionIdentityLineage::window_root(root_name);
+        cx.interaction_targets
+            .record(root, InteractionPlacement::WindowRoot, &lineage);
+        cx.interaction_lineages[0] = lineage;
+        cx
     }
 
     /// Framework-internal diagnostics hook for repeated same-callsite use within one render
@@ -352,6 +394,68 @@ impl<'a> ElementContext<'a> {
 
     pub fn root_id(&self) -> GlobalElementId {
         *self.stack.last().expect("root exists")
+    }
+
+    fn current_interaction_lineage(&self) -> InteractionIdentityLineage {
+        self.interaction_lineages
+            .last()
+            .cloned()
+            .expect("interaction lineage exists for the current element scope")
+    }
+
+    fn push_interaction_identity(
+        &mut self,
+        element: GlobalElementId,
+        step: InteractionIdentityStep,
+    ) {
+        let current = self.current_interaction_lineage();
+        let lineage = match step {
+            InteractionIdentityStep::Inherit(segment) => current.inherit(segment),
+            InteractionIdentityStep::StableName(segment) => current.stable_name(segment),
+            InteractionIdentityStep::Poison => current.poison(),
+        };
+        let placement = *self
+            .interaction_placements
+            .last()
+            .expect("interaction placement exists for the current lowering scope");
+        self.interaction_targets
+            .record(element, placement, &lineage);
+        self.interaction_lineages.push(lineage);
+    }
+
+    fn pop_interaction_identity(&mut self) {
+        self.interaction_lineages
+            .pop()
+            .expect("interaction identity scope must be balanced");
+        debug_assert_eq!(self.interaction_lineages.len(), self.stack.len());
+    }
+
+    pub(crate) fn with_interaction_view_placement<R>(
+        &mut self,
+        placement: ViewPlacementId,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.interaction_placements
+            .push(InteractionPlacement::View(placement));
+        let previous = self.current_interaction_lineage();
+        let view_lineage = previous.view_placement(placement);
+        *self
+            .interaction_lineages
+            .last_mut()
+            .expect("View interaction lineage has a current element scope") = view_lineage;
+        let output = f(self);
+        self.interaction_placements
+            .pop()
+            .expect("View interaction placement must be balanced");
+        *self
+            .interaction_lineages
+            .last_mut()
+            .expect("View interaction lineage has a current element scope") = previous;
+        output
+    }
+
+    pub(crate) fn take_interaction_target_catalog(&mut self) -> InteractionTargetCatalog {
+        std::mem::take(&mut self.interaction_targets)
     }
 
     fn observation_owner(&self) -> GlobalElementId {
@@ -628,12 +732,23 @@ impl<'a> ElementContext<'a> {
     pub fn with_root_name<R>(&mut self, root_name: &str, f: impl FnOnce(&mut Self) -> R) -> R {
         let root = global_root(self.window, root_name);
         let parent = self.root_id();
+        let root_lineage = self
+            .current_interaction_lineage()
+            .inherit(InteractionIdentitySegment::NamedRoot(Arc::from(root_name)));
 
         let prev_stack = std::mem::take(&mut self.stack);
         let prev_counters = std::mem::take(&mut self.callsite_counters);
+        let prev_lineages = std::mem::take(&mut self.interaction_lineages);
 
         self.stack = vec![root];
         self.callsite_counters = vec![CallsiteCounters::new()];
+        self.interaction_lineages = vec![root_lineage.clone()];
+        let placement = *self
+            .interaction_placements
+            .last()
+            .expect("interaction placement exists for a named root");
+        self.interaction_targets
+            .record(root, placement, &root_lineage);
         self.window_state.mark_authoring_identity_seen(root);
         self.window_state
             .record_retained_authoring_identity(root, parent);
@@ -642,6 +757,7 @@ impl<'a> ElementContext<'a> {
 
         self.stack = prev_stack;
         self.callsite_counters = prev_counters;
+        self.interaction_lineages = prev_lineages;
 
         out
     }
@@ -654,6 +770,8 @@ impl<'a> ElementContext<'a> {
     pub fn with_callsite_counters_snapshot<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let prev_stack = self.stack.clone();
         let prev_counters = self.callsite_counters.clone();
+        let prev_lineages = self.interaction_lineages.clone();
+        let prev_interaction_targets = self.interaction_targets.clone();
 
         let out = f(self);
 
@@ -670,7 +788,10 @@ impl<'a> ElementContext<'a> {
 
         self.stack = prev_stack;
         self.callsite_counters = prev_counters;
+        self.interaction_lineages = prev_lineages;
+        self.interaction_targets = prev_interaction_targets;
         debug_assert_eq!(self.callsite_counters.len(), self.stack.len());
+        debug_assert_eq!(self.interaction_lineages.len(), self.stack.len());
         out
     }
 
@@ -755,7 +876,14 @@ impl<'a> ElementContext<'a> {
     pub fn scope<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let loc = Location::caller();
         let callsite = callsite_hash(loc);
-        self.enter_with_callsite(loc, callsite, None, None, f)
+        self.enter_with_callsite(
+            loc,
+            callsite,
+            None,
+            None,
+            InteractionCallsiteKind::Positional,
+            f,
+        )
     }
 
     #[doc(hidden)]
@@ -765,7 +893,30 @@ impl<'a> ElementContext<'a> {
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let callsite = callsite_hash(loc);
-        self.enter_with_callsite(loc, callsite, None, None, f)
+        self.enter_with_callsite(
+            loc,
+            callsite,
+            None,
+            None,
+            InteractionCallsiteKind::Positional,
+            f,
+        )
+    }
+
+    pub(crate) fn unkeyed_collection_at<R>(
+        &mut self,
+        loc: &'static Location<'static>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let callsite = callsite_hash(loc);
+        self.enter_with_callsite(
+            loc,
+            callsite,
+            None,
+            None,
+            InteractionCallsiteKind::Poison,
+            f,
+        )
     }
 
     #[track_caller]
@@ -783,7 +934,14 @@ impl<'a> ElementContext<'a> {
     ) -> R {
         let caller = callsite_hash(loc);
         let key_hash = stable_hash(&key);
-        self.enter_with_callsite(loc, caller, Some(key_hash), None, f)
+        self.enter_with_callsite(
+            loc,
+            caller,
+            Some(key_hash),
+            None,
+            InteractionCallsiteKind::Poison,
+            f,
+        )
     }
 
     pub(crate) fn framework_scope<R>(
@@ -803,10 +961,17 @@ impl<'a> ElementContext<'a> {
         self.window_state
             .record_retained_authoring_identity(id, parent);
         self.stack.push(id);
+        self.push_interaction_identity(
+            id,
+            InteractionIdentityStep::Inherit(InteractionIdentitySegment::Framework(Arc::from(
+                namespace,
+            ))),
+        );
         self.callsite_counters.push(CallsiteCounters::new());
         let output = f(self);
         self.callsite_counters.pop();
         self.stack.pop();
+        self.pop_interaction_identity();
         output
     }
 
@@ -815,7 +980,14 @@ impl<'a> ElementContext<'a> {
         let loc = Location::caller();
         let caller = callsite_hash(loc);
         let key_hash = stable_hash(&name);
-        self.enter_with_callsite(loc, caller, Some(key_hash), Some(name), f)
+        self.enter_with_callsite(
+            loc,
+            caller,
+            Some(key_hash),
+            Some(name),
+            InteractionCallsiteKind::StableName(Arc::from(name)),
+            f,
+        )
     }
 
     fn with_virtual_list_state<R>(&mut self, f: impl FnOnce(&mut VirtualListState) -> R) -> R {
@@ -1481,9 +1653,14 @@ impl<'a> ElementContext<'a> {
         self.scope(|cx| {
             for (index, item) in items.iter().enumerate() {
                 let index_key = index as u64;
-                cx.enter_with_callsite(loc, list_id, Some(index_key), None, |cx| {
-                    f(cx, index, item)
-                });
+                cx.enter_with_callsite(
+                    loc,
+                    list_id,
+                    Some(index_key),
+                    None,
+                    InteractionCallsiteKind::Poison,
+                    |cx| f(cx, index, item),
+                );
             }
         });
     }
@@ -1494,6 +1671,7 @@ impl<'a> ElementContext<'a> {
         callsite: u64,
         key_hash: Option<u64>,
         _debug_name: Option<&str>,
+        interaction_kind: InteractionCallsiteKind,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let parent = self.root_id();
@@ -1505,6 +1683,25 @@ impl<'a> ElementContext<'a> {
 
         let child_salt = key_hash.unwrap_or(slot);
         let id = derive_child_id(parent, callsite, child_salt);
+        let interaction_step = match interaction_kind {
+            InteractionCallsiteKind::Positional => {
+                InteractionIdentityStep::Inherit(InteractionIdentitySegment::PositionalCallsite {
+                    file: Arc::from(_loc.file()),
+                    line: _loc.line(),
+                    column: _loc.column(),
+                    slot,
+                })
+            }
+            InteractionCallsiteKind::StableName(name) => {
+                InteractionIdentityStep::StableName(InteractionIdentitySegment::NamedCallsite {
+                    file: Arc::from(_loc.file()),
+                    line: _loc.line(),
+                    column: _loc.column(),
+                    name,
+                })
+            }
+            InteractionCallsiteKind::Poison => InteractionIdentityStep::Poison,
+        };
         self.window_state.mark_authoring_identity_seen(id);
         self.window_state
             .record_retained_authoring_identity(id, parent);
@@ -1523,10 +1720,12 @@ impl<'a> ElementContext<'a> {
         );
 
         self.stack.push(id);
+        self.push_interaction_identity(id, interaction_step);
         self.callsite_counters.push(CallsiteCounters::new());
         let out = f(self);
         self.callsite_counters.pop();
         self.stack.pop();
+        self.pop_interaction_identity();
         out
     }
 
@@ -1567,10 +1766,12 @@ impl<'a> ElementContext<'a> {
         );
 
         self.stack.push(id);
+        self.push_interaction_identity(id, InteractionIdentityStep::Poison);
         self.callsite_counters.push(CallsiteCounters::new());
         let out = f(self, id);
         self.callsite_counters.pop();
         self.stack.pop();
+        self.pop_interaction_identity();
         out
     }
 
@@ -5257,6 +5458,41 @@ mod tests {
             None,
         );
         handler(&mut cx, token)
+    }
+
+    #[test]
+    fn probe_render_restores_interaction_catalog_and_callsite_identity() {
+        fn structural_child_id(cx: &mut ElementContext<'_>) -> GlobalElementId {
+            cx.scope(|cx| cx.root_id())
+        }
+
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let root = GlobalElementId(0x3444_5011);
+        let mut window_state = super::WindowElementState::default();
+        let mut cx = ElementContext::new_for_window_publication(
+            &mut app,
+            window,
+            bounds,
+            root,
+            "probe-interaction-root",
+            &mut window_state,
+        );
+        let before = cx.interaction_targets.clone();
+
+        let probed = cx.with_callsite_counters_snapshot(|cx| {
+            cx.keyed("probe-only-hash-key", |_cx| {});
+            structural_child_id(cx)
+        });
+
+        assert_eq!(cx.interaction_targets, before);
+        let real = structural_child_id(&mut cx);
+        assert_eq!(real, probed);
+        assert_ne!(cx.interaction_targets, before);
     }
 
     #[test]

@@ -128,11 +128,7 @@ impl UiTree {
     /// This is used by mechanism code that must clear or adjust focus (e.g. scope enforcement)
     /// without re-entering policy checks.
     #[track_caller]
-    pub(in crate::tree) fn set_focus_unchecked(
-        &mut self,
-        focus: Option<NodeId>,
-        _reason: &'static str,
-    ) {
+    pub(crate) fn set_focus_unchecked(&mut self, focus: Option<NodeId>, _reason: &'static str) {
         #[cfg(debug_assertions)]
         {
             let debug_focus_scope = std::env::var_os("FRET_TEST_DEBUG_FOCUS_SCOPE").is_some();
@@ -161,6 +157,11 @@ impl UiTree {
             self.mark_semantics_dirty();
             self.request_post_layout_window_runtime_snapshot_refine_if_layout_active();
         }
+    }
+
+    pub(crate) fn interaction_patch_target_is_in_active_focus_layer(&self, focus: NodeId) -> bool {
+        let (active_roots, _) = self.active_focus_layers();
+        self.is_reachable_from_any_root_via_children(focus, active_roots.as_slice())
     }
 
     const TOUCH_POINTER_DOWN_OUTSIDE_SLOP_PX: f32 = 6.0;

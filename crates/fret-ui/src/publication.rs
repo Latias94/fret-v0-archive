@@ -17,6 +17,9 @@ use crate::authoring::{
 use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
 use crate::declarative::frame::{ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
+use crate::interaction_snapshot::{
+    InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
+};
 use crate::{Theme, UiTree};
 
 /// One complete detached Window UI product addressed by the runtime publication head.
@@ -26,10 +29,134 @@ struct WindowUiPublication {
     tree: UiTree,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    interaction_targets: InteractionTargetCatalog,
     _frame: WindowFrame,
     _element_state: WindowElementState,
     _scroll_bindings: Vec<ScrollHandleBinding>,
     retention: WindowUiRetention,
+}
+
+#[derive(Default)]
+struct DetachedWindowUiCandidate {
+    tree: UiTree,
+    frame: WindowFrame,
+}
+
+impl WindowUiPublication {
+    fn capture_interaction_snapshot(
+        &self,
+        source_window: AppWindowId,
+        source_scope: fret_runtime::resource::ScopeId,
+        source_publication: WindowPublicationId,
+    ) -> InteractionSnapshot {
+        let focus = self.tree.focus().and_then(|node| {
+            let retained = self.tree.node_element_record(node)?;
+            let frame_record = self._frame.instances.get(node)?;
+            if frame_record.element != retained.element()
+                || frame_record.instance.kernel_kind() != retained.kind()
+                || self._frame.instances.node_for_element(retained.element()) != Some(node)
+                || !frame_record
+                    .instance
+                    .allows_focus_only_interaction_patch_target()
+            {
+                return None;
+            }
+            Some((retained.element(), retained.kind()))
+        });
+        InteractionSnapshot::capture(
+            source_window,
+            source_scope,
+            source_publication,
+            focus,
+            &self.interaction_targets,
+        )
+    }
+}
+
+impl DetachedWindowUiCandidate {
+    fn prepare_exact_focus_target(
+        &mut self,
+        targets: &InteractionTargetCatalog,
+        target: StableInteractionTarget,
+    ) -> Option<NodeId> {
+        if targets.transferable_provenance(target.element) != Some(target.provenance.clone()) {
+            return None;
+        }
+
+        let node = self
+            .tree
+            .resolve_live_attached_node_for_element_seeded(target.element, None)?;
+        if self.frame.instances.node_for_element(target.element) != Some(node) {
+            return None;
+        }
+        let retained = self.tree.node_element_record(node)?;
+        let record = self.frame.instances.get(node)?;
+        if retained.element() != target.element
+            || retained.kind() != target.kind
+            || record.element != target.element
+            || record.instance.kernel_kind() != target.kind
+            || !record.instance.allows_focus_only_interaction_patch_target()
+        {
+            return None;
+        }
+
+        let mut ancestor = self.tree.node_parent_in_layer_tree(node);
+        while let Some(ancestor_node) = ancestor {
+            if self
+                .frame
+                .instances
+                .get(ancestor_node)
+                .is_some_and(|record| !record.instance.allows_interaction_patch_descendant())
+            {
+                return None;
+            }
+            ancestor = self.tree.node_parent_in_layer_tree(ancestor_node);
+        }
+        self.tree
+            .interaction_patch_target_is_in_active_focus_layer(node)
+            .then_some(node)
+    }
+}
+
+/// Move-only patch prepared against one sealed candidate publication.
+#[must_use = "a prepared interaction patch must be consumed before publishing its candidate"]
+struct PreparedInteractionPatch<'candidate> {
+    _source_publication: WindowPublicationId,
+    _target_window: AppWindowId,
+    _target_scope: fret_runtime::resource::ScopeId,
+    _target_publication: WindowPublicationId,
+    candidate: &'candidate mut DetachedWindowUiCandidate,
+    focus: Option<NodeId>,
+}
+
+impl<'candidate> PreparedInteractionPatch<'candidate> {
+    fn prepare(
+        snapshot: &InteractionSnapshot,
+        target_window: AppWindowId,
+        target_scope: fret_runtime::resource::ScopeId,
+        target_publication: WindowPublicationId,
+        candidate: &'candidate mut DetachedWindowUiCandidate,
+        targets: &InteractionTargetCatalog,
+    ) -> Self {
+        let focus = snapshot
+            .focus_for_candidate(target_window, target_scope, target_publication)
+            .and_then(|target| candidate.prepare_exact_focus_target(targets, target));
+        Self {
+            _source_publication: snapshot.source_publication(),
+            _target_window: target_window,
+            _target_scope: target_scope,
+            _target_publication: target_publication,
+            candidate,
+            focus,
+        }
+    }
+
+    /// Apply this already-validated patch exactly once while the candidate is still detached.
+    fn apply(self) {
+        self.candidate
+            .tree
+            .set_focus_unchecked(self.focus, "prepared interaction patch");
+    }
 }
 
 /// Owned, code-free inspection data for one current Window publication.
@@ -182,17 +309,20 @@ impl WindowUiRuntime {
         authority.validate(app)?;
         let window_scope = app.window_scope_for_platform_window(window)?;
         let empty_placements = HashMap::new();
-        let current_placements = match app.window_publication_head(window_scope)? {
+        let current_publication = app.window_publication_head(window_scope)?;
+        let (current_placements, interaction_snapshot) = match current_publication {
             Some(current) => {
-                &self
-                    .publications
-                    .get(&current)
-                    .ok_or(AuthoringError::MissingWindowPublication {
+                let product = self.publications.get(&current).ok_or(
+                    AuthoringError::MissingWindowPublication {
                         publication: current,
-                    })?
-                    .placements
+                    },
+                )?;
+                (
+                    &product.placements,
+                    Some(product.capture_interaction_snapshot(window, window_scope, current)),
+                )
             }
-            None => &empty_placements,
+            None => (&empty_placements, None),
         };
 
         let draft = app.begin_window_publication(authority, window_scope)?;
@@ -203,11 +333,12 @@ impl WindowUiRuntime {
         let mut element_state = WindowElementState::default();
         element_state.prepare_detached_for_frame(frame_id);
         let lowered = {
-            let mut elements = ElementContext::new_for_existing_window_state(
+            let mut elements = ElementContext::new_for_window_publication(
                 app,
                 window,
                 bounds,
                 root_id,
+                root_name,
                 &mut element_state,
             );
             lower_window_root_at(root, &mut elements, &draft, current_placements)?
@@ -216,23 +347,23 @@ impl WindowUiRuntime {
         let WindowLoweringProduct {
             elements: lowered_elements,
             placements,
+            interaction_targets,
             attempts,
             pending_handlers,
             pending_subscriptions,
             handler_advertisements,
         } = lowered;
         let accessibility_hook_kinds = crate::declarative::AccessibilityHookKinds::from_app(app);
-        let mut tree = UiTree::new();
-        let mut frame = WindowFrame::default();
+        let mut candidate = DetachedWindowUiCandidate::default();
         let (mounted_root, scroll_bindings) = crate::declarative::mount_detached_root(
-            &mut tree,
+            &mut candidate.tree,
             window,
             bounds,
             root_name,
             frame_id,
             &mut element_state,
             accessibility_hook_kinds,
-            &mut frame,
+            &mut candidate.frame,
             lowered_elements,
             &theme,
         )
@@ -249,14 +380,29 @@ impl WindowUiRuntime {
             pending_handlers,
             pending_subscriptions,
         )?;
-        tree.seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+        candidate
+            .tree
+            .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+        if let Some(snapshot) = interaction_snapshot.as_ref() {
+            let patch = PreparedInteractionPatch::prepare(
+                snapshot,
+                window,
+                window_scope,
+                publication,
+                &mut candidate,
+                &interaction_targets,
+            );
+            patch.apply();
+        }
         let (runtime, retention) = runtime.register_external_ui_retention()?;
+        let DetachedWindowUiCandidate { tree, frame } = candidate;
         let product = WindowUiPublication {
             id: publication,
             window_scope,
             tree,
             root: mounted_root,
             placements,
+            interaction_targets,
             _frame: frame,
             _element_state: element_state,
             _scroll_bindings: scroll_bindings,
@@ -813,6 +959,7 @@ fn destroy_ui_publication(
         tree,
         root: _,
         placements,
+        interaction_targets,
         _frame,
         mut _element_state,
         _scroll_bindings,
@@ -821,6 +968,7 @@ fn destroy_ui_publication(
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
     drop_ui_publication_field(placements, &mut panicked);
+    drop_ui_publication_field(interaction_targets, &mut panicked);
     drop_ui_publication_field(_frame, &mut panicked);
     panicked |= _element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(_element_state, &mut panicked);
@@ -873,24 +1021,32 @@ mod tests {
 
     use crate::action::{ActivateReason, TextInputRegionActionHooks};
     use crate::authoring::{
-        AuthoringError, ElementNode, Listener, UiHandlerAdvertisement, UiHandlerKind, pressable,
+        AuthoringError, Element, ElementLoweringCx, ElementNode, ElementOutput, Listener,
+        UiHandlerAdvertisement, UiHandlerKind, pressable,
     };
     use crate::canvas::CanvasPaintHooks;
-    use crate::declarative::frame::WindowFrame;
+    use crate::declarative::frame::{ElementInstance, WindowFrame};
     use crate::declarative::{ElementRecord, KernelElementKind};
     use crate::element::{
-        CanvasProps, ElementKind, LayoutStyle, Length, ManagedSurfaceProps, PressableProps,
-        SizeStyle, StackProps, TextInputProps, TextInputRegionProps, TextProps,
-        VirtualListKeyCacheMode, VirtualListMeasureMode, VirtualListProps,
+        CanvasProps, ElementKind, InteractivityGateProps, LayoutStyle, Length, ManagedSurfaceProps,
+        PressableProps, SizeStyle, SpacerProps, StackProps, TextInputProps, TextInputRegionProps,
+        TextProps, VirtualListKeyCacheMode, VirtualListMeasureMode, VirtualListProps,
     };
     use crate::elements::{ElementRuntime, WindowElementState};
+    use crate::interaction_snapshot::{
+        InteractionIdentityLineage, InteractionIdentitySegment, InteractionPlacement,
+        InteractionTargetCatalog,
+    };
     use crate::managed_surface::ManagedSurfaceHooks;
     use crate::scroll::VirtualListScrollHandle;
     use crate::window_subscription::{
         SourceActivationError, SourceCodec, SourceDriverKind, SourceKindId,
         WindowSubscriptionActivation, WindowSubscriptionSource,
     };
-    use crate::{ComponentCx, GlobalElementId, IntoElement, RenderOnce, UiTree, View, ViewCx};
+    use crate::{
+        ComponentCx, Fragment, GlobalElementId, IntoElement, ParentElement, RenderOnce, UiTree,
+        View, ViewCx,
+    };
 
     use super::{
         WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication,
@@ -1208,6 +1364,570 @@ mod tests {
                 },
             ))
         )
+    }
+
+    fn interaction_publication_setup() -> (Application, AppWindowId, WindowUiRuntime, Rect) {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5010),
+                "interaction publication",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let windows = WindowUiRuntime::attach(&mut app).unwrap();
+        (app, window, windows, bounds)
+    }
+
+    fn structural_element_root(kind: ElementKind) -> impl IntoElement {
+        Fragment::new().child(ElementNode::new(kind))
+    }
+
+    fn structural_pressable_root(enabled: bool, focusable: bool) -> impl IntoElement {
+        let mut props = PressableProps::default();
+        props.enabled = enabled;
+        props.focusable = focusable;
+        props.layout.size.width = Length::Px(Px(120.0));
+        props.layout.size.height = Length::Px(Px(48.0));
+        structural_element_root(ElementKind::Pressable(props))
+    }
+
+    fn structural_spacer_root() -> impl IntoElement {
+        structural_element_root(ElementKind::Spacer(SpacerProps::default()))
+    }
+
+    fn unkeyed_pressable_batch(labels: [&'static str; 2]) -> impl IntoElement {
+        Fragment::new().children(
+            labels.map(|label| pressable(PressableProps::default()).child(TextProps::new(label))),
+        )
+    }
+
+    fn structural_gated_pressable_root(interactive: bool, traverse: bool) -> impl IntoElement {
+        let mut gate = InteractivityGateProps::default();
+        gate.present = true;
+        gate.interactive = interactive;
+        let traversal = crate::element::FocusTraversalGateProps {
+            traverse,
+            ..Default::default()
+        };
+        Fragment::new().child(
+            ElementNode::new(ElementKind::InteractivityGate(gate)).child(
+                ElementNode::new(ElementKind::FocusTraversalGate(traversal)).child(
+                    ElementNode::new(ElementKind::Pressable(PressableProps::default())),
+                ),
+            ),
+        )
+    }
+
+    fn focus_current_pressable(
+        windows: &mut WindowUiRuntime,
+        app: &Application,
+        window: AppWindowId,
+    ) -> GlobalElementId {
+        let product = windows.current_product_mut(app, window).unwrap().unwrap();
+        let (node, element) = product
+            ._frame
+            .instances
+            .iter()
+            .find_map(|(node, record)| {
+                matches!(&record.instance, ElementInstance::Pressable(_))
+                    .then_some((node, record.element))
+            })
+            .expect("the current publication contains a Pressable");
+        product.tree.set_focus(Some(node));
+        assert_eq!(product.tree.focus(), Some(node));
+        element
+    }
+
+    fn current_focus_record(
+        windows: &WindowUiRuntime,
+        app: &Application,
+        window: AppWindowId,
+    ) -> Option<ElementRecord> {
+        let product = windows.current_product(app, window).unwrap().unwrap();
+        product
+            .tree
+            .focus()
+            .and_then(|node| product.tree.node_element_record(node))
+    }
+
+    #[test]
+    fn ordinary_republication_restores_exact_structural_focus_before_head_swap() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, true),
+            )
+            .unwrap();
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, true),
+            )
+            .unwrap();
+
+        let restored = current_focus_record(&windows, &app, window)
+            .expect("the exact fixed-structure target should retain focus");
+        assert_eq!(restored.element(), focused_element);
+        assert_eq!(restored.kind(), KernelElementKind::Pressable);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn same_structural_identity_with_a_different_kind_does_not_inherit_focus() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, true),
+            )
+            .unwrap();
+        focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_spacer_root(),
+            )
+            .unwrap();
+
+        assert_eq!(current_focus_record(&windows, &app, window), None);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn disabled_candidate_target_clears_focus_instead_of_forcing_it() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, true),
+            )
+            .unwrap();
+        focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(false, true),
+            )
+            .unwrap();
+
+        assert_eq!(current_focus_record(&windows, &app, window), None);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn inert_candidate_ancestor_blocks_focus_restore() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_gated_pressable_root(true, true),
+            )
+            .unwrap();
+        focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_gated_pressable_root(false, true),
+            )
+            .unwrap();
+
+        assert_eq!(current_focus_record(&windows, &app, window), None);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn traversal_only_gate_does_not_block_programmatic_focus_restore() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_gated_pressable_root(true, true),
+            )
+            .unwrap();
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_gated_pressable_root(true, false),
+            )
+            .unwrap();
+
+        let restored = current_focus_record(&windows, &app, window)
+            .expect("a traversal-only gate must not block programmatic focus");
+        assert_eq!(restored.element(), focused_element);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn roving_pressable_remains_eligible_for_programmatic_focus_restore() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, false),
+            )
+            .unwrap();
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, false),
+            )
+            .unwrap();
+
+        let restored = current_focus_record(&windows, &app, window)
+            .expect("focusable=false removes a traversal stop, not programmatic focus");
+        assert_eq!(restored.element(), focused_element);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn focus_patch_does_not_transfer_pointer_capture() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, true),
+            )
+            .unwrap();
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
+        let pointer_id = PointerId(1);
+        let mut services = LayoutPanicServices;
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows
+                .layout_window(app, window, &mut services, bounds, 1.0)
+                .unwrap();
+            windows
+                .dispatch_window_event(
+                    app,
+                    window,
+                    &mut services,
+                    &fret_core::Event::Pointer(PointerEvent::Down {
+                        position: Point::new(Px(24.0), Px(24.0)),
+                        button: MouseButton::Left,
+                        modifiers: Default::default(),
+                        click_count: 1,
+                        pointer_id,
+                        pointer_type: PointerType::Mouse,
+                    }),
+                )
+                .unwrap();
+        });
+        assert!(
+            windows
+                .current_product(&app, window)
+                .unwrap()
+                .unwrap()
+                .tree
+                .captured_for(pointer_id)
+                .is_some()
+        );
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, true),
+            )
+            .unwrap();
+
+        let product = windows.current_product(&app, window).unwrap().unwrap();
+        assert_eq!(product.tree.captured_for(pointer_id), None);
+        let restored = product
+            .tree
+            .focus()
+            .and_then(|node| product.tree.node_element_record(node))
+            .expect("eligible focus should transfer independently of transient pointer state");
+        assert_eq!(restored.element(), focused_element);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn unkeyed_dynamic_batch_never_transfers_positional_focus() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                unkeyed_pressable_batch(["first", "second"]),
+            )
+            .unwrap();
+        focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                unkeyed_pressable_batch(["second", "first"]),
+            )
+            .unwrap();
+
+        assert_eq!(current_focus_record(&windows, &app, window), None);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    struct UnkeyedBatchView {
+        labels: [&'static str; 2],
+    }
+
+    impl View for UnkeyedBatchView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let labels = self.labels;
+            Fragment::new().children(
+                labels
+                    .map(|label| pressable(PressableProps::default()).child(TextProps::new(label))),
+            )
+        }
+    }
+
+    #[test]
+    fn view_placement_cannot_override_unkeyed_dynamic_descendant_poison() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let view = app
+            .new_entity(UnkeyedBatchView {
+                labels: ["first", "second"],
+            })
+            .unwrap();
+        windows
+            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .unwrap();
+        focus_current_pressable(&mut windows, &app, window);
+
+        view.update(&mut app, |view, _cx| {
+            view.labels = ["second", "first"];
+        })
+        .unwrap();
+        windows
+            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .unwrap();
+
+        assert_eq!(current_focus_record(&windows, &app, window), None);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    struct ArbitraryHashKeyView;
+
+    impl View for ArbitraryHashKeyView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            Fragment::new().keyed_child(
+                "temporary-hash-key",
+                pressable(PressableProps::default()).child(TextProps::new("hash-key target")),
+            )
+        }
+    }
+
+    #[test]
+    fn arbitrary_hash_key_is_fail_closed_until_canonical_element_keys_land() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let view = app.new_entity(ArbitraryHashKeyView).unwrap();
+        windows
+            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .unwrap();
+        focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .unwrap();
+
+        assert_eq!(current_focus_record(&windows, &app, window), None);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    struct PlacementFocusView;
+
+    impl View for PlacementFocusView {
+        fn render(&self, _cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            pressable(PressableProps::default()).child(TextProps::new("placement target"))
+        }
+    }
+
+    #[test]
+    fn stable_view_placement_restores_focus_without_an_author_key() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let view = app.new_entity(PlacementFocusView).unwrap();
+        windows
+            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .unwrap();
+        let focused_element = focus_current_pressable(&mut windows, &app, window);
+
+        windows
+            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .unwrap();
+
+        let restored = current_focus_record(&windows, &app, window)
+            .expect("the same View placement should retain focus");
+        assert_eq!(restored.element(), focused_element);
+        assert_eq!(restored.kind(), KernelElementKind::Pressable);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn view_placement_preserves_outer_provenance_under_element_id_collision() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let view = app.new_entity(PlacementFocusView).unwrap();
+        windows
+            .publish_window(&mut app, window, bounds, "interaction-root", view.clone())
+            .unwrap();
+        let placement = windows
+            .current_product(&app, window)
+            .unwrap()
+            .unwrap()
+            .placements
+            .values()
+            .next()
+            .expect("the View publication records one placement")
+            .placement;
+        let target_lineage = |outer_name: &str| {
+            InteractionIdentityLineage::window_root("interaction-root")
+                .stable_name(InteractionIdentitySegment::NamedCallsite {
+                    file: Arc::from("collision.rs"),
+                    line: 10,
+                    column: 20,
+                    name: Arc::from(outer_name),
+                })
+                .view_placement(placement)
+                .inherit(InteractionIdentitySegment::Framework(Arc::from(
+                    "fret-ui.view-output.v1",
+                )))
+                .stable_name(InteractionIdentitySegment::NamedCallsite {
+                    file: Arc::from("view.rs"),
+                    line: 30,
+                    column: 40,
+                    name: Arc::from("focus-target"),
+                })
+        };
+        let element_collision = GlobalElementId(0x3444_501b);
+        let placement_coordinate = InteractionPlacement::View(placement);
+        let mut source = InteractionTargetCatalog::default();
+        source.record(
+            element_collision,
+            placement_coordinate,
+            &target_lineage("left-occurrence"),
+        );
+        let mut candidate = InteractionTargetCatalog::default();
+        candidate.record(
+            element_collision,
+            placement_coordinate,
+            &target_lineage("right-occurrence"),
+        );
+
+        assert_ne!(
+            source.transferable_provenance(element_collision),
+            candidate.transferable_provenance(element_collision),
+            "a reused placement must not erase exact outer occurrence provenance"
+        );
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    struct PanickingInteractionRoot;
+
+    impl IntoElement for PanickingInteractionRoot {
+        type Element = Self;
+
+        fn into_element(self) -> Self::Element {
+            self
+        }
+    }
+
+    impl Element for PanickingInteractionRoot {
+        fn lower(self, _cx: &mut ElementLoweringCx<'_, '_, '_>, _output: &mut ElementOutput<'_>) {
+            panic!("interaction candidate lowering panic");
+        }
+    }
+
+    #[test]
+    fn candidate_panic_leaves_current_focus_and_head_unchanged() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_pressable_root(true, true),
+            )
+            .unwrap();
+        focus_current_pressable(&mut windows, &app, window);
+        let before_snapshot = windows.current_snapshot(&app, window).unwrap().unwrap();
+        let before_focus = current_focus_record(&windows, &app, window);
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                PanickingInteractionRoot,
+            );
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(
+            windows.current_snapshot(&app, window).unwrap(),
+            Some(before_snapshot)
+        );
+        assert_eq!(current_focus_record(&windows, &app, window), before_focus);
+        windows.shutdown(&mut app).unwrap();
     }
 
     #[test]
@@ -2189,6 +2909,7 @@ mod tests {
             tree: UiTree::new(),
             root: NodeId::default(),
             placements: HashMap::new(),
+            interaction_targets: Default::default(),
             _frame: WindowFrame::default(),
             _element_state: element_state,
             _scroll_bindings: Vec::new(),

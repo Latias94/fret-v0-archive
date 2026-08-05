@@ -154,6 +154,31 @@ impl ElementInstance {
     pub fn kind_name(&self) -> &'static str {
         self.kernel_kind().name()
     }
+
+    /// Whether this exact node may receive the focus-only ordinary-publication patch.
+    ///
+    /// This is intentionally narrower than general programmatic focus. Text editing and
+    /// selectable-text targets remain excluded until ADR 0344's caret, selection, and IME
+    /// disposition patch is complete. `PressableProps::focusable` controls traversal only, so a
+    /// roving-focus pressable remains an eligible programmatic target.
+    pub(crate) const fn allows_focus_only_interaction_patch_target(&self) -> bool {
+        match self {
+            Self::Pressable(props) => props.enabled,
+            Self::Semantics(props) => props.focusable && !props.disabled && !props.hidden,
+            _ => false,
+        }
+    }
+
+    /// Whether an ordinary-publication interaction patch may cross this ancestor.
+    ///
+    /// Traversal-only and event-hook gates do not block programmatic focus. The explicit
+    /// presence/interactivity gate is the one declarative inert boundary that does.
+    pub(crate) const fn allows_interaction_patch_descendant(&self) -> bool {
+        match self {
+            Self::InteractivityGate(props) => props.present && props.interactive,
+            _ => true,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
