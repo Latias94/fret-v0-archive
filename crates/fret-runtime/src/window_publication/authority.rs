@@ -513,6 +513,12 @@ impl ExtensionWindowUiParticipantPreparation {
     ) -> bool {
         Rc::ptr_eq(&self.identity, &request.identity().retirement)
     }
+
+    /// Fail closed when the prepared UI participant cannot continue through reconstruction.
+    #[doc(hidden)]
+    pub fn fail_reconstruction(&self) {
+        self.identity.request_reconstruction_restart();
+    }
 }
 
 /// Single-use capability for destroying one exact product in a pre-close retirement batch.

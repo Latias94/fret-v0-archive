@@ -151,7 +151,7 @@ and disjoint from an unrelated departure, but any incomplete product remains a g
 any exact intersection remains restart-only until the participant retires and reconstructs every
 affected Window.
 
-The first reversible participant phase is now explicit. While ordinary dispatch is closed, a
+The reversible participant phase is explicit. While ordinary dispatch is closed, a
 runtime-issued preparation capability enumerates every UI-managed Window in stable `ScopeKey`
 order, validates its platform binding and current head, and marks the exact retirement subset from
 the originating request. `fret-ui` then verifies that every runtime head has one matching sibling
@@ -159,7 +159,18 @@ product and captures only code-free reconstruction coordinates: platform Window,
 source publication, last successful bounds, root name, and `InteractionSnapshot`. Preparation does
 not take a retirement target, remove a head, release a receipt, or create a proof. Any mismatch
 leaves every old product intact and requests the named restart; dropping the prepared batch has the
-same fail-closed result because the UI reconstruction continuation does not exist yet.
+same fail-closed result.
+
+The destructive continuation now consumes that complete preflight as one all-Window typestate. It
+revalidates every prepared runtime/UI/platform coordinate before the first mutation, then consumes
+exact retirement targets in stable `ScopeKey` order. Runtime retirement removes the matching head,
+handlers, sources, dependencies, and placement owners while preserving Window enrollment and
+platform binding. The sibling product is removed and every code-bearing field is destroyed before
+its receipt may acknowledge the target. A field cleanup panic does not short-circuit later targets:
+all remaining old products are attempted, no sealed proof is produced, and the first exact runtime
+or UI fault remains sticky. Full success retains only the code-free descriptors across departing
+owner close and graph apply. Dropping that retired batch, or binding a foreign reconstruction
+request, requests `WindowUiReconstructionIncomplete` and cannot reopen admission.
 
 The runtime-owned irreversible half is now a mandatory second typestate rather than an implicit
 success after retirement. Once the retirement proof permits owner close and graph apply, the runtime
@@ -169,9 +180,10 @@ deadlines do not start in this interval. Only a sealed proof from the originatin
 and target set starts those sessions, returns the final `ExtensionCommit`, and releases the close
 guard. Dropped requests, forgotten handles, bounded deadline expiry, foreign proofs, panic, and
 runtime shutdown cannot reopen admission or replace the sticky first fault; incomplete work records
-`WindowUiReconstructionIncomplete`. The only acknowledgement producer is still a runtime test
-primitive. `fret-ui` has not yet retired the prepared batch, built all replacement candidates, or
-atomically published them, so exact production intersections remain supervised-restart-only.
+`WindowUiReconstructionIncomplete`. The UI participant can now bind the exact reconstruction
+request but deliberately exposes no target acknowledgement producer. It has not yet admitted or
+built all replacement candidates, applied the complete interaction patch, or atomically published
+new heads and sources, so exact production intersections remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 

@@ -434,9 +434,16 @@ permit destructive owner close and graph apply, but it is not transaction succes
 retain `ExtensionClosing`, the close guard, and a code-free pending commit until one originating
 reconstruction proof accounts for a replacement publication for every retired Window. Opening
 activation sessions and their deadlines begin only after that proof; request loss, deadline expiry,
-foreign proof, panic, or shutdown stays fail-closed under the first restart fault. The production UI
-continuation and proof producer do not yet exist, so exact intersections remain
-supervised-restart-only despite the runtime-side barrier.
+foreign proof, panic, or shutdown stays fail-closed under the first restart fault. The private UI
+participant now revalidates every managed Window before the first mutation, retires the exact subset
+in deterministic `ScopeKey` order, destroys every matching sibling product through panic-isolated
+cleanup, and seals the retirement proof only after the complete target set succeeds. Cleanup
+continues after the first failure so later old products do not remain reachable, while the first
+precise fault remains sticky. Successful retirement retains only code-free Window reconstruction
+descriptors, crosses owner close and graph apply, and binds the originating runtime reconstruction
+request. The participant still cannot build replacement candidates, publish all new heads and
+sources atomically, apply the complete interaction patch, or produce production reconstruction
+acknowledgements. Exact intersections therefore remain supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an

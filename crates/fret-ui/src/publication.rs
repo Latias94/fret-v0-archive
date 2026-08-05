@@ -6,9 +6,10 @@ use fret_core::{AppWindowId, Event, NodeId, Rect, UiServices};
 use fret_runtime::Application;
 use fret_runtime::restart::UiWindowExecutionPhase;
 use fret_runtime::window_publication::{
-    WindowPublicationError, WindowPublicationId, WindowPublicationPostCommit,
-    WindowPublicationRetirementRequest, WindowSubscriptionActivationOutcome, WindowUiAuthority,
-    WindowUiRetention, WindowUiRetentionFinish, WindowUiRetirementFinish,
+    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementFinish, WindowPublicationError,
+    WindowPublicationId, WindowPublicationPostCommit, WindowPublicationRetirementRequest,
+    WindowSubscriptionActivationOutcome, WindowUiAuthority, WindowUiRetention,
+    WindowUiRetentionFinish, WindowUiRetirementFinish,
 };
 
 use crate::authoring::{
@@ -1081,6 +1082,17 @@ fn retire_ui_publication(
     };
     // SAFETY: every code-bearing field in the publication was consumed by `destroy_ui_publication`.
     unsafe { retention.release_after_cleanup_for_retirement(request) }
+}
+
+fn retire_ui_publication_for_extension(
+    publication: WindowUiPublication,
+    retired: ExtensionWindowUiRetiredProduct,
+) -> ExtensionWindowUiRetirementFinish {
+    let Ok(retention) = destroy_ui_publication(publication) else {
+        return ExtensionWindowUiRetirementFinish::RestartRequired;
+    };
+    // SAFETY: every code-bearing field in the publication was consumed by `destroy_ui_publication`.
+    unsafe { retention.release_after_cleanup_for_extension_retirement(retired) }
 }
 
 fn destroy_ui_publication(

@@ -427,15 +427,24 @@ all-Window epoch participant. Production code-free products can now prove disjoi
 intersections still require that participant and its reconstruction path before replacement or
 uninstall can proceed in-process.
 
-The participant now has a preparation-only shell. A runtime-issued capability enumerates all
+The participant begins with a reversible preparation shell. A runtime-issued capability enumerates all
 UI-managed Windows, not merely the exact retirement subset, in deterministic `ScopeKey` order while
 ordinary dispatch remains closed. The UI side verifies the exact runtime head/product/platform
 coordinate for each Window and captures a code-free `InteractionSnapshot` plus reconstruction
 descriptor containing the source publication, last successful bounds, and root name. The complete
 preflight succeeds before any retirement target is consumed; missing, stale, foreign, or unmatched
 products therefore leave all old heads, products, Window enrollment, and platform bindings intact.
-The prepared batch exposes neither retirement targets nor proof acceptance, and dropping it requests
-`WindowUiRetirementIncomplete`.
+Dropping the prepared batch requests `WindowUiRetirementIncomplete`.
+
+The destructive continuation revalidates the complete prepared set before the first mutation and
+then retires the exact subset in stable `ScopeKey` order. Each runtime head and its publication-local
+handlers, sources, dependencies, and placements are removed before the matching sibling UI product
+is destroyed. Only complete panic-isolated destruction and receipt release acknowledge an item.
+Failure continues through every remaining target, never seals a retirement proof, and preserves the
+first precise restart fault. Full success leaves affected runtime heads and UI products absent while
+preserving Window enrollment/platform bindings and retaining only code-free reconstruction
+descriptors. That retired batch crosses owner close and graph apply, then accepts only the exact
+originating reconstruction request; drop or foreign binding fails closed.
 
 The runtime transaction now enforces the post-retirement half even though the UI continuation is not
 implemented. Retirement proof permits owner close and graph apply, but the runtime retains
@@ -445,10 +454,10 @@ acknowledgement is required for every retired Window. Opening Extension activati
 deadlines begin only after the sealed reconstruction proof is accepted; the following poll returns
 the commit and reopens admission. Request drop, `mem::forget` plus the runtime deadline, foreign
 proof, panic, and shutdown remain fail-closed under `WindowUiReconstructionIncomplete`, with the
-first fault sticky. Production still has no proof producer: destructive UI retirement, replacement
-candidate construction, interaction patching, all-candidate sealing, atomic multi-Window
-head/source visibility, and host presentation remain unavailable. Exact production intersections
-therefore stay supervised-restart-only.
+first fault sticky. Production still has no proof producer: replacement candidate construction,
+interaction patching, all-candidate sealing, atomic multi-Window head/source visibility, and host
+presentation remain unavailable. Exact production intersections therefore stay
+supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

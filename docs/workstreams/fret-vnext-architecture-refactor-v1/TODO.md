@@ -300,11 +300,15 @@ into the U14a/U14b owners.
    preservation. The production retained-field/provenance inventory slice closed on 2026-08-05:
    runtime preparation binds exact Entity, Resource-provider, Handler, and Subscription origins to
    one runtime/Window/publication inventory, and `fret-ui` completes only the exhaustively audited
-   sealed product class. The preparation-only participant now validates every managed Window and
-   captures code-free reconstruction coordinates without consuming a target. Continue by delaying
-   close-guard completion through reconstruction proof and sealing atomic multi-Window publication;
-   incomplete legacy/static/diagnostics products and every exact intersection must keep the
-   conservative restart-only gate until that barrier closes.
+   sealed product class. The participant now validates every managed Window before mutation,
+   destructively retires the exact subset in stable order, continues cleanup after the first fault,
+   retains only code-free descriptors across owner close, and binds the exact runtime reconstruction
+   request. The runtime already delays close-guard completion and activation through reconstruction
+   proof. Continue with reconstruction-only admission, owned replacement candidate preparation,
+   complete interaction patches, all-candidate sealing, atomic multi-Window head/source visibility,
+   and the production acknowledgement producer. Incomplete legacy/static/diagnostics products and
+   every exact intersection must keep the conservative restart-only gate until that full barrier
+   closes.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact
