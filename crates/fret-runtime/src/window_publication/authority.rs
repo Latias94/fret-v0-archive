@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 
 use crate::application::{Application, ApplicationLifetimeAnchor, RuntimeInner};
 use crate::census::{CarrierId, CodeCarrierKind};
-use crate::extension::ExtensionId;
+use crate::extension::{ExtensionId, ExtensionRestartReason};
 use crate::owner::{CodeOrigin, OwnerId};
 use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
@@ -92,15 +92,300 @@ pub(crate) struct WindowUiProductIndex {
     products: HashMap<WindowPublicationId, WindowUiProductRecord>,
 }
 
+/// Exact code-free coordinate for one external Window UI product in an Extension retirement batch.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ExtensionWindowUiRetirementCoordinate {
+    window: ScopeId,
+    publication: WindowPublicationId,
+}
+
+impl ExtensionWindowUiRetirementCoordinate {
+    pub const fn window(self) -> ScopeId {
+        self.window
+    }
+
+    pub const fn publication(self) -> WindowPublicationId {
+        self.publication
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum WindowUiProductDepartureBlocker {
-    Incomplete {
-        product_count: usize,
-    },
-    Attributed {
-        retained_extensions: Vec<ExtensionId>,
-        product_count: usize,
-    },
+pub(crate) struct PreparedExtensionWindowUiRetirement {
+    targets: Vec<ExtensionWindowUiRetirementCoordinate>,
+    retained_extensions: Vec<ExtensionId>,
+}
+
+impl PreparedExtensionWindowUiRetirement {
+    pub(crate) fn product_count(&self) -> usize {
+        self.targets.len()
+    }
+
+    pub(crate) fn issue(
+        self,
+        runtime: &Rc<RuntimeInner>,
+        revision: u64,
+        departing: Vec<ExtensionId>,
+    ) -> (
+        ExtensionWindowUiRetirementRequest,
+        ExtensionWindowUiRetirementExpectation,
+    ) {
+        let mut departing = departing;
+        departing.sort_unstable();
+        departing.dedup();
+        let pending = self.targets.clone();
+        let identity = Rc::new(ExtensionWindowUiRetirementBatchIdentity {
+            runtime: Rc::downgrade(runtime),
+            revision,
+            departing,
+            retained_extensions: self.retained_extensions,
+            targets: self.targets.into_boxed_slice(),
+        });
+        (
+            ExtensionWindowUiRetirementRequest {
+                identity: Rc::clone(&identity),
+                pending,
+                accepted: Vec::new(),
+            },
+            ExtensionWindowUiRetirementExpectation { identity },
+        )
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum WindowUiProductDeparture {
+    Incomplete { product_count: usize },
+    Exact(PreparedExtensionWindowUiRetirement),
+}
+
+struct ExtensionWindowUiRetirementBatchIdentity {
+    runtime: Weak<RuntimeInner>,
+    revision: u64,
+    departing: Vec<ExtensionId>,
+    retained_extensions: Vec<ExtensionId>,
+    targets: Box<[ExtensionWindowUiRetirementCoordinate]>,
+}
+
+impl ExtensionWindowUiRetirementBatchIdentity {
+    fn restart_reason(&self) -> ExtensionRestartReason {
+        ExtensionRestartReason::WindowUiRetirementIncomplete {
+            departing: self.departing.clone(),
+            product_count: self.targets.len(),
+        }
+    }
+
+    fn request_restart(&self) {
+        if let Some(runtime) = self.runtime.upgrade() {
+            runtime.request_restart(self.restart_reason());
+        }
+    }
+}
+
+impl std::fmt::Debug for ExtensionWindowUiRetirementBatchIdentity {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ExtensionWindowUiRetirementBatchIdentity")
+            .field("revision", &self.revision)
+            .field("departing", &self.departing)
+            .field("retained_extensions", &self.retained_extensions)
+            .field("targets", &self.targets)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug)]
+pub(crate) struct ExtensionWindowUiRetirementExpectation {
+    identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+}
+
+impl ExtensionWindowUiRetirementExpectation {
+    pub(crate) fn matches(&self, proof: &ExtensionWindowUiRetirementProof) -> bool {
+        Rc::ptr_eq(&self.identity, &proof.identity)
+    }
+
+    pub(crate) fn restart_reason(&self) -> ExtensionRestartReason {
+        self.identity.restart_reason()
+    }
+
+    pub(crate) fn request_restart(&self) {
+        self.identity.request_restart();
+    }
+}
+
+/// Move-only request for retiring every exact Window UI product before Extension owner close.
+#[doc(hidden)]
+#[must_use = "every target must retire and the request must be sealed into one proof"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiRetirementRequest {
+    identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+    pending: Vec<ExtensionWindowUiRetirementCoordinate>,
+    accepted: Vec<ExtensionWindowUiRetirementCoordinate>,
+}
+
+impl ExtensionWindowUiRetirementRequest {
+    pub fn revision(&self) -> u64 {
+        self.identity.revision
+    }
+
+    pub fn departing_extensions(&self) -> &[ExtensionId] {
+        &self.identity.departing
+    }
+
+    pub fn retained_extensions(&self) -> &[ExtensionId] {
+        &self.identity.retained_extensions
+    }
+
+    pub fn targets(&self) -> &[ExtensionWindowUiRetirementCoordinate] {
+        &self.identity.targets
+    }
+
+    pub fn take_target(
+        &mut self,
+        coordinate: ExtensionWindowUiRetirementCoordinate,
+    ) -> Result<ExtensionWindowUiRetirementTarget, WindowPublicationError> {
+        let Some(index) = self.pending.iter().position(|target| *target == coordinate) else {
+            self.identity.request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiRetirementTargetUnavailable {
+                    window: coordinate.window,
+                    publication: coordinate.publication,
+                },
+            );
+        };
+        self.pending.swap_remove(index);
+        Ok(ExtensionWindowUiRetirementTarget {
+            identity: Rc::clone(&self.identity),
+            coordinate,
+        })
+    }
+
+    pub fn accept(
+        &mut self,
+        proof: ExtensionWindowUiRetirementItemProof,
+    ) -> Result<(), WindowPublicationError> {
+        let coordinate = proof.coordinate;
+        let valid = Rc::ptr_eq(&self.identity, &proof.identity)
+            && self.identity.targets.contains(&coordinate)
+            && !self.pending.contains(&coordinate)
+            && !self.accepted.contains(&coordinate);
+        if !valid {
+            self.identity.request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiRetirementProofMismatch {
+                    window: coordinate.window,
+                    publication: coordinate.publication,
+                },
+            );
+        }
+        self.accepted.push(coordinate);
+        Ok(())
+    }
+
+    pub fn seal(self) -> Result<ExtensionWindowUiRetirementProof, WindowPublicationError> {
+        let remaining = self
+            .identity
+            .targets
+            .len()
+            .saturating_sub(self.accepted.len());
+        if !self.pending.is_empty() || remaining != 0 {
+            self.identity.request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiRetirementProofIncomplete { remaining },
+            );
+        }
+        Ok(ExtensionWindowUiRetirementProof {
+            identity: self.identity,
+        })
+    }
+}
+
+/// Single-use capability for destroying one exact product in a pre-close retirement batch.
+#[doc(hidden)]
+#[must_use = "retire the exact runtime publication before destroying its external UI product"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiRetirementTarget {
+    identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+    coordinate: ExtensionWindowUiRetirementCoordinate,
+}
+
+impl ExtensionWindowUiRetirementTarget {
+    pub const fn coordinate(&self) -> ExtensionWindowUiRetirementCoordinate {
+        self.coordinate
+    }
+
+    pub(crate) fn matches_runtime(&self, runtime: &Rc<RuntimeInner>) -> bool {
+        self.identity
+            .runtime
+            .upgrade()
+            .is_some_and(|expected| Rc::ptr_eq(&expected, runtime))
+    }
+
+    pub(crate) fn request_restart(&self) {
+        self.identity.request_restart();
+    }
+
+    pub(crate) fn into_retired_product(self) -> ExtensionWindowUiRetiredProduct {
+        ExtensionWindowUiRetiredProduct {
+            identity: self.identity,
+            coordinate: self.coordinate,
+        }
+    }
+}
+
+/// Proof that the runtime head and publication-local products were retired while preserving Window
+/// management and platform binding.
+#[doc(hidden)]
+#[must_use = "consume this retired-product proof with the exact external retention receipt"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiRetiredProduct {
+    identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+    coordinate: ExtensionWindowUiRetirementCoordinate,
+}
+
+impl ExtensionWindowUiRetiredProduct {
+    fn matches_registration(
+        &self,
+        runtime: &Weak<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        Weak::ptr_eq(&self.identity.runtime, runtime)
+            && self.coordinate.window == window
+            && self.coordinate.publication == publication
+            && self.identity.targets.contains(&self.coordinate)
+    }
+
+    fn into_proof(self) -> ExtensionWindowUiRetirementItemProof {
+        ExtensionWindowUiRetirementItemProof {
+            identity: self.identity,
+            coordinate: self.coordinate,
+        }
+    }
+}
+
+/// One exact product acknowledgement collected by its originating batch request.
+#[doc(hidden)]
+#[must_use = "return this acknowledgement to its originating retirement request"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiRetirementItemProof {
+    identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+    coordinate: ExtensionWindowUiRetirementCoordinate,
+}
+
+/// Sealed proof that every exact Window UI product in one Extension batch retired successfully.
+#[doc(hidden)]
+#[must_use = "submit this proof to the exact Extension transaction before polling owner close"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiRetirementProof {
+    identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+}
+
+/// Outcome of consuming one product retention receipt for Extension pre-close retirement.
+#[doc(hidden)]
+#[derive(Debug)]
+pub enum ExtensionWindowUiRetirementFinish {
+    Retired(ExtensionWindowUiRetirementItemProof),
+    RestartRequired,
 }
 
 impl WindowUiProductIndex {
@@ -142,42 +427,52 @@ impl WindowUiProductIndex {
         self.products.len()
     }
 
-    pub(crate) fn departure_blocker(
+    pub(crate) fn departure_plan(
         &self,
         departing_owners: &HashSet<OwnerId>,
-    ) -> Option<WindowUiProductDepartureBlocker> {
+    ) -> Option<WindowUiProductDeparture> {
         let incomplete_count = self
             .products
             .values()
             .filter(|record| !record.complete)
             .count();
         if incomplete_count != 0 {
-            return Some(WindowUiProductDepartureBlocker::Incomplete {
+            return Some(WindowUiProductDeparture::Incomplete {
                 product_count: incomplete_count,
             });
         }
 
         let mut retained_extensions = Vec::new();
-        let mut product_count = 0;
+        let mut targets = Vec::new();
         for record in self.products.values() {
-            let mut intersects = false;
+            let mut retained_by_product = Vec::new();
             for origin in &record.origins {
                 if departing_owners.contains(&origin.origin.owner()) {
-                    retained_extensions.push(origin.extension);
-                    intersects = true;
+                    retained_by_product.push(origin.extension);
                 }
             }
-            product_count += usize::from(intersects);
+            if retained_by_product.is_empty() {
+                continue;
+            }
+            retained_by_product.sort_unstable();
+            retained_by_product.dedup();
+            retained_extensions.extend(retained_by_product);
+            targets.push(ExtensionWindowUiRetirementCoordinate {
+                window: record.window,
+                publication: record.publication,
+            });
         }
-        if product_count == 0 {
+        if targets.is_empty() {
             return None;
         }
         retained_extensions.sort_unstable();
         retained_extensions.dedup();
-        Some(WindowUiProductDepartureBlocker::Attributed {
-            retained_extensions,
-            product_count,
-        })
+        Some(WindowUiProductDeparture::Exact(
+            PreparedExtensionWindowUiRetirement {
+                targets,
+                retained_extensions,
+            },
+        ))
     }
 }
 
@@ -493,6 +788,26 @@ impl WindowUiRetentionRegistration {
             WindowUiRetentionFinish::RestartRequired => WindowUiRetirementFinish::RestartRequired,
         }
     }
+
+    fn release_for_extension_retirement(
+        &self,
+        retired: ExtensionWindowUiRetiredProduct,
+    ) -> ExtensionWindowUiRetirementFinish {
+        if !retired.matches_registration(&self.runtime, self.window, self.publication) {
+            retired.identity.request_restart();
+            self.fail();
+            return ExtensionWindowUiRetirementFinish::RestartRequired;
+        }
+        match self.release() {
+            WindowUiRetentionFinish::Released => {
+                ExtensionWindowUiRetirementFinish::Retired(retired.into_proof())
+            }
+            WindowUiRetentionFinish::RestartRequired => {
+                retired.identity.request_restart();
+                ExtensionWindowUiRetirementFinish::RestartRequired
+            }
+        }
+    }
 }
 
 impl WindowUiRetention {
@@ -525,6 +840,23 @@ impl WindowUiRetention {
             .take()
             .expect("a live Window UI retention receipt owns one registration")
             .release_for_retirement(request)
+    }
+
+    /// Releases the receipt and produces one exact Extension pre-close acknowledgement.
+    ///
+    /// # Safety
+    ///
+    /// The caller must have destroyed every code-bearing field associated with this receipt. If
+    /// any field failed cleanup, dropping the receipt is the required fail-closed path.
+    #[doc(hidden)]
+    pub unsafe fn release_after_cleanup_for_extension_retirement(
+        mut self,
+        retired: ExtensionWindowUiRetiredProduct,
+    ) -> ExtensionWindowUiRetirementFinish {
+        self.registration
+            .take()
+            .expect("a live Window UI retention receipt owns one registration")
+            .release_for_extension_retirement(retired)
     }
 
     #[cfg(test)]

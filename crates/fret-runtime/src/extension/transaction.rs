@@ -2,6 +2,7 @@ use std::any::{Any, TypeId};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
+use std::rc::Rc;
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -23,7 +24,11 @@ use crate::resource::{
 };
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
-use crate::window_publication::WindowUiProductDepartureBlocker;
+use crate::window_publication::{
+    ExtensionWindowUiRetirementExpectation, ExtensionWindowUiRetirementProof,
+    ExtensionWindowUiRetirementRequest, PreparedExtensionWindowUiRetirement,
+    WindowUiProductDeparture,
+};
 
 use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
 use super::registrar::{StagedContribution, StagedResource};
@@ -220,6 +225,18 @@ impl ExtensionTransactionLedger {
         );
     }
 
+    fn state_mut(
+        &mut self,
+        id: ExtensionTransactionId,
+    ) -> Result<&mut RuntimeExtensionTransaction, ExtensionTransactionTakeError> {
+        self.transactions
+            .get_mut(id.slot)
+            .ok_or(ExtensionTransactionTakeError::Missing)?
+            .state
+            .as_mut()
+            .ok_or(ExtensionTransactionTakeError::Busy)
+    }
+
     pub(crate) fn next_deadline(&self) -> Option<Instant> {
         self.transactions
             .values()
@@ -363,6 +380,7 @@ struct PreparedExtensionTransaction {
     revision: u64,
     resource_scopes: BTreeMap<super::ContributionId, ScopeId>,
     resource_migration: Option<PreparedResourceMigration>,
+    window_ui_retirement: Option<PreparedExtensionWindowUiRetirement>,
 }
 
 struct RuntimeExtensionTransaction {
@@ -370,7 +388,107 @@ struct RuntimeExtensionTransaction {
     opening_owners: Vec<(ExtensionId, OwnerId)>,
     opening_origins: BTreeMap<ExtensionId, CodeOrigin>,
     resource_migration: Option<SealedResourceMigration>,
+    window_ui_retirement: ExtensionWindowUiRetirementState,
     close_guard: Option<ExtensionCloseGuard>,
+}
+
+enum ExtensionWindowUiRetirementState {
+    NotRequired,
+    RequestAvailable(PreparedExtensionWindowUiRetirement),
+    AwaitingProof(ExtensionWindowUiRetirementExpectation),
+    ProofAccepted(ExtensionWindowUiRetirementExpectation),
+    Complete,
+}
+
+impl ExtensionWindowUiRetirementState {
+    fn take_request(
+        &mut self,
+        runtime: &Rc<RuntimeInner>,
+        revision: u64,
+        departing: Vec<ExtensionId>,
+    ) -> Result<Option<ExtensionWindowUiRetirementRequest>, ExtensionError> {
+        let current = std::mem::replace(self, Self::NotRequired);
+        match current {
+            Self::NotRequired => Ok(None),
+            Self::RequestAvailable(plan) => {
+                let (request, expectation) = plan.issue(runtime, revision, departing);
+                *self = Self::AwaitingProof(expectation);
+                Ok(Some(request))
+            }
+            Self::AwaitingProof(expectation) => {
+                *self = Self::AwaitingProof(expectation);
+                Err(ExtensionError::WindowUiRetirementRequestAlreadyIssued)
+            }
+            Self::ProofAccepted(expectation) => {
+                *self = Self::ProofAccepted(expectation);
+                Err(ExtensionError::WindowUiRetirementNotPending)
+            }
+            Self::Complete => {
+                *self = Self::Complete;
+                Err(ExtensionError::WindowUiRetirementNotPending)
+            }
+        }
+    }
+
+    fn accept_proof(
+        &mut self,
+        proof: ExtensionWindowUiRetirementProof,
+    ) -> Result<(), ExtensionError> {
+        let current = std::mem::replace(self, Self::NotRequired);
+        match current {
+            Self::AwaitingProof(expectation) if expectation.matches(&proof) => {
+                *self = Self::ProofAccepted(expectation);
+                Ok(())
+            }
+            Self::AwaitingProof(expectation) => {
+                let reason = expectation.restart_reason();
+                expectation.request_restart();
+                *self = Self::AwaitingProof(expectation);
+                Err(ExtensionError::RestartRequired { reason })
+            }
+            Self::NotRequired => {
+                *self = Self::NotRequired;
+                Err(ExtensionError::WindowUiRetirementNotPending)
+            }
+            Self::RequestAvailable(plan) => {
+                *self = Self::RequestAvailable(plan);
+                Err(ExtensionError::WindowUiRetirementNotPending)
+            }
+            Self::ProofAccepted(expectation) => {
+                *self = Self::ProofAccepted(expectation);
+                Err(ExtensionError::WindowUiRetirementProofMismatch)
+            }
+            Self::Complete => {
+                *self = Self::Complete;
+                Err(ExtensionError::WindowUiRetirementProofMismatch)
+            }
+        }
+    }
+
+    fn waits_for_proof(&self) -> bool {
+        matches!(self, Self::RequestAvailable(_) | Self::AwaitingProof(_))
+    }
+
+    fn incomplete_restart_reason(
+        &self,
+        departing: &[ExtensionId],
+    ) -> Option<ExtensionRestartReason> {
+        match self {
+            Self::RequestAvailable(plan) => {
+                let mut departing = departing.to_vec();
+                departing.sort_unstable();
+                departing.dedup();
+                Some(ExtensionRestartReason::WindowUiRetirementIncomplete {
+                    departing,
+                    product_count: plan.product_count(),
+                })
+            }
+            Self::AwaitingProof(expectation) | Self::ProofAccepted(expectation) => {
+                Some(expectation.restart_reason())
+            }
+            Self::NotRequired | Self::Complete => None,
+        }
+    }
 }
 
 /// An opaque handle for observing one runtime-owned Extension transaction.
@@ -482,6 +600,65 @@ impl Application {
         let prepared = self.prepare_uninstall(extension, true)?;
         self.begin_extension_transaction(prepared)
             .map_err(|(reason, _)| reason)
+    }
+
+    /// Takes the one runtime-issued Window UI retirement request for this transaction.
+    #[doc(hidden)]
+    pub fn take_extension_window_ui_retirement_request(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+    ) -> Result<Option<ExtensionWindowUiRetirementRequest>, ExtensionError> {
+        assert_eq!(
+            transaction.id.runtime_owner,
+            self.owner(),
+            "an Extension Window UI retirement request belongs to its originating Application"
+        );
+        let runtime = Rc::clone(self.runtime());
+        let mut transactions = runtime.extension_transactions.borrow_mut();
+        let state = match transactions.state_mut(transaction.id) {
+            Ok(state) => state,
+            Err(ExtensionTransactionTakeError::Busy) => {
+                panic!("an Extension Window UI retirement request cannot be taken recursively")
+            }
+            Err(ExtensionTransactionTakeError::Missing) => {
+                return Err(ExtensionError::WindowUiRetirementNotPending);
+            }
+        };
+        let (revision, departing) = {
+            let prepared = state
+                .prepared
+                .as_ref()
+                .expect("an active Extension transaction retains its preparation");
+            (prepared.revision, prepared.departing.clone())
+        };
+        state
+            .window_ui_retirement
+            .take_request(&runtime, revision, departing)
+    }
+
+    /// Accepts the sealed all-product proof before any departing Extension owner enters Closing.
+    #[doc(hidden)]
+    pub fn accept_extension_window_ui_retirement(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        proof: ExtensionWindowUiRetirementProof,
+    ) -> Result<(), ExtensionError> {
+        assert_eq!(
+            transaction.id.runtime_owner,
+            self.owner(),
+            "an Extension Window UI retirement proof belongs to its originating Application"
+        );
+        let mut transactions = self.runtime().extension_transactions.borrow_mut();
+        let state = match transactions.state_mut(transaction.id) {
+            Ok(state) => state,
+            Err(ExtensionTransactionTakeError::Busy) => {
+                panic!("an Extension Window UI retirement proof cannot be accepted recursively")
+            }
+            Err(ExtensionTransactionTakeError::Missing) => {
+                return Err(ExtensionError::WindowUiRetirementNotPending);
+            }
+        };
+        state.window_ui_retirement.accept_proof(proof)
     }
 
     /// Advance a pending replace or uninstall without blocking the UI thread.
@@ -640,6 +817,13 @@ impl Application {
             .as_ref()
             .map(|prepared| prepared.departing.clone())
             .unwrap_or_default();
+        if let Some(reason) = transaction
+            .window_ui_retirement
+            .incomplete_restart_reason(&departing)
+        {
+            self.runtime().request_restart(reason);
+            return;
+        }
         for extension in departing {
             let owner = match self.runtime().extensions.borrow().owner(extension) {
                 Ok(owner) => owner,
@@ -949,35 +1133,29 @@ impl Application {
             Ok(None) => {}
             Err(error) => return Err((ExtensionError::Owner(error), staged)),
         }
-        if !departing_ids.is_empty()
-            && let Some(blocker) = self
+        let window_ui_retirement = if departing_ids.is_empty() {
+            None
+        } else {
+            match self
                 .runtime()
                 .window_ui_products
                 .borrow()
-                .departure_blocker(&departing_owners)
-        {
-            let reason = match blocker {
-                WindowUiProductDepartureBlocker::Incomplete { product_count } => {
+                .departure_plan(&departing_owners)
+            {
+                None => None,
+                Some(WindowUiProductDeparture::Exact(plan)) => Some(plan),
+                Some(WindowUiProductDeparture::Incomplete { product_count }) => {
                     let mut departing = departing_ids.clone();
                     departing.sort_unstable();
-                    ExtensionRestartReason::UnattributedWindowUiProducts {
+                    let reason = ExtensionRestartReason::UnattributedWindowUiProducts {
                         departing,
                         product_count,
-                    }
+                    };
+                    self.runtime().request_restart(reason.clone());
+                    return Err((ExtensionError::RestartRequired { reason }, staged));
                 }
-                WindowUiProductDepartureBlocker::Attributed {
-                    retained_extensions,
-                    product_count,
-                } => ExtensionRestartReason::AttributedWindowUiProducts {
-                    retained_extensions,
-                    product_count,
-                },
-            };
-            // Exact hits still require the all-Window pre-close retirement coordinator. Disjoint
-            // complete products are not blockers; incomplete products remain globally conservative.
-            self.runtime().request_restart(reason.clone());
-            return Err((ExtensionError::RestartRequired { reason }, staged));
-        }
+            }
+        };
         let Some(revision) = self.extension_graph_revision().checked_add(1) else {
             let reason = ExtensionRestartReason::GraphRevisionOverflow;
             self.runtime().request_restart(reason.clone());
@@ -1022,6 +1200,7 @@ impl Application {
             revision,
             resource_scopes,
             resource_migration: None,
+            window_ui_retirement,
         })
     }
 
@@ -1496,6 +1675,36 @@ impl Application {
         cleanup_released && active_released
     }
 
+    fn begin_departing_extension_owners(
+        &mut self,
+        departing: &[ExtensionId],
+    ) -> Result<(), Box<(ExtensionRestartReason, ExtensionError)>> {
+        for extension in departing.iter().copied() {
+            let owner_result = { self.runtime().extensions.borrow().owner(extension) };
+            let owner = match owner_result {
+                Ok(owner) => owner,
+                Err(_) => {
+                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+                    return Err(Box::new((
+                        reason.clone(),
+                        ExtensionError::RestartRequired { reason },
+                    )));
+                }
+            };
+            if let Err(error) = self.begin_owner_close_internal(owner) {
+                let reason = ExtensionRestartReason::OwnerTeardown {
+                    extension,
+                    error: error.clone(),
+                };
+                return Err(Box::new((
+                    reason.clone(),
+                    ExtensionError::RestartRequired { reason },
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn begin_extension_transaction(
         &mut self,
         mut prepared: PreparedExtensionTransaction,
@@ -1624,56 +1833,45 @@ impl Application {
         } else {
             None
         };
-        for extension in prepared.departing.iter().copied() {
-            let owner_result = { self.runtime().extensions.borrow().owner(extension) };
-            let owner = match owner_result {
-                Ok(owner) => owner,
-                Err(ExtensionError::OwnerMappingMissing { .. })
-                | Err(ExtensionError::MissingExtension { .. }) => {
-                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
+        let window_ui_retirement = match prepared.window_ui_retirement.take() {
+            Some(plan) => ExtensionWindowUiRetirementState::RequestAvailable(plan),
+            None => {
+                if let Err(error) = self.begin_departing_extension_owners(&prepared.departing) {
+                    let (reason, error) = *error;
                     return Err(self.extension_restart_failure_with_opening(
                         &opening_owners,
-                        reason.clone(),
-                        ExtensionError::RestartRequired { reason },
+                        reason,
+                        error,
                         prepared.staged,
                     ));
                 }
-                Err(_) => {
-                    let reason = ExtensionRestartReason::OwnerMappingMissing { extension };
-                    return Err(self.extension_restart_failure_with_opening(
-                        &opening_owners,
-                        reason.clone(),
-                        ExtensionError::RestartRequired { reason },
-                        prepared.staged,
-                    ));
-                }
-            };
-            if let Err(error) = self.begin_owner_close_internal(owner) {
-                let reason = ExtensionRestartReason::OwnerTeardown {
-                    extension,
-                    error: error.clone(),
-                };
-                return Err(self.extension_restart_failure_with_opening(
-                    &opening_owners,
-                    reason.clone(),
-                    ExtensionError::RestartRequired { reason },
-                    prepared.staged,
-                ));
+                ExtensionWindowUiRetirementState::NotRequired
             }
-        }
+        };
 
-        let abandonment_reason = resource_migration.as_ref().map_or_else(
-            || ExtensionRestartReason::TransactionDeadlineExceeded {
-                departing: prepared.departing.clone(),
-            },
-            |migration| {
-                self.resource_migration_restart_reason(
-                    migration.extension,
-                    None,
-                    ExtensionMigrationFailurePhase::Abandoned,
-                )
-            },
-        );
+        let abandonment_reason = match &window_ui_retirement {
+            ExtensionWindowUiRetirementState::RequestAvailable(plan) => {
+                let mut departing = prepared.departing.clone();
+                departing.sort_unstable();
+                departing.dedup();
+                ExtensionRestartReason::WindowUiRetirementIncomplete {
+                    departing,
+                    product_count: plan.product_count(),
+                }
+            }
+            _ => resource_migration.as_ref().map_or_else(
+                || ExtensionRestartReason::TransactionDeadlineExceeded {
+                    departing: prepared.departing.clone(),
+                },
+                |migration| {
+                    self.resource_migration_restart_reason(
+                        migration.extension,
+                        None,
+                        ExtensionMigrationFailurePhase::Abandoned,
+                    )
+                },
+            ),
+        };
         close_guard.set_abandonment_reason(abandonment_reason);
 
         let state = RuntimeExtensionTransaction {
@@ -1681,6 +1879,7 @@ impl Application {
             opening_owners,
             opening_origins,
             resource_migration,
+            window_ui_retirement,
             close_guard: Some(close_guard),
         };
         let transaction = self
@@ -1717,6 +1916,23 @@ impl Application {
             .expect("an active Extension transaction retains its preparation")
             .departing
             .clone();
+        if transaction.window_ui_retirement.waits_for_proof() {
+            return Poll::Pending;
+        }
+        if matches!(
+            transaction.window_ui_retirement,
+            ExtensionWindowUiRetirementState::ProofAccepted(_)
+        ) {
+            if let Err(error) = self.begin_departing_extension_owners(&departing) {
+                let (reason, error) = *error;
+                return Poll::Ready(Err(self.fail_extension_transaction(
+                    transaction,
+                    reason,
+                    error,
+                )));
+            }
+            transaction.window_ui_retirement = ExtensionWindowUiRetirementState::Complete;
+        }
         let mut departing_quiescence = BTreeMap::new();
         for extension in departing.iter().copied() {
             let owner_result = { self.runtime().extensions.borrow().owner(extension) };
@@ -2901,6 +3117,9 @@ mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
 
+    use fret_core::AppWindowId;
+    use slotmap::KeyData;
+
     use super::*;
     use crate::execution::{DispatchPriority, Dispatcher, Runnable};
     use crate::extension::{
@@ -2912,6 +3131,7 @@ mod tests {
         ResourceScopes, ScopeKey, TypedResourceMigrationCodec,
     };
     use crate::window_publication::{
+        ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementRequest,
         WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowUiAuthority,
         WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
         WindowUiRetentionFinish,
@@ -3728,6 +3948,32 @@ mod tests {
         drop(authority);
     }
 
+    fn retire_external_window_ui_product_for_extension(
+        app: &mut Application,
+        request: &mut ExtensionWindowUiRetirementRequest,
+        retention: WindowUiRetention,
+    ) {
+        let publication = retention.publication_for_test();
+        let coordinate = request
+            .targets()
+            .iter()
+            .copied()
+            .find(|target| target.publication() == publication)
+            .expect("the exact retirement request names the retained product");
+        let target = request.take_target(coordinate).unwrap();
+        let retired = app.retire_extension_window_ui_publication(target).unwrap();
+        let proof = match unsafe {
+            // SAFETY: these runtime-only tests retain no sibling product fields.
+            retention.release_after_cleanup_for_extension_retirement(retired)
+        } {
+            ExtensionWindowUiRetirementFinish::Retired(proof) => proof,
+            ExtensionWindowUiRetirementFinish::RestartRequired => {
+                panic!("synthetic exact product retirement must produce one acknowledgement")
+            }
+        };
+        request.accept(proof).unwrap();
+    }
+
     #[test]
     fn active_extension_carrier_requires_safe_point_before_replacement() {
         let mut app = Application::new();
@@ -3892,7 +4138,7 @@ mod tests {
     }
 
     #[test]
-    fn complete_multi_extension_product_blocks_only_its_departing_origin() {
+    fn complete_multi_extension_product_retires_only_for_its_departing_origin() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef1);
         let mut app = Application::new();
         let _ = app.install_extension(extension(0)).unwrap();
@@ -3906,26 +4152,81 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [OTHER, EXTENSION, OTHER]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7104, attribution);
-        let before = app.extension_graph_fingerprint();
-        let revision = app.extension_graph_revision();
+        let platform_window = AppWindowId::from(KeyData::from_ffi(0x3444_7104));
+        app.bind_platform_window(platform_window, window).unwrap();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
-        let reason = ExtensionRestartReason::AttributedWindowUiProducts {
-            retained_extensions: vec![EXTENSION],
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let mut request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the intersecting complete product requires exact retirement");
+        assert_eq!(request.departing_extensions(), &[EXTENSION]);
+        assert_eq!(request.retained_extensions(), &[EXTENSION]);
+        assert_eq!(request.targets().len(), 1);
+        retire_external_window_ui_product_for_extension(&mut app, &mut request, retention);
+        let proof = request.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, proof)
+            .unwrap();
+        assert_eq!(
+            app.owner_state(owner),
+            Ok(crate::owner::OwnerState::Open),
+            "proof acceptance must precede owner Closing"
+        );
+        let commit = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Ok(commit)) => commit,
+            other => panic!("a fully acknowledged retirement must unblock replacement: {other:?}"),
+        };
+        assert_eq!(commit.replaced(), &[EXTENSION]);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert_eq!(app.window_publication_head(window).unwrap(), None);
+        assert_eq!(authority.managed_window_scopes(&app).unwrap(), vec![window]);
+        assert_eq!(
+            app.window_scope_for_platform_window(platform_window)
+                .unwrap(),
+            window
+        );
+        assert_eq!(
+            app.platform_window_for_scope(window).unwrap(),
+            platform_window
+        );
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn missing_exact_window_ui_retirement_proof_never_closes_the_departing_owner() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        app.set_extension_transaction_timeout_for_test(Duration::ZERO);
+        let before = app.extension_graph_fingerprint();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7111, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the exact product requires a retirement request");
+        assert_eq!(request.targets().len(), 1);
+        drop(request);
+
+        assert_eq!(app.expire_extension_transaction_deadlines(), 1);
+        let reason = ExtensionRestartReason::WindowUiRetirementIncomplete {
+            departing: vec![EXTENSION],
             product_count: 1,
         };
-
-        let rejected = app.begin_replace_extension(extension(1)).unwrap_err();
-
-        assert_eq!(
-            rejected.reason(),
-            &ExtensionError::RestartRequired {
-                reason: reason.clone(),
-            }
-        );
         assert_eq!(app.extension_restart_reason(), Some(reason));
-        assert_eq!(app.extension_graph_fingerprint(), before);
-        assert_eq!(app.extension_graph_revision(), revision);
         assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
         release_external_window_ui_product(&mut app, authority, window, retention);
     }
 
@@ -3981,7 +4282,7 @@ mod tests {
     }
 
     #[test]
-    fn one_extension_across_two_windows_reports_both_exact_products() {
+    fn one_extension_across_two_windows_requires_one_sealed_exact_batch() {
         let mut app = Application::new();
         let _ = app.install_extension(extension(0)).unwrap();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
@@ -4000,38 +4301,318 @@ mod tests {
             0x3444_7106,
             second_attribution,
         );
-        let before = app.extension_graph_fingerprint();
-        let revision = app.extension_graph_revision();
-        let reason = ExtensionRestartReason::AttributedWindowUiProducts {
-            retained_extensions: vec![EXTENSION],
-            product_count: 2,
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        let mut request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both intersecting products require one exact batch");
+        assert_eq!(request.targets().len(), 2);
+        retire_external_window_ui_product_for_extension(&mut app, &mut request, first_retention);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        retire_external_window_ui_product_for_extension(&mut app, &mut request, second_retention);
+        let proof = request.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, proof)
+            .unwrap();
+        let commit = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Ok(commit)) => commit,
+            other => panic!("the complete two-Window proof must unblock replacement: {other:?}"),
         };
 
-        let rejected = app.begin_replace_extension(extension(1)).unwrap_err();
+        assert_eq!(commit.replaced(), &[EXTENSION]);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+        assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+        let managed = authority.managed_window_scopes(&app).unwrap();
+        assert_eq!(managed.len(), 2);
+        assert!(managed.contains(&first_window));
+        assert!(managed.contains(&second_window));
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
+        app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
+            .unwrap();
+        drop(authority);
+    }
 
+    #[test]
+    fn partial_exact_window_ui_retirement_batch_fails_closed_before_owner_close() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let first_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (first_window, first_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_7112,
+            first_attribution,
+        );
+        let second_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (second_window, second_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_7113,
+            second_attribution,
+        );
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both products require one exact retirement batch");
+
+        retire_external_window_ui_product_for_extension(&mut app, &mut request, first_retention);
         assert_eq!(
-            rejected.reason(),
-            &ExtensionError::RestartRequired {
-                reason: reason.clone(),
+            request.seal().unwrap_err(),
+            crate::window_publication::WindowPublicationError::ExtensionWindowUiRetirementProofIncomplete {
+                remaining: 1,
             }
         );
+
+        let reason = ExtensionRestartReason::WindowUiRetirementIncomplete {
+            departing: vec![EXTENSION],
+            product_count: 2,
+        };
         assert_eq!(app.extension_restart_reason(), Some(reason));
-        assert_eq!(app.extension_graph_fingerprint(), before);
-        assert_eq!(app.extension_graph_revision(), revision);
         assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+        assert!(
+            app.window_publication_head(second_window)
+                .unwrap()
+                .is_some()
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+
         app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
             .unwrap();
         assert_eq!(
-            // SAFETY: these runtime-only products retain no sibling fields.
-            unsafe { first_retention.release_after_cleanup() },
-            WindowUiRetentionFinish::Released
-        );
-        assert_eq!(
-            // SAFETY: these runtime-only products retain no sibling fields.
+            // SAFETY: this runtime-only test registered no external UI product fields.
             unsafe { second_retention.release_after_cleanup() },
             WindowUiRetentionFinish::Released
         );
-        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
+        drop(authority);
+    }
+
+    #[test]
+    fn duplicate_exact_window_ui_retirement_target_fails_closed_before_owner_close() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7114, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the complete product requires exact retirement");
+        let coordinate = request.targets()[0];
+        let target = request.take_target(coordinate).unwrap();
+
+        assert_eq!(
+            request.take_target(coordinate).unwrap_err(),
+            crate::window_publication::WindowPublicationError::ExtensionWindowUiRetirementTargetUnavailable {
+                window,
+                publication: coordinate.publication(),
+            }
+        );
+
+        let retired = app.retire_extension_window_ui_publication(target).unwrap();
+        let item = match unsafe {
+            // SAFETY: this runtime-only test registered no external UI product fields.
+            retention.release_after_cleanup_for_extension_retirement(retired)
+        } {
+            ExtensionWindowUiRetirementFinish::Retired(item) => item,
+            ExtensionWindowUiRetirementFinish::RestartRequired => {
+                panic!("the original exact target must still retire successfully")
+            }
+        };
+        request.accept(item).unwrap();
+        let proof = request.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, proof)
+            .unwrap();
+
+        let reason = ExtensionRestartReason::WindowUiRetirementIncomplete {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn foreign_exact_window_ui_retirement_proof_fails_closed_before_owner_close() {
+        let mut first = Application::new();
+        let _ = first.install_extension(extension(0)).unwrap();
+        let first_before = first.extension_graph_fingerprint();
+        let first_owner = first
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(EXTENSION)
+            .unwrap();
+        let first_attribution = complete_extension_attribution(&first, [EXTENSION]);
+        let (first_authority, first_window, first_retention) =
+            retain_external_window_ui_product_with_attribution(
+                &mut first,
+                0x3444_7115,
+                first_attribution,
+            );
+        let mut first_transaction = first.begin_replace_extension(extension(1)).unwrap();
+        let mut first_request = first
+            .take_extension_window_ui_retirement_request(&mut first_transaction)
+            .unwrap()
+            .expect("the first runtime requires exact retirement");
+
+        let mut second = Application::new();
+        let _ = second.install_extension(extension(0)).unwrap();
+        second.set_extension_transaction_timeout_for_test(Duration::ZERO);
+        let second_attribution = complete_extension_attribution(&second, [EXTENSION]);
+        let (second_authority, second_window, second_retention) =
+            retain_external_window_ui_product_with_attribution(
+                &mut second,
+                0x3444_7116,
+                second_attribution,
+            );
+        let mut second_transaction = second.begin_replace_extension(extension(1)).unwrap();
+        let mut second_request = second
+            .take_extension_window_ui_retirement_request(&mut second_transaction)
+            .unwrap()
+            .expect("the second runtime requires exact retirement");
+        retire_external_window_ui_product_for_extension(
+            &mut second,
+            &mut second_request,
+            second_retention,
+        );
+        let foreign_proof = second_request.seal().unwrap();
+
+        let reason = ExtensionRestartReason::WindowUiRetirementIncomplete {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+        assert_eq!(
+            first.accept_extension_window_ui_retirement(&mut first_transaction, foreign_proof,),
+            Err(ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            })
+        );
+        assert_eq!(first.extension_restart_reason(), Some(reason));
+        assert_eq!(
+            first.owner_state(first_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(first.extension_graph_fingerprint(), first_before);
+
+        retire_external_window_ui_product_for_extension(
+            &mut first,
+            &mut first_request,
+            first_retention,
+        );
+        let first_proof = first_request.seal().unwrap();
+        first
+            .accept_extension_window_ui_retirement(&mut first_transaction, first_proof)
+            .unwrap();
+        assert!(matches!(
+            first.poll_extension_transaction(&mut first_transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(
+            first.owner_state(first_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        first
+            .shutdown_ui_managed_window_scopes(&first_authority, &[first_window])
+            .unwrap();
+        drop(first_authority);
+
+        assert_eq!(second.expire_extension_transaction_deadlines(), 1);
+        second
+            .shutdown_ui_managed_window_scopes(&second_authority, &[second_window])
+            .unwrap();
+        drop(second_authority);
+    }
+
+    #[test]
+    fn extension_window_ui_cleanup_failure_cannot_forge_proof_or_replace_first_fault() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7117, attribution);
+        let publication = retention.publication_for_test();
+        let missing_carrier = retention.extension_carriers_for_test()[0].1;
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the complete product requires exact retirement");
+        let target = request.take_target(request.targets()[0]).unwrap();
+        let retired = app.retire_extension_window_ui_publication(target).unwrap();
+        app.runtime().unregister_carrier(missing_carrier).unwrap();
+
+        assert!(matches!(
+            // SAFETY: this runtime-only test registered no external UI product fields; the missing
+            // carrier deliberately forces the accounting boundary down its fail-closed path.
+            unsafe { retention.release_after_cleanup_for_extension_retirement(retired) },
+            ExtensionWindowUiRetirementFinish::RestartRequired
+        ));
+        assert_eq!(
+            request.seal().unwrap_err(),
+            crate::window_publication::WindowPublicationError::ExtensionWindowUiRetirementProofIncomplete {
+                remaining: 1,
+            }
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(
+                crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window,
+                    publication,
+                }
+            )
+        );
+        assert_eq!(
+            app.owner_state(owner),
+            Ok(crate::owner::OwnerState::Poisoned)
+        );
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(
+            app.restart_reason(),
+            Some(
+                crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window,
+                    publication,
+                }
+            )
+        );
+        // The Window scope owner is intentionally poisoned by the accounting fault; normal
+        // shutdown requires an Open owner and must not be used as a recovery path here.
         drop(authority);
     }
 

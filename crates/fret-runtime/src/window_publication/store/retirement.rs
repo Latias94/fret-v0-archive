@@ -82,6 +82,45 @@ impl WindowPublicationStore {
         })
     }
 
+    pub(in crate::window_publication) fn retire_current_for_extension(
+        &mut self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Option<RemovedPublicationProducts> {
+        if publication.runtime != self.runtime || self.head(window) != Some(publication) {
+            return None;
+        }
+        let current = self.publications.get(publication.slot)?;
+        if current.window != window {
+            return None;
+        }
+        let current = self
+            .publications
+            .remove(publication.slot)
+            .expect("a checked current publication must remain live until Extension retirement");
+        let placement_owners = current
+            .placements
+            .into_keys()
+            .filter_map(|placement| self.remove_placement_record(placement))
+            .collect();
+        self.remove_invalidations_for_publication(publication);
+        self.heads.remove(&window);
+        Some(RemovedPublicationProducts {
+            window,
+            handlers: current
+                .handlers
+                .into_iter()
+                .map(|handler| handler.binding)
+                .collect(),
+            subscription_sources: current
+                .subscriptions
+                .into_values()
+                .map(|subscription| subscription.source)
+                .collect(),
+            placement_owners,
+        })
+    }
+
     pub(in crate::window_publication) fn begin_window_retirement(
         &mut self,
         window: ScopeId,

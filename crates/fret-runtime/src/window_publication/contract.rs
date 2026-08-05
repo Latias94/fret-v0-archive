@@ -311,6 +311,25 @@ pub enum WindowPublicationError {
     #[error("retired publication {publication:?} received a mismatched external retirement proof")]
     #[doc(hidden)]
     PublicationRetirementProofMismatch { publication: WindowPublicationId },
+    #[error(
+        "Window UI product {publication:?} in scope {window:?} has no available Extension retirement target"
+    )]
+    #[doc(hidden)]
+    ExtensionWindowUiRetirementTargetUnavailable {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
+    #[error(
+        "Window UI product {publication:?} in scope {window:?} returned a mismatched Extension retirement proof"
+    )]
+    #[doc(hidden)]
+    ExtensionWindowUiRetirementProofMismatch {
+        window: ScopeId,
+        publication: WindowPublicationId,
+    },
+    #[error("Extension Window UI retirement proof is missing {remaining} product acknowledgements")]
+    #[doc(hidden)]
+    ExtensionWindowUiRetirementProofIncomplete { remaining: usize },
     #[error("unable to reserve Window UI management state for scope {window:?}")]
     UiManagementCapacity { window: ScopeId },
     #[error("Window scope {window:?} is not managed by this Window UI authority")]

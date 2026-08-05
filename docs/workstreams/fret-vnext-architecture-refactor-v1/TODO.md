@@ -119,8 +119,11 @@ releases its carrier honestly, while destructor or accounting failure retains a 
 ledger poison. Outstanding products now live in a per-publication index. Each receipt retains its
 root carrier; audited claims normalize to exact Extension-root generations, validate against owner
 ancestry and the live Extension ledger, and register exact generation carriers. Incomplete products
-still block every departure; complete disjoint products do not. Exact intersections remain
-restart-only before close because the all-Window pre-close retirement coordinator is not present.
+still block every departure; complete disjoint products do not. The runtime now issues a
+transaction-bound exact pre-close batch for complete intersections: each named current head must
+retire, preserve Window management/platform binding, release its receipt, and contribute to one
+sealed proof before owner close. The sealed all-Window coordinator and production complete inventory
+are not present, so production products remain restart-only.
 Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
 prepared product; the ordinary production path can register only incomplete. Carrier and index
 release are one panic-isolated accounting boundary, including partial multi-origin failure.
@@ -166,9 +169,12 @@ time deciding the terminal deadline disposition before author code and after suc
 panic. Exact-generation Task and Subscription work survives dropped public observation handles,
 preserves natural Task completion, and is cancelled by replacement, uninstall, or shutdown.
 Production Extension Subscription activation uses a code-free inbox, counted callback route, exact
-diagnostics, and panic fencing. This does not close U9a: complete attribution and pre-close
-retirement, ordered focus fallback, caret/selection/IME, scroll/attachment, the all-Window epoch
-participant, and final epoch coordination remain open. U8a still owns the typed third-party
+diagnostics, and panic fencing. The runtime exact pre-close Window retirement typestate now proves
+the synthetic complete-product ordering and preserves the first fault on duplicate, foreign,
+partial, or cleanup-failed acknowledgements; it does not yet make production attribution complete
+or provide the sealed all-Window participant. This does not close U9a: production attribution,
+ordered focus fallback, caret/selection/IME, scroll/attachment, the all-Window epoch participant,
+and final epoch coordination remain open. U8a still owns the typed third-party
 builder, local contribution keys, activation slots, child sessions/factories, observation, and
 per-scope authoring contract.
 
@@ -270,10 +276,13 @@ into the U14a/U14b owners.
    U9a.4 with ordered focus fallback, caret/selection/IME, scroll/attachment, the sealed all-Window
    epoch participant, exact Window close/removal, reversible prepare, named blockers,
    reconstruction, and one atomic head publication per Window. Preserve the completed
-   Application/UI lifetime anchor, post-swap proof, and validated single-use product index. Close
-   the production retained-field/provenance inventory, then add all-Window pre-close retirement so
-   exact intersecting products can retire before Extension owner close; incomplete products must
-   keep the conservative restart-only gate.
+   Application/UI lifetime anchor, post-swap proof, and validated single-use product index. The
+   2026-08-05 runtime slice adds the exact pre-close request/proof typestate and Window-preserving
+   current-head retirement for complete synthetic products; its focused proof covers two Windows,
+   partial/duplicate/foreign proof rejection, cleanup first-fault arbitration, and platform binding
+   preservation. Close the production retained-field/provenance inventory, then seal the all-Window
+   participant and reconstruction path; incomplete products must keep the conservative restart-only
+   gate.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact

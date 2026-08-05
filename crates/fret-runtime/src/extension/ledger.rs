@@ -1106,9 +1106,9 @@ pub enum ExtensionRestartReason {
         departing: Vec<ExtensionId>,
         product_count: usize,
     },
-    /// Exactly attributed Window UI products still retain one or more departing owner generations.
-    AttributedWindowUiProducts {
-        retained_extensions: Vec<ExtensionId>,
+    /// An exact pre-close Window UI retirement batch did not produce every required proof.
+    WindowUiRetirementIncomplete {
+        departing: Vec<ExtensionId>,
         product_count: usize,
     },
 }
@@ -1210,6 +1210,12 @@ pub enum ExtensionError {
     },
     #[error("Extension transaction is waiting for owner {owner:?} to leave user execution")]
     SafePointBusy { owner: OwnerId },
+    #[error("Extension transaction has no unissued Window UI retirement request")]
+    WindowUiRetirementNotPending,
+    #[error("Extension transaction already issued its Window UI retirement request")]
+    WindowUiRetirementRequestAlreadyIssued,
+    #[error("Extension transaction received a mismatched Window UI retirement proof")]
+    WindowUiRetirementProofMismatch,
     #[error("live Extension {extension} has no owner mapping")]
     OwnerMappingMissing { extension: ExtensionId },
     #[error("the activation ticket for Extension {extension} is stale")]

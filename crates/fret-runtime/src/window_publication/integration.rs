@@ -15,7 +15,10 @@ use crate::resource::{
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
-use super::authority::{WindowUiAuthority, WindowUiAuthorityLease};
+use super::authority::{
+    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
+    WindowUiAuthorityLease,
+};
 use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
 use super::transaction::{
@@ -502,6 +505,31 @@ impl Application {
         Ok(self.runtime().window_publications.borrow().head(window))
     }
 
+    /// Retires one exact current publication while preserving Window management and platform
+    /// binding for post-close reconstruction.
+    #[doc(hidden)]
+    pub fn retire_extension_window_ui_publication(
+        &mut self,
+        target: ExtensionWindowUiRetirementTarget,
+    ) -> Result<ExtensionWindowUiRetiredProduct, WindowPublicationError> {
+        let coordinate = target.coordinate();
+        if !target.matches_runtime(self.runtime())
+            || !self.runtime().retire_current_window_ui_for_extension(
+                coordinate.window(),
+                coordinate.publication(),
+            )
+        {
+            target.request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiRetirementTargetUnavailable {
+                    window: coordinate.window(),
+                    publication: coordinate.publication(),
+                },
+            );
+        }
+        Ok(target.into_retired_product())
+    }
+
     /// Invoke one handler only when its immutable binding belongs to the current Window head.
     #[doc(hidden)]
     pub fn invoke_window_typed_handler<P: 'static, R: 'static>(
@@ -756,6 +784,38 @@ impl RuntimeInner {
                 self.reap_window_publication_owner_closures(retired_products.window, retired_id);
             }
         }
+    }
+
+    pub(super) fn retire_current_window_ui_for_extension(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        let Some(products) = self
+            .window_publications
+            .borrow_mut()
+            .retire_current_for_extension(window, publication)
+        else {
+            return false;
+        };
+        self.resource_dependencies
+            .borrow_mut()
+            .remove_publication(publication);
+        self.begin_window_subscription_retirement(
+            None,
+            products.subscription_sources.iter().copied(),
+        );
+        self.fence_owner_closes(products.placement_owners);
+        self.cleanup_window_handlers(
+            window,
+            publication,
+            products
+                .handlers
+                .into_iter()
+                .map(WindowHandlerBinding::handler_id),
+        );
+        self.reap_window_publication_owner_closures(window, publication);
+        true
     }
 
     pub(crate) fn invalidate_view_placements_for_entity(&self, entity: EntityId) {

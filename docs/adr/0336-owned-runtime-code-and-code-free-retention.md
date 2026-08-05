@@ -123,6 +123,17 @@ pre-close coordinator can do so, the operation is restart-only. Carrier unregist
 are one panic-isolated accounting boundary: failure poisons admission and cannot expose owner zero.
 The index is admission evidence, not by itself an owner-zero proof.
 
+The runtime-side pre-close handoff is represented by a private, move-only batch protocol. An exact
+intersection enters `RequestAvailable` and then `AwaitingProof`; the UI-side participant consumes
+each exact `(Window, publication)` target only after the current runtime head and its publication
+products have been retired, and returns one item acknowledgement through the matching retention
+receipt. Only a sealed all-product proof can enter `ProofAccepted`; the departing Extension owner
+remains `Open` until the next transaction poll crosses that boundary. Duplicate, foreign, partial,
+stale, or failed-cleanup acknowledgements request the named restart reason and cannot forge owner
+zero. This typestate currently proves the runtime substrate with complete synthetic products while
+the production retained-field inventory and sealed all-Window participant remain open; production
+products therefore continue to use the conservative restart-only path.
+
 ### Owner, placement owner, epoch, and origin
 
 `OwnerId` is kernel-allocated and generational. Runtime, Extension, Entity, Resource scope, and

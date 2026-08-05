@@ -405,11 +405,28 @@ be destroyed across every affected Window and have its receipt acknowledged befo
 is restart-only. A root carrier, product count, or attribution index alone is never evidence that a
 departing Extension owner reached zero.
 
+The runtime exposes this ordering through a private move-only pre-close batch: it names every exact
+affected Window/publication, requires one runtime-validated retirement target and receipt
+acknowledgement per product, and accepts only a sealed proof bound to the originating transaction,
+revision, runtime, and target set. Runtime publication retirement removes the current head and
+publication-local handlers, sources, dependencies, and placement owners while preserving the Window
+scope's UI-managed enrollment and platform binding for later reconstruction. The transaction does
+not begin departing owner close until the sealed proof is accepted and a subsequent poll crosses
+the phase boundary. Any missing, duplicate, foreign, or cleanup-failed item remains restart-only;
+the first runtime/UI fault wins. This is the pre-close substrate proof, not the final sealed
+all-Window epoch participant or production code-free attribution inventory.
+
 ### Multi-Window epoch rebuild is coordinated
 
 Window is the smallest UI visibility unit. A live-code coordinator may prepare several Window
 publications, but dispatch and presentation remain closed while it swaps all heads and advances the
 epoch at the runtime safe point. No callback observes a mixed set.
+
+The exact Extension retirement batch is deliberately a prerequisite to this coordinator rather than
+a second publication authority. It can retire all named old heads before owner close, but it does not
+reconstruct new products, apply the full interaction snapshot, advance the epoch, or authorize a
+mixed-generation presentation. Until the sealed participant supplies those operations, an exact
+production Extension departure remains supervised-restart-only.
 
 Before the irreversible epoch boundary, any candidate failure preserves every old head. After patch
 apply, failure to install the complete new set is restart-required, never old-code resumption.
