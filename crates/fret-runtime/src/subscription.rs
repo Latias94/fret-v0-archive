@@ -17,13 +17,16 @@ use fret_core::AppWindowId;
 use fret_core::time::Instant;
 
 mod entity_event;
+mod extension_event;
 pub(crate) mod registry;
 pub mod source;
 
 pub(crate) use entity_event::{EntitySubscriptionDispatchError, EntitySubscriptionRoute};
+pub(crate) use extension_event::ExtensionSubscriptionRoute;
 pub(crate) use registry::{
-    ManagedEntitySourceRegistration, ManagedSubscriptionCapability, SubscriptionReachability,
-    SubscriptionRecord, SubscriptionRegistry,
+    ManagedEntitySourceRegistration, ManagedExtensionSourceRegistration,
+    ManagedSubscriptionCapability, SubscriptionReachability, SubscriptionRecord,
+    SubscriptionRegistry,
 };
 pub(crate) use source::{
     ENTITY_SOURCE_CAPACITY, EntitySourceEventQueue, EntitySourceInbox, SourceDriverPermit,
@@ -75,6 +78,7 @@ struct SubscriptionState {
     gate_open: bool,
     unregister: UnregisterPhase,
     active_callbacks: usize,
+    runtime_retentions: usize,
     driver_waker: Option<Waker>,
     close_deadline: Option<QuiescenceDeadline>,
     quiescent_at: Option<Instant>,
@@ -94,6 +98,7 @@ impl SubscriptionControl {
                 gate_open: true,
                 unregister: UnregisterPhase::Armed,
                 active_callbacks: 0,
+                runtime_retentions: 0,
                 driver_waker: None,
                 close_deadline: None,
                 quiescent_at: None,
@@ -124,6 +129,26 @@ impl SubscriptionControl {
             }
             UnregisterPhase::Armed | UnregisterPhase::Waiting => SubscriptionStatus::Open,
         }
+    }
+
+    fn retain_for_runtime(&self) {
+        let mut state = self.lock_state();
+        state.runtime_retentions = state
+            .runtime_retentions
+            .checked_add(1)
+            .expect("Subscription runtime retention overflow requires process restart");
+    }
+
+    fn release_runtime_retention(&self) {
+        let mut state = self.lock_state();
+        state.runtime_retentions = state
+            .runtime_retentions
+            .checked_sub(1)
+            .expect("Subscription runtime retention underflow");
+    }
+
+    fn is_runtime_retained(&self) -> bool {
+        self.lock_state().runtime_retentions != 0
     }
 
     pub(crate) fn request_cancel(&self) {
@@ -436,7 +461,13 @@ fn discard_panic_payload(panic: Box<dyn std::any::Any + Send + 'static>) {
     }
 }
 
-#[must_use = "dropping a Subscription requests cancellation; there is no detach operation"]
+/// Owner-bound lifecycle handle for one external registration.
+///
+/// Explicit [`Subscription::cancel`] always requests cancellation. Dropping an ordinary handle
+/// also requests cancellation; an Extension root session may retain the same registration after
+/// its public observation handle is dropped, and exact session teardown then owns cancellation.
+/// There is no detach operation.
+#[must_use = "retain or explicitly cancel a Subscription; ordinary handle drop requests cancellation"]
 pub struct Subscription {
     id: SubscriptionId,
     origin: CodeOrigin,
@@ -476,6 +507,14 @@ impl Subscription {
         }
     }
 
+    pub(crate) fn retain_for_runtime(&self) -> RuntimeSubscriptionRetention {
+        self.control.retain_for_runtime();
+        RuntimeSubscriptionRetention {
+            id: self.id,
+            control: self.control.clone(),
+        }
+    }
+
     pub(crate) fn fail_source_for_runtime(
         &self,
         phase: SourceFailurePhase,
@@ -495,7 +534,30 @@ impl Subscription {
 
 impl Drop for Subscription {
     fn drop(&mut self) {
-        self.cancel();
+        if !self.control.is_runtime_retained() {
+            self.cancel();
+        }
+    }
+}
+
+/// Runtime-owned lifetime retention for an Extension-managed Subscription.
+///
+/// The exact owner-close path requests cancellation before releasing this retention. Natural
+/// unregister completion can therefore release it without changing the terminal outcome.
+pub(crate) struct RuntimeSubscriptionRetention {
+    id: SubscriptionId,
+    control: Arc<SubscriptionControl>,
+}
+
+impl RuntimeSubscriptionRetention {
+    pub(crate) const fn id(&self) -> SubscriptionId {
+        self.id
+    }
+}
+
+impl Drop for RuntimeSubscriptionRetention {
+    fn drop(&mut self) {
+        self.control.release_runtime_retention();
     }
 }
 

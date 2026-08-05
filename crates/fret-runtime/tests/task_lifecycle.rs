@@ -6,7 +6,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, panic_any};
 use std::pin::Pin;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread;
 use std::time::Duration;
@@ -569,6 +569,76 @@ fn task_from_an_extension_requires_an_activation_capability() {
     app.dispatch_task::<u32>(&task, |_app, value| output = Some(value))
         .unwrap();
     assert_eq!(output, Some(7));
+    assert_eq!(task.status(), TaskStatus::Completed);
+    assert!(!task.is_cancel_requested());
+}
+
+#[test]
+fn extension_session_retains_a_dropped_task_handle_until_uninstall() {
+    let mut app = Application::new();
+    let extension = fret_runtime::ExtensionId::from_u128(0xA3);
+    let contribution = fret_runtime::ContributionId::from_u128(0xA4);
+    let mut registrar =
+        fret_runtime::ExtensionRegistrar::new(fret_runtime::ExtensionManifest::new(
+            extension,
+            "retained-task-extension",
+            fret_runtime::ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+    registrar
+        .declare_owned_capability(contribution, fret_runtime::ExtensionContributionKind::Task)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let (task, ticket) = app
+        .activate_extension(activation, |cx| {
+            cx.register_task::<()>(contribution, "retained extension task")
+        })
+        .unwrap();
+    let cancellation = Arc::new(Mutex::new(None));
+    let observed_cancellation = cancellation.clone();
+    let mut driver = ticket.into_test_send_driver(move |token| {
+        *observed_cancellation.lock().unwrap() = Some(token);
+        std::future::pending::<()>()
+    });
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(matches!(Pin::new(&mut driver).poll(&mut cx), Poll::Pending));
+
+    drop(task);
+    assert!(
+        !cancellation
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .is_cancelled(),
+        "dropping the observation handle must not cancel session-owned work"
+    );
+
+    let mut transaction = app.begin_uninstall_extension(extension).unwrap();
+    assert!(
+        cancellation
+            .lock()
+            .unwrap()
+            .as_ref()
+            .unwrap()
+            .is_cancelled(),
+        "closing the exact Extension generation must cancel its retained Task"
+    );
+    assert!(matches!(
+        app.poll_extension_transaction(&mut transaction),
+        Poll::Pending
+    ));
+    assert!(matches!(
+        Pin::new(&mut driver).poll(&mut cx),
+        Poll::Ready(())
+    ));
+    let _ = app.poll_async_work();
+    assert!(matches!(
+        app.poll_extension_transaction(&mut transaction),
+        Poll::Ready(Ok(_))
+    ));
+    assert!(app.restart_reason().is_none());
 }
 
 #[test]

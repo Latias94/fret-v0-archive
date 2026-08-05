@@ -569,6 +569,19 @@ impl SourceReceiver {
         }
     }
 
+    pub(crate) fn application(
+        ingress: SubscriptionIngress,
+        inbox: Arc<EntitySourceInbox>,
+        dispatcher: DispatcherHandle,
+    ) -> Self {
+        Self {
+            ingress,
+            inbox: SourceInbox::Entity(inbox),
+            dispatcher,
+            target: SourceTarget::Entity,
+        }
+    }
+
     pub(crate) fn window(
         ingress: SubscriptionIngress,
         inbox: Arc<WindowSourceInbox>,

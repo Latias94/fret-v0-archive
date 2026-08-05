@@ -797,7 +797,7 @@ mod tests {
     #[test]
     fn descendant_attribution_normalizes_to_the_exact_extension_root_generation() {
         let mut app = Application::new();
-        app.install_extension(attribution_extension()).unwrap();
+        let _ = app.install_extension(attribution_extension()).unwrap();
         let extension_owner = app
             .runtime()
             .extensions
@@ -860,7 +860,7 @@ mod tests {
     #[test]
     fn stale_descendant_origin_is_rejected_before_any_product_registration() {
         let mut app = Application::new();
-        app.install_extension(attribution_extension()).unwrap();
+        let _ = app.install_extension(attribution_extension()).unwrap();
         let extension_owner = app
             .runtime()
             .extensions

@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use crate::CommandId;
@@ -14,9 +14,9 @@ use crate::resource::{
     ResourceMigrationError, ScopeId,
 };
 use crate::restart::RuntimeEntryError;
-#[cfg(test)]
-use crate::subscription::SubscriptionId;
-use crate::task::TaskId;
+use crate::subscription::{RuntimeSubscriptionRetention, SubscriptionId};
+use crate::task::{RuntimeTaskRetention, TaskId};
+use fret_core::time::{Duration, Instant};
 
 use super::registrar::{
     CapabilityContribution, CommandContribution, KeymapContribution, MenuContribution,
@@ -26,6 +26,8 @@ use super::{
     ContributionId, Extension, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointEntry,
     ExtensionPointError, ExtensionPointId, ExtensionScopeTarget,
 };
+
+const DEFAULT_EXTENSION_ACTIVATION_TIMEOUT: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ResourceContributionRecord {
@@ -359,6 +361,71 @@ pub(crate) struct LiveExtensionState {
     pub(crate) activated_capabilities: BTreeMap<ExtensionId, ActivatedCapabilities>,
 }
 
+struct ExtensionSession {
+    origin: CodeOrigin,
+    state: ExtensionSessionState,
+    required: BTreeMap<ContributionId, super::ExtensionContributionKind>,
+    tasks: HashMap<TaskId, RuntimeTaskRetention>,
+    subscriptions: HashMap<SubscriptionId, RuntimeSubscriptionRetention>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExtensionSessionState {
+    Pending { deadline: Instant },
+    Active,
+    Failed,
+    DeadlineExceeded,
+}
+
+impl ExtensionSession {
+    fn new(origin: CodeOrigin, capabilities: &[CapabilityContribution], timeout: Duration) -> Self {
+        let required = capabilities
+            .iter()
+            .map(|capability| (capability.contribution, capability.kind))
+            .collect::<BTreeMap<_, _>>();
+        let state = if required.is_empty() {
+            ExtensionSessionState::Active
+        } else {
+            ExtensionSessionState::Pending {
+                deadline: extension_activation_deadline(timeout),
+            }
+        };
+        Self {
+            origin,
+            state,
+            required,
+            tasks: HashMap::new(),
+            subscriptions: HashMap::new(),
+        }
+    }
+
+    fn is_pending(&self) -> bool {
+        matches!(self.state, ExtensionSessionState::Pending { .. })
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        match self.state {
+            ExtensionSessionState::Pending { deadline } => Some(deadline),
+            ExtensionSessionState::Active
+            | ExtensionSessionState::Failed
+            | ExtensionSessionState::DeadlineExceeded => None,
+        }
+    }
+}
+
+fn extension_activation_deadline(timeout: Duration) -> Instant {
+    let started_at = Instant::now();
+    let timeout = if timeout == Duration::MAX {
+        DEFAULT_EXTENSION_ACTIVATION_TIMEOUT
+    } else {
+        timeout
+    };
+    started_at
+        .checked_add(timeout)
+        .or_else(|| started_at.checked_add(DEFAULT_EXTENSION_ACTIVATION_TIMEOUT))
+        .expect("the finite default Extension activation timeout must fit this clock")
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct ActivatedCapabilities {
     owner: OwnerId,
@@ -370,7 +437,6 @@ enum CapabilityBinding {
     Reserved(super::ExtensionContributionKind),
     Handler(HandlerId),
     Task(TaskId),
-    #[cfg(test)]
     Subscription(SubscriptionId),
 }
 
@@ -380,7 +446,6 @@ impl CapabilityBinding {
             Self::Reserved(kind) => kind,
             Self::Handler(_) => super::ExtensionContributionKind::Handler,
             Self::Task(_) => super::ExtensionContributionKind::Task,
-            #[cfg(test)]
             Self::Subscription(_) => super::ExtensionContributionKind::Subscription,
         }
     }
@@ -396,13 +461,132 @@ impl Default for LiveExtensionState {
     }
 }
 
-#[derive(Default)]
 pub(crate) struct ExtensionLedger {
     pub(crate) live: LiveExtensionState,
     pub(crate) revision: u64,
+    sessions: BTreeMap<ExtensionId, ExtensionSession>,
+    extension_by_owner: HashMap<OwnerId, ExtensionId>,
+    activation_timeout: Duration,
+}
+
+impl Default for ExtensionLedger {
+    fn default() -> Self {
+        Self {
+            live: LiveExtensionState::default(),
+            revision: 0,
+            sessions: BTreeMap::new(),
+            extension_by_owner: HashMap::new(),
+            activation_timeout: DEFAULT_EXTENSION_ACTIVATION_TIMEOUT,
+        }
+    }
 }
 
 impl ExtensionLedger {
+    pub(crate) fn commit_sessions(
+        &mut self,
+        snapshot: &ExtensionSnapshot,
+        owners: &BTreeMap<ExtensionId, Option<OwnerId>>,
+        opening_origins: &BTreeMap<ExtensionId, CodeOrigin>,
+        revision: u64,
+    ) -> BTreeMap<ExtensionId, super::ExtensionActivation> {
+        self.sessions.retain(|extension, session| {
+            owners.get(extension).copied().flatten() == Some(session.origin.owner())
+        });
+
+        let mut activations = BTreeMap::new();
+        for (extension, origin) in opening_origins {
+            let record = snapshot
+                .extensions
+                .get(extension)
+                .expect("an opening Extension must exist in the prepared snapshot");
+            let session =
+                ExtensionSession::new(*origin, &record.capabilities, self.activation_timeout);
+            if session.is_pending() {
+                activations.insert(
+                    *extension,
+                    super::ExtensionActivation::new(*extension, *origin, revision),
+                );
+            }
+            let replaced = self.sessions.insert(*extension, session);
+            debug_assert!(
+                replaced.is_none(),
+                "a prepared opening generation cannot retain the previous Extension session"
+            );
+        }
+        self.extension_by_owner.clear();
+        for (extension, owner) in owners {
+            let Some(owner) = owner else {
+                continue;
+            };
+            let replaced = self.extension_by_owner.insert(*owner, *extension);
+            debug_assert!(
+                replaced.is_none(),
+                "one owner generation cannot back multiple live Extensions"
+            );
+        }
+        activations
+    }
+
+    pub(crate) fn shutdown(&mut self) {
+        self.sessions.clear();
+        self.extension_by_owner.clear();
+        self.live = LiveExtensionState::default();
+    }
+
+    pub(crate) fn next_activation_deadline(&self) -> Option<Instant> {
+        self.sessions
+            .values()
+            .filter_map(ExtensionSession::deadline)
+            .min()
+    }
+
+    pub(crate) fn expire_activation_deadlines(&mut self, observed_at: Instant) -> Vec<ExtensionId> {
+        let mut expired = Vec::new();
+        for (extension, session) in &mut self.sessions {
+            if session
+                .deadline()
+                .is_some_and(|deadline| observed_at >= deadline)
+            {
+                session.state = ExtensionSessionState::DeadlineExceeded;
+                expired.push(*extension);
+            }
+        }
+        expired
+    }
+
+    pub(crate) fn pending_activation_extensions(&self) -> Vec<ExtensionId> {
+        self.sessions
+            .iter()
+            .filter_map(|(extension, session)| session.is_pending().then_some(*extension))
+            .collect()
+    }
+
+    pub(crate) fn validate_session_admission(&self, owner: OwnerId) -> Result<(), OwnerError> {
+        let Some(extension) = self.extension_by_owner.get(&owner) else {
+            return Ok(());
+        };
+        let Some(session) = self.sessions.get(extension) else {
+            return Err(OwnerError::Poisoned { owner });
+        };
+        if session.origin.owner() != owner {
+            return Err(OwnerError::Poisoned { owner });
+        }
+        match session.state {
+            ExtensionSessionState::Active => Ok(()),
+            ExtensionSessionState::Pending { .. } => {
+                Err(OwnerError::ExtensionActivationPending { owner })
+            }
+            ExtensionSessionState::Failed | ExtensionSessionState::DeadlineExceeded => {
+                Err(OwnerError::Poisoned { owner })
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_activation_timeout(&mut self, timeout: Duration) {
+        self.activation_timeout = timeout;
+    }
+
     pub(crate) fn has_scope_contribution(&self, target: ExtensionScopeTarget) -> bool {
         self.live.snapshot.extensions.values().any(|record| {
             record
@@ -424,21 +608,105 @@ impl ExtensionLedger {
     }
 
     pub(crate) fn extension_for_owner(&self, owner: OwnerId) -> Option<ExtensionId> {
-        self.live.owners.iter().find_map(|(extension, candidate)| {
-            (candidate.as_ref().copied() == Some(owner)).then_some(*extension)
-        })
+        self.extension_by_owner.get(&owner).copied()
     }
 
-    pub(crate) fn validate_activation(
-        &self,
+    pub(crate) fn begin_activation(
+        &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
+        observed_at: Instant,
     ) -> Result<(), ExtensionError> {
         let owner = self.owner(extension)?;
         if owner != origin.owner() {
             return Err(ExtensionError::StaleActivation { extension });
         }
+        let session = self
+            .sessions
+            .get_mut(&extension)
+            .ok_or(ExtensionError::StaleActivation { extension })?;
+        if session.origin != origin {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        if session.state == ExtensionSessionState::DeadlineExceeded {
+            return Err(ExtensionError::ActivationDeadlineExceeded { extension });
+        }
+        if !session.is_pending() {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        if session
+            .deadline()
+            .is_some_and(|deadline| observed_at >= deadline)
+        {
+            session.state = ExtensionSessionState::DeadlineExceeded;
+            return Err(ExtensionError::ActivationDeadlineExceeded { extension });
+        }
         Ok(())
+    }
+
+    pub(crate) fn complete_activation(
+        &mut self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        observed_at: Instant,
+    ) -> Result<(), ExtensionError> {
+        self.begin_activation(extension, origin, observed_at)?;
+        let activated = self.live.activated_capabilities.get(&extension);
+        let session = self
+            .sessions
+            .get_mut(&extension)
+            .expect("a validated activation retains its root session");
+        let pending = session
+            .required
+            .keys()
+            .copied()
+            .filter(|contribution| {
+                !matches!(
+                    activated.and_then(|activated| activated.bindings.get(contribution)),
+                    Some(CapabilityBinding::Handler(_))
+                        | Some(CapabilityBinding::Task(_))
+                        | Some(CapabilityBinding::Subscription(_))
+                )
+            })
+            .collect::<Vec<_>>();
+        if !pending.is_empty() {
+            return Err(ExtensionError::RequiredActivationIncomplete { extension, pending });
+        }
+        session.state = ExtensionSessionState::Active;
+        Ok(())
+    }
+
+    pub(crate) fn finish_failed_activation(
+        &mut self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        observed_at: Instant,
+    ) -> Result<bool, ExtensionError> {
+        let owner = self.owner(extension)?;
+        if owner != origin.owner() {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        let session = self
+            .sessions
+            .get_mut(&extension)
+            .ok_or(ExtensionError::StaleActivation { extension })?;
+        if session.origin != origin {
+            return Err(ExtensionError::StaleActivation { extension });
+        }
+        match session.state {
+            ExtensionSessionState::DeadlineExceeded => Ok(true),
+            ExtensionSessionState::Pending { deadline } if observed_at >= deadline => {
+                session.state = ExtensionSessionState::DeadlineExceeded;
+                Ok(true)
+            }
+            ExtensionSessionState::Pending { .. } => {
+                session.state = ExtensionSessionState::Failed;
+                Ok(false)
+            }
+            ExtensionSessionState::Active | ExtensionSessionState::Failed => {
+                Err(ExtensionError::StaleActivation { extension })
+            }
+        }
     }
 
     pub(crate) fn claim_capability(
@@ -448,7 +716,7 @@ impl ExtensionLedger {
         contribution: ContributionId,
         kind: super::ExtensionContributionKind,
     ) -> Result<(), ExtensionError> {
-        self.validate_activation(extension, origin)?;
+        self.begin_activation(extension, origin, Instant::now())?;
         let record = self
             .live
             .snapshot
@@ -511,29 +779,46 @@ impl ExtensionLedger {
         origin: crate::owner::CodeOrigin,
         contribution: ContributionId,
         task: TaskId,
+        retention: RuntimeTaskRetention,
     ) -> Result<(), ExtensionError> {
         self.bind_runtime_capability(
             extension,
             origin,
             contribution,
             CapabilityBinding::Task(task),
-        )
+        )?;
+        let session = self
+            .sessions
+            .get_mut(&extension)
+            .expect("a bound Extension capability retains its root session");
+        debug_assert_eq!(retention.id(), task);
+        let replaced = session.tasks.insert(task, retention);
+        debug_assert!(replaced.is_none());
+        Ok(())
     }
 
-    #[cfg(test)]
     pub(crate) fn bind_subscription_capability(
         &mut self,
         extension: ExtensionId,
         origin: crate::owner::CodeOrigin,
         contribution: ContributionId,
         subscription: SubscriptionId,
+        retention: RuntimeSubscriptionRetention,
     ) -> Result<(), ExtensionError> {
         self.bind_runtime_capability(
             extension,
             origin,
             contribution,
             CapabilityBinding::Subscription(subscription),
-        )
+        )?;
+        let session = self
+            .sessions
+            .get_mut(&extension)
+            .expect("a bound Extension capability retains its root session");
+        debug_assert_eq!(retention.id(), subscription);
+        let replaced = session.subscriptions.insert(subscription, retention);
+        debug_assert!(replaced.is_none());
+        Ok(())
     }
 
     fn bind_runtime_capability(
@@ -588,11 +873,20 @@ impl ExtensionLedger {
 
     pub(crate) fn release_task_capability(&mut self, task: TaskId) {
         self.release_capability(|binding| binding == CapabilityBinding::Task(task));
+        for session in self.sessions.values_mut() {
+            if session.tasks.remove(&task).is_some() {
+                break;
+            }
+        }
     }
 
-    #[cfg(test)]
     pub(crate) fn release_subscription_capability(&mut self, subscription: SubscriptionId) {
         self.release_capability(|binding| binding == CapabilityBinding::Subscription(subscription));
+        for session in self.sessions.values_mut() {
+            if session.subscriptions.remove(&subscription).is_some() {
+                break;
+            }
+        }
     }
 
     fn release_capability(&mut self, matches: impl Fn(CapabilityBinding) -> bool) {
@@ -780,6 +1074,9 @@ pub enum ExtensionRestartReason {
     ActivationPanic {
         extension: ExtensionId,
     },
+    ActivationDeadlineExceeded {
+        extensions: Vec<ExtensionId>,
+    },
     CommitPanic,
     GraphRevisionOverflow,
     ActiveCarrier {
@@ -917,6 +1214,8 @@ pub enum ExtensionError {
     OwnerMappingMissing { extension: ExtensionId },
     #[error("the activation ticket for Extension {extension} is stale")]
     StaleActivation { extension: ExtensionId },
+    #[error("Extension {extension} activation exceeded its runtime-owned deadline")]
+    ActivationDeadlineExceeded { extension: ExtensionId },
     #[error("Extension {extension} did not declare {kind:?} capability {contribution}")]
     CapabilityNotDeclared {
         extension: ExtensionId,
@@ -933,6 +1232,15 @@ pub enum ExtensionError {
         extension: ExtensionId,
         contribution: ContributionId,
     },
+    #[error(
+        "Extension {extension} required activation is incomplete; pending contributions: {pending:?}"
+    )]
+    RequiredActivationIncomplete {
+        extension: ExtensionId,
+        pending: Vec<ContributionId>,
+    },
+    #[error("Extension graph mutation is blocked by pending required activation: {extensions:?}")]
+    RequiredActivationPending { extensions: Vec<ExtensionId> },
     #[error(transparent)]
     Resource(#[from] ResourceError),
     #[error(transparent)]
@@ -994,6 +1302,7 @@ impl std::fmt::Debug for RejectedExtensions {
 }
 
 /// Observable result of one successful graph snapshot swap.
+#[must_use = "inspect the graph result and complete every returned required activation"]
 pub struct ExtensionCommit {
     revision: u64,
     installed: Vec<ExtensionId>,

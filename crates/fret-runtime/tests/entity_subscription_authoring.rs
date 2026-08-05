@@ -23,10 +23,15 @@ use fret_runtime::subscription::source::{
 };
 use fret_runtime::subscription::{Subscription, SubscriptionUnregisterError};
 use fret_runtime::task::Task;
-use fret_runtime::{Dispatcher, ExecCapabilities};
+use fret_runtime::{
+    ContributionId, Dispatcher, ExecCapabilities, ExtensionContributionKind, ExtensionId,
+    ExtensionManifest, ExtensionRegistrar, ExtensionVersion,
+};
 
 const TEST_SOURCE_KIND: SourceKindId =
     SourceKindId::from_u128(0xa689_95a2_3df1_42ef_b006_e567_1fab_f211);
+const PANICKING_DECODE_SOURCE_KIND: SourceKindId =
+    SourceKindId::from_u128(0x1f44_c59a_72ac_4c5b_9221_1cbc_6970_766d);
 
 #[derive(Clone, Default)]
 struct TestDispatcher {
@@ -192,6 +197,37 @@ unsafe impl Source for TestSource {
                 .map_err(|error| SourceActivationError::new(error.to_string()))?;
         }
         Ok(activated.finish())
+    }
+}
+
+struct PanickingDecodeSource(TestSource);
+
+impl SourceCodec for PanickingDecodeSource {
+    type Event = u32;
+    const KIND: SourceKindId = PANICKING_DECODE_SOURCE_KIND;
+    const SCHEMA: u32 = 1;
+
+    fn decode(_payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+        panic!("Extension source decoder panic")
+    }
+}
+
+// SAFETY: this test adapter delegates activation and canonical configuration to TestSource; only
+// its main-thread decoder behavior differs so panic attribution can be exercised.
+unsafe impl Source for PanickingDecodeSource {
+    fn driver_kind(&self) -> SourceDriverKind {
+        self.0.driver_kind()
+    }
+
+    fn canonical_config(&self) -> Arc<[u8]> {
+        self.0.canonical_config()
+    }
+
+    fn activate(
+        self,
+        activation: SourceActivation,
+    ) -> Result<SourceActivationReceipt, SourceActivationError> {
+        self.0.activate(activation)
     }
 }
 
@@ -983,6 +1019,283 @@ fn safe_byte_channel_rejects_unaccounted_and_late_events() {
         app.census()
             .count(origin, CodeCarrierKind::ExternalRegistration),
         0
+    );
+}
+
+#[test]
+fn extension_session_retains_a_dropped_subscription_handle_until_uninstall() {
+    let dispatcher = TestDispatcher::default();
+    let spawner = RetainedSpawner::default();
+    let mut app =
+        application_with_execution_ports(Arc::new(dispatcher.clone()), Arc::new(spawner.clone()));
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3570);
+    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3571);
+    let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        extension,
+        "retained-subscription-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, ExtensionContributionKind::Subscription)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let (sender, source) = byte_channel();
+    let values = Rc::new(RefCell::new(Vec::<Arc<[u8]>>::new()));
+    let observed = values.clone();
+    let subscription = app
+        .activate_extension(activation, |cx| {
+            cx.register_subscription(
+                contribution,
+                "retained extension byte channel",
+                source,
+                move |payload| observed.borrow_mut().push(payload),
+            )
+        })
+        .unwrap();
+    assert_eq!(spawner.poll_drivers(), [Poll::Pending]);
+
+    drop(subscription);
+    sender.try_send([1_u8, 2, 3]).unwrap();
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(values.borrow().as_slice(), [Arc::<[u8]>::from([1, 2, 3])]);
+
+    let mut transaction = app.begin_uninstall_extension(extension).unwrap();
+    assert!(matches!(
+        app.poll_extension_transaction(&mut transaction),
+        Poll::Pending
+    ));
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+    let commit = match app.poll_extension_transaction(&mut transaction) {
+        Poll::Ready(Ok(commit)) => commit,
+        other => panic!("exited Extension source must allow exact uninstall: {other:?}"),
+    };
+    assert_eq!(commit.removed(), &[extension]);
+    let rejected = sender.try_send([4_u8]).unwrap_err();
+    assert_eq!(rejected.kind(), SourceSubmitErrorKind::Closed);
+    assert_eq!(values.borrow().as_slice(), [Arc::<[u8]>::from([1, 2, 3])]);
+    assert!(app.restart_reason().is_none());
+}
+
+#[test]
+fn extension_subscription_decode_failure_is_attributed_and_reaped() {
+    let spawner = RetainedSpawner::default();
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(spawner.clone()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3572);
+    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3573);
+    let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        extension,
+        "failing-subscription-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, ExtensionContributionKind::Subscription)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let owner = activation.owner();
+    let hub = TestSourceHub::default();
+    let subscription = app
+        .activate_extension(activation, |cx| {
+            cx.register_subscription(
+                contribution,
+                "failing Extension source",
+                hub.source(None),
+                |_value| {},
+            )
+        })
+        .unwrap();
+    hub.submit_payload(Arc::from([1_u8, 2, 3])).unwrap();
+
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+    assert!(app.poll_async_work().made_progress());
+    assert_eq!(app.census().owner_total(owner), 0);
+    assert!(app.restart_reason().is_none());
+    let diagnostics = app.source_failure_diagnostics();
+    assert!(diagnostics.live().is_empty());
+    assert_eq!(diagnostics.recent().len(), 1);
+    let diagnostic = &diagnostics.recent()[0];
+    assert_eq!(diagnostic.failure().phase(), SourceFailurePhase::Decode);
+    assert_eq!(
+        diagnostic.failure().message(),
+        "expected one canonical u32 payload"
+    );
+    assert!(matches!(
+        diagnostic.target(),
+        SourceFailureTarget::Extension {
+            extension: actual_extension,
+            contribution: actual_contribution,
+            label,
+        } if *actual_extension == extension
+            && *actual_contribution == contribution
+            && label.as_ref() == "failing Extension source"
+    ));
+    drop(subscription);
+}
+
+#[test]
+fn extension_subscription_decode_panic_preserves_exact_attribution_and_blockers() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(RetainedSpawner::default()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3576);
+    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3577);
+    let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        extension,
+        "decode-panicking-subscription-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, ExtensionContributionKind::Subscription)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let owner = activation.owner();
+    let hub = TestSourceHub::default();
+    let subscription = app
+        .activate_extension(activation, |cx| {
+            cx.register_subscription(
+                contribution,
+                "decode-panicking Extension source",
+                PanickingDecodeSource(hub.source(None)),
+                |_value| {},
+            )
+        })
+        .unwrap();
+    let subscription_id = subscription.id();
+    hub.submit(1).unwrap();
+
+    assert!(catch_unwind(AssertUnwindSafe(|| app.poll_async_work())).is_err());
+    assert!(matches!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::SubscriptionCallbackPanicked {
+            owner: actual_owner,
+            subscription: actual_subscription,
+        }) if actual_owner == owner && actual_subscription == subscription_id
+    ));
+    let diagnostics = app.source_failure_diagnostics();
+    assert!(diagnostics.recent().is_empty());
+    assert_eq!(diagnostics.live().len(), 1);
+    let diagnostic = &diagnostics.live()[0];
+    assert_eq!(diagnostic.subscription(), subscription_id);
+    assert_eq!(diagnostic.failure().phase(), SourceFailurePhase::Decode);
+    assert_eq!(
+        diagnostic.failure().message(),
+        "the Extension source decoder panicked"
+    );
+    assert!(matches!(
+        diagnostic.target(),
+        SourceFailureTarget::Extension {
+            extension: actual_extension,
+            contribution: actual_contribution,
+            label,
+        } if *actual_extension == extension
+            && *actual_contribution == contribution
+            && label.as_ref() == "decode-panicking Extension source"
+    ));
+    assert_eq!(
+        app.census().owner_total(owner),
+        2,
+        "the failed source route and captured decoder execution remain fenced"
+    );
+}
+
+#[test]
+fn extension_subscription_callback_panic_preserves_exact_attribution_and_blockers() {
+    let mut app = application_with_execution_ports(
+        Arc::new(TestDispatcher::default()),
+        Arc::new(RetainedSpawner::default()),
+    );
+    let extension = ExtensionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3574);
+    let contribution = ContributionId::from_u128(0x7c10_03b3_2c2e_4ddb_8dc4_15b0_d92e_3575);
+    let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+        extension,
+        "panicking-subscription-extension",
+        ExtensionVersion::new(1, 0, 0),
+    ))
+    .unwrap();
+    registrar
+        .declare_owned_capability(contribution, ExtensionContributionKind::Subscription)
+        .unwrap();
+    let mut commit = app.install_extension(registrar.finish()).unwrap();
+    let activation = commit.take_activation(extension).unwrap();
+    let owner = activation.owner();
+    let hub = TestSourceHub::default();
+    let subscription = app
+        .activate_extension(activation, |cx| {
+            cx.register_subscription(
+                contribution,
+                "panicking Extension source",
+                hub.source(None),
+                |_value| panic!("Extension source callback panic"),
+            )
+        })
+        .unwrap();
+    let subscription_id = subscription.id();
+    hub.submit(1).unwrap();
+
+    assert!(catch_unwind(AssertUnwindSafe(|| app.poll_async_work())).is_err());
+    assert!(matches!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::SubscriptionCallbackPanicked {
+            owner: actual_owner,
+            subscription: actual_subscription,
+        }) if actual_owner == owner && actual_subscription == subscription_id
+    ));
+    let diagnostics = app.source_failure_diagnostics();
+    assert!(diagnostics.recent().is_empty());
+    assert_eq!(diagnostics.live().len(), 1);
+    let diagnostic = &diagnostics.live()[0];
+    assert_eq!(diagnostic.subscription(), subscription_id);
+    assert_eq!(diagnostic.failure().phase(), SourceFailurePhase::Callback);
+    assert_eq!(
+        diagnostic.failure().message(),
+        "the Extension source callback panicked"
+    );
+    assert!(matches!(
+        diagnostic.target(),
+        SourceFailureTarget::Extension {
+            extension: actual_extension,
+            contribution: actual_contribution,
+            label,
+        } if *actual_extension == extension
+            && *actual_contribution == contribution
+            && label.as_ref() == "panicking Extension source"
+    ));
+    assert_eq!(
+        app.census().owner_total(owner),
+        2,
+        "the failed source route and captured callback execution remain fenced"
+    );
+    let census = app.check_epoch_empty(app.code_epoch()).unwrap_err();
+    assert_eq!(
+        census
+            .blockers()
+            .iter()
+            .filter(|blocker| {
+                blocker.owner() == owner && blocker.kind() == CodeCarrierKind::ExternalRegistration
+            })
+            .count(),
+        1,
+    );
+    assert_eq!(
+        census
+            .blockers()
+            .iter()
+            .filter(|blocker| {
+                blocker.owner() == owner && blocker.kind() == CodeCarrierKind::ActiveExecution
+            })
+            .count(),
+        1,
     );
 }
 

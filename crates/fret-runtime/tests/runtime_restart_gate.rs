@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 const EXTENSION: ExtensionId = ExtensionId::from_u128(0x701);
 const POINT_DECLARATION: ContributionId = ContributionId::from_u128(0x702);
 const POINT_ENTRY: ContributionId = ContributionId::from_u128(0x703);
+const RESTART_EXTENSION: ExtensionId = ExtensionId::from_u128(0x70b);
+const RESTART_HANDLER: ContributionId = ContributionId::from_u128(0x70c);
 const RESOURCE: Resource<u32> = Resource::new(
     ResourceId::from_u128(0x704),
     "restart-gate-resource",
@@ -46,9 +48,23 @@ fn finish(configure: impl FnOnce(&mut ExtensionRegistrar)) -> Extension {
 }
 
 fn trigger_restart(app: &mut Application) {
-    let extension = finish(|_| {});
+    let extension = {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            RESTART_EXTENSION,
+            "restart-trigger-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .expect("restart trigger manifest is valid");
+        registrar
+            .declare_owned_capability(
+                RESTART_HANDLER,
+                fret_runtime::ExtensionContributionKind::Handler,
+            )
+            .unwrap();
+        registrar.finish()
+    };
     let mut commit = app.install_extension(extension).unwrap();
-    let activation = commit.take_activation(EXTENSION).unwrap();
+    let activation = commit.take_activation(RESTART_EXTENSION).unwrap();
     let result: Result<(), fret_runtime::ExtensionActivationError> =
         app.activate_extension(activation, |_| {
             Err(fret_runtime::ExtensionActivationError::Extension(
@@ -179,14 +195,8 @@ fn restart_gate_keeps_extension_payload_inspectable_but_rejects_decode() {
         .pop()
         .unwrap();
     assert!(entry.payload_len() > 0);
-    let activation = commit.take_activation(EXTENSION).unwrap();
-    let result: Result<(), fret_runtime::ExtensionActivationError> =
-        app.activate_extension(activation, |_| {
-            Err(fret_runtime::ExtensionActivationError::Extension(
-                ExtensionError::EmptyBatch,
-            ))
-        });
-    assert!(result.is_err());
+    assert!(commit.take_activation(EXTENSION).is_none());
+    trigger_restart(&mut app);
     assert!(entry.decode(&app).is_err());
     drop(app);
 }
@@ -194,7 +204,7 @@ fn restart_gate_keeps_extension_payload_inspectable_but_rejects_decode() {
 #[test]
 fn successful_extension_commit_restores_the_open_gate() {
     let mut app = Application::new();
-    app.install_extension(finish(|_| {})).unwrap();
+    let _ = app.install_extension(finish(|_| {})).unwrap();
     assert!(app.user_dispatch_open());
     assert_eq!(app.scope_kind(app.app_scope()), Ok(ScopeKind::App));
 }

@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use crate::entity::EntityId;
+use crate::extension::{ContributionId, ExtensionId};
 use crate::owner::CodeOrigin;
 use crate::resource::ScopeId;
 use crate::window_publication::ViewPlacementId;
@@ -19,6 +20,7 @@ const RETIRED_SOURCE_FAILURE_CAPACITY: usize = 64;
 pub enum SourceFailurePhase {
     Activation,
     Decode,
+    Callback,
     Driver,
     Unregister,
     Accounting,
@@ -105,6 +107,11 @@ pub enum SourceFailureTarget {
         placement: ViewPlacementId,
         key: Arc<str>,
     },
+    Extension {
+        extension: ExtensionId,
+        contribution: ContributionId,
+        label: Arc<str>,
+    },
 }
 
 impl SourceFailureTarget {
@@ -120,6 +127,18 @@ impl SourceFailureTarget {
             window,
             placement,
             key: bounded_arc_str(key, SOURCE_FAILURE_LABEL_MAX_BYTES),
+        }
+    }
+
+    pub(crate) fn extension(
+        extension: ExtensionId,
+        contribution: ContributionId,
+        label: &str,
+    ) -> Self {
+        Self::Extension {
+            extension,
+            contribution,
+            label: bounded_arc_str(label, SOURCE_FAILURE_LABEL_MAX_BYTES),
         }
     }
 }

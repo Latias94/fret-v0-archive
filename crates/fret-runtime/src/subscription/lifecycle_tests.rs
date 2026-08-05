@@ -626,7 +626,7 @@ fn extension_subscription_requires_a_declared_single_use_capability() {
 
     let (subscription, ticket) = app
         .activate_extension(activation, |cx| {
-            cx.register_subscription(contribution, "extension subscription")
+            cx.register_subscription_ticket_for_test(contribution, "extension subscription")
         })
         .unwrap();
     let mut driver = ticket.into_test_driver(|| async { Ok(()) });
@@ -783,7 +783,7 @@ fn extension_uninstall_timeout_keeps_the_graph_and_requests_restart() {
     let activation = commit.take_activation(extension).unwrap();
     let (subscription, ticket) = app
         .activate_extension(activation, |cx| {
-            cx.register_subscription(contribution, "blocking extension watcher")
+            cx.register_subscription_ticket_for_test(contribution, "blocking extension watcher")
         })
         .unwrap();
     let mut driver = ticket.into_test_driver(std::future::pending);
@@ -835,7 +835,10 @@ fn forgotten_extension_uninstall_deadline_preserves_the_subscription_first_fault
     let activation = commit.take_activation(extension).unwrap();
     let (subscription, ticket) = app
         .activate_extension(activation, |cx| {
-            cx.register_subscription(contribution, "forgotten blocking extension watcher")
+            cx.register_subscription_ticket_for_test(
+                contribution,
+                "forgotten blocking extension watcher",
+            )
         })
         .unwrap();
     let mut driver = ticket.into_test_driver(std::future::pending);
@@ -878,7 +881,7 @@ fn extension_uninstall_waits_across_driver_turns_for_unregister_exit() {
     let activation = commit.take_activation(extension).unwrap();
     let (subscription, ticket) = app
         .activate_extension(activation, |cx| {
-            cx.register_subscription(contribution, "cooperative extension watcher")
+            cx.register_subscription_ticket_for_test(contribution, "cooperative extension watcher")
         })
         .unwrap();
     let mut driver = ticket.into_test_driver(|| async { Ok(()) });

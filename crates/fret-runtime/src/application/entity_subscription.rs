@@ -2,6 +2,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use crate::census::CodeCarrierKind;
 use crate::entity::{EntityError, EntityId, EntityUpdateAdmission};
+use crate::extension::{ContributionId, ExtensionId};
 use crate::owner::CodeOrigin;
 use crate::restart::RuntimeRestartReason;
 use crate::subscription::source::{
@@ -10,8 +11,10 @@ use crate::subscription::source::{
 };
 use crate::subscription::{
     ENTITY_SOURCE_CAPACITY, EntitySubscriptionDispatchError, EntitySubscriptionRoute,
-    ManagedEntitySourceRegistration, SourceDriverPermit, Subscription, SubscriptionError,
+    ExtensionSubscriptionRoute, ManagedEntitySourceRegistration,
+    ManagedExtensionSourceRegistration, SourceDriverPermit, Subscription, SubscriptionError,
 };
+use crate::task::dispose_panic_payload;
 
 use super::{Application, AsyncDispatchProgress};
 
@@ -22,6 +25,105 @@ enum EntitySubscriptionDispatchOutcome {
 }
 
 impl Application {
+    pub(crate) fn start_extension_subscription<S, C>(
+        &mut self,
+        extension: ExtensionId,
+        contribution: ContributionId,
+        origin: CodeOrigin,
+        label: &'static str,
+        source: S,
+        callback: C,
+    ) -> Result<Subscription, SubscriptionError>
+    where
+        S: Source,
+        C: FnMut(S::Event) + 'static,
+    {
+        self.require_user_dispatch_open()?;
+        let descriptor = descriptor_for(&source);
+        let (dispatcher, spawner) = self
+            .execution_ports()
+            .ok_or(SubscriptionError::ExecutionUnavailable)?;
+        let source_permit = self.inner.entity_source_events.reserve_source().ok_or(
+            SubscriptionError::SourceCapacity {
+                limit: ENTITY_SOURCE_CAPACITY,
+            },
+        )?;
+        let driver_permit = SourceDriverPermit::reserve(descriptor.driver_kind(), spawner.as_ref())
+            .map_err(|reason| SubscriptionError::ExecutionRejected { reason })?;
+
+        self.require_user_dispatch_open()?;
+        self.validate_origin_for_activation(origin)?;
+        let carrier =
+            self.inner
+                .register_carrier(origin, CodeCarrierKind::ExternalRegistration, label);
+        let route = ExtensionSubscriptionRoute::new::<S, C>(callback);
+        let (subscription, ticket, inbox) = self
+            .inner
+            .subscriptions
+            .borrow_mut()
+            .register_managed_extension_source(
+                ManagedExtensionSourceRegistration {
+                    origin,
+                    carrier,
+                    label,
+                    extension,
+                    contribution,
+                    descriptor,
+                    route,
+                },
+                |subscription| {
+                    self.inner.entity_source_events.create_inbox(
+                        subscription,
+                        origin,
+                        source_permit,
+                    )
+                },
+            );
+        let ingress = ticket.ingress();
+        let receiver = SourceReceiver::application(ingress, inbox, dispatcher.clone());
+        let activation = SourceActivation::new(receiver, ticket, driver_permit);
+        let activated = catch_unwind(AssertUnwindSafe(|| source.activate(activation)));
+        match activated {
+            Ok(Ok(receipt)) if receipt.validates(subscription.id()) => Ok(subscription),
+            Ok(Ok(_)) => {
+                subscription.fail_source_for_runtime(
+                    SourceFailurePhase::Activation,
+                    "the source returned an activation receipt for another Subscription",
+                );
+                self.inner.poison_owner(origin.owner());
+                self.inner
+                    .request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
+                        owner: origin.owner(),
+                        subscription: subscription.id(),
+                    });
+                Err(SourceActivationError::new(
+                    "the source returned an activation receipt for another Subscription",
+                )
+                .into())
+            }
+            Ok(Err(error)) => {
+                let subscription_id = subscription.id();
+                subscription.record_source_failure(SourceFailurePhase::Activation, error.message());
+                drop(subscription);
+                self.inner.reap_acknowledged_subscription(subscription_id);
+                Err(error.into())
+            }
+            Err(panic) => {
+                subscription.fail_source_for_runtime(
+                    SourceFailurePhase::Activation,
+                    "the source activator panicked",
+                );
+                self.inner.poison_owner(origin.owner());
+                self.inner
+                    .request_restart(RuntimeRestartReason::SubscriptionDriverFailed {
+                        owner: origin.owner(),
+                        subscription: subscription.id(),
+                    });
+                resume_unwind(panic)
+            }
+        }
+    }
+
     pub(crate) fn start_entity_subscription<V, S, C>(
         &mut self,
         entity: EntityId,
@@ -162,12 +264,26 @@ impl Application {
             callbacks = callbacks.saturating_add(ready.len());
             for ready in ready {
                 let subscription = ready.subscription();
-                let Some(head) = self
+                let entity_head = self
                     .inner
                     .subscriptions
                     .borrow()
-                    .entity_event_head(subscription)
-                else {
+                    .entity_event_head(subscription);
+                let Some(head) = entity_head else {
+                    let extension_head = self
+                        .inner
+                        .subscriptions
+                        .borrow()
+                        .extension_event_head(subscription);
+                    if let Some(head) = extension_head
+                        && ready.matches(head.origin, &head.inbox)
+                    {
+                        self.dispatch_extension_subscription_event(
+                            subscription,
+                            head.origin,
+                            &head.inbox,
+                        );
+                    }
                     continue;
                 };
                 if !ready.matches(head.origin, &head.inbox) {
@@ -287,6 +403,136 @@ impl Application {
             }
         }
         AsyncDispatchProgress::callbacks(callbacks)
+    }
+
+    fn dispatch_extension_subscription_event(
+        &mut self,
+        subscription: crate::subscription::SubscriptionId,
+        origin: CodeOrigin,
+        inbox: &std::sync::Arc<crate::subscription::EntitySourceInbox>,
+    ) {
+        if self.validate_origin(origin).is_err() {
+            inbox.close();
+            if let Some(record) = self.inner.subscriptions.borrow().get(subscription) {
+                record.cancel();
+            }
+            return;
+        }
+        let Some(payload) = inbox.take_one() else {
+            return;
+        };
+        let Some(mut taken) = self
+            .inner
+            .subscriptions
+            .borrow_mut()
+            .take_extension_route(subscription)
+        else {
+            self.record_entity_source_failure(
+                subscription,
+                SourceFailurePhase::Accounting,
+                "the Extension source route was missing while its inbox was ready",
+            );
+            self.fail_entity_subscription(
+                subscription,
+                origin,
+                RuntimeRestartReason::AsyncWorkAccounting {
+                    owner: origin.owner(),
+                },
+            );
+            return;
+        };
+        let payload = payload.into_payload();
+        let dispatched = catch_unwind(AssertUnwindSafe(|| {
+            self.invoke_managed_subscription_ingress(
+                taken.capability,
+                &taken.ingress,
+                "Extension Subscription callback",
+                |_app| taken.route.dispatch(payload),
+            )
+        }));
+        let outcome = match dispatched {
+            Ok(Ok(Ok(()))) => EntitySubscriptionDispatchOutcome::Continue,
+            Ok(Ok(Err(error))) => {
+                self.record_entity_source_failure(
+                    subscription,
+                    SourceFailurePhase::Decode,
+                    error.message(),
+                );
+                EntitySubscriptionDispatchOutcome::Cancel
+            }
+            Ok(Err(SubscriptionError::Stale { .. })) => EntitySubscriptionDispatchOutcome::Cancel,
+            Ok(Err(_)) => {
+                self.record_entity_source_failure(
+                    subscription,
+                    SourceFailurePhase::Accounting,
+                    "the Extension source callback could not enter its exact runtime route",
+                );
+                EntitySubscriptionDispatchOutcome::Fail
+            }
+            Err(panic) => {
+                if let Some((phase, message)) = taken.route.panic_failure()
+                    && let Err(attribution_panic) = catch_unwind(AssertUnwindSafe(|| {
+                        self.record_entity_source_failure(subscription, phase, message);
+                    }))
+                {
+                    self.inner
+                        .record_carrier_accounting_fault_isolated(origin.owner());
+                    let _ = dispose_panic_payload(attribution_panic);
+                }
+                std::mem::forget(taken.route);
+                resume_unwind(panic)
+            }
+        };
+        if !self.restore_extension_subscription_route(subscription, taken.origin, taken.route) {
+            return;
+        }
+        match outcome {
+            EntitySubscriptionDispatchOutcome::Continue => {}
+            EntitySubscriptionDispatchOutcome::Cancel => {
+                if let Some(record) = self.inner.subscriptions.borrow().get(subscription) {
+                    record.cancel();
+                }
+            }
+            EntitySubscriptionDispatchOutcome::Fail => self.fail_entity_subscription(
+                subscription,
+                origin,
+                RuntimeRestartReason::AsyncWorkAccounting {
+                    owner: origin.owner(),
+                },
+            ),
+        }
+    }
+
+    fn restore_extension_subscription_route(
+        &self,
+        subscription: crate::subscription::SubscriptionId,
+        origin: CodeOrigin,
+        route: ExtensionSubscriptionRoute,
+    ) -> bool {
+        let restored = self
+            .inner
+            .subscriptions
+            .borrow_mut()
+            .restore_extension_route(subscription, route);
+        match restored {
+            Ok(()) => true,
+            Err(route) => {
+                self.record_entity_source_failure(
+                    subscription,
+                    SourceFailurePhase::Accounting,
+                    "the Extension source route could not be restored after callback dispatch",
+                );
+                self.fail_entity_subscription(
+                    subscription,
+                    origin,
+                    RuntimeRestartReason::AsyncWorkAccounting {
+                        owner: origin.owner(),
+                    },
+                );
+                std::mem::forget(route);
+                false
+            }
+        }
     }
 
     fn restore_entity_subscription_route(

@@ -120,6 +120,8 @@ pub enum OwnerError {
     QuiescenceTimedOut { owner: OwnerId },
     #[error("Extension owner {owner:?} requires a contribution-scoped activation capability")]
     ExtensionCapabilityRequired { owner: OwnerId },
+    #[error("Extension owner {owner:?} is waiting for required activation disposition")]
+    ExtensionActivationPending { owner: OwnerId },
     #[error("owner {owner:?} of kind {kind:?} cannot survive a structural code-epoch rebuild")]
     EpochRebaseUnsupported { owner: OwnerId, kind: OwnerKind },
 }

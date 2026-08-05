@@ -9,9 +9,9 @@ use fret_runtime::resource::{
 use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason};
 use fret_runtime::window_publication::WindowPublicationError;
 use fret_runtime::{
-    Application, ContributionId, ExtensionActivationError, ExtensionError, ExtensionId,
-    ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
-    ExtensionScopeTarget, ExtensionVersion,
+    Application, ContributionId, ExtensionActivationError, ExtensionContributionKind,
+    ExtensionError, ExtensionId, ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy,
+    ExtensionRestartReason, ExtensionScopeTarget, ExtensionVersion,
 };
 use fret_runtime::{census::CodeCarrierKind, owner::OwnerState};
 use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput};
@@ -31,6 +31,7 @@ const CLOSE_BLOCKER: Resource<u32> = Resource::transient(
 const CLOSE_BLOCKER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x8204);
 const CLOSE_BLOCKER_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x8205);
 const RESTART_TRIGGER_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820a);
+const RESTART_TRIGGER_CONTRIBUTION: ContributionId = ContributionId::from_u128(0x820b);
 const PUBLICATION_RETENTION_EXTENSION: ExtensionId = ExtensionId::from_u128(0x820c);
 
 fn publication_retention_extension(version: u16) -> fret_runtime::Extension {
@@ -61,7 +62,7 @@ fn install_close_blocker(app: &mut Application, window: ScopeKey) {
             1,
         )
         .unwrap();
-    app.install_extension(registrar.finish()).unwrap();
+    let _ = app.install_extension(registrar.finish()).unwrap();
 }
 
 fn trigger_restart(app: &mut Application) -> RuntimeRestartReason {
@@ -70,7 +71,13 @@ fn trigger_restart(app: &mut Application) -> RuntimeRestartReason {
         "window-ui-restart-trigger",
         ExtensionVersion::new(1, 0, 0),
     );
-    let registrar = ExtensionRegistrar::new(manifest).unwrap();
+    let mut registrar = ExtensionRegistrar::new(manifest).unwrap();
+    registrar
+        .declare_owned_capability(
+            RESTART_TRIGGER_CONTRIBUTION,
+            ExtensionContributionKind::Handler,
+        )
+        .unwrap();
     let mut commit = app.install_extension(registrar.finish()).unwrap();
     let activation = commit.take_activation(RESTART_TRIGGER_EXTENSION).unwrap();
     let result: Result<(), ExtensionActivationError> = app.activate_extension(activation, |_| {
@@ -279,7 +286,8 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
 #[test]
 fn production_window_product_remains_unattributed_until_the_field_inventory_is_closed() {
     let (mut app, window, mut windows, bounds) = setup();
-    app.install_extension(publication_retention_extension(0))
+    let _ = app
+        .install_extension(publication_retention_extension(0))
         .unwrap();
     windows
         .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))

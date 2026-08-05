@@ -79,7 +79,8 @@ fn uninstall_without_cascade_names_dependents_and_mutates_nothing() {
         manifest(EXTENSION_B, "extension-b", 0).required_dependency(EXTENSION_A),
         |_| {},
     );
-    app.install_extensions(vec![extension_b, extension_a])
+    let _ = app
+        .install_extensions(vec![extension_b, extension_a])
         .unwrap();
     let before = app.extension_graph_fingerprint();
     let revision = app.extension_graph_revision();
@@ -116,7 +117,7 @@ fn retained_extension_point_entries_revalidate_their_provider_origin_on_decode()
             )
             .unwrap();
     });
-    app.install_extension(extension).unwrap();
+    let _ = app.install_extension(extension).unwrap();
     let entry = app
         .extension_point_contributions(scope, PANELS)
         .unwrap()
@@ -141,7 +142,7 @@ fn retained_extension_point_entries_revalidate_their_provider_origin_on_decode()
         ),
         0
     );
-    support::uninstall(&mut app, EXTENSION_A).unwrap();
+    let _ = support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert!(entry.decode(&app).is_err());
 }
 
@@ -204,14 +205,10 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
     let mut commit = app
         .install_extensions(vec![extension_c, extension_a, extension_b])
         .unwrap();
-    let activation_a = commit.take_activation(EXTENSION_A).unwrap();
+    assert!(commit.take_activation(EXTENSION_A).is_none());
     let activation_b = commit.take_activation(EXTENSION_B).unwrap();
-    let activation_c = commit.take_activation(EXTENSION_C).unwrap();
-    let owners = [
-        activation_a.owner(),
-        activation_b.owner(),
-        activation_c.owner(),
-    ];
+    assert!(commit.take_activation(EXTENSION_C).is_none());
+    let owner = activation_b.owner();
     let route = HandlerRoute::new(HandlerCategory::Event, HandlerTarget::Application);
     let handler = app
         .activate_extension(activation_b, |cx| {
@@ -220,15 +217,13 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         .unwrap();
     app.take_resource_changes();
 
-    support::uninstall_cascade(&mut app, EXTENSION_A, Cascade::Dependents).unwrap();
+    let _ = support::uninstall_cascade(&mut app, EXTENSION_A, Cascade::Dependents).unwrap();
 
     assert_eq!(&*order.borrow(), &["c", "b", "a"]);
     assert_eq!(app.extension_graph_fingerprint(), initial);
     assert_eq!(app.take_resource_changes().len(), 3);
     assert!(app.invoke_handler(handler, route).is_err());
-    for owner in owners {
-        assert_eq!(app.census().owner_total(owner), 0);
-    }
+    assert_eq!(app.census().owner_total(owner), 0);
 
     let extension_a = finish(manifest(EXTENSION_A, "extension-a-v2", 0), |_| {});
     let extension_b = finish(
@@ -253,7 +248,7 @@ fn cascade_tears_down_reverse_topology_and_restores_empty_fingerprint() {
         })
         .unwrap();
     app.invoke_handler(replacement_handler, route).unwrap();
-    support::uninstall_cascade(&mut app, EXTENSION_A, Cascade::Dependents).unwrap();
+    let _ = support::uninstall_cascade(&mut app, EXTENSION_A, Cascade::Dependents).unwrap();
     assert_eq!(app.census().owner_total(activation_owner), 0);
 }
 
@@ -362,7 +357,7 @@ fn typed_multi_provider_point_order_is_independent_of_batch_input_order() {
         });
         let mut app = Application::new();
         let scope = app.app_scope();
-        app.install_extensions(batch.into()).unwrap();
+        let _ = app.install_extensions(batch.into()).unwrap();
         app.extension_point_contributions(scope, PANELS)
             .unwrap()
             .into_iter()
@@ -422,7 +417,7 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
             )
             .unwrap();
     });
-    app.install_extension(extension_a).unwrap();
+    let _ = app.install_extension(extension_a).unwrap();
     let mut visible = app
         .extension_point_contributions(scope, EXCLUSIVE_PANEL)
         .unwrap();
@@ -449,7 +444,7 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
                 .unwrap();
         },
     );
-    app.install_extension(extension_b).unwrap();
+    let _ = app.install_extension(extension_b).unwrap();
     let visible = app
         .extension_point_contributions(scope, EXCLUSIVE_PANEL)
         .unwrap();
@@ -463,7 +458,7 @@ fn exclusive_point_override_replaces_visibility_and_uninstall_restores_provider(
         ))
     ));
 
-    support::uninstall(&mut app, EXTENSION_B).unwrap();
+    let _ = support::uninstall(&mut app, EXTENSION_B).unwrap();
     let visible = app
         .extension_point_contributions(scope, EXCLUSIVE_PANEL)
         .unwrap();
@@ -505,9 +500,10 @@ fn optional_dependency_does_not_block_provider_uninstall() {
         manifest(EXTENSION_B, "extension-b", 0).optional_dependency(EXTENSION_A),
         |_| {},
     );
-    app.install_extensions(vec![extension_b, extension_a])
+    let _ = app
+        .install_extensions(vec![extension_b, extension_a])
         .unwrap();
 
-    support::uninstall(&mut app, EXTENSION_A).unwrap();
+    let _ = support::uninstall(&mut app, EXTENSION_A).unwrap();
     assert_eq!(app.extension_graph_fingerprint().extension_count(), 1);
 }

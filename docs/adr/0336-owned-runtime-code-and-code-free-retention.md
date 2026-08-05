@@ -298,6 +298,15 @@ Both carry exactly one owner and epoch and provide:
 - destruction acknowledgement for futures, callbacks, unregister drivers, and drop glue;
 - bounded quiescence deadlines and structured diagnostics.
 
+An explicit `cancel` request is always authoritative. Ordinary Task and Subscription handle Drop
+also requests cancellation, but an Extension session may hold one exact runtime retention for the
+same operation. In that case the public handle is observational: dropping it neither detaches work
+nor defeats the session's close authority. The exact owner/session close requests cancellation and
+waits for acknowledgement before releasing retention. Natural completion or unregister may release
+retention without retroactively changing a completed outcome to cancelled. Runtime shutdown drains
+all root sessions before removing Task/Subscription records and before the census/owner authorities
+that account for their code-bearing records can disappear.
+
 Imperative work started through `UpdateCx` is Entity-owned and resolves Resources from App scope.
 Declarative Window sources are placement-owned and keyed. Render only declares them; prepare
 reserves inactive products, the Window head grants reachability, and post-commit activation installs
@@ -310,7 +319,10 @@ registration configuration. A fingerprint is diagnostic only. Each `(kind, schem
 canonical decoder; different payload meaning requires a different kind or schema.
 
 Source failure diagnostics are bounded, omit payloads and secret configuration, and remain until
-record retirement. Ambiguous post-commit activation is fenced and restart-required; it is never
+record retirement. Extension-source decoder and callback panics record distinct phases against the
+exact Extension/contribution route before resuming the primary payload; diagnostic text is fixed
+runtime data rather than author panic text. The failed route and active execution remain counted.
+Ambiguous post-commit activation is fenced and restart-required; it is never
 retried because that could duplicate external registration.
 
 ### Managed execution is a trust boundary

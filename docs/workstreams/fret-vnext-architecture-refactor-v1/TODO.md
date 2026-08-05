@@ -159,9 +159,17 @@ runtime or pinning `ExtensionClosing`; late-poll teardown unwind removes the led
 resuming the primary panic. The transaction timeout is independently finite when owner quiescence
 is unbounded, and official native/web event loops consume it instead of relying on delayed
 Dispatcher callbacks. Deadline expiry observes exact owner quiescence before the transaction
-fallback so Task and Subscription blockers retain first-fault priority. This does not close U9a:
-production Extension Subscription/session, complete attribution and pre-close retirement,
-interaction patch, and final epoch coordination remain open.
+fallback so Task and Subscription blockers retain first-fault priority. Every committed Extension
+generation now has a runtime-owned root session. Pure-data generations activate without ceremony;
+required executable declarations remain admission-closed until complete activation, with runtime
+time deciding the terminal deadline disposition before author code and after success, error, or
+panic. Exact-generation Task and Subscription work survives dropped public observation handles,
+preserves natural Task completion, and is cancelled by replacement, uninstall, or shutdown.
+Production Extension Subscription activation uses a code-free inbox, counted callback route, exact
+diagnostics, and panic fencing. This does not close U9a: complete attribution and pre-close
+retirement, interaction patching, and final epoch coordination remain open. U8a still owns the
+typed third-party builder, local contribution keys, activation slots, child sessions/factories,
+observation, and per-scope authoring contract.
 
 Stateful and stateless authoring now share publication-owned handler reachability. Runtime
 membership is a sealed `WindowRoot | Placement` enum; root handlers use runtime-root code origin,
@@ -246,13 +254,13 @@ into the U14a/U14b owners.
 
 ## Next actions
 
-1. Continue U9a.3 by landing production Extension Subscription activation backed by a runtime-owned
-   session and durable required activation disposition. The session must automatically retain and
-   cancel exact-generation Task/Subscription work, while required activation cannot be silently
-   forgotten after graph commit.
-   Preserve the completed required-missing retry and operational `Migrate` rules: reversible
-   failures return the incoming Extension without changing the installed generation; destructive
-   failures return no runtime-owned opening values and never downgrade to `Reset`.
+1. U9a.3 closed on 2026-08-05: each committed generation has a runtime-owned root session,
+   required activation has a ledger-owned finite deadline and fail-closed admission, exact Task and
+   Subscription generations are retained and cancelled by runtime lifecycle, and the production
+   Extension Subscription path has code-free retention plus exact failure attribution. Preserve the
+   completed required-missing retry and operational `Migrate` rules: reversible failures return the
+   incoming Extension without changing the installed generation; destructive failures return no
+   runtime-owned opening values and never downgrade to `Reset`.
 2. Complete U9a.4 with the code-free InteractionSnapshot/Patch, sealed all-Window epoch participant,
    exact Window close/removal, reversible prepare, named blockers, reconstruction, and one atomic head
    publication per Window. Preserve the completed Application/UI lifetime anchor, post-swap proof,

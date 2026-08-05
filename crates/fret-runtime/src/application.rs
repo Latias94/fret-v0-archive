@@ -516,6 +516,17 @@ impl Application {
     }
 
     pub(crate) fn validate_origin(&self, origin: CodeOrigin) -> Result<(), OwnerError> {
+        self.validate_origin_for_activation(origin)?;
+        self.inner
+            .extensions
+            .borrow()
+            .validate_session_admission(origin.owner())
+    }
+
+    pub(crate) fn validate_origin_for_activation(
+        &self,
+        origin: CodeOrigin,
+    ) -> Result<(), OwnerError> {
         self.inner
             .owners
             .borrow()
@@ -1322,6 +1333,25 @@ impl Application {
         handler: HandlerId,
     ) -> Result<(), HandlerError> {
         self.inner.validate_handler_origin(handler)?;
+        self.remove_handler_entry_for_runtime_cleanup(handler)
+    }
+
+    /// Remove one exact Handler entry during runtime-owned activation cleanup.
+    ///
+    /// A failed Extension session intentionally rejects normal origin admission. Cleanup still
+    /// needs a narrow, already-attributed escape hatch so it can consume the exact slot it just
+    /// registered without reopening author code or accepting a stale HandlerId.
+    pub(crate) fn unregister_handler_for_runtime_cleanup(
+        &mut self,
+        handler: HandlerId,
+    ) -> Result<(), HandlerError> {
+        self.remove_handler_entry_for_runtime_cleanup(handler)
+    }
+
+    fn remove_handler_entry_for_runtime_cleanup(
+        &mut self,
+        handler: HandlerId,
+    ) -> Result<(), HandlerError> {
         let entry = self
             .inner
             .handlers
@@ -1348,12 +1378,26 @@ impl Application {
     pub fn next_quiescence_deadline(&self) -> Option<Instant> {
         let async_deadline = self.inner.task_groups.borrow().next_deadline();
         let extension_deadline = self.inner.extension_transactions.borrow().next_deadline();
-        match (async_deadline, extension_deadline) {
-            (Some(async_deadline), Some(extension_deadline)) => {
+        let activation_deadline = self.inner.extensions.borrow().next_activation_deadline();
+        match (async_deadline, extension_deadline, activation_deadline) {
+            (Some(async_deadline), Some(extension_deadline), Some(activation_deadline)) => Some(
+                async_deadline
+                    .min(extension_deadline)
+                    .min(activation_deadline),
+            ),
+            (Some(async_deadline), Some(extension_deadline), None) => {
                 Some(async_deadline.min(extension_deadline))
             }
-            (Some(deadline), None) | (None, Some(deadline)) => Some(deadline),
-            (None, None) => None,
+            (Some(async_deadline), None, Some(activation_deadline)) => {
+                Some(async_deadline.min(activation_deadline))
+            }
+            (None, Some(extension_deadline), Some(activation_deadline)) => {
+                Some(extension_deadline.min(activation_deadline))
+            }
+            (Some(deadline), None, None)
+            | (None, Some(deadline), None)
+            | (None, None, Some(deadline)) => Some(deadline),
+            (None, None, None) => None,
         }
     }
 
@@ -1418,7 +1462,7 @@ impl Application {
         label: &'static str,
     ) -> Result<(Task, TaskTicket<T>), TaskError> {
         self.require_user_dispatch_open()?;
-        self.validate_origin(origin)?;
+        self.validate_origin_for_activation(origin)?;
         let carrier = self
             .inner
             .register_carrier(origin, CodeCarrierKind::AsyncWork, label);
@@ -1506,7 +1550,7 @@ impl Application {
         label: &'static str,
     ) -> Result<(Subscription, SubscriptionTicket), SubscriptionError> {
         self.require_user_dispatch_open()?;
-        self.validate_origin(origin)?;
+        self.validate_origin_for_activation(origin)?;
         let carrier =
             self.inner
                 .register_carrier(origin, CodeCarrierKind::ExternalRegistration, label);
@@ -1542,7 +1586,6 @@ impl Application {
         ))
     }
 
-    #[cfg(test)]
     pub(crate) fn cancel_subscription_from(
         &self,
         subscription: crate::subscription::SubscriptionId,
@@ -1649,6 +1692,7 @@ impl Application {
 
         while iterations < ASYNC_WORK_ITERATION_LIMIT {
             let expired_extension_transactions = self.expire_extension_transaction_deadlines();
+            let expired_extension_activations = self.expire_extension_activation_deadlines();
             let task_limit = remaining.min(PER_LANE_ITERATION_QUOTA);
             let tasks = self.dispatch_entity_task_completions(task_limit);
             remaining = remaining.saturating_sub(tasks.callbacks);
@@ -1665,6 +1709,7 @@ impl Application {
             iterations += 1;
 
             let iteration_progress = expired_extension_transactions > 0
+                || expired_extension_activations > 0
                 || tasks.did_work
                 || sources.did_work
                 || reaped
@@ -2213,7 +2258,6 @@ impl RuntimeInner {
         &self,
         record: crate::subscription::SubscriptionRecord,
     ) -> Option<PanicPayload> {
-        #[cfg(test)]
         self.extensions
             .borrow_mut()
             .release_subscription_capability(record.id);
@@ -2646,7 +2690,11 @@ impl RuntimeInner {
                     HandlerError::Stale { handler }
                 }
                 error => HandlerError::Owner(error),
-            })
+            })?;
+        self.extensions
+            .borrow()
+            .validate_session_admission(handler.origin().owner())
+            .map_err(HandlerError::Owner)
     }
 
     fn validate_handler_target(&self, target: HandlerTarget) -> Result<(), HandlerError> {
@@ -3597,6 +3645,11 @@ impl RuntimeInner {
         let fallback_owner_order = self.owners.get_mut().begin_shutdown();
         let mut unacknowledged_async_work = false;
 
+        // Destroy runtime-owned Extension root sessions before draining their Task and
+        // Subscription records. Session retention must not outlive the runtime ledgers and census
+        // authority whose exact-generation close owns cancellation and accounting.
+        self.extensions.get_mut().shutdown();
+
         // External producers must lose reachability before their generic Subscription records are
         // removed, even when runtime Drop cannot wait for driver acknowledgement.
         self.window_subscriptions.get_mut().begin_shutdown();
@@ -3706,7 +3759,6 @@ impl RuntimeInner {
 
         self.commands.get_mut().clear();
         self.effects.get_mut().clear();
-        self.extensions.get_mut().live = Default::default();
 
         let mut resources = match self.resources.get_mut().remove_scopes(&scope_order) {
             Ok(resources) => resources,

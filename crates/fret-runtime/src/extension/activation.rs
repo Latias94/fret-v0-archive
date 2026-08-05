@@ -4,7 +4,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use crate::handler::{HandlerCx, HandlerError, HandlerId, HandlerRoute};
 use crate::owner::{CodeOrigin, OwnerError};
 #[cfg(test)]
-use crate::subscription::{Subscription, SubscriptionError, SubscriptionId, SubscriptionTicket};
+use crate::subscription::SubscriptionTicket;
+use crate::subscription::source::Source;
+use crate::subscription::{Subscription, SubscriptionError, SubscriptionId};
 use crate::task::{Task, TaskError, TaskId, TaskTicket, dispose_panic_payload};
 
 use super::{ContributionId, ExtensionContributionKind, ExtensionError, ExtensionId};
@@ -68,7 +70,6 @@ pub struct ExtensionActivationCx<'a> {
 enum ActivatedRuntimeCapability {
     Handler(HandlerId),
     Task(TaskId),
-    #[cfg(test)]
     Subscription(SubscriptionId),
 }
 
@@ -150,12 +151,19 @@ impl ExtensionActivationCx<'_> {
                 return Err(error.into());
             }
         };
+        let retention = task.retain_for_runtime();
         let binding = self
             .app
             .runtime()
             .extensions
             .borrow_mut()
-            .bind_task_capability(self.extension, self.origin, contribution, task.id());
+            .bind_task_capability(
+                self.extension,
+                self.origin,
+                contribution,
+                task.id(),
+                retention,
+            );
         if let Err(error) = binding {
             self.app
                 .runtime()
@@ -173,8 +181,77 @@ impl ExtensionActivationCx<'_> {
         Ok((task, ticket))
     }
 
+    pub fn register_subscription<S, C>(
+        &mut self,
+        contribution: ContributionId,
+        label: &'static str,
+        source: S,
+        callback: C,
+    ) -> Result<Subscription, ExtensionActivationError>
+    where
+        S: Source,
+        C: FnMut(S::Event) + 'static,
+    {
+        self.app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .claim_capability(
+                self.extension,
+                self.origin,
+                contribution,
+                ExtensionContributionKind::Subscription,
+            )?;
+
+        let subscription = match self.app.start_extension_subscription(
+            self.extension,
+            contribution,
+            self.origin,
+            label,
+            source,
+            callback,
+        ) {
+            Ok(subscription) => subscription,
+            Err(error) => {
+                self.app
+                    .runtime()
+                    .extensions
+                    .borrow_mut()
+                    .release_unbound_capability(self.extension, self.origin, contribution);
+                return Err(error.into());
+            }
+        };
+        let retention = subscription.retain_for_runtime();
+        let binding = self
+            .app
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .bind_subscription_capability(
+                self.extension,
+                self.origin,
+                contribution,
+                subscription.id(),
+                retention,
+            );
+        if let Err(error) = binding {
+            self.app
+                .runtime()
+                .extensions
+                .borrow_mut()
+                .release_unbound_capability(self.extension, self.origin, contribution);
+            subscription.cancel();
+            drop(subscription);
+            let _ = self.app.poll_async_work();
+            return Err(error.into());
+        }
+        self.registered
+            .push(ActivatedRuntimeCapability::Subscription(subscription.id()));
+        Ok(subscription)
+    }
+
     #[cfg(test)]
-    pub(crate) fn register_subscription(
+    pub(crate) fn register_subscription_ticket_for_test(
         &mut self,
         contribution: ContributionId,
         label: &'static str,
@@ -201,6 +278,7 @@ impl ExtensionActivationCx<'_> {
                 return Err(error.into());
             }
         };
+        let retention = subscription.retain_for_runtime();
         let binding = self
             .app
             .runtime()
@@ -211,6 +289,7 @@ impl ExtensionActivationCx<'_> {
                 self.origin,
                 contribution,
                 subscription.id(),
+                retention,
             );
         if let Err(error) = binding {
             self.app
@@ -241,11 +320,22 @@ impl Application {
         activate: impl FnOnce(&mut ExtensionActivationCx<'_>) -> Result<R, ExtensionActivationError>,
     ) -> Result<R, ExtensionActivationError> {
         self.require_user_dispatch_open()?;
-        {
-            let ledger = self.runtime().extensions.borrow();
-            ledger.validate_activation(activation.extension, activation.origin)?;
+        let admission = self.runtime().extensions.borrow_mut().begin_activation(
+            activation.extension,
+            activation.origin,
+            fret_core::time::Instant::now(),
+        );
+        if let Err(error) = admission {
+            if matches!(error, ExtensionError::ActivationDeadlineExceeded { .. }) {
+                self.runtime().request_restart(
+                    super::ExtensionRestartReason::ActivationDeadlineExceeded {
+                        extensions: vec![activation.extension],
+                    },
+                );
+            }
+            return Err(error.into());
         }
-        self.validate_origin(activation.origin)?;
+        self.validate_origin_for_activation(activation.origin)?;
 
         let active = self.runtime().register_static_code(
             activation.origin,
@@ -260,28 +350,91 @@ impl Application {
             registered: Vec::new(),
         };
         let result = catch_unwind(AssertUnwindSafe(|| activate(&mut cx)));
+        let finished_at = fret_core::time::Instant::now();
         let registered = std::mem::take(&mut cx.registered);
         drop(cx);
         drop(active);
         match result {
-            Ok(Ok(value)) => Ok(value),
+            Ok(Ok(value)) => {
+                let completed = self.runtime().extensions.borrow_mut().complete_activation(
+                    activation.extension,
+                    activation.origin,
+                    finished_at,
+                );
+                match completed {
+                    Ok(()) => Ok(value),
+                    Err(error) => {
+                        let deadline_exceeded = self.finish_failed_extension_activation(
+                            activation.extension,
+                            activation.origin,
+                            finished_at,
+                        );
+                        self.request_extension_activation_restart(
+                            activation.extension,
+                            deadline_exceeded,
+                        );
+                        self.cleanup_failed_extension_activation_preserving_primary(registered);
+                        Err(error.into())
+                    }
+                }
+            }
             Ok(Err(error)) => {
-                self.runtime()
-                    .request_restart(super::ExtensionRestartReason::ActivationFailed {
-                        extension: activation.extension,
-                    });
+                let deadline_exceeded = self.finish_failed_extension_activation(
+                    activation.extension,
+                    activation.origin,
+                    finished_at,
+                );
+                self.request_extension_activation_restart(activation.extension, deadline_exceeded);
                 self.cleanup_failed_extension_activation_preserving_primary(registered);
                 Err(error)
             }
             Err(panic) => {
-                self.runtime()
-                    .request_restart(super::ExtensionRestartReason::ActivationPanic {
-                        extension: activation.extension,
-                    });
+                let deadline_exceeded = self.finish_failed_extension_activation(
+                    activation.extension,
+                    activation.origin,
+                    finished_at,
+                );
+                if deadline_exceeded {
+                    self.request_extension_activation_restart(activation.extension, true);
+                } else {
+                    self.runtime().request_restart(
+                        super::ExtensionRestartReason::ActivationPanic {
+                            extension: activation.extension,
+                        },
+                    );
+                }
                 self.cleanup_failed_extension_activation_preserving_primary(registered);
                 resume_unwind(panic)
             }
         }
+    }
+
+    fn finish_failed_extension_activation(
+        &self,
+        extension: ExtensionId,
+        origin: CodeOrigin,
+        finished_at: fret_core::time::Instant,
+    ) -> bool {
+        self.runtime()
+            .extensions
+            .borrow_mut()
+            .finish_failed_activation(extension, origin, finished_at)
+            .unwrap_or(false)
+    }
+
+    fn request_extension_activation_restart(
+        &self,
+        extension: ExtensionId,
+        deadline_exceeded: bool,
+    ) {
+        let reason = if deadline_exceeded {
+            super::ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![extension],
+            }
+        } else {
+            super::ExtensionRestartReason::ActivationFailed { extension }
+        };
+        self.runtime().request_restart(reason);
     }
 
     fn cleanup_failed_extension_activation_preserving_primary(
@@ -304,13 +457,12 @@ impl Application {
                         .borrow_mut()
                         .release_handler_capability(handler);
                     if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
-                        let _ = self.unregister_handler_from(handler);
+                        let _ = self.unregister_handler_for_runtime_cleanup(handler);
                     })) {
                         std::mem::forget(panic);
                     }
                 }
                 ActivatedRuntimeCapability::Task(task) => self.cancel_task_from(task),
-                #[cfg(test)]
                 ActivatedRuntimeCapability::Subscription(subscription) => {
                     self.cancel_subscription_from(subscription);
                 }
@@ -333,7 +485,6 @@ pub enum ExtensionActivationError {
     Handler(#[from] HandlerError),
     #[error(transparent)]
     Task(#[from] TaskError),
-    #[cfg(test)]
     #[error(transparent)]
     Subscription(#[from] SubscriptionError),
 }

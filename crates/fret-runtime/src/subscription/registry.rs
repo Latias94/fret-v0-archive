@@ -6,10 +6,12 @@ use slotmap::SlotMap;
 
 use crate::census::CarrierId;
 use crate::entity::EntityId;
+use crate::extension::{ContributionId, ExtensionId};
 use crate::owner::{CodeOrigin, OwnerId, RuntimeId};
 use crate::task_group::QuiescenceDeadline;
 
 use super::entity_event::{EntitySubscriptionRoute, EntitySubscriptionState};
+use super::extension_event::ExtensionSubscriptionRoute;
 use super::source::{
     EntitySourceInbox, SourceDescriptor, SourceFailureDiagnostic, SourceFailurePhase,
     SourceFailureTarget,
@@ -26,7 +28,16 @@ pub(crate) struct SubscriptionRecord {
     pub(crate) label: &'static str,
     pub(crate) reachability: SubscriptionReachability,
     pub(crate) entity: Option<EntitySubscriptionState>,
+    pub(crate) extension: Option<ExtensionSubscriptionState>,
     control: Arc<SubscriptionControl>,
+}
+
+pub(crate) struct ExtensionSubscriptionState {
+    pub(crate) extension: ExtensionId,
+    pub(crate) contribution: ContributionId,
+    pub(crate) descriptor: SourceDescriptor,
+    pub(crate) inbox: Arc<EntitySourceInbox>,
+    pub(crate) route: Option<ExtensionSubscriptionRoute>,
 }
 
 pub(crate) struct EntitySubscriptionEventHead {
@@ -42,6 +53,18 @@ pub(crate) struct TakenEntitySubscriptionRoute {
     pub(crate) route: EntitySubscriptionRoute,
 }
 
+pub(crate) struct ExtensionSubscriptionEventHead {
+    pub(crate) origin: CodeOrigin,
+    pub(crate) inbox: Arc<EntitySourceInbox>,
+}
+
+pub(crate) struct TakenExtensionSubscriptionRoute {
+    pub(crate) origin: CodeOrigin,
+    pub(crate) ingress: SubscriptionIngress,
+    pub(crate) capability: ManagedSubscriptionCapability,
+    pub(crate) route: ExtensionSubscriptionRoute,
+}
+
 /// One atomic registration request for an Entity-owned managed source.
 pub(crate) struct ManagedEntitySourceRegistration {
     pub(crate) origin: CodeOrigin,
@@ -50,6 +73,17 @@ pub(crate) struct ManagedEntitySourceRegistration {
     pub(crate) target: EntityId,
     pub(crate) descriptor: SourceDescriptor,
     pub(crate) route: EntitySubscriptionRoute,
+}
+
+/// One atomic registration request for an Extension-session-owned managed source.
+pub(crate) struct ManagedExtensionSourceRegistration {
+    pub(crate) origin: CodeOrigin,
+    pub(crate) carrier: CarrierId,
+    pub(crate) label: &'static str,
+    pub(crate) extension: ExtensionId,
+    pub(crate) contribution: ContributionId,
+    pub(crate) descriptor: SourceDescriptor,
+    pub(crate) route: ExtensionSubscriptionRoute,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,13 +123,29 @@ impl SubscriptionRecord {
     }
 
     pub(crate) fn source_failure_diagnostic(&self) -> Option<SourceFailureDiagnostic> {
-        let entity = self.entity.as_ref()?;
         let failure = self.control.source_failure()?;
+        let (target, descriptor) = if let Some(entity) = self.entity.as_ref() {
+            (
+                SourceFailureTarget::entity(entity.target, self.label),
+                &entity.descriptor,
+            )
+        } else if let Some(extension) = self.extension.as_ref() {
+            (
+                SourceFailureTarget::extension(
+                    extension.extension,
+                    extension.contribution,
+                    self.label,
+                ),
+                &extension.descriptor,
+            )
+        } else {
+            return None;
+        };
         Some(SourceFailureDiagnostic::new(
             self.id,
             self.origin,
-            SourceFailureTarget::entity(entity.target, self.label),
-            &entity.descriptor,
+            target,
+            descriptor,
             failure,
         ))
     }
@@ -110,6 +160,10 @@ impl SubscriptionRecord {
                 .entity
                 .as_ref()
                 .is_none_or(|entity| entity.route.is_some())
+            && self
+                .extension
+                .as_ref()
+                .is_none_or(|extension| extension.route.is_some())
     }
 
     pub(crate) fn is_failed(&self) -> bool {
@@ -196,11 +250,49 @@ impl SubscriptionRegistry {
                         inbox,
                         route: Some(route),
                     }),
+                    None,
                 )
             });
         let inbox = self
             .entity_event_head(subscription.id())
             .expect("an Entity source is present in its newly published record")
+            .inbox;
+        (subscription, ticket, inbox)
+    }
+
+    pub(crate) fn register_managed_extension_source(
+        &mut self,
+        registration: ManagedExtensionSourceRegistration,
+        create_inbox: impl FnOnce(SubscriptionId) -> Arc<EntitySourceInbox>,
+    ) -> (Subscription, SubscriptionTicket, Arc<EntitySourceInbox>) {
+        let ManagedExtensionSourceRegistration {
+            origin,
+            carrier,
+            label,
+            extension,
+            contribution,
+            descriptor,
+            route,
+        } = registration;
+        let (subscription, ticket) =
+            self.register_with_state(origin, carrier, label, move |subscription| {
+                let capability = ManagedSubscriptionCapability { subscription };
+                let inbox = create_inbox(subscription);
+                (
+                    SubscriptionReachability::Managed { capability },
+                    None,
+                    Some(ExtensionSubscriptionState {
+                        extension,
+                        contribution,
+                        descriptor,
+                        inbox,
+                        route: Some(route),
+                    }),
+                )
+            });
+        let inbox = self
+            .extension_event_head(subscription.id())
+            .expect("an Extension source is present in its newly published record")
             .inbox;
         (subscription, ticket, inbox)
     }
@@ -212,16 +304,24 @@ impl SubscriptionRegistry {
         label: &'static str,
         state: impl FnOnce(
             SubscriptionId,
-        ) -> (SubscriptionReachability, Option<EntitySubscriptionState>),
+        ) -> (
+            SubscriptionReachability,
+            Option<EntitySubscriptionState>,
+            Option<ExtensionSubscriptionState>,
+        ),
     ) -> (Subscription, SubscriptionTicket) {
         let control = Arc::new(SubscriptionControl::new());
         let slot = self.subscriptions.insert_with_key(|slot| {
             let id = SubscriptionId::new(self.runtime, slot);
-            let (reachability, entity) = state(id);
-            if let Some(entity) = entity.as_ref() {
+            let (reachability, entity, extension) = state(id);
+            if let Some(inbox) = entity
+                .as_ref()
+                .map(|entity| &entity.inbox)
+                .or_else(|| extension.as_ref().map(|extension| &extension.inbox))
+            {
                 assert!(
-                    control.bind_entity_inbox(&entity.inbox),
-                    "a new Subscription control accepts its Entity inbox exactly once"
+                    control.bind_entity_inbox(inbox),
+                    "a new Subscription control accepts its source inbox exactly once"
                 );
             }
             SubscriptionRecord {
@@ -231,6 +331,7 @@ impl SubscriptionRegistry {
                 label,
                 reachability,
                 entity,
+                extension,
                 control: control.clone(),
             }
         });
@@ -263,7 +364,7 @@ impl SubscriptionRegistry {
         reachability: impl FnOnce(SubscriptionId) -> SubscriptionReachability,
     ) -> (Subscription, SubscriptionTicket) {
         self.register_with_state(origin, carrier, label, |subscription| {
-            (reachability(subscription), None)
+            (reachability(subscription), None, None)
         })
     }
 
@@ -304,6 +405,18 @@ impl SubscriptionRegistry {
         })
     }
 
+    pub(crate) fn extension_event_head(
+        &self,
+        subscription: SubscriptionId,
+    ) -> Option<ExtensionSubscriptionEventHead> {
+        let record = self.get(subscription)?;
+        let extension = record.extension.as_ref()?;
+        Some(ExtensionSubscriptionEventHead {
+            origin: record.origin,
+            inbox: extension.inbox.clone(),
+        })
+    }
+
     pub(crate) fn take_entity_route(
         &mut self,
         subscription: SubscriptionId,
@@ -331,6 +444,33 @@ impl SubscriptionRegistry {
         })
     }
 
+    pub(crate) fn take_extension_route(
+        &mut self,
+        subscription: SubscriptionId,
+    ) -> Option<TakenExtensionSubscriptionRoute> {
+        let record = self
+            .subscriptions
+            .get_mut(subscription.slot)
+            .filter(|record| record.id == subscription)?;
+        let capability = match record.reachability {
+            SubscriptionReachability::Managed { capability } => capability,
+            #[cfg(test)]
+            SubscriptionReachability::Direct => return None,
+        };
+        let ingress = SubscriptionIngress {
+            id: record.id,
+            origin: record.origin,
+            control: record.control.clone(),
+        };
+        let extension = record.extension.as_mut()?;
+        Some(TakenExtensionSubscriptionRoute {
+            origin: record.origin,
+            ingress,
+            capability,
+            route: extension.route.take()?,
+        })
+    }
+
     pub(crate) fn restore_entity_route(
         &mut self,
         subscription: SubscriptionId,
@@ -350,6 +490,28 @@ impl SubscriptionRegistry {
             return Err(route);
         }
         entity.route = Some(route);
+        Ok(())
+    }
+
+    pub(crate) fn restore_extension_route(
+        &mut self,
+        subscription: SubscriptionId,
+        route: ExtensionSubscriptionRoute,
+    ) -> Result<(), ExtensionSubscriptionRoute> {
+        let Some(record) = self
+            .subscriptions
+            .get_mut(subscription.slot)
+            .filter(|record| record.id == subscription)
+        else {
+            return Err(route);
+        };
+        let Some(extension) = record.extension.as_mut() else {
+            return Err(route);
+        };
+        if extension.route.is_some() {
+            return Err(route);
+        }
+        extension.route = Some(route);
         Ok(())
     }
 

@@ -618,6 +618,22 @@ impl Application {
         count
     }
 
+    pub(crate) fn expire_extension_activation_deadlines(&mut self) -> usize {
+        let expired = self
+            .runtime()
+            .extensions
+            .borrow_mut()
+            .expire_activation_deadlines(Instant::now());
+        let count = expired.len();
+        if !expired.is_empty() {
+            self.runtime()
+                .request_restart(ExtensionRestartReason::ActivationDeadlineExceeded {
+                    extensions: expired,
+                });
+        }
+        count
+    }
+
     fn observe_expired_extension_transaction(&mut self, transaction: &RuntimeExtensionTransaction) {
         let departing = transaction
             .prepared
@@ -712,12 +728,28 @@ impl Application {
         })
     }
 
+    fn require_extension_activation_resolved(&self) -> Result<(), ExtensionError> {
+        let extensions = self
+            .runtime()
+            .extensions
+            .borrow()
+            .pending_activation_extensions();
+        if extensions.is_empty() {
+            Ok(())
+        } else {
+            Err(ExtensionError::RequiredActivationPending { extensions })
+        }
+    }
+
     fn prepare_install(
         &self,
         extensions: Vec<Extension>,
     ) -> Result<PreparedExtensionTransaction, (ExtensionError, Vec<Extension>)> {
         if let Err(reason) = self.require_user_dispatch_open() {
             return Err((ExtensionError::RuntimeUnavailable(reason), extensions));
+        }
+        if let Err(reason) = self.require_extension_activation_resolved() {
+            return Err((reason, extensions));
         }
         let mut batch_ids = HashSet::new();
         {
@@ -765,6 +797,9 @@ impl Application {
                 ExtensionError::RuntimeUnavailable(reason),
                 extension,
             )));
+        }
+        if let Err(reason) = self.require_extension_activation_resolved() {
+            return Err(Box::new((reason, extension)));
         }
         let id = extension.manifest.id();
         let (current_version, current_record, current_owner) = {
@@ -848,6 +883,7 @@ impl Application {
         if let Err(reason) = self.require_user_dispatch_open() {
             return Err(ExtensionError::RuntimeUnavailable(reason));
         }
+        self.require_extension_activation_resolved()?;
         let current = self.runtime().extensions.borrow().live.snapshot.clone();
         if !current.extensions.contains_key(&extension) {
             return Err(ExtensionError::MissingExtension { extension });
@@ -1663,6 +1699,14 @@ impl Application {
             .set_timeout(timeout);
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_extension_activation_timeout_for_test(&mut self, timeout: Duration) {
+        self.runtime()
+            .extensions
+            .borrow_mut()
+            .set_activation_timeout(timeout);
+    }
+
     fn poll_extension_transaction_inner(
         &mut self,
         transaction: &mut RuntimeExtensionTransaction,
@@ -1825,16 +1869,6 @@ impl Application {
                 _ => None,
             })
             .collect::<HashSet<_>>();
-        let commit_activations = transaction
-            .opening_origins
-            .iter()
-            .map(|(extension, origin)| {
-                (
-                    *extension,
-                    super::ExtensionActivation::new(*extension, *origin, prepared.revision),
-                )
-            })
-            .collect::<BTreeMap<_, _>>();
         let staged = std::mem::take(&mut prepared.staged);
         for extension in staged {
             let id = extension.manifest.id();
@@ -1856,15 +1890,22 @@ impl Application {
         self.runtime()
             .invalidate_resource_dependencies_for_resources(changed_resources);
 
-        {
+        let commit_activations = {
             let mut ledger = self.runtime().extensions.borrow_mut();
+            let activations = ledger.commit_sessions(
+                &prepared.snapshot,
+                &prepared.owners,
+                &transaction.opening_origins,
+                prepared.revision,
+            );
             ledger.live = LiveExtensionState {
                 snapshot: prepared.snapshot,
                 owners: prepared.owners,
                 activated_capabilities: retained_activations,
             };
             ledger.revision = prepared.revision;
-        }
+            activations
+        };
         let commit = ExtensionCommit::new(
             prepared.revision,
             prepared.installed,
@@ -3023,13 +3064,14 @@ mod tests {
     fn begin_unpolled_reset_transaction(
         app: &mut Application,
     ) -> (ExtensionTransaction, CodeOrigin) {
-        app.install_extension(extension_with_migratable_resource(
-            0,
-            1,
-            false,
-            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
-        ))
-        .unwrap();
+        let _ = app
+            .install_extension(extension_with_migratable_resource(
+                0,
+                1,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
         let transaction = app
             .begin_replace_extension(extension_with_migratable_resource(
                 1,
@@ -3052,9 +3094,303 @@ mod tests {
     }
 
     #[test]
+    fn pure_data_extension_opens_an_active_session_without_an_activation_ticket() {
+        let mut app = Application::new();
+        let mut commit = app.install_extension(extension(0)).unwrap();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+
+        assert!(commit.take_activation(EXTENSION).is_none());
+        assert!(
+            app.runtime()
+                .extensions
+                .borrow()
+                .validate_session_admission(owner)
+                .is_ok()
+        );
+        assert_eq!(app.next_quiescence_deadline(), None);
+    }
+
+    #[test]
+    fn forgotten_required_activation_blocks_graph_mutation_and_expires_to_restart() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeeb);
+        const SECOND: ExtensionId = ExtensionId::from_u128(0xfeec);
+
+        let mut app = Application::new();
+        app.set_extension_activation_timeout_for_test(Duration::ZERO);
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "pending-activation-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .unwrap();
+        let commit = app.install_extension(registrar.finish()).unwrap();
+        drop(commit);
+
+        let rejected = app
+            .install_extension(extension_for(
+                SECOND,
+                "second-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap_err();
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RequiredActivationPending {
+                extensions: vec![EXTENSION],
+            }
+        );
+        assert!(app.next_quiescence_deadline().is_some());
+
+        assert_eq!(
+            app.poll_async_work().state(),
+            crate::AsyncWorkState::RestartRequired
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![EXTENSION],
+            })
+        );
+        assert!(!app.user_dispatch_open());
+    }
+
+    #[test]
+    fn expired_activation_ticket_never_invokes_author_code() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0001);
+
+        let mut app = Application::new();
+        app.set_extension_activation_timeout_for_test(Duration::ZERO);
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "expired-activation-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .unwrap();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+        let invoked = Cell::new(false);
+
+        let error = app
+            .activate_extension(activation, |_cx| {
+                invoked.set(true);
+                Ok(())
+            })
+            .unwrap_err();
+
+        assert!(!invoked.get());
+        assert!(matches!(
+            error,
+            super::super::ExtensionActivationError::Extension(
+                ExtensionError::ActivationDeadlineExceeded {
+                    extension: EXTENSION
+                }
+            )
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![EXTENSION],
+            })
+        );
+    }
+
+    #[test]
+    fn activation_completion_cannot_cross_its_deadline() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0002);
+
+        let mut app = Application::new();
+        app.set_extension_activation_timeout_for_test(Duration::from_millis(1));
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "late-activation-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .unwrap();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+
+        let error = app
+            .activate_extension(activation, |_cx| {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                Ok(())
+            })
+            .unwrap_err();
+
+        assert!(matches!(
+            error,
+            super::super::ExtensionActivationError::Extension(
+                ExtensionError::ActivationDeadlineExceeded {
+                    extension: EXTENSION
+                }
+            )
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![EXTENSION],
+            })
+        );
+    }
+
+    #[test]
+    fn author_error_cannot_forge_the_runtime_activation_deadline() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0004);
+
+        let mut app = Application::new();
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "forged-deadline-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .unwrap();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+
+        let error: super::super::ExtensionActivationError = app
+            .activate_extension(activation, |_cx| {
+                Err::<(), _>(super::super::ExtensionActivationError::Extension(
+                    ExtensionError::ActivationDeadlineExceeded {
+                        extension: EXTENSION,
+                    },
+                ))
+            })
+            .unwrap_err();
+
+        assert!(matches!(
+            error,
+            super::super::ExtensionActivationError::Extension(
+                ExtensionError::ActivationDeadlineExceeded {
+                    extension: EXTENSION
+                }
+            )
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationFailed {
+                extension: EXTENSION,
+            })
+        );
+    }
+
+    #[test]
+    fn activation_error_crossing_the_deadline_uses_runtime_disposition() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0005);
+
+        let mut app = Application::new();
+        app.set_extension_activation_timeout_for_test(Duration::from_millis(1));
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "late-error-activation-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .unwrap();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+
+        let error: super::super::ExtensionActivationError = app
+            .activate_extension(activation, |_cx| {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                Err::<(), _>(super::super::ExtensionActivationError::Extension(
+                    ExtensionError::EmptyBatch,
+                ))
+            })
+            .unwrap_err();
+
+        assert!(matches!(
+            error,
+            super::super::ExtensionActivationError::Extension(ExtensionError::EmptyBatch)
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![EXTENSION],
+            })
+        );
+    }
+
+    #[test]
+    fn activation_panic_crossing_the_deadline_uses_runtime_disposition() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0006);
+
+        let mut app = Application::new();
+        app.set_extension_activation_timeout_for_test(Duration::from_millis(1));
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "late-panic-activation-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
+            .unwrap();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _: Result<(), super::super::ExtensionActivationError> =
+                app.activate_extension(activation, |_cx| {
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    panic!("late Extension activation panic");
+                });
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::ActivationDeadlineExceeded {
+                extensions: vec![EXTENSION],
+            })
+        );
+    }
+
+    #[test]
+    fn runtime_shutdown_destroys_extension_root_session_retention() {
+        const CAPABILITY: ContributionId = ContributionId::from_u128(0xfeed_0003);
+
+        let mut app = Application::new();
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            EXTENSION,
+            "shutdown-session-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Task)
+            .unwrap();
+        let mut commit = app.install_extension(registrar.finish()).unwrap();
+        let activation = commit.take_activation(EXTENSION).unwrap();
+        let (task, ticket) = app
+            .activate_extension(activation, |cx| {
+                cx.register_task::<()>(CAPABILITY, "shutdown-retained Extension Task")
+            })
+            .unwrap();
+
+        assert!(task.is_runtime_retained_for_test());
+        drop(app);
+        assert!(!task.is_runtime_retained_for_test());
+        drop(ticket);
+        drop(task);
+    }
+
+    #[test]
     fn preclose_replacement_rejection_does_not_allocate_a_transaction_slot() {
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
         let incoming = ExtensionRegistrar::new(ExtensionManifest::new(
             EXTENSION,
             "transaction-test-extension",
@@ -3395,7 +3731,7 @@ mod tests {
     #[test]
     fn active_extension_carrier_requires_safe_point_before_replacement() {
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
         let before = app.extension_graph_fingerprint();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let origin = app.owner_origin(owner).unwrap();
@@ -3421,7 +3757,7 @@ mod tests {
     #[test]
     fn replacement_with_unattributed_window_ui_products_is_restart_only_before_close() {
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
         let before = app.extension_graph_fingerprint();
         let revision = app.extension_graph_revision();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
@@ -3451,7 +3787,7 @@ mod tests {
     #[test]
     fn uninstall_with_unattributed_window_ui_products_is_restart_only_before_close() {
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
         let before = app.extension_graph_fingerprint();
         let revision = app.extension_graph_revision();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
@@ -3481,13 +3817,14 @@ mod tests {
     fn disjoint_complete_window_ui_product_does_not_block_replacement() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef0);
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
-        app.install_extension(extension_for(
-            OTHER,
-            "other-transaction-test-extension",
-            ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let _ = app
+            .install_extension(extension_for(
+                OTHER,
+                "other-transaction-test-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap();
         let attribution = complete_extension_attribution(&app, [OTHER]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7103, attribution);
@@ -3507,13 +3844,14 @@ mod tests {
     fn incomplete_product_with_known_origin_still_blocks_a_disjoint_departure() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef3);
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
-        app.install_extension(extension_for(
-            OTHER,
-            "other-incomplete-attribution-extension",
-            ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let _ = app
+            .install_extension(extension_for(
+                OTHER,
+                "other-incomplete-attribution-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap();
         let extension_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let origin = app.owner_origin(extension_owner).unwrap();
         let mut attribution = WindowUiProductAttribution::incomplete();
@@ -3557,13 +3895,14 @@ mod tests {
     fn complete_multi_extension_product_blocks_only_its_departing_origin() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef1);
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
-        app.install_extension(extension_for(
-            OTHER,
-            "other-attributed-test-extension",
-            ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let _ = app
+            .install_extension(extension_for(
+                OTHER,
+                "other-attributed-test-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap();
         let attribution = complete_extension_attribution(&app, [OTHER, EXTENSION, OTHER]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7104, attribution);
@@ -3594,13 +3933,14 @@ mod tests {
     fn mismatched_extension_attribution_is_rejected_before_registration() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef2);
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
-        app.install_extension(extension_for(
-            OTHER,
-            "other-mismatched-attribution-extension",
-            ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let _ = app
+            .install_extension(extension_for(
+                OTHER,
+                "other-mismatched-attribution-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap();
         let extension_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let origin = app.owner_origin(extension_owner).unwrap();
         let mut attribution = WindowUiProductAttribution::incomplete();
@@ -3643,7 +3983,7 @@ mod tests {
     #[test]
     fn one_extension_across_two_windows_reports_both_exact_products() {
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let authority = app.acquire_window_ui_authority().unwrap();
         let first_attribution = complete_extension_attribution(&app, [EXTENSION]);
@@ -3699,13 +4039,14 @@ mod tests {
     fn partial_extension_carrier_release_keeps_the_product_index_and_poisons_every_origin() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef4);
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
-        app.install_extension(extension_for(
-            OTHER,
-            "other-partial-release-extension",
-            ExtensionVersion::new(1, 0, 0),
-        ))
-        .unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let _ = app
+            .install_extension(extension_for(
+                OTHER,
+                "other-partial-release-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let other_owner = app.runtime().extensions.borrow().owner(OTHER).unwrap();
         let attribution = complete_extension_attribution(&app, [EXTENSION, OTHER]);
@@ -3754,7 +4095,7 @@ mod tests {
     #[test]
     fn product_index_release_panic_is_caught_and_fails_closed_after_carrier_cleanup() {
         let mut app = Application::new();
-        app.install_extension(extension(0)).unwrap();
+        let _ = app.install_extension(extension(0)).unwrap();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
@@ -3834,7 +4175,7 @@ mod tests {
         let activation = commit.take_activation(EXTENSION).unwrap();
         let (_subscription, ticket) = app
             .activate_extension(activation, |cx| {
-                cx.register_subscription(
+                cx.register_subscription_ticket_for_test(
                     ContributionId::from_u128(0xfee3),
                     "pending replacement subscription",
                 )
@@ -3956,7 +4297,7 @@ mod tests {
         let activation = commit.take_activation(EXTENSION).unwrap();
         let (_subscription, ticket) = app
             .activate_extension(activation, |cx| {
-                cx.register_subscription(
+                cx.register_subscription_ticket_for_test(
                     ContributionId::from_u128(0xfee3),
                     "pending migration subscription",
                 )
@@ -4044,13 +4385,14 @@ mod tests {
     #[test]
     fn migrate_consumes_an_explicit_schema_route_instead_of_the_staged_default() {
         let mut app = Application::new();
-        app.install_extension(extension_with_migratable_resource(
-            0,
-            7,
-            false,
-            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
-        ))
-        .unwrap();
+        let _ = app
+            .install_extension(extension_with_migratable_resource(
+                0,
+                7,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
         let decode_calls = Rc::new(Cell::new(0));
         let decode_calls_for_codec = Rc::clone(&decode_calls);
         let v2_codec = TypedResourceMigrationCodec::new(
@@ -4085,13 +4427,14 @@ mod tests {
     #[test]
     fn migrate_missing_decoder_is_a_clean_preclose_rejection() {
         let mut app = Application::new();
-        app.install_extension(extension_with_migratable_resource(
-            0,
-            13,
-            false,
-            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
-        ))
-        .unwrap();
+        let _ = app
+            .install_extension(extension_with_migratable_resource(
+                0,
+                13,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let before = app.extension_graph_fingerprint();
         let revision = app.extension_graph_revision();
@@ -4123,13 +4466,14 @@ mod tests {
     #[test]
     fn migrate_missing_schema_route_is_a_clean_preclose_rejection() {
         let mut app = Application::new();
-        app.install_extension(extension_with_migratable_resource(
-            0,
-            19,
-            false,
-            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
-        ))
-        .unwrap();
+        let _ = app
+            .install_extension(extension_with_migratable_resource(
+                0,
+                19,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let v2_codec = TypedResourceMigrationCodec::new(
             [ResourceSchema::new("unrelated-resource-schema", 1)],
@@ -4198,7 +4542,7 @@ mod tests {
                 ),
             )
             .unwrap();
-        app.install_extension(old_registrar.finish()).unwrap();
+        let _ = app.install_extension(old_registrar.finish()).unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
 
@@ -4498,13 +4842,14 @@ mod tests {
         let codec_drops = Rc::new(Cell::new(0));
         {
             let mut app = Application::new();
-            app.install_extension(extension_with_migratable_resource(
-                0,
-                1,
-                false,
-                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
-            ))
-            .unwrap();
+            let _ = app
+                .install_extension(extension_with_migratable_resource(
+                    0,
+                    1,
+                    false,
+                    migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+                ))
+                .unwrap();
             let probe = DropProbe(Rc::clone(&codec_drops));
             let codec = TypedResourceMigrationCodec::new(
                 [MIGRATABLE_RESOURCE.schema()],
@@ -4547,7 +4892,8 @@ mod tests {
             },
             |_, _| Ok(TestResource(0)),
         );
-        app.install_extension(extension_with_migratable_resource(0, 17, false, old_codec))
+        let _ = app
+            .install_extension(extension_with_migratable_resource(0, 17, false, old_codec))
             .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
@@ -4611,7 +4957,8 @@ mod tests {
             },
             |_, _| Ok(TestResource(0)),
         );
-        app.install_extension(extension_with_migratable_resource(0, 17, false, old_codec))
+        let _ = app
+            .install_extension(extension_with_migratable_resource(0, 17, false, old_codec))
             .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
@@ -4698,7 +5045,7 @@ mod tests {
                 second_codec,
             )
             .unwrap();
-        app.install_extension(old_registrar.finish()).unwrap();
+        let _ = app.install_extension(old_registrar.finish()).unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
         let before = app.extension_graph_fingerprint();
@@ -4784,13 +5131,14 @@ mod tests {
     fn migrate_decode_error_after_close_requires_restart_without_publishing_default() {
         let mut app = Application::new();
         let old_encode_calls = Rc::new(Cell::new(0));
-        app.install_extension(extension_with_migratable_resource(
-            0,
-            23,
-            false,
-            migration_codec(Rc::clone(&old_encode_calls), Rc::new(Cell::new(0))),
-        ))
-        .unwrap();
+        let _ = app
+            .install_extension(extension_with_migratable_resource(
+                0,
+                23,
+                false,
+                migration_codec(Rc::clone(&old_encode_calls), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
         let revision = app.extension_graph_revision();
@@ -4881,7 +5229,7 @@ mod tests {
                 old_codec,
             )
             .unwrap();
-        app.install_extension(old_registrar.finish()).unwrap();
+        let _ = app.install_extension(old_registrar.finish()).unwrap();
 
         let new_codec = TypedResourceMigrationCodec::new(
             [RESTART_DROP_MIGRATABLE_RESOURCE.schema()],
@@ -4999,7 +5347,7 @@ mod tests {
                 old_second_codec,
             )
             .unwrap();
-        app.install_extension(old_registrar.finish()).unwrap();
+        let _ = app.install_extension(old_registrar.finish()).unwrap();
 
         let staged_first_drops = Rc::new(Cell::new(0));
         let staged_second_drops = Rc::new(Cell::new(0));
@@ -5156,7 +5504,7 @@ mod tests {
                 old_codec,
             )
             .unwrap();
-        app.install_extension(old_registrar.finish()).unwrap();
+        let _ = app.install_extension(old_registrar.finish()).unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
 
@@ -5248,7 +5596,8 @@ mod tests {
             },
             |_, _| Ok(TestResource(0)),
         );
-        app.install_extension(extension_with_migratable_resource(0, 31, false, old_codec))
+        let _ = app
+            .install_extension(extension_with_migratable_resource(0, 31, false, old_codec))
             .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
@@ -5292,13 +5641,14 @@ mod tests {
     #[test]
     fn preclose_guard_rejection_returns_unadmitted_resource_and_codec_without_census_residue() {
         let mut app = Application::new();
-        app.install_extension(extension_with_migratable_resource(
-            0,
-            1,
-            false,
-            migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
-        ))
-        .unwrap();
+        let _ = app
+            .install_extension(extension_with_migratable_resource(
+                0,
+                1,
+                false,
+                migration_codec(Rc::new(Cell::new(0)), Rc::new(Cell::new(0))),
+            ))
+            .unwrap();
         let old_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
         let old_origin = app.owner_origin(old_owner).unwrap();
         let prepared = app
@@ -5379,7 +5729,8 @@ mod tests {
             },
         );
         let mut app = Application::new();
-        app.install_extension(extension_with_migratable_resource(0, 1, false, codec))
+        let _ = app
+            .install_extension(extension_with_migratable_resource(0, 1, false, codec))
             .unwrap();
         assert_eq!(drops.get(), 0);
 
@@ -5411,7 +5762,8 @@ mod tests {
                 },
             );
             let mut app = Application::new();
-            app.install_extension(extension_with_migratable_resource(0, 1, false, codec))
+            let _ = app
+                .install_extension(extension_with_migratable_resource(0, 1, false, codec))
                 .unwrap();
             assert_eq!(drops.get(), 0);
         }
@@ -5468,7 +5820,10 @@ mod tests {
         let activation = commit.take_activation(retained).unwrap();
         let (subscription, ticket) = app
             .activate_extension(activation, |cx| {
-                cx.register_subscription(contribution, "retained completed subscription")
+                cx.register_subscription_ticket_for_test(
+                    contribution,
+                    "retained completed subscription",
+                )
             })
             .unwrap();
         let mut driver =

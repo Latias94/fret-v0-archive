@@ -4,7 +4,7 @@ use std::future::Future;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::task::Waker;
 
@@ -84,6 +84,7 @@ pub(crate) struct TaskControl {
     phase: AtomicU8,
     abandoned: AtomicBool,
     submission_abandoned: AtomicBool,
+    runtime_retentions: AtomicUsize,
     waker: Mutex<Option<Waker>>,
     timing: Mutex<TaskTiming>,
     exit_wake: ExitWakeOnce,
@@ -102,6 +103,7 @@ impl TaskControl {
             phase: AtomicU8::new(QUEUED),
             abandoned: AtomicBool::new(false),
             submission_abandoned: AtomicBool::new(false),
+            runtime_retentions: AtomicUsize::new(0),
             waker: Mutex::new(None),
             timing: Mutex::new(TaskTiming::default()),
             exit_wake: ExitWakeOnce::new(),
@@ -181,6 +183,23 @@ impl TaskControl {
     fn abandon(&self) {
         self.abandoned.store(true, Ordering::Release);
         self.request_cancel();
+    }
+
+    fn retain_for_runtime(&self) {
+        self.runtime_retentions
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |current| {
+                current.checked_add(1)
+            })
+            .expect("Task runtime retention overflow requires process restart");
+    }
+
+    fn release_runtime_retention(&self) {
+        let previous = self.runtime_retentions.fetch_sub(1, Ordering::AcqRel);
+        assert!(previous > 0, "Task runtime retention underflow");
+    }
+
+    fn is_runtime_retained(&self) -> bool {
+        self.runtime_retentions.load(Ordering::Acquire) != 0
     }
 
     fn is_abandoned(&self) -> bool {
@@ -470,8 +489,11 @@ impl std::fmt::Debug for TaskCancellation {
 
 /// Owner-bound lifecycle handle for one asynchronous operation.
 ///
-/// Dropping the handle requests cancellation. There is deliberately no detach operation.
-#[must_use = "dropping a Task requests cancellation; retain it under an owner until completion"]
+/// Explicit [`Task::cancel`] always requests cancellation. Dropping an ordinary handle also
+/// requests cancellation; an Extension root session may retain the same operation after its
+/// public observation handle is dropped, and exact session teardown then owns cancellation.
+/// There is deliberately no detach operation.
+#[must_use = "retain or explicitly cancel a Task; ordinary handle drop requests cancellation"]
 pub struct Task {
     id: TaskId,
     origin: CodeOrigin,
@@ -506,11 +528,47 @@ impl Task {
     pub fn cancel(&self) {
         self.control.abandon();
     }
+
+    pub(crate) fn retain_for_runtime(&self) -> RuntimeTaskRetention {
+        self.control.retain_for_runtime();
+        RuntimeTaskRetention {
+            id: self.id,
+            control: self.control.clone(),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_runtime_retained_for_test(&self) -> bool {
+        self.control.is_runtime_retained()
+    }
 }
 
 impl Drop for Task {
     fn drop(&mut self) {
-        self.cancel();
+        if !self.control.is_runtime_retained() {
+            self.cancel();
+        }
+    }
+}
+
+/// Runtime-owned lifetime retention for an Extension-managed Task.
+///
+/// Cancellation remains an explicit owner-close operation. Releasing this retention after natural
+/// completion must not rewrite the observable Task outcome as cancellation.
+pub(crate) struct RuntimeTaskRetention {
+    id: TaskId,
+    control: Arc<TaskControl>,
+}
+
+impl RuntimeTaskRetention {
+    pub(crate) const fn id(&self) -> TaskId {
+        self.id
+    }
+}
+
+impl Drop for RuntimeTaskRetention {
+    fn drop(&mut self) {
+        self.control.release_runtime_retention();
     }
 }
 

@@ -231,6 +231,14 @@ cannot erase its pending ledger state; an unresolved deadline produces the exact
 disposition. `#[must_use]` diagnostics may supplement this state machine but are not the safety
 mechanism.
 
+The runtime clock, not an author-returned error variant, owns deadline classification. The ledger
+checks the exact generation before author code begins and again at the captured callback terminal
+instant before cleanup chooses a recovery reason. A callback that returns success, an author error,
+or a panic after the deadline receives the runtime-owned deadline disposition; an author cannot
+forge that disposition by constructing a similarly named error before the deadline. The original
+author error remains observable and an original panic still resumes, but neither can rewrite the
+sticky runtime recovery reason.
+
 The runtime owns one root `ExtensionSession` per active generation. It obtains approved scheduler
 and declared source capabilities from the unified Application lifecycle, retains every activated
 Task and Subscription handle, and automatically fences admission, cancels, acknowledges quiescence,
@@ -238,6 +246,22 @@ and destroys the root session during replacement, uninstall, or runtime shutdown
 destroys only child sessions bound to that exact `ScopeId`; it never cancels the root session or
 siblings for other scopes. Sessions reuse the ordinary owner/epoch/census machinery; they are not a
 parallel task executor, subscription registry, or raw platform escape.
+
+An Extension Subscription carries only code-free source payloads across turns. Its decoder and
+callback remain in one exact owner/epoch-counted route. A decoder or callback panic records the
+exact `(ExtensionId, ContributionId, SubscriptionId)` target and distinct bounded phase before the
+original panic resumes. Diagnostics retain neither payload bytes nor author panic text, and the
+failed route plus active execution remain census blockers for supervised recovery.
+
+Explicit Task or Subscription cancellation always reaches the underlying operation. Dropping an
+ordinary handle also requests cancellation, while a handle returned during Extension activation is
+an observation of work retained by the exact root session. Dropping that observation does not detach
+or cancel session-owned work. Natural completion may release the session retention without rewriting
+the completed outcome as cancellation. Replacement, uninstall, and scope close request exact
+cancellation before destroying the owning session. Terminal runtime shutdown first detaches every
+session and its admission index, then drains and cancels the complete Task and Subscription
+registries while their accounting authority is still alive; no Extension admission can occur after
+that detach.
 
 Views and stateless components observe ExtensionPoints through placement-scoped, framework-
 controlled decode operations. Closure scope alone is not a lifetime proof: the operation must either
@@ -517,10 +541,13 @@ Alignment requires reproducible evidence that:
     slots. Required pending state survives Drop, `mem::forget`, cross-driver-turn holding, and a
     never-polled caller; it keeps admission closed and reaches a bounded recovery disposition. A
     pure-data Extension keeps an empty runtime root session without an author activation ritual, and
-    optional skip is staged policy.
+    optional skip is staged policy. Entry, success, author-error, and panic terminals all consult the
+    runtime-owned deadline; an author-synthesized deadline error cannot choose recovery.
 12. The root session and exact-scope child sessions retain and cancel only their own Task and
     Subscription handles, acknowledge quiescence, and leave the exact owner census at zero without
-    one scope close cancelling sibling or App work.
+    one scope close cancelling sibling or App work. Dropping a public observation handle does not
+    cancel session-owned work, natural completion remains completed, and runtime shutdown destroys
+    session retention before registry/accounting teardown.
 13. View and Component ExtensionPoint observations invalidate on provider generation, local key,
     payload/schema revision, order, Scope generation, and resolution stamp. A known empty point is
     observable; an unknown point is an error. Decoded values either lower in a counted frame, project
@@ -552,3 +579,7 @@ Alignment requires reproducible evidence that:
     unbounded or its duration cannot be represented by the host clock. Official native and web
     hosts consume it directly when selecting event-loop `ControlFlow`; Dispatcher delayed callbacks
     cannot substitute for this host boundary.
+20. Extension Subscription decode errors retire normally with exact attribution. Decoder and
+    callback panics record distinct bounded phases for the exact Extension, contribution, and
+    Subscription, preserve the original panic and sticky restart reason, and keep both the route and
+    active execution counted.
