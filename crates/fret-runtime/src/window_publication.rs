@@ -35,18 +35,20 @@ pub use subscription_binding::{
 };
 #[doc(hidden)]
 pub use transaction::{
-    PreparedWindowPublication, PreparedWindowPublicationWithUiRetention,
-    WindowPublicationActivation, WindowPublicationDraft, WindowPublicationPostCommit,
-    WindowPublicationRetirementProof, WindowPublicationRetirementRequest, WindowPublicationSwap,
+    PreparedExtensionWindowPublication, PreparedWindowPublication,
+    PreparedWindowPublicationWithUiRetention, WindowPublicationActivation, WindowPublicationDraft,
+    WindowPublicationPostCommit, WindowPublicationRetirementProof,
+    WindowPublicationRetirementRequest, WindowPublicationSwap,
 };
 
 pub(crate) use authority::{
-    ExtensionWindowUiReconstructionExpectation, ExtensionWindowUiRetirementExpectation,
-    PreparedExtensionWindowUiReconstruction, PreparedExtensionWindowUiRetirement,
-    WindowUiProductDeparture, WindowUiProductIndex,
+    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionExpectation,
+    ExtensionWindowUiRetirementExpectation, PreparedExtensionWindowUiReconstruction,
+    PreparedExtensionWindowUiRetirement, WindowUiProductDeparture, WindowUiProductIndex,
 };
 pub(crate) use store::WindowPublicationStore;
 pub(crate) use subscription_binding::WindowSubscriptionRegistry;
+pub(crate) use transaction::WindowPublicationAdmission;
 
 #[cfg(test)]
 mod tests;

@@ -8,13 +8,63 @@ use crate::resource::ScopeId;
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
-use super::authority::WindowUiRetentionRegistration;
+use super::authority::{
+    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionTarget,
+    WindowUiRetentionRegistration,
+};
 use super::store::PreparedPlacementProduct;
 use super::{
-    PreparedWindowHandlerBinding, WindowPublicationError, WindowPublicationId,
-    WindowSubscriptionActivationOutcome, WindowUiAuthority, WindowUiProductAttribution,
-    WindowUiRetention,
+    PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding,
+    WindowPublicationError, WindowPublicationId, WindowSubscriptionActivationOutcome,
+    WindowUiAuthority, WindowUiProductAttribution, WindowUiRetention,
 };
+
+#[derive(Clone)]
+pub(crate) enum WindowPublicationAdmission {
+    Ordinary,
+    ExtensionReconstruction(ExtensionWindowUiReconstructionAdmission),
+}
+
+impl WindowPublicationAdmission {
+    pub(crate) const fn ordinary() -> Self {
+        Self::Ordinary
+    }
+
+    pub(crate) fn extension_reconstruction(
+        admission: ExtensionWindowUiReconstructionAdmission,
+    ) -> Self {
+        Self::ExtensionReconstruction(admission)
+    }
+
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Ordinary, Self::Ordinary) => true,
+            (Self::ExtensionReconstruction(left), Self::ExtensionReconstruction(right)) => {
+                left.matches(right)
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) const fn reconstruction(&self) -> Option<&ExtensionWindowUiReconstructionAdmission> {
+        match self {
+            Self::Ordinary => None,
+            Self::ExtensionReconstruction(admission) => Some(admission),
+        }
+    }
+}
+
+impl std::fmt::Debug for WindowPublicationAdmission {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ordinary => formatter.write_str("Ordinary"),
+            Self::ExtensionReconstruction(admission) => formatter
+                .debug_tuple("ExtensionReconstruction")
+                .field(admission)
+                .finish(),
+        }
+    }
+}
 
 /// A detached Window candidate. Dropping it aborts the candidate.
 #[doc(hidden)]
@@ -23,6 +73,8 @@ pub struct WindowPublicationDraft {
     pub(super) id: WindowPublicationId,
     pub(super) window: ScopeId,
     pub(super) handler_site_sequence: Rc<Cell<u32>>,
+    pub(super) admission: WindowPublicationAdmission,
+    pub(super) reconstruction_target: Option<ExtensionWindowUiReconstructionTarget>,
     pub(super) active: bool,
 }
 
@@ -33,6 +85,12 @@ impl WindowPublicationDraft {
 
     fn disarm(&mut self) {
         self.active = false;
+    }
+
+    pub(super) fn take_reconstruction_target(
+        &mut self,
+    ) -> Option<ExtensionWindowUiReconstructionTarget> {
+        self.reconstruction_target.take()
     }
 }
 
@@ -52,6 +110,9 @@ impl Drop for WindowPublicationDraft {
         {
             runtime.abort_window_publication(self.id);
         }
+        if let Some(target) = self.reconstruction_target.take() {
+            target.fail_reconstruction();
+        }
     }
 }
 
@@ -59,17 +120,23 @@ pub(super) struct WindowPublicationPreparation {
     draft: Option<WindowPublicationDraft>,
     attempts: Option<Vec<SealedViewRenderAttempt>>,
     pins: Option<PreparedPinBatch>,
+    pending_handlers: Option<Vec<PendingWindowHandler>>,
+    pending_subscriptions: Option<Vec<PendingWindowSubscription>>,
 }
 
 impl WindowPublicationPreparation {
     pub(super) fn new(
         draft: WindowPublicationDraft,
         attempts: Vec<SealedViewRenderAttempt>,
+        pending_handlers: Vec<PendingWindowHandler>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
     ) -> Self {
         Self {
             draft: Some(draft),
             attempts: Some(attempts),
             pins: None,
+            pending_handlers: Some(pending_handlers),
+            pending_subscriptions: Some(pending_subscriptions),
         }
     }
 
@@ -130,16 +197,51 @@ impl WindowPublicationPreparation {
         products
     }
 
-    pub(super) fn finish(mut self) -> PreparedPinBatch {
+    pub(super) fn admission(&self) -> &WindowPublicationAdmission {
+        &self
+            .draft
+            .as_ref()
+            .expect("an active preparation must retain its draft")
+            .admission
+    }
+
+    pub(super) fn pending_handlers(&self) -> &[PendingWindowHandler] {
+        self.pending_handlers
+            .as_deref()
+            .expect("an active preparation must retain its pending handlers")
+    }
+
+    pub(super) fn take_pending_handlers(&mut self) -> Vec<PendingWindowHandler> {
+        self.pending_handlers
+            .take()
+            .expect("pending Window handlers can be consumed only once")
+    }
+
+    pub(super) fn take_pending_subscriptions(&mut self) -> Vec<PendingWindowSubscription> {
+        self.pending_subscriptions
+            .take()
+            .expect("pending Window subscriptions can be consumed only once")
+    }
+
+    pub(super) fn finish(
+        mut self,
+    ) -> (
+        PreparedPinBatch,
+        Option<ExtensionWindowUiReconstructionTarget>,
+    ) {
         let mut draft = self
             .draft
             .take()
             .expect("a successful preparation must retain its draft");
+        let reconstruction_target = draft.take_reconstruction_target();
         draft.disarm();
         drop(draft);
-        self.pins
-            .take()
-            .expect("a successful preparation must retain its render pins")
+        (
+            self.pins
+                .take()
+                .expect("a successful preparation must retain its render pins"),
+            reconstruction_target,
+        )
     }
 }
 
@@ -151,6 +253,7 @@ impl Drop for WindowPublicationPreparation {
         let runtime = draft.runtime.clone();
         let window = draft.window;
         let publication = draft.id;
+        let reconstruction_target = draft.take_reconstruction_target();
         if draft.active
             && let Some(runtime) = draft.runtime.upgrade()
         {
@@ -179,7 +282,22 @@ impl Drop for WindowPublicationPreparation {
             }
         }
         drop(self.pins.take());
+        drop(self.pending_subscriptions.take());
+        drop(self.pending_handlers.take());
+        if let Some(target) = reconstruction_target {
+            target.fail_reconstruction();
+        }
     }
+}
+
+pub(super) struct PreparedWindowPublicationParts {
+    pub(super) runtime: Rc<RuntimeInner>,
+    pub(super) id: WindowPublicationId,
+    pub(super) window: ScopeId,
+    pub(super) attempt_pins: PreparedPinBatch,
+    pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
+    pub(super) external_ui_attribution: WindowUiProductAttribution,
+    pub(super) reconstruction_target: Option<ExtensionWindowUiReconstructionTarget>,
 }
 
 /// A fully validated inactive publication. Dropping it aborts the candidate.
@@ -197,6 +315,90 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
     pub(super) external_ui_attribution: Option<WindowUiProductAttribution>,
     pub(super) active: bool,
+}
+
+/// A transaction-bound inactive replacement publication that owns no `Application` borrow.
+///
+/// Multiple exact Window candidates may coexist, but this typestate intentionally has no publish,
+/// activation, acknowledgement, or proof-producing operation. Dropping it aborts the runtime
+/// candidate and fails the originating reconstruction transaction closed.
+#[doc(hidden)]
+#[must_use = "the inactive reconstruction candidate must remain owned until a later atomic batch operation"]
+pub struct PreparedExtensionWindowPublication {
+    runtime: Rc<RuntimeInner>,
+    id: WindowPublicationId,
+    window: ScopeId,
+    attempt_pins: Option<PreparedPinBatch>,
+    handler_bindings: Vec<PreparedWindowHandlerBinding>,
+    external_ui_attribution: Option<WindowUiProductAttribution>,
+    reconstruction_target: Option<ExtensionWindowUiReconstructionTarget>,
+    active: bool,
+}
+
+impl PreparedExtensionWindowPublication {
+    pub(super) fn from_parts(parts: PreparedWindowPublicationParts) -> Self {
+        let reconstruction_target = parts
+            .reconstruction_target
+            .expect("an Extension reconstruction candidate retains its linear target");
+        Self {
+            runtime: parts.runtime,
+            id: parts.id,
+            window: parts.window,
+            attempt_pins: Some(parts.attempt_pins),
+            handler_bindings: parts.handler_bindings,
+            external_ui_attribution: Some(parts.external_ui_attribution),
+            reconstruction_target: Some(reconstruction_target),
+            active: true,
+        }
+    }
+
+    pub const fn id(&self) -> WindowPublicationId {
+        self.id
+    }
+
+    pub const fn window_scope(&self) -> ScopeId {
+        self.window
+    }
+
+    #[doc(hidden)]
+    pub fn handler_bindings(&self) -> &[PreparedWindowHandlerBinding] {
+        &self.handler_bindings
+    }
+
+    /// Takes the runtime-derived provenance inventory for this exact inactive candidate.
+    #[doc(hidden)]
+    pub fn take_external_ui_product_attribution(
+        &mut self,
+    ) -> Result<WindowUiProductAttribution, WindowPublicationError> {
+        self.external_ui_attribution.take().ok_or(
+            WindowPublicationError::PublicationRetentionFailed {
+                publication: self.id,
+            },
+        )
+    }
+}
+
+impl std::fmt::Debug for PreparedExtensionWindowPublication {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreparedExtensionWindowPublication")
+            .field("id", &self.id)
+            .field("window", &self.window)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for PreparedExtensionWindowPublication {
+    fn drop(&mut self) {
+        if self.active {
+            self.runtime.abort_window_publication(self.id);
+            self.active = false;
+        }
+        drop(self.attempt_pins.take());
+        if let Some(target) = self.reconstruction_target.take() {
+            target.fail_reconstruction();
+        }
+    }
 }
 
 /// A prepared publication whose sibling UI product is already census-visible.

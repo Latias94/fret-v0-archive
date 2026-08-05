@@ -210,6 +210,9 @@ pub enum WindowPublicationError {
     StalePublication { publication: WindowPublicationId },
     #[error("publication {publication:?} is no longer a detached draft")]
     DraftAlreadyConsumed { publication: WindowPublicationId },
+    #[error("publication {publication:?} was prepared through a different admission path")]
+    #[doc(hidden)]
+    PublicationAdmissionMismatch { publication: WindowPublicationId },
     #[error("unable to reserve placement cleanup state for publication {publication:?}")]
     PublicationCapacity { publication: WindowPublicationId },
     #[error("publication {publication:?} is no longer prepared")]
@@ -228,6 +231,11 @@ pub enum WindowPublicationError {
     PendingWindowRootHandlerPublicationMismatch { publication: WindowPublicationId },
     #[error("pending Window-root handler does not belong to its publication Window owner")]
     PendingWindowRootHandlerOwnerMismatch { publication: WindowPublicationId },
+    #[error(
+        "Extension Window UI reconstruction publication {publication:?} cannot retain a Window-root handler without exact author origin"
+    )]
+    #[doc(hidden)]
+    ExtensionWindowUiReconstructionWindowRootHandlerUnsupported { publication: WindowPublicationId },
     #[error(
         "pending Window Subscription for attempt {attempt:?} belongs to a different publication"
     )]

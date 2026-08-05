@@ -633,6 +633,45 @@ struct ExtensionWindowUiReconstructionBatchIdentity {
     targets: Box<[ExtensionWindowUiReconstructionCoordinate]>,
 }
 
+/// Cloneable runtime-internal view of one move-only reconstruction target.
+///
+/// The move-only target remains the publication completion capability. This projection exists only
+/// so every draft operation and render observation can validate the same transaction identity.
+#[derive(Debug, Clone)]
+pub(crate) struct ExtensionWindowUiReconstructionAdmission {
+    identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+    coordinate: ExtensionWindowUiReconstructionCoordinate,
+}
+
+impl ExtensionWindowUiReconstructionAdmission {
+    pub(crate) fn coordinate(&self) -> ExtensionWindowUiReconstructionCoordinate {
+        self.coordinate
+    }
+
+    pub(crate) fn revision(&self) -> u64 {
+        self.identity.retirement.revision
+    }
+
+    pub(crate) fn matches_runtime(&self, runtime: &RuntimeInner) -> bool {
+        Weak::ptr_eq(&self.identity.retirement.runtime, &runtime.weak_self())
+    }
+
+    pub(crate) fn matches_expectation(
+        &self,
+        expectation: &ExtensionWindowUiReconstructionExpectation,
+    ) -> bool {
+        Rc::ptr_eq(&self.identity, &expectation.identity)
+    }
+
+    pub(crate) fn matches(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.identity, &other.identity) && self.coordinate == other.coordinate
+    }
+
+    pub(crate) fn request_restart(&self) {
+        self.identity.request_restart();
+    }
+}
+
 impl ExtensionWindowUiReconstructionBatchIdentity {
     fn restart_reason(&self) -> ExtensionRestartReason {
         self.retirement.reconstruction_restart_reason()
@@ -662,6 +701,13 @@ pub(crate) struct ExtensionWindowUiReconstructionExpectation {
 impl ExtensionWindowUiReconstructionExpectation {
     pub(crate) fn matches(&self, proof: &ExtensionWindowUiReconstructionProof) -> bool {
         Rc::ptr_eq(&self.identity, &proof.identity)
+    }
+
+    pub(crate) fn matches_admission(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+    ) -> bool {
+        admission.matches_expectation(self)
     }
 
     pub(crate) fn restart_reason(&self) -> ExtensionRestartReason {
@@ -808,6 +854,17 @@ impl ExtensionWindowUiReconstructionTarget {
 
     pub fn departing_extensions(&self) -> &[ExtensionId] {
         &self.identity.retirement.departing
+    }
+
+    pub(crate) fn admission(&self) -> ExtensionWindowUiReconstructionAdmission {
+        ExtensionWindowUiReconstructionAdmission {
+            identity: Rc::clone(&self.identity),
+            coordinate: self.coordinate,
+        }
+    }
+
+    pub(crate) fn fail_reconstruction(&self) {
+        self.identity.request_restart();
     }
 
     #[cfg(test)]

@@ -441,9 +441,18 @@ cleanup, and seals the retirement proof only after the complete target set succe
 continues after the first failure so later old products do not remain reachable, while the first
 precise fault remains sticky. Successful retirement retains only code-free Window reconstruction
 descriptors, crosses owner close and graph apply, and binds the originating runtime reconstruction
-request. The participant still cannot build replacement candidates, publish all new heads and
-sources atomically, apply the complete interaction patch, or produce production reconstruction
-acknowledgements. Exact intersections therefore remain supervised-restart-only.
+request. The runtime now derives a private, transaction-bound publication admission from each
+move-only reconstruction target. It validates the exact runtime, graph revision, Window, source
+publication, live transaction expectation, preserved Window enrollment/platform binding, absent
+old head, and matching draft/render attempt before allowing the post-apply graph or Resource state
+to be observed. Ordinary publication and dispatch remain closed. A successful preparation returns
+an owned, inactive runtime publication candidate without retaining an `Application` borrow, so
+multiple Window candidates may coexist without publishing a head or activating a source. Candidate
+drop aborts its runtime products and releases their carriers before failing the originating
+reconstruction request. The participant still cannot build the matching sibling UI candidates,
+seal one all-Window batch, apply the complete interaction patch, atomically publish all new heads
+and sources, or produce production reconstruction acknowledgements. Exact intersections therefore
+remain supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an

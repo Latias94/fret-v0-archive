@@ -450,6 +450,46 @@ impl WindowPublicationStore {
         Ok(())
     }
 
+    pub(crate) fn validate_open_attempt(
+        &self,
+        publication: WindowPublicationId,
+        window: ScopeId,
+        attempt: RenderAttemptId,
+    ) -> Result<(), WindowPublicationError> {
+        let publication_record = self.publication(publication)?;
+        if publication_record.state != PublicationState::Draft {
+            return Err(WindowPublicationError::DraftAlreadyConsumed { publication });
+        }
+        if publication_record.window != window {
+            return Err(WindowPublicationError::PlacementWindowMismatch {
+                placement: attempt.placement,
+            });
+        }
+        let placement = self.placement(attempt.placement)?;
+        if placement.detached {
+            return Err(WindowPublicationError::StalePlacement {
+                placement: attempt.placement,
+            });
+        }
+        if placement.window != window || attempt.sequence >= placement.next_attempt_sequence {
+            return Err(WindowPublicationError::PlacementPublicationMismatch {
+                placement: attempt.placement,
+                publication,
+            });
+        }
+        let belongs_to_current_head = self
+            .head(window)
+            .and_then(|head| self.publication(head).ok())
+            .is_some_and(|head| head.placements.contains_key(&attempt.placement));
+        if placement.created_in != publication && !belongs_to_current_head {
+            return Err(WindowPublicationError::PlacementPublicationMismatch {
+                placement: attempt.placement,
+                publication,
+            });
+        }
+        Ok(())
+    }
+
     pub(super) fn mark_prepared(
         &mut self,
         publication: WindowPublicationId,
@@ -628,6 +668,10 @@ impl WindowPublicationStore {
         publication: WindowPublicationId,
     ) -> Result<ScopeId, WindowPublicationError> {
         Ok(self.publication(publication)?.window)
+    }
+
+    pub(crate) fn contains_publication(&self, publication: WindowPublicationId) -> bool {
+        self.publication(publication).is_ok()
     }
 
     pub(super) fn resolve_current_handler(

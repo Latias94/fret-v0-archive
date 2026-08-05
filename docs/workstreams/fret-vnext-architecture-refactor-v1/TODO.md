@@ -132,8 +132,13 @@ runtime retains `ExtensionClosing`, the close guard, and a code-free pending com
 sealed reconstruction acknowledgement per retired Window before returning `ExtensionCommit`.
 Opening Extension activation sessions and deadlines remain unstarted behind that barrier. Request
 drop, forgotten handles plus the bounded runtime deadline, foreign proof, panic, and shutdown fail
-closed under the sticky first fault. The UI has no production acknowledgement producer or destructive
-candidate continuation yet, so exact intersecting production products remain restart-only.
+closed under the sticky first fault. The runtime now consumes each exact reconstruction target into
+a private transaction-bound publication admission, validates the matching draft/render attempt, and
+can prepare owned inactive candidates for multiple Windows without retaining `Application`,
+publishing a head, activating a source, or acknowledging reconstruction. Candidate cleanup aborts
+runtime products before the generic reconstruction fault. The UI has no sibling candidate batch or
+production acknowledgement producer yet, so exact intersecting production products remain
+restart-only.
 Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
 prepared product. Preparation now binds the exact Entity, resolved Resource-provider, Handler, and
 Subscription origins to one runtime/Window/publication inventory. The ordinary production path may
@@ -145,8 +150,10 @@ complete and no longer block an unrelated Extension replacement. Legacy typed st
 observation or model-backed elements, static SVG pointers, diagnostics callsite pointers, and test
 behavior remain explicitly incomplete and continue to force restart before departure. This closes
 the production retained-field/provenance inventory slice; U9a still has generic-state deletion,
-frozen Window runtimes, legacy action hooks, destructive all-Window retirement/reconstruction,
-atomic multi-Window publication/source activation, and final old-epoch-zero coordination open.
+frozen Window runtimes, legacy action hooks, sibling UI candidate reconstruction, complete
+interaction patches, batch-wide first-fault cleanup, atomic multi-Window publication/source
+activation, and final old-epoch-zero coordination open. Pending Handler/Subscription declarations
+also remain transferable rather than type-bound to the reconstruction draft lifetime.
 
 Required Resource failure on a current placement now records one code-free interest keyed by the
 placement generation, declaration, lookup-start Window, resolution stamp, and monotonic attempt.
@@ -304,11 +311,19 @@ into the U14a/U14b owners.
    destructively retires the exact subset in stable order, continues cleanup after the first fault,
    retains only code-free descriptors across owner close, and binds the exact runtime reconstruction
    request. The runtime already delays close-guard completion and activation through reconstruction
-   proof. Continue with reconstruction-only admission, owned replacement candidate preparation,
-   complete interaction patches, all-candidate sealing, atomic multi-Window head/source visibility,
-   and the production acknowledgement producer. Incomplete legacy/static/diagnostics products and
-   every exact intersection must keep the conservative restart-only gate until that full barrier
-   closes.
+   proof. The 2026-08-05 runtime candidate slice now binds a private admission to the exact live
+   transaction/revision/Window/source publication and draft/render attempt, admits only that attempt
+   to the post-apply Resource graph, and transfers prepared products into owned inactive candidates.
+   Multiple Window candidates coexist after releasing the `Application` borrow while every head is
+   absent and every source remains inactive; candidate Drop aborts products before recording generic
+   reconstruction failure. Continue with the sibling UI candidate and safe unpublished external-
+   retention cleanup, Entity-owner render admission, stable replacement placement mapping, complete
+   interaction patches, a batch owner that cleans all candidates before one generic failure,
+   all-candidate sealing, atomic multi-Window head/source visibility, source activation sequencing,
+   and the production acknowledgement producer. Pending Handler/Subscription declarations must
+   become draft-bound or move into one atomic transferable carrier before this path is product-safe.
+   Incomplete legacy/static/diagnostics products and every exact intersection must keep the
+   conservative restart-only gate until that full barrier closes.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact

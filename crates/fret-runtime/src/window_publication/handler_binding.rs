@@ -223,6 +223,16 @@ pub struct PendingWindowHandler {
 }
 
 impl PendingWindowHandler {
+    pub(super) fn is_window_root(&self) -> bool {
+        matches!(
+            self.core
+                .as_ref()
+                .expect("an uninstalled pending handler must retain its membership")
+                .membership,
+            PendingHandlerMembership::WindowRoot
+        )
+    }
+
     pub(super) fn attempt_id(&self) -> RenderAttemptId {
         let membership = self
             .core

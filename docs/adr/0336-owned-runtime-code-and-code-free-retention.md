@@ -180,10 +180,20 @@ deadlines do not start in this interval. Only a sealed proof from the originatin
 and target set starts those sessions, returns the final `ExtensionCommit`, and releases the close
 guard. Dropped requests, forgotten handles, bounded deadline expiry, foreign proofs, panic, and
 runtime shutdown cannot reopen admission or replace the sticky first fault; incomplete work records
-`WindowUiReconstructionIncomplete`. The UI participant can now bind the exact reconstruction
-request but deliberately exposes no target acknowledgement producer. It has not yet admitted or
-built all replacement candidates, applied the complete interaction patch, or atomically published
-new heads and sources, so exact production intersections remain supervised-restart-only.
+`WindowUiReconstructionIncomplete`. The runtime now consumes each target into a private admission
+bound to the exact transaction expectation, revision, Window, retired source publication, draft,
+and render attempt. That admission alone may read the post-apply Resource graph while ordinary
+dispatch remains closed. Preparation transfers the runtime publication products into an owned,
+inactive candidate without retaining `Application`; several Window candidates can therefore coexist
+without installing a head, activating a source, or acknowledging reconstruction. Candidate failure
+or drop aborts its publication, releases installed products and attempt pins, and only then records
+the generic reconstruction failure so a more precise cleanup fault remains first. The UI participant
+still exposes no production acknowledgement producer and has not built the matching sibling UI
+candidates, applied the complete interaction patch, sealed one all-Window candidate batch, or
+atomically published new heads and sources. Pending Handler/Subscription declarations are
+transferable but are not yet type-bound to the reconstruction draft lifetime, and the future batch
+must clean every candidate before recording a generic batch failure. Exact production intersections
+therefore remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 

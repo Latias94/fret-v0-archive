@@ -11,7 +11,9 @@ use crate::entity::EntityId;
 use crate::extension::ExtensionScopeTarget;
 use crate::owner::{CodeOrigin, OwnerError, OwnerId, OwnerKind, OwnerState};
 use crate::task::dispose_panic_payload;
-use crate::window_publication::{WindowPublicationError, WindowUiAuthority};
+use crate::window_publication::{
+    WindowPublicationAdmission, WindowPublicationError, WindowUiAuthority,
+};
 
 use super::{
     RejectedResource, Resource, ResourceChange, ResourceCodecError, ResourceDependency,
@@ -1147,11 +1149,14 @@ impl RuntimeInner {
 
     pub(crate) fn read_resource_for_view<T: 'static, R>(
         &self,
+        admission: &WindowPublicationAdmission,
+        publication: crate::window_publication::WindowPublicationId,
+        attempt: crate::window_publication::RenderAttemptId,
         scope: ScopeId,
         resource: Resource<T>,
         read: impl FnOnce(&T) -> R,
-    ) -> Result<(ResourceDependency, R), ResourceError> {
-        self.require_user_dispatch_open()?;
+    ) -> Result<(ResourceDependency, R), WindowPublicationError> {
+        self.validate_view_render_attempt_admission(admission, scope, publication, attempt)?;
         let state = self.resource_observation_state(scope, resource)?;
         let slot = state.slot().ok_or(ResourceError::Missing {
             resource: resource.id(),
@@ -1163,11 +1168,14 @@ impl RuntimeInner {
 
     pub(crate) fn read_optional_resource_for_view<T: 'static, R>(
         &self,
+        admission: &WindowPublicationAdmission,
+        publication: crate::window_publication::WindowPublicationId,
+        attempt: crate::window_publication::RenderAttemptId,
         scope: ScopeId,
         resource: Resource<T>,
         read: impl FnOnce(&T) -> R,
-    ) -> Result<(ResourceDependency, Option<R>), ResourceError> {
-        self.require_user_dispatch_open()?;
+    ) -> Result<(ResourceDependency, Option<R>), WindowPublicationError> {
+        self.validate_view_render_attempt_admission(admission, scope, publication, attempt)?;
         let state = self.resource_observation_state(scope, resource)?;
         let value = state
             .slot()

@@ -3,10 +3,11 @@ use std::rc::Rc;
 use crate::application::RuntimeInner;
 use crate::extension::{ExtensionError, ExtensionId, ExtensionRestartReason};
 use crate::window_publication::{
-    ExtensionWindowUiReconstructionExpectation, ExtensionWindowUiReconstructionProof,
-    ExtensionWindowUiReconstructionRequest, ExtensionWindowUiRetirementExpectation,
-    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
-    PreparedExtensionWindowUiReconstruction, PreparedExtensionWindowUiRetirement,
+    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionExpectation,
+    ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
+    ExtensionWindowUiRetirementExpectation, ExtensionWindowUiRetirementProof,
+    ExtensionWindowUiRetirementRequest, PreparedExtensionWindowUiReconstruction,
+    PreparedExtensionWindowUiRetirement,
 };
 
 pub(super) enum ExtensionWindowUiEpochState {
@@ -22,6 +23,17 @@ pub(super) enum ExtensionWindowUiEpochState {
 }
 
 impl ExtensionWindowUiEpochState {
+    pub(super) fn matches_reconstruction_admission(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+    ) -> bool {
+        matches!(
+            self,
+            Self::AwaitingReconstructionProof(expectation)
+                if expectation.matches_admission(admission)
+        )
+    }
+
     pub(super) fn take_retirement_request(
         &mut self,
         runtime: &Rc<RuntimeInner>,

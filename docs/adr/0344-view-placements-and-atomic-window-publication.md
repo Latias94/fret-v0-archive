@@ -454,10 +454,18 @@ acknowledgement is required for every retired Window. Opening Extension activati
 deadlines begin only after the sealed reconstruction proof is accepted; the following poll returns
 the commit and reopens admission. Request drop, `mem::forget` plus the runtime deadline, foreign
 proof, panic, and shutdown remain fail-closed under `WindowUiReconstructionIncomplete`, with the
-first fault sticky. Production still has no proof producer: replacement candidate construction,
-interaction patching, all-candidate sealing, atomic multi-Window head/source visibility, and host
-presentation remain unavailable. Exact production intersections therefore stay
-supervised-restart-only.
+first fault sticky. The runtime now admits post-apply reconstruction only through a private target-
+derived capability that revalidates the exact transaction, revision, Window, retired source
+publication, preserved Window binding, absent head, draft, and render attempt. This permits the
+candidate to observe the new Resource graph without reopening ordinary dispatch. Preparation yields
+an owned, inactive runtime candidate, releases the `Application` borrow, and allows candidates for
+multiple Windows to coexist while every head remains absent and every source remains inactive.
+Dropping a candidate aborts its runtime products and fails the exact reconstruction request; it
+cannot publish, activate, acknowledge, or prove success. Production still has no sibling UI
+candidate or proof producer: stable replacement placement mapping, complete interaction patching,
+all-candidate sealing with batch-wide first-fault cleanup, atomic multi-Window head/source
+visibility, and host presentation remain unavailable. Exact production intersections therefore
+stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

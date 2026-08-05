@@ -160,6 +160,19 @@ impl Default for ExtensionTransactionLedger {
 }
 
 impl ExtensionTransactionLedger {
+    pub(crate) fn matches_window_ui_reconstruction_admission(
+        &self,
+        admission: &crate::window_publication::ExtensionWindowUiReconstructionAdmission,
+    ) -> bool {
+        self.transactions.values().any(|stored| {
+            stored.state.as_ref().is_some_and(|transaction| {
+                transaction
+                    .window_ui_epoch
+                    .matches_reconstruction_admission(admission)
+            })
+        })
+    }
+
     fn insert(
         &mut self,
         runtime_owner: OwnerId,
@@ -3223,6 +3236,7 @@ mod tests {
         ContributionId, ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar,
         ExtensionScopeTarget, ExtensionVersion,
     };
+    use crate::handler::{HandlerCategory, HandlerProtocolId};
     use crate::resource::{
         Resource, ResourceCodecError, ResourceId, ResourceRetention, ResourceSchema,
         ResourceScopes, ScopeKey, TypedResourceMigrationCodec,
@@ -3318,6 +3332,15 @@ mod tests {
     impl Drop for DropProbe {
         fn drop(&mut self) {
             self.0.set(self.0.get() + 1);
+        }
+    }
+
+    struct PanickingWindowHandlerCapture(Rc<Cell<usize>>);
+
+    impl Drop for PanickingWindowHandlerCapture {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional reconstruction Window handler capture drop panic");
         }
     }
 
@@ -4077,11 +4100,25 @@ mod tests {
         transaction: &mut ExtensionTransaction,
         retention: WindowUiRetention,
     ) -> ExtensionWindowUiReconstructionRequest {
+        take_synthetic_extension_window_ui_reconstruction_for_products(
+            app,
+            transaction,
+            [retention],
+        )
+    }
+
+    fn take_synthetic_extension_window_ui_reconstruction_for_products(
+        app: &mut Application,
+        transaction: &mut ExtensionTransaction,
+        retentions: impl IntoIterator<Item = WindowUiRetention>,
+    ) -> ExtensionWindowUiReconstructionRequest {
         let mut retirement = app
             .take_extension_window_ui_retirement_request(transaction)
             .unwrap()
             .expect("the complete synthetic product requires exact retirement");
-        retire_external_window_ui_product_for_extension(app, &mut retirement, retention);
+        for retention in retentions {
+            retire_external_window_ui_product_for_extension(app, &mut retirement, retention);
+        }
         let proof = retirement.seal().unwrap();
         app.accept_extension_window_ui_retirement(transaction, proof)
             .unwrap();
@@ -4354,6 +4391,414 @@ mod tests {
         app.shutdown_ui_managed_window_scopes(&authority, &[window])
             .unwrap();
         drop(authority);
+    }
+
+    #[test]
+    fn exact_reconstruction_candidate_reads_the_post_apply_resource_without_reopening_dispatch() {
+        let mut app = Application::new();
+        let _ = app
+            .install_extension(extension_with_resource_version(0, 1))
+            .unwrap();
+        let entity = app.new_entity(()).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7120, attribution);
+        let platform_window = AppWindowId::from(KeyData::from_ffi(0x3444_7120));
+        app.bind_platform_window(platform_window, window).unwrap();
+        let ordinary_draft = app.begin_window_publication(&authority, window).unwrap();
+        let ordinary_placement = app
+            .create_view_placement(&ordinary_draft, entity.id())
+            .unwrap();
+        let mut ordinary_attempt = app
+            .begin_view_render(&ordinary_draft, ordinary_placement)
+            .unwrap();
+        let mut transaction = app
+            .begin_replace_extension(extension_with_resource_version(1, 2))
+            .unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+
+        assert!(!app.user_dispatch_open());
+        assert!(matches!(
+            app.begin_window_publication(&authority, window),
+            Err(crate::window_publication::WindowPublicationError::Runtime(
+                RuntimeEntryError::ExtensionClosing
+            ))
+        ));
+        assert!(matches!(
+            ordinary_attempt.read_resource(RESOURCE, |value| value.0),
+            Err(crate::window_publication::WindowPublicationError::Runtime(
+                RuntimeEntryError::ExtensionClosing
+            ))
+        ));
+        drop(ordinary_attempt);
+        drop(ordinary_draft);
+        let coordinate = request.targets()[0];
+        let target = request.take_target(coordinate).unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let mut stale_attempt = app.begin_view_render(&draft, placement).unwrap();
+        let mut attempt = app.begin_view_render(&draft, placement).unwrap();
+        assert_eq!(attempt.read_resource(RESOURCE, |value| value.0).unwrap(), 2);
+        let candidate = app
+            .prepare_extension_window_ui_reconstruction_publication(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+            )
+            .unwrap();
+        let candidate_id = candidate.id();
+
+        assert_eq!(candidate.window_scope(), window);
+        assert_eq!(app.window_publication_head(window).unwrap(), None);
+        assert!(matches!(
+            stale_attempt.read_resource(RESOURCE, |value| value.0),
+            Err(crate::window_publication::WindowPublicationError::DraftAlreadyConsumed {
+                publication
+            }) if publication == candidate_id
+        ));
+        drop(stale_attempt);
+        assert!(
+            app.runtime()
+                .window_publications
+                .borrow()
+                .contains_publication(candidate_id)
+        );
+        assert!(!app.user_dispatch_open());
+
+        drop(candidate);
+        assert!(
+            !app.runtime()
+                .window_publications
+                .borrow()
+                .contains_publication(candidate_id)
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        drop(request);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+        drop(entity);
+    }
+
+    #[test]
+    fn multiple_reconstruction_candidates_can_coexist_without_publishing_any_head() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let first_entity = app.new_entity(()).unwrap();
+        let second_entity = app.new_entity(()).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let first_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (first_window, first_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_7121,
+            first_attribution,
+        );
+        let second_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (second_window, second_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_7122,
+            second_attribution,
+        );
+        app.bind_platform_window(
+            AppWindowId::from(KeyData::from_ffi(0x3444_7121)),
+            first_window,
+        )
+        .unwrap();
+        app.bind_platform_window(
+            AppWindowId::from(KeyData::from_ffi(0x3444_7122)),
+            second_window,
+        )
+        .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction_for_products(
+            &mut app,
+            &mut transaction,
+            [first_retention, second_retention],
+        );
+        let targets = request.targets().to_vec();
+        assert_eq!(targets.len(), 2);
+
+        let mut candidates = Vec::new();
+        for coordinate in targets {
+            let entity = if coordinate.window() == first_window {
+                &first_entity
+            } else {
+                &second_entity
+            };
+            let target = request.take_target(coordinate).unwrap();
+            let draft = app
+                .begin_extension_window_ui_reconstruction_publication(&authority, target)
+                .unwrap();
+            let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+            let attempt = app.begin_view_render(&draft, placement).unwrap();
+            let candidate = app
+                .prepare_extension_window_ui_reconstruction_publication(
+                    &authority,
+                    draft,
+                    vec![attempt.seal()],
+                )
+                .unwrap();
+            assert_eq!(
+                app.window_publication_head(coordinate.window()).unwrap(),
+                None
+            );
+            candidates.push(candidate);
+        }
+
+        assert_eq!(candidates.len(), 2);
+        assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+        assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+        for candidate in &candidates {
+            assert!(
+                app.runtime()
+                    .window_publications
+                    .borrow()
+                    .contains_publication(candidate.id())
+            );
+        }
+        let candidate_ids = candidates
+            .iter()
+            .map(|candidate| candidate.id())
+            .collect::<Vec<_>>();
+        drop(candidates);
+        for candidate in candidate_ids {
+            assert!(
+                !app.runtime()
+                    .window_publications
+                    .borrow()
+                    .contains_publication(candidate)
+            );
+        }
+        assert_eq!(app.window_publication_head(first_window).unwrap(), None);
+        assert_eq!(app.window_publication_head(second_window).unwrap(), None);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 2,
+            })
+        );
+        drop(request);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
+            .unwrap();
+        drop(authority);
+        drop(first_entity);
+        drop(second_entity);
+    }
+
+    #[test]
+    fn foreign_application_rejects_the_linear_reconstruction_target_and_fails_its_origin() {
+        let mut origin = Application::new();
+        let _ = origin.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&origin, [EXTENSION]);
+        let (origin_authority, origin_window, retention) =
+            retain_external_window_ui_product_with_attribution(
+                &mut origin,
+                0x3444_7123,
+                attribution,
+            );
+        origin
+            .bind_platform_window(
+                AppWindowId::from(KeyData::from_ffi(0x3444_7123)),
+                origin_window,
+            )
+            .unwrap();
+        let mut transaction = origin.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut origin,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+
+        let mut foreign = Application::new();
+        let foreign_authority = foreign.acquire_window_ui_authority().unwrap();
+        assert!(
+            foreign
+                .begin_extension_window_ui_reconstruction_publication(&foreign_authority, target,)
+                .is_err()
+        );
+
+        assert_eq!(
+            origin.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert_eq!(foreign.extension_restart_reason(), None);
+        assert!(foreign.user_dispatch_open());
+        drop(request);
+        assert!(matches!(
+            origin.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        origin
+            .shutdown_ui_managed_window_scopes(&origin_authority, &[origin_window])
+            .unwrap();
+        drop(origin_authority);
+        drop(foreign_authority);
+    }
+
+    #[test]
+    fn pending_handler_cleanup_fault_precedes_generic_reconstruction_failure() {
+        const KIND: crate::window_publication::WindowHandlerKindId =
+            crate::window_publication::WindowHandlerKindId::from_u128(0x3444_7124);
+        const PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x3444_7125);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7124, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7124)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let publication = draft.id();
+        let drops = Rc::new(Cell::new(0));
+        let capture = PanickingWindowHandlerCapture(Rc::clone(&drops));
+        let pending = draft
+            .stateless_handler::<(), ()>(move |_, ()| {
+                let _ = &capture;
+            })
+            .bind(KIND, HandlerCategory::Event, PROTOCOL);
+
+        assert_eq!(
+            app.prepare_extension_window_ui_reconstruction_publication_with_handlers_and_subscriptions(
+                &authority,
+                draft,
+                Vec::new(),
+                vec![pending],
+                Vec::new(),
+            )
+            .unwrap_err(),
+            crate::window_publication::WindowPublicationError::ExtensionWindowUiReconstructionWindowRootHandlerUnsupported {
+                publication,
+            }
+        );
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window,
+                publication,
+            })
+        );
+        drop(request);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window,
+                publication,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        drop(app);
+        drop(authority);
+    }
+
+    #[test]
+    fn prepared_handler_cleanup_fault_precedes_generic_reconstruction_failure() {
+        const KIND: crate::window_publication::WindowHandlerKindId =
+            crate::window_publication::WindowHandlerKindId::from_u128(0x3444_7126);
+        const PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x3444_7127);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let entity = app.new_entity(()).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7126, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7126)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let publication = draft.id();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let drops = Rc::new(Cell::new(0));
+        let capture = PanickingWindowHandlerCapture(Rc::clone(&drops));
+        let pending = attempt
+            .listener::<(), (), ()>(move |_, (), _| {
+                let _ = &capture;
+            })
+            .bind(KIND, HandlerCategory::Event, PROTOCOL);
+        let candidate = app
+            .prepare_extension_window_ui_reconstruction_publication_with_handlers_and_subscriptions(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+                vec![pending],
+                Vec::new(),
+            )
+            .unwrap();
+
+        drop(candidate);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window,
+                publication,
+            })
+        );
+        drop(request);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window,
+                publication,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        drop(app);
+        drop(authority);
+        drop(entity);
     }
 
     #[test]

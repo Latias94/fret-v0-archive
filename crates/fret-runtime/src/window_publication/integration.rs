@@ -16,18 +16,26 @@ use crate::task::dispose_panic_payload;
 
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{
-    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
-    WindowUiAuthorityLease, WindowUiProductAttribution,
+    ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
+    ExtensionWindowUiRetirementTarget, WindowUiAuthority, WindowUiAuthorityLease,
+    WindowUiProductAttribution,
 };
 use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
 use super::transaction::{
-    PreparedWindowPublication, WindowPublicationDraft, WindowPublicationPreparation,
+    PreparedExtensionWindowPublication, PreparedWindowPublication, PreparedWindowPublicationParts,
+    WindowPublicationAdmission, WindowPublicationDraft, WindowPublicationPreparation,
 };
 use super::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, ViewPlacementId, WindowHandlerBinding,
     WindowHandlerKindId, WindowPublicationError, WindowPublicationId,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WindowPublicationPreparationKind {
+    Ordinary,
+    ExtensionReconstruction,
+}
 
 impl Application {
     #[doc(hidden)]
@@ -106,7 +114,6 @@ impl Application {
         draft: &WindowPublicationDraft,
         entity: EntityId,
     ) -> Result<ViewPlacementId, WindowPublicationError> {
-        self.require_user_dispatch_open()?;
         let runtime = draft
             .runtime
             .upgrade()
@@ -118,6 +125,7 @@ impl Application {
                 publication: draft.id,
             });
         }
+        runtime.validate_window_publication_admission(&draft.admission, draft.window)?;
         self.runtime().entity_revision(entity)?;
         let entity_owner = self.runtime().entity_origin(entity)?.owner();
         let placement_owner = self
@@ -173,6 +181,57 @@ impl Application {
             id,
             window,
             handler_site_sequence: Rc::new(std::cell::Cell::new(0)),
+            admission: WindowPublicationAdmission::ordinary(),
+            reconstruction_target: None,
+            active: true,
+        })
+    }
+
+    /// Begins one exact, transaction-bound replacement publication while ordinary dispatch is
+    /// closed.
+    ///
+    /// The returned draft remains inactive and cannot use the ordinary publication commit path.
+    #[doc(hidden)]
+    pub fn begin_extension_window_ui_reconstruction_publication(
+        &mut self,
+        authority: &WindowUiAuthority,
+        target: ExtensionWindowUiReconstructionTarget,
+    ) -> Result<WindowPublicationDraft, WindowPublicationError> {
+        let coordinate = target.coordinate();
+        let admission = target.admission();
+        let result = (|| {
+            authority.validate(self)?;
+            if self.scope_kind(coordinate.window())? != ScopeKind::Window {
+                return Err(ScopeError::KindMismatch {
+                    scope: coordinate.window(),
+                    expected: ScopeKind::Window,
+                    actual: self.scope_kind(coordinate.window())?,
+                }
+                .into());
+            }
+            self.ensure_scope_open(coordinate.window())?;
+            self.runtime().validate_window_publication_admission(
+                &WindowPublicationAdmission::extension_reconstruction(admission.clone()),
+                coordinate.window(),
+            )?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            target.fail_reconstruction();
+            return Err(error);
+        }
+        let id = self
+            .runtime()
+            .window_publications
+            .borrow_mut()
+            .begin_publication(coordinate.window());
+        Ok(WindowPublicationDraft {
+            runtime: Rc::downgrade(self.runtime()),
+            id,
+            window: coordinate.window(),
+            handler_site_sequence: Rc::new(std::cell::Cell::new(0)),
+            admission: WindowPublicationAdmission::extension_reconstruction(admission),
+            reconstruction_target: Some(target),
             active: true,
         })
     }
@@ -183,7 +242,6 @@ impl Application {
         draft: &WindowPublicationDraft,
         placement: ViewPlacementId,
     ) -> Result<ViewRenderAttempt, WindowPublicationError> {
-        self.require_user_dispatch_open()?;
         let runtime = draft
             .runtime
             .upgrade()
@@ -195,6 +253,7 @@ impl Application {
                 publication: draft.id,
             });
         }
+        runtime.validate_window_publication_admission(&draft.admission, draft.window)?;
         let (id, owner, window) = self
             .runtime()
             .window_publications
@@ -217,6 +276,7 @@ impl Application {
             entity_dependencies: Vec::new(),
             pins,
             handler_site_sequence: Rc::clone(&draft.handler_site_sequence),
+            admission: draft.admission.clone(),
         })
     }
 
@@ -276,11 +336,86 @@ impl Application {
         authority: &'authority WindowUiAuthority,
         draft: WindowPublicationDraft,
         attempts: Vec<SealedViewRenderAttempt>,
-        mut pending_handlers: Vec<PendingWindowHandler>,
+        pending_handlers: Vec<PendingWindowHandler>,
         pending_subscriptions: Vec<PendingWindowSubscription>,
     ) -> Result<PreparedWindowPublication<'app, 'authority>, WindowPublicationError> {
-        let mut preparation = WindowPublicationPreparation::new(draft, attempts);
-        self.require_user_dispatch_open()?;
+        let parts = self.prepare_window_publication_parts(
+            authority,
+            draft,
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+            WindowPublicationPreparationKind::Ordinary,
+        )?;
+        debug_assert!(parts.reconstruction_target.is_none());
+        Ok(PreparedWindowPublication {
+            app: Some(self),
+            _authority: authority,
+            id: parts.id,
+            window: parts.window,
+            attempt_pins: Some(parts.attempt_pins),
+            handler_bindings: parts.handler_bindings,
+            external_ui_attribution: Some(parts.external_ui_attribution),
+            active: true,
+        })
+    }
+
+    /// Prepares one exact inactive replacement without publishing a Window head.
+    #[doc(hidden)]
+    pub fn prepare_extension_window_ui_reconstruction_publication(
+        &mut self,
+        authority: &WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+    ) -> Result<PreparedExtensionWindowPublication, WindowPublicationError> {
+        self.prepare_extension_window_ui_reconstruction_publication_with_handlers_and_subscriptions(
+            authority,
+            draft,
+            attempts,
+            Vec::new(),
+            Vec::new(),
+        )
+    }
+
+    /// Prepares exact inactive replacement handlers and fresh Subscription sources.
+    ///
+    /// The returned candidate owns no `Application` borrow and exposes no publication or source
+    /// activation operation.
+    #[doc(hidden)]
+    pub fn prepare_extension_window_ui_reconstruction_publication_with_handlers_and_subscriptions(
+        &mut self,
+        authority: &WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        pending_handlers: Vec<PendingWindowHandler>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
+    ) -> Result<PreparedExtensionWindowPublication, WindowPublicationError> {
+        let parts = self.prepare_window_publication_parts(
+            authority,
+            draft,
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+            WindowPublicationPreparationKind::ExtensionReconstruction,
+        )?;
+        Ok(PreparedExtensionWindowPublication::from_parts(parts))
+    }
+
+    fn prepare_window_publication_parts(
+        &mut self,
+        authority: &WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        pending_handlers: Vec<PendingWindowHandler>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
+        kind: WindowPublicationPreparationKind,
+    ) -> Result<PreparedWindowPublicationParts, WindowPublicationError> {
+        let mut preparation = WindowPublicationPreparation::new(
+            draft,
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+        );
         authority.validate(self)?;
         let runtime = preparation.runtime()?;
         if !Rc::ptr_eq(&runtime, self.runtime()) {
@@ -288,9 +423,39 @@ impl Application {
                 publication: preparation.id(),
             });
         }
+        let reconstructing = preparation.admission().reconstruction().is_some();
+        if reconstructing
+            != matches!(
+                kind,
+                WindowPublicationPreparationKind::ExtensionReconstruction
+            )
+        {
+            return Err(WindowPublicationError::PublicationAdmissionMismatch {
+                publication: preparation.id(),
+            });
+        }
+        runtime
+            .validate_window_publication_admission(preparation.admission(), preparation.window())?;
+        if reconstructing
+            && preparation
+                .pending_handlers()
+                .iter()
+                .any(PendingWindowHandler::is_window_root)
+        {
+            return Err(
+                WindowPublicationError::ExtensionWindowUiReconstructionWindowRootHandlerUnsupported {
+                    publication: preparation.id(),
+                },
+            );
+        }
         let mut seen = HashSet::with_capacity(preparation.attempts().len());
         let mut attempt_owners = HashMap::with_capacity(preparation.attempts().len());
         for attempt in preparation.attempts() {
+            if !attempt.admission.matches(preparation.admission()) {
+                return Err(WindowPublicationError::PublicationAdmissionMismatch {
+                    publication: preparation.id(),
+                });
+            }
             self.runtime()
                 .window_publications
                 .borrow()
@@ -347,6 +512,8 @@ impl Application {
             }
         }
 
+        let mut pending_handlers = preparation.take_pending_handlers();
+        let pending_subscriptions = preparation.take_pending_subscriptions();
         let direct_handler_sites: Vec<_> = pending_handlers
             .iter()
             .map(PendingWindowHandler::site_id)
@@ -506,16 +673,15 @@ impl Application {
         }
         let id = preparation.id();
         let window = preparation.window();
-        let attempt_pins = preparation.finish();
-        Ok(PreparedWindowPublication {
-            app: Some(self),
-            _authority: authority,
+        let (attempt_pins, reconstruction_target) = preparation.finish();
+        Ok(PreparedWindowPublicationParts {
+            runtime,
             id,
             window,
-            attempt_pins: Some(attempt_pins),
+            attempt_pins,
             handler_bindings: installed_handler_bindings,
-            external_ui_attribution: Some(external_ui_attribution),
-            active: true,
+            external_ui_attribution,
+            reconstruction_target,
         })
     }
 
@@ -644,6 +810,71 @@ impl Application {
 }
 
 impl RuntimeInner {
+    pub(crate) fn validate_window_publication_admission(
+        &self,
+        admission: &WindowPublicationAdmission,
+        window: ScopeId,
+    ) -> Result<(), WindowPublicationError> {
+        let Some(reconstruction) = admission.reconstruction() else {
+            return self
+                .require_user_dispatch_open()
+                .map_err(WindowPublicationError::from);
+        };
+        let coordinate = reconstruction.coordinate();
+        let gate_is_exact = matches!(
+            self.require_user_dispatch_open(),
+            Err(crate::restart::RuntimeEntryError::ExtensionClosing)
+        );
+        let graph_revision_matches = self.extensions.borrow().revision == reconstruction.revision();
+        let transaction_matches = self
+            .extension_transactions
+            .borrow()
+            .matches_window_ui_reconstruction_admission(reconstruction);
+        let publications = self.window_publications.borrow();
+        let window_matches = coordinate.window() == window;
+        let publication_retired =
+            !publications.contains_publication(coordinate.source_publication());
+        let window_is_detached = publications.head(window).is_none();
+        let window_is_managed = publications.is_ui_managed(window);
+        let window_is_bound = publications.platform_window_for_scope(window).is_ok();
+        drop(publications);
+        if reconstruction.matches_runtime(self)
+            && gate_is_exact
+            && graph_revision_matches
+            && transaction_matches
+            && window_matches
+            && publication_retired
+            && window_is_detached
+            && window_is_managed
+            && window_is_bound
+        {
+            return Ok(());
+        }
+        reconstruction.request_restart();
+        Err(
+            WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                window: coordinate.window(),
+                source_publication: coordinate.source_publication(),
+            },
+        )
+    }
+
+    pub(crate) fn validate_view_render_attempt_admission(
+        &self,
+        admission: &WindowPublicationAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        attempt: super::RenderAttemptId,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate_window_publication_admission(admission, window)?;
+        if admission.reconstruction().is_none() {
+            return Ok(());
+        }
+        self.window_publications
+            .borrow()
+            .validate_open_attempt(publication, window, attempt)
+    }
+
     pub(crate) fn record_unsatisfied_resource_interest(
         &self,
         publication: WindowPublicationId,

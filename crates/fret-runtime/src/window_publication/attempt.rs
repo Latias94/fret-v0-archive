@@ -7,6 +7,7 @@ use crate::entity::{Entity, EntityId, EntityRenderPin};
 use crate::resource::{Resource, ResourceDependency, ResourceError, ScopeId};
 use crate::task::dispose_panic_payload;
 
+use super::transaction::WindowPublicationAdmission;
 use super::{RenderAttemptId, WindowPublicationError, WindowPublicationId};
 
 /// One in-progress placement render. Observations remain private until sealing.
@@ -23,6 +24,7 @@ pub struct ViewRenderAttempt {
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
     pub(super) pins: RenderPinBatch,
     pub(super) handler_site_sequence: Rc<Cell<u32>>,
+    pub(super) admission: WindowPublicationAdmission,
 }
 
 impl ViewRenderAttempt {
@@ -36,7 +38,14 @@ impl ViewRenderAttempt {
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, WindowPublicationError> {
         let runtime = self.runtime()?;
-        match runtime.read_resource_for_view(self.window, resource, read) {
+        match runtime.read_resource_for_view(
+            &self.admission,
+            self.publication,
+            self.id,
+            self.window,
+            resource,
+            read,
+        ) {
             Ok((dependency, value)) => {
                 runtime.clear_unsatisfied_resource_interest(
                     self.publication,
@@ -46,7 +55,7 @@ impl ViewRenderAttempt {
                 self.track_resource_dependency(dependency);
                 Ok(value)
             }
-            Err(error @ ResourceError::Missing { .. }) => {
+            Err(WindowPublicationError::Resource(error @ ResourceError::Missing { .. })) => {
                 runtime.record_unsatisfied_resource_interest(
                     self.publication,
                     self.id,
@@ -56,7 +65,7 @@ impl ViewRenderAttempt {
                 );
                 Err(error.into())
             }
-            Err(error) => Err(error.into()),
+            Err(error) => Err(error),
         }
     }
 
@@ -66,8 +75,14 @@ impl ViewRenderAttempt {
         read: impl FnOnce(&T) -> R,
     ) -> Result<Option<R>, WindowPublicationError> {
         let runtime = self.runtime()?;
-        let (dependency, value) =
-            runtime.read_optional_resource_for_view(self.window, resource, read)?;
+        let (dependency, value) = runtime.read_optional_resource_for_view(
+            &self.admission,
+            self.publication,
+            self.id,
+            self.window,
+            resource,
+            read,
+        )?;
         runtime.clear_unsatisfied_resource_interest(self.publication, self.id, resource.id());
         self.track_resource_dependency(dependency);
         Ok(value)
@@ -116,6 +131,7 @@ impl ViewRenderAttempt {
             resource_dependencies: self.resource_dependencies,
             entity_dependencies: self.entity_dependencies,
             pins: self.pins,
+            admission: self.admission,
         }
     }
 
@@ -159,6 +175,7 @@ pub struct SealedViewRenderAttempt {
     pub(super) resource_dependencies: Vec<ResourceDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
     pub(super) pins: RenderPinBatch,
+    pub(super) admission: WindowPublicationAdmission,
 }
 
 pub(super) struct RenderPinBatch {
