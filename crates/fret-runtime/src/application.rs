@@ -1836,6 +1836,15 @@ impl RuntimeInner {
         self.window_ui_products.borrow().len()
     }
 
+    #[cfg(test)]
+    pub(crate) fn with_runtime_gate_borrowed_for_test<R>(
+        &self,
+        operation: impl FnOnce() -> R,
+    ) -> R {
+        let _gate = self.runtime_gate.borrow_mut();
+        operation()
+    }
+
     pub(crate) fn weak_self(&self) -> Weak<RuntimeInner> {
         self.self_weak.clone()
     }

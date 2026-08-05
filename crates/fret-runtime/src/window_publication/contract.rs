@@ -213,6 +213,12 @@ pub enum WindowPublicationError {
     #[error("publication {publication:?} was prepared through a different admission path")]
     #[doc(hidden)]
     PublicationAdmissionMismatch { publication: WindowPublicationId },
+    #[error("publication {publication:?} retained a value from a different cleanup lifetime")]
+    #[doc(hidden)]
+    PublicationCleanupBarrierMismatch { publication: WindowPublicationId },
+    #[error("publication {publication:?} no longer accepts frame-local declarations")]
+    #[doc(hidden)]
+    PublicationDeclarationsClosed { publication: WindowPublicationId },
     #[error("unable to reserve placement cleanup state for publication {publication:?}")]
     PublicationCapacity { publication: WindowPublicationId },
     #[error("publication {publication:?} is no longer prepared")]
@@ -374,6 +380,9 @@ pub enum WindowPublicationError {
     )]
     #[doc(hidden)]
     ExtensionWindowUiReconstructionProofIncomplete { remaining: usize },
+    #[error("Extension Window UI reconstruction has already failed closed")]
+    #[doc(hidden)]
+    ExtensionWindowUiReconstructionFailed,
     #[error("unable to reserve Window UI management state for scope {window:?}")]
     UiManagementCapacity { window: ScopeId },
     #[error("Window scope {window:?} is not managed by this Window UI authority")]
@@ -389,3 +398,58 @@ pub enum WindowPublicationError {
     #[error("Window scope {scope:?} is not bound to a platform Window")]
     UnboundWindowScope { scope: ScopeId },
 }
+
+/// A Window declaration value rejected before the runtime took ownership of it.
+///
+/// Validation failures return the original value so the caller, rather than an uncounted runtime
+/// path, chooses where and how its destructor runs.
+#[doc(hidden)]
+#[must_use = "a rejected Window declaration retains its original value"]
+pub struct RejectedWindowDeclaration<T> {
+    reason: WindowPublicationError,
+    value: T,
+}
+
+impl<T> RejectedWindowDeclaration<T> {
+    pub(crate) fn new(reason: WindowPublicationError, value: T) -> Self {
+        Self { reason, value }
+    }
+
+    pub fn reason(&self) -> &WindowPublicationError {
+        &self.reason
+    }
+
+    pub fn value(&self) -> &T {
+        &self.value
+    }
+
+    pub fn into_value(self) -> T {
+        self.value
+    }
+
+    pub fn into_parts(self) -> (WindowPublicationError, T) {
+        (self.reason, self.value)
+    }
+}
+
+impl<T> std::fmt::Debug for RejectedWindowDeclaration<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("RejectedWindowDeclaration")
+            .field("reason", &self.reason)
+            .field("value_type", &std::any::type_name::<T>())
+            .finish_non_exhaustive()
+    }
+}
+
+impl<T> std::fmt::Display for RejectedWindowDeclaration<T> {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Window declaration was rejected: {}",
+            self.reason
+        )
+    }
+}
+
+impl<T> std::error::Error for RejectedWindowDeclaration<T> {}

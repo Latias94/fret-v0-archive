@@ -151,9 +151,16 @@ observation or model-backed elements, static SVG pointers, diagnostics callsite 
 behavior remain explicitly incomplete and continue to force restart before departure. This closes
 the production retained-field/provenance inventory slice; U9a still has generic-state deletion,
 frozen Window runtimes, legacy action hooks, sibling UI candidate reconstruction, complete
-interaction patches, batch-wide first-fault cleanup, atomic multi-Window publication/source
-activation, and final old-epoch-zero coordination open. Pending Handler/Subscription declarations
-also remain transferable rather than type-bound to the reconstruction draft lifetime.
+interaction patches, sibling-UI batch success cleanup and sealing, atomic multi-Window
+publication/source activation, and final old-epoch-zero coordination open. Pending Handler and
+Subscription values already move atomically with their original carrier leases. They now also share
+the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
+fallible rejection returns the original values, and the infallible assertion path defers owner
+reaping across the complete rejected sibling set before one final reaper. Checked-out target
+coordination includes request abandonment, retained participant failure, and candidate failure, and
+delays the generic reconstruction fault until every derived runtime holder cleans. Failed batches
+cannot accept or seal success. This is runtime-enforced ownership rather than a Rust borrow; a
+forgotten holder still relies on the bounded transaction deadline.
 
 Required Resource failure on a current placement now records one code-free interest keyed by the
 placement generation, declaration, lookup-start Window, resolution stamp, and monotonic attempt.
@@ -316,12 +323,17 @@ into the U14a/U14b owners.
    to the post-apply Resource graph, and transfers prepared products into owned inactive candidates.
    Multiple Window candidates coexist after releasing the `Application` borrow while every head is
    absent and every source remains inactive; candidate Drop aborts products before recording generic
-   reconstruction failure. Continue with the sibling UI candidate and safe unpublished external-
-   retention cleanup, Entity-owner render admission, stable replacement placement mapping, complete
-   interaction patches, a batch owner that cleans all candidates before one generic failure,
-   all-candidate sealing, atomic multi-Window head/source visibility, source activation sequencing,
-   and the production acknowledgement producer. Pending Handler/Subscription declarations must
-   become draft-bound or move into one atomic transferable carrier before this path is product-safe.
+   reconstruction failure. The declaration-cleanup slice now gives the draft, render attempts,
+   pending Handler/Subscription declarations, and prepared candidate one exact sealed barrier.
+   Late fallible declarations register no carrier and return their original values; the infallible
+   assertion path cleans all rejected siblings under one owner-reap deferral and one final reaper.
+   Early request release, retained participant failure, and an earlier clean candidate wait for every
+   checked-out target, so later precise cleanup faults remain first; failed batches cannot accept or
+   seal success. Continue with the sibling UI candidate and safe unpublished external-retention
+   cleanup, Entity-owner render admission, stable replacement placement mapping, complete interaction
+   patches, all-candidate success sealing and acknowledgement, atomic multi-Window head/source
+   visibility, source activation sequencing, and the production acknowledgement producer. A
+   forgotten runtime holder remains bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the
    conservative restart-only gate until that full barrier closes.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed

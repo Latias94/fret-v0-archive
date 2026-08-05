@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
@@ -66,6 +66,103 @@ impl std::fmt::Debug for WindowPublicationAdmission {
     }
 }
 
+struct WindowPublicationCleanupBarrierInner {
+    kind: WindowPublicationCleanupKind,
+    state: Cell<WindowPublicationCleanupState>,
+    reconstruction_target: RefCell<Option<ExtensionWindowUiReconstructionTarget>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowPublicationCleanupKind {
+    Ordinary,
+    ExtensionReconstruction,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowPublicationCleanupState {
+    Open,
+    Sealed,
+}
+
+impl Drop for WindowPublicationCleanupBarrierInner {
+    fn drop(&mut self) {
+        if let Some(target) = self.reconstruction_target.get_mut().take() {
+            let cleanup = catch_unwind(AssertUnwindSafe(|| target.fail_reconstruction()));
+            if let Err(panic) = cleanup {
+                let _ = dispose_panic_payload(panic);
+            }
+        }
+    }
+}
+
+/// Shared fail-closed lifetime for one detached publication and every code-bearing value it
+/// creates.
+///
+/// The reconstruction target remains inside the barrier until the last draft, render attempt,
+/// pending declaration, or prepared candidate holder is released. This prevents the generic
+/// reconstruction fault from winning before a later user-value or pin cleanup can report its more
+/// precise failure.
+#[derive(Clone)]
+pub(super) struct WindowPublicationCleanupBarrier {
+    inner: Rc<WindowPublicationCleanupBarrierInner>,
+}
+
+impl WindowPublicationCleanupBarrier {
+    pub(super) fn ordinary() -> Self {
+        Self {
+            inner: Rc::new(WindowPublicationCleanupBarrierInner {
+                kind: WindowPublicationCleanupKind::Ordinary,
+                state: Cell::new(WindowPublicationCleanupState::Open),
+                reconstruction_target: RefCell::new(None),
+            }),
+        }
+    }
+
+    pub(super) fn extension_reconstruction(target: ExtensionWindowUiReconstructionTarget) -> Self {
+        Self {
+            inner: Rc::new(WindowPublicationCleanupBarrierInner {
+                kind: WindowPublicationCleanupKind::ExtensionReconstruction,
+                state: Cell::new(WindowPublicationCleanupState::Open),
+                reconstruction_target: RefCell::new(Some(target)),
+            }),
+        }
+    }
+
+    pub(super) fn matches(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.inner, &other.inner)
+    }
+
+    pub(super) fn is_extension_reconstruction(&self) -> bool {
+        self.inner.kind == WindowPublicationCleanupKind::ExtensionReconstruction
+    }
+
+    pub(super) fn seal(&self) {
+        self.inner.state.set(WindowPublicationCleanupState::Sealed);
+    }
+
+    pub(super) fn require_open(
+        &self,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        if self.inner.state.get() == WindowPublicationCleanupState::Open {
+            return Ok(());
+        }
+        Err(WindowPublicationError::PublicationDeclarationsClosed { publication })
+    }
+}
+
+impl std::fmt::Debug for WindowPublicationCleanupBarrier {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WindowPublicationCleanupBarrier")
+            .field(
+                "extension_reconstruction",
+                &self.is_extension_reconstruction(),
+            )
+            .finish_non_exhaustive()
+    }
+}
+
 /// A detached Window candidate. Dropping it aborts the candidate.
 #[doc(hidden)]
 pub struct WindowPublicationDraft {
@@ -74,7 +171,7 @@ pub struct WindowPublicationDraft {
     pub(super) window: ScopeId,
     pub(super) handler_site_sequence: Rc<Cell<u32>>,
     pub(super) admission: WindowPublicationAdmission,
-    pub(super) reconstruction_target: Option<ExtensionWindowUiReconstructionTarget>,
+    pub(super) cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
     pub(super) active: bool,
 }
 
@@ -87,10 +184,16 @@ impl WindowPublicationDraft {
         self.active = false;
     }
 
-    pub(super) fn take_reconstruction_target(
-        &mut self,
-    ) -> Option<ExtensionWindowUiReconstructionTarget> {
-        self.reconstruction_target.take()
+    pub(super) fn cleanup_barrier(&self) -> &WindowPublicationCleanupBarrier {
+        self.cleanup_barrier
+            .as_ref()
+            .expect("an active publication draft must retain its cleanup barrier")
+    }
+
+    fn take_cleanup_barrier(&mut self) -> WindowPublicationCleanupBarrier {
+        self.cleanup_barrier
+            .take()
+            .expect("a publication draft cleanup barrier can be consumed only once")
     }
 }
 
@@ -105,14 +208,15 @@ impl std::fmt::Debug for WindowPublicationDraft {
 
 impl Drop for WindowPublicationDraft {
     fn drop(&mut self) {
+        if let Some(cleanup_barrier) = self.cleanup_barrier.as_ref() {
+            cleanup_barrier.seal();
+        }
         if self.active
             && let Some(runtime) = self.runtime.upgrade()
         {
             runtime.abort_window_publication(self.id);
         }
-        if let Some(target) = self.reconstruction_target.take() {
-            target.fail_reconstruction();
-        }
+        drop(self.cleanup_barrier.take());
     }
 }
 
@@ -131,6 +235,7 @@ impl WindowPublicationPreparation {
         pending_handlers: Vec<PendingWindowHandler>,
         pending_subscriptions: Vec<PendingWindowSubscription>,
     ) -> Self {
+        draft.cleanup_barrier().seal();
         Self {
             draft: Some(draft),
             attempts: Some(attempts),
@@ -205,6 +310,13 @@ impl WindowPublicationPreparation {
             .admission
     }
 
+    pub(super) fn cleanup_barrier(&self) -> &WindowPublicationCleanupBarrier {
+        self.draft
+            .as_ref()
+            .expect("an active preparation must retain its draft")
+            .cleanup_barrier()
+    }
+
     pub(super) fn pending_handlers(&self) -> &[PendingWindowHandler] {
         self.pending_handlers
             .as_deref()
@@ -223,24 +335,19 @@ impl WindowPublicationPreparation {
             .expect("pending Window subscriptions can be consumed only once")
     }
 
-    pub(super) fn finish(
-        mut self,
-    ) -> (
-        PreparedPinBatch,
-        Option<ExtensionWindowUiReconstructionTarget>,
-    ) {
+    pub(super) fn finish(mut self) -> (PreparedPinBatch, WindowPublicationCleanupBarrier) {
         let mut draft = self
             .draft
             .take()
             .expect("a successful preparation must retain its draft");
-        let reconstruction_target = draft.take_reconstruction_target();
+        let cleanup_barrier = draft.take_cleanup_barrier();
         draft.disarm();
         drop(draft);
         (
             self.pins
                 .take()
                 .expect("a successful preparation must retain its render pins"),
-            reconstruction_target,
+            cleanup_barrier,
         )
     }
 }
@@ -253,7 +360,7 @@ impl Drop for WindowPublicationPreparation {
         let runtime = draft.runtime.clone();
         let window = draft.window;
         let publication = draft.id;
-        let reconstruction_target = draft.take_reconstruction_target();
+        let cleanup_barrier = draft.take_cleanup_barrier();
         if draft.active
             && let Some(runtime) = draft.runtime.upgrade()
         {
@@ -284,9 +391,7 @@ impl Drop for WindowPublicationPreparation {
         drop(self.pins.take());
         drop(self.pending_subscriptions.take());
         drop(self.pending_handlers.take());
-        if let Some(target) = reconstruction_target {
-            target.fail_reconstruction();
-        }
+        drop(cleanup_barrier);
     }
 }
 
@@ -297,7 +402,7 @@ pub(super) struct PreparedWindowPublicationParts {
     pub(super) attempt_pins: PreparedPinBatch,
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
     pub(super) external_ui_attribution: WindowUiProductAttribution,
-    pub(super) reconstruction_target: Option<ExtensionWindowUiReconstructionTarget>,
+    pub(super) cleanup_barrier: WindowPublicationCleanupBarrier,
 }
 
 /// A fully validated inactive publication. Dropping it aborts the candidate.
@@ -331,15 +436,16 @@ pub struct PreparedExtensionWindowPublication {
     attempt_pins: Option<PreparedPinBatch>,
     handler_bindings: Vec<PreparedWindowHandlerBinding>,
     external_ui_attribution: Option<WindowUiProductAttribution>,
-    reconstruction_target: Option<ExtensionWindowUiReconstructionTarget>,
+    cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
     active: bool,
 }
 
 impl PreparedExtensionWindowPublication {
     pub(super) fn from_parts(parts: PreparedWindowPublicationParts) -> Self {
-        let reconstruction_target = parts
-            .reconstruction_target
-            .expect("an Extension reconstruction candidate retains its linear target");
+        assert!(
+            parts.cleanup_barrier.is_extension_reconstruction(),
+            "an Extension reconstruction candidate retains its linear target"
+        );
         Self {
             runtime: parts.runtime,
             id: parts.id,
@@ -347,7 +453,7 @@ impl PreparedExtensionWindowPublication {
             attempt_pins: Some(parts.attempt_pins),
             handler_bindings: parts.handler_bindings,
             external_ui_attribution: Some(parts.external_ui_attribution),
-            reconstruction_target: Some(reconstruction_target),
+            cleanup_barrier: Some(parts.cleanup_barrier),
             active: true,
         }
     }
@@ -395,9 +501,7 @@ impl Drop for PreparedExtensionWindowPublication {
             self.active = false;
         }
         drop(self.attempt_pins.take());
-        if let Some(target) = self.reconstruction_target.take() {
-            target.fail_reconstruction();
-        }
+        drop(self.cleanup_barrier.take());
     }
 }
 

@@ -3241,11 +3241,12 @@ mod tests {
         Resource, ResourceCodecError, ResourceId, ResourceRetention, ResourceSchema,
         ResourceScopes, ScopeKey, TypedResourceMigrationCodec,
     };
+    use crate::subscription::source::{SourceDescriptor, SourceDriverKind, SourceKindId};
     use crate::window_publication::{
         ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
         ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementRequest,
-        WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowUiAuthority,
-        WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
+        WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowSubscriptionKey,
+        WindowUiAuthority, WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
         WindowUiRetentionFinish,
     };
 
@@ -3341,6 +3342,15 @@ mod tests {
         fn drop(&mut self) {
             self.0.set(self.0.get() + 1);
             panic!("intentional reconstruction Window handler capture drop panic");
+        }
+    }
+
+    struct PanickingWindowSubscriptionCapture(Rc<Cell<usize>>);
+
+    impl Drop for PanickingWindowSubscriptionCapture {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("intentional reconstruction Window Subscription capture drop panic");
         }
     }
 
@@ -4528,11 +4538,31 @@ mod tests {
         )
         .unwrap();
         let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
-        let mut request = take_synthetic_extension_window_ui_reconstruction_for_products(
+        let mut retirement = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both complete products require exact retirement");
+        let participant = authority
+            .prepare_extension_window_ui_participant(&app, &retirement)
+            .unwrap();
+        retire_external_window_ui_product_for_extension(&mut app, &mut retirement, first_retention);
+        retire_external_window_ui_product_for_extension(
             &mut app,
-            &mut transaction,
-            [first_retention, second_retention],
+            &mut retirement,
+            second_retention,
         );
+        let retirement_proof = retirement.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, retirement_proof)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let mut request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("both retired products require reconstruction");
+        assert!(participant.matches_reconstruction_request(&request));
         let targets = request.targets().to_vec();
         assert_eq!(targets.len(), 2);
 
@@ -4729,6 +4759,436 @@ mod tests {
         ));
         drop(app);
         drop(authority);
+    }
+
+    #[test]
+    fn loose_pending_handler_delays_generic_reconstruction_failure_until_value_cleanup() {
+        const KIND: crate::window_publication::WindowHandlerKindId =
+            crate::window_publication::WindowHandlerKindId::from_u128(0x3444_7128);
+        const PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x3444_7129);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7128, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7128)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let publication = draft.id();
+        let drops = Rc::new(Cell::new(0));
+        let capture = PanickingWindowHandlerCapture(Rc::clone(&drops));
+        let pending = draft
+            .stateless_handler::<(), ()>(move |_, ()| {
+                let _ = &capture;
+            })
+            .bind(KIND, HandlerCategory::Event, PROTOCOL);
+
+        drop(draft);
+        assert_eq!(app.restart_reason(), None);
+        drop(request);
+        assert_eq!(app.restart_reason(), None);
+        drop(pending);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window,
+                publication,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        drop(app);
+        drop(authority);
+    }
+
+    #[test]
+    fn loose_pending_subscription_delays_generic_failure_until_source_cleanup() {
+        const SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_712a);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let entity = app.new_entity(()).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_712a, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_712a)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let publication = draft.id();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let drops = Rc::new(Cell::new(0));
+        let capture = PanickingWindowSubscriptionCapture(Rc::clone(&drops));
+        let pending = attempt.window_subscription::<()>(
+            WindowSubscriptionKey::new("loose-reconstruction-source"),
+            SourceDescriptor::new(SOURCE, 1, SourceDriverKind::Send, Arc::<[u8]>::from([0_u8])),
+            move |_activation| {
+                let _ = &capture;
+                unreachable!("a loose reconstruction source is never activated")
+            },
+            |_, _, _| Ok(()),
+        );
+
+        drop(attempt);
+        drop(draft);
+        assert_eq!(app.restart_reason(), None);
+        drop(request);
+        assert_eq!(app.restart_reason(), None);
+        drop(pending);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(
+                RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
+                    window,
+                    publication,
+                }
+            )
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+        drop(entity);
+    }
+
+    #[test]
+    fn closed_reconstruction_attempt_rejects_new_code_bearing_declarations() {
+        const SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_712b);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let entity = app.new_entity(()).unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_712b, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_712b)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let publication = draft.id();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let frame_carriers_before = app
+            .census()
+            .count(origin, crate::census::CodeCarrierKind::FrameLocal);
+
+        drop(draft);
+        drop(request);
+        assert_eq!(app.restart_reason(), None);
+
+        let listener_drops = Rc::new(Cell::new(0));
+        let listener_capture = PanickingWindowHandlerCapture(Rc::clone(&listener_drops));
+        let listener_rejection = match attempt.try_listener::<(), (), (), _>(move |_, (), _| {
+            let _ = &listener_capture;
+        }) {
+            Ok(_) => panic!("a closed reconstruction attempt must reject a new listener"),
+            Err(rejected) => rejected,
+        };
+        assert_eq!(
+            listener_rejection.reason(),
+            &crate::window_publication::WindowPublicationError::PublicationDeclarationsClosed {
+                publication,
+            }
+        );
+        assert_eq!(listener_drops.get(), 0);
+        let (_, listener) = listener_rejection.into_parts();
+        assert!(catch_unwind(AssertUnwindSafe(|| drop(listener))).is_err());
+        assert_eq!(listener_drops.get(), 1);
+        assert_eq!(app.restart_reason(), None);
+
+        let source_drops = Rc::new(Cell::new(0));
+        let source_capture = PanickingWindowSubscriptionCapture(Rc::clone(&source_drops));
+        let callback_drops = Rc::new(Cell::new(0));
+        let callback_capture = PanickingWindowHandlerCapture(Rc::clone(&callback_drops));
+        let source_rejection = match attempt.try_window_subscription::<(), _, _>(
+            WindowSubscriptionKey::new("closed-reconstruction-source"),
+            SourceDescriptor::new(SOURCE, 1, SourceDriverKind::Send, Arc::<[u8]>::from([0_u8])),
+            move |_activation| {
+                let _ = &source_capture;
+                unreachable!("a closed reconstruction source is never activated")
+            },
+            move |_, _, _| {
+                let _ = &callback_capture;
+                Ok(())
+            },
+        ) {
+            Ok(_) => panic!("a closed reconstruction attempt must reject a new Subscription"),
+            Err(rejected) => rejected,
+        };
+        assert_eq!(
+            source_rejection.reason(),
+            &crate::window_publication::WindowPublicationError::PublicationDeclarationsClosed {
+                publication,
+            }
+        );
+        assert_eq!(source_drops.get(), 0);
+        assert_eq!(callback_drops.get(), 0);
+        let (_, (key, descriptor, activate, callback)) = source_rejection.into_parts();
+        drop(key);
+        drop(descriptor);
+        assert!(catch_unwind(AssertUnwindSafe(|| drop(callback))).is_err());
+        assert!(catch_unwind(AssertUnwindSafe(|| drop(activate))).is_err());
+        assert_eq!(source_drops.get(), 1);
+        assert_eq!(callback_drops.get(), 1);
+        assert_eq!(
+            app.census()
+                .count(origin, crate::census::CodeCarrierKind::FrameLocal),
+            frame_carriers_before
+        );
+        assert_eq!(app.restart_reason(), None);
+
+        drop(attempt);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+        drop(entity);
+    }
+
+    #[test]
+    fn clean_pending_handler_releases_deferred_generic_reconstruction_failure() {
+        const KIND: crate::window_publication::WindowHandlerKindId =
+            crate::window_publication::WindowHandlerKindId::from_u128(0x3444_712c);
+        const PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x3444_712d);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_712c, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_712c)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let drops = Rc::new(Cell::new(0));
+        let capture = DropProbe(Rc::clone(&drops));
+        let pending = draft
+            .stateless_handler::<(), ()>(move |_, ()| {
+                let _ = &capture;
+            })
+            .bind(KIND, HandlerCategory::Event, PROTOCOL);
+
+        drop(draft);
+        drop(request);
+        assert_eq!(app.restart_reason(), None);
+        drop(pending);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn later_candidate_cleanup_fault_precedes_batch_generic_failure() {
+        const KIND: crate::window_publication::WindowHandlerKindId =
+            crate::window_publication::WindowHandlerKindId::from_u128(0x3444_712e);
+        const PROTOCOL: HandlerProtocolId = HandlerProtocolId::from_u128(0x3444_712f);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let first_entity = app.new_entity(()).unwrap();
+        let second_entity = app.new_entity(()).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let first_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (first_window, first_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_712e,
+            first_attribution,
+        );
+        let second_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (second_window, second_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_712f,
+            second_attribution,
+        );
+        app.bind_platform_window(
+            AppWindowId::from(KeyData::from_ffi(0x3444_712e)),
+            first_window,
+        )
+        .unwrap();
+        app.bind_platform_window(
+            AppWindowId::from(KeyData::from_ffi(0x3444_712f)),
+            second_window,
+        )
+        .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut retirement = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both complete products require exact retirement");
+        let participant = authority
+            .prepare_extension_window_ui_participant(&app, &retirement)
+            .unwrap();
+        retire_external_window_ui_product_for_extension(&mut app, &mut retirement, first_retention);
+        retire_external_window_ui_product_for_extension(
+            &mut app,
+            &mut retirement,
+            second_retention,
+        );
+        let retirement_proof = retirement.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, retirement_proof)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let mut request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("both retired products require reconstruction");
+        assert!(participant.matches_reconstruction_request(&request));
+        let first_coordinate = request
+            .targets()
+            .iter()
+            .copied()
+            .find(|coordinate| coordinate.window() == first_window)
+            .unwrap();
+        let second_coordinate = request
+            .targets()
+            .iter()
+            .copied()
+            .find(|coordinate| coordinate.window() == second_window)
+            .unwrap();
+
+        let first_target = request.take_target(first_coordinate).unwrap();
+        let first_draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, first_target)
+            .unwrap();
+        let first_placement = app
+            .create_view_placement(&first_draft, first_entity.id())
+            .unwrap();
+        let first_attempt = app
+            .begin_view_render(&first_draft, first_placement)
+            .unwrap();
+        let first_candidate = app
+            .prepare_extension_window_ui_reconstruction_publication(
+                &authority,
+                first_draft,
+                vec![first_attempt.seal()],
+            )
+            .unwrap();
+
+        let second_target = request.take_target(second_coordinate).unwrap();
+        let second_draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, second_target)
+            .unwrap();
+        let second_publication = second_draft.id();
+        let second_placement = app
+            .create_view_placement(&second_draft, second_entity.id())
+            .unwrap();
+        let second_attempt = app
+            .begin_view_render(&second_draft, second_placement)
+            .unwrap();
+        let drops = Rc::new(Cell::new(0));
+        let capture = PanickingWindowHandlerCapture(Rc::clone(&drops));
+        let second_pending = second_attempt
+            .listener::<(), (), ()>(move |_, (), _| {
+                let _ = &capture;
+            })
+            .bind(KIND, HandlerCategory::Event, PROTOCOL);
+        let second_candidate = app
+            .prepare_extension_window_ui_reconstruction_publication_with_handlers_and_subscriptions(
+                &authority,
+                second_draft,
+                vec![second_attempt.seal()],
+                vec![second_pending],
+                Vec::new(),
+            )
+            .unwrap();
+
+        drop(request);
+        assert_eq!(app.restart_reason(), None);
+        participant.fail_reconstruction();
+        assert_eq!(
+            app.restart_reason(),
+            None,
+            "the retained participant must route failure through checked-out target coordination"
+        );
+        drop(first_candidate);
+        assert_eq!(app.restart_reason(), None);
+        drop(second_candidate);
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window: second_window,
+                publication: second_publication,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        drop(app);
+        drop(authority);
+        drop(first_entity);
+        drop(second_entity);
     }
 
     #[test]
@@ -5119,6 +5579,90 @@ mod tests {
     }
 
     #[test]
+    fn raw_reconstruction_target_drop_isolates_restart_bookkeeping_panic() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7130, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+
+        let dropped = app.runtime().with_runtime_gate_borrowed_for_test(|| {
+            catch_unwind(AssertUnwindSafe(|| drop(target)))
+        });
+
+        assert!(dropped.is_ok());
+        assert_eq!(app.restart_reason(), None);
+        drop(request);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn failed_reconstruction_batch_cannot_accept_or_seal_a_success_proof() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7131, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+
+        request.fail_reconstruction();
+        assert_eq!(app.restart_reason(), None);
+        let item = target.acknowledge_for_test();
+        assert_eq!(
+            request.accept(item),
+            Err(
+                crate::window_publication::WindowPublicationError::ExtensionWindowUiReconstructionFailed
+            )
+        );
+        assert!(matches!(
+            request.seal(),
+            Err(
+                crate::window_publication::WindowPublicationError::ExtensionWindowUiReconstructionFailed
+            )
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
     #[allow(
         clippy::forget_non_drop,
         reason = "the contract deliberately forgets both move-only observer handles so the runtime deadline must own termination"
@@ -5137,6 +5681,45 @@ mod tests {
         );
         app.expire_extension_transaction_now_for_test(&transaction);
 
+        std::mem::forget(request);
+        std::mem::forget(transaction);
+
+        assert_eq!(app.expire_extension_transaction_deadlines(), 1);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(!app.user_dispatch_open());
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    #[allow(
+        clippy::forget_non_drop,
+        reason = "the contract deliberately forgets the checked-out target and observer handles so the runtime deadline must own termination"
+    )]
+    fn forgotten_checked_out_target_reaches_runtime_owned_deadline() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7132, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let target = request.take_target(request.targets()[0]).unwrap();
+        app.expire_extension_transaction_now_for_test(&transaction);
+
+        std::mem::forget(target);
         std::mem::forget(request);
         std::mem::forget(transaction);
 

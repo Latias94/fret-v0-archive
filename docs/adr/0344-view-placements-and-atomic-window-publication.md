@@ -461,11 +461,21 @@ candidate to observe the new Resource graph without reopening ordinary dispatch.
 an owned, inactive runtime candidate, releases the `Application` borrow, and allows candidates for
 multiple Windows to coexist while every head remains absent and every source remains inactive.
 Dropping a candidate aborts its runtime products and fails the exact reconstruction request; it
-cannot publish, activate, acknowledge, or prove success. Production still has no sibling UI
-candidate or proof producer: stable replacement placement mapping, complete interaction patching,
-all-candidate sealing with batch-wide first-fault cleanup, atomic multi-Window head/source
-visibility, and host presentation remain unavailable. Exact production intersections therefore
-stay supervised-restart-only.
+cannot publish, activate, acknowledge, or prove success. The draft, its render attempts, pending
+Handler and Subscription declarations, and the prepared runtime candidate share one exact cleanup
+barrier. Sealing or dropping the draft rejects later declarations before carrier registration and
+returns their original user values; the target is released only after all derived holders finish
+cleanup. The infallible assertion path defers owner reaping across the complete rejected
+Handler/Subscription sibling set, isolates each user destructor, and runs at most one final reaper
+after every sibling releases. The reconstruction request also counts every checked-out target, so
+request abandonment, retained participant failure, or an earlier candidate failure cannot emit the
+generic fault before a later candidate reports a precise cleanup fault. Once failed, the batch cannot
+accept or seal a success proof. Raw target and barrier Drop isolate restart bookkeeping panic. A
+forgotten holder still relies on the bounded transaction deadline. Production still has no sibling
+UI candidate or proof producer: stable replacement placement mapping, complete interaction patching,
+all-candidate success sealing, sibling-product cleanup, atomic multi-Window head/source visibility,
+and host presentation remain unavailable. Exact production intersections therefore stay supervised-
+restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

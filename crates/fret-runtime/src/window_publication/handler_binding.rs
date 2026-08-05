@@ -17,10 +17,10 @@ use crate::owner::CodeOrigin;
 use crate::task::dispose_panic_payload;
 
 use super::attempt::ViewRenderAttempt;
-use super::transaction::WindowPublicationDraft;
+use super::transaction::{WindowPublicationCleanupBarrier, WindowPublicationDraft};
 use super::{
-    RenderAttemptId, ViewPlacementId, WindowHandlerBinding, WindowHandlerKindId,
-    WindowHandlerSiteId, WindowPublicationError, WindowPublicationId,
+    RejectedWindowDeclaration, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
+    WindowHandlerKindId, WindowHandlerSiteId, WindowPublicationError, WindowPublicationId,
 };
 
 struct PendingHandlerCore {
@@ -30,6 +30,7 @@ struct PendingHandlerCore {
     origin: CodeOrigin,
     site: WindowHandlerSiteId,
     carrier: Option<TransferableCodeCarrier<HandlerFn>>,
+    cleanup_barrier: WindowPublicationCleanupBarrier,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -259,6 +260,7 @@ impl PendingWindowHandler {
         runtime: &Rc<RuntimeInner>,
         publication: WindowPublicationId,
         window: crate::resource::ScopeId,
+        cleanup_barrier: &WindowPublicationCleanupBarrier,
         attempts: &HashMap<RenderAttemptId, EntityId>,
     ) -> Result<(), WindowPublicationError> {
         let core = self
@@ -271,6 +273,9 @@ impl PendingWindowHandler {
             .expect("an uninstalled pending handler must retain its carrier");
         if !carrier.belongs_to(runtime) || core.publication != publication {
             return Err(core.membership.publication_mismatch(core.publication));
+        }
+        if !core.cleanup_barrier.matches(cleanup_barrier) {
+            return Err(WindowPublicationError::PublicationCleanupBarrierMismatch { publication });
         }
         match core.membership {
             PendingHandlerMembership::WindowRoot => {
@@ -406,15 +411,56 @@ impl ViewRenderAttempt {
     #[doc(hidden)]
     pub fn listener<V: 'static, P: 'static, R: 'static>(
         &self,
-        mut handler: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
+        handler: impl for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
     ) -> PendingEntityHandler<P, R> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .expect("an active render attempt must retain its Application runtime");
-        let origin = runtime
-            .entity_origin(self.owner)
-            .expect("an active render attempt must retain its owner Entity");
+        match self.try_listener(handler) {
+            Ok(handler) => handler,
+            Err(rejected) => {
+                let (error, handler) = rejected.into_parts();
+                let runtime = self.runtime.upgrade();
+                drop_rejected_handler_value(
+                    runtime.as_deref(),
+                    self.window,
+                    self.publication,
+                    handler,
+                );
+                panic!("an active render attempt must accept frame-local listeners: {error}");
+            }
+        }
+    }
+
+    /// Fallibly create a listener only while the originating draft still accepts declarations.
+    #[doc(hidden)]
+    pub fn try_listener<V: 'static, P: 'static, R: 'static, F>(
+        &self,
+        mut handler: F,
+    ) -> Result<PendingEntityHandler<P, R>, Box<RejectedWindowDeclaration<F>>>
+    where
+        F: for<'a> FnMut(&mut V, P, &mut UpdateCx<'a, V>) -> R + 'static,
+    {
+        let admission = (|| {
+            let runtime =
+                self.runtime
+                    .upgrade()
+                    .ok_or(WindowPublicationError::StalePublication {
+                        publication: self.publication,
+                    })?;
+            self.cleanup_barrier.require_open(self.publication)?;
+            runtime.validate_view_render_attempt_admission(
+                &self.admission,
+                self.window,
+                self.publication,
+                self.id,
+            )?;
+            let origin = runtime.entity_origin(self.owner)?;
+            Ok((runtime, origin))
+        })();
+        let (runtime, origin) = match admission {
+            Ok(admission) => admission,
+            Err(error) => {
+                return Err(Box::new(RejectedWindowDeclaration::new(error, handler)));
+            }
+        };
         let site = reserve_handler_site(&self.handler_site_sequence);
         let handler = fallible_typed_handler_fn(move |cx, payload| {
             cx.update_target(|view, update_cx| handler(view, payload, update_cx))
@@ -427,7 +473,7 @@ impl ViewRenderAttempt {
             ),
             handler,
         );
-        PendingEntityHandler {
+        Ok(PendingEntityHandler {
             core: Some(PendingHandlerCore {
                 publication: self.publication,
                 window: self.window,
@@ -438,10 +484,11 @@ impl ViewRenderAttempt {
                 origin,
                 site,
                 carrier: Some(carrier),
+                cleanup_barrier: self.cleanup_barrier.clone(),
             }),
             _signature: PhantomData,
             _main_thread: PhantomData,
-        }
+        })
     }
 }
 
@@ -452,10 +499,43 @@ impl WindowPublicationDraft {
         &self,
         handler: impl for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
     ) -> PendingWindowRootHandler<P, R> {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .expect("an active Window publication must retain its Application runtime");
+        match self.try_stateless_handler(handler) {
+            Ok(handler) => handler,
+            Err(rejected) => {
+                let (error, handler) = rejected.into_parts();
+                let runtime = self.runtime.upgrade();
+                drop_rejected_handler_value(runtime.as_deref(), self.window, self.id, handler);
+                panic!("an active Window publication must accept frame-local handlers: {error}");
+            }
+        }
+    }
+
+    /// Fallibly create a Window-root handler only while this draft accepts declarations.
+    #[doc(hidden)]
+    pub fn try_stateless_handler<P: 'static, R: 'static, F>(
+        &self,
+        handler: F,
+    ) -> Result<PendingWindowRootHandler<P, R>, Box<RejectedWindowDeclaration<F>>>
+    where
+        F: for<'a> FnMut(&mut HandlerCx<'a>, P) -> R + 'static,
+    {
+        let admission = (|| {
+            let runtime =
+                self.runtime
+                    .upgrade()
+                    .ok_or(WindowPublicationError::StalePublication {
+                        publication: self.id,
+                    })?;
+            self.cleanup_barrier().require_open(self.id)?;
+            runtime.validate_window_publication_admission(&self.admission, self.window)?;
+            Ok(runtime)
+        })();
+        let runtime = match admission {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                return Err(Box::new(RejectedWindowDeclaration::new(error, handler)));
+            }
+        };
         let origin = runtime.root_origin();
         let site = reserve_handler_site(&self.handler_site_sequence);
         let carrier = TransferableCodeCarrier::new(
@@ -466,7 +546,7 @@ impl WindowPublicationDraft {
             ),
             typed_handler_fn(handler),
         );
-        PendingWindowRootHandler {
+        Ok(PendingWindowRootHandler {
             core: Some(PendingHandlerCore {
                 publication: self.id,
                 window: self.window,
@@ -474,10 +554,104 @@ impl WindowPublicationDraft {
                 origin,
                 site,
                 carrier: Some(carrier),
+                cleanup_barrier: self.cleanup_barrier().clone(),
             }),
             _signature: PhantomData,
             _main_thread: PhantomData,
+        })
+    }
+}
+
+pub(super) fn drop_rejected_handler_value<T>(
+    runtime: Option<&RuntimeInner>,
+    window: crate::resource::ScopeId,
+    publication: WindowPublicationId,
+    value: T,
+) {
+    let reap_deferral = runtime.map(RuntimeInner::defer_owner_reaping);
+    let released = drop_rejected_window_value_without_reap(value);
+    drop(reap_deferral);
+    finish_rejected_window_cleanup(
+        runtime,
+        window,
+        publication,
+        RejectedWindowCleanupKind::Handler,
+        released,
+    );
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum RejectedWindowCleanupKind {
+    Handler,
+    Subscription,
+}
+
+impl RejectedWindowCleanupKind {
+    fn restart_reason(
+        self,
+        window: crate::resource::ScopeId,
+        publication: WindowPublicationId,
+    ) -> crate::restart::RuntimeRestartReason {
+        match self {
+            Self::Handler => {
+                crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                    window,
+                    publication,
+                }
+            }
+            Self::Subscription => {
+                crate::restart::RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
+                    window,
+                    publication,
+                }
+            }
         }
+    }
+}
+
+/// Drop one caller-owned rejected declaration value while an outer boundary defers owner reaping.
+pub(super) fn drop_rejected_window_value_without_reap<T>(value: T) -> bool {
+    match catch_unwind(AssertUnwindSafe(|| drop(value))) {
+        Ok(()) => true,
+        Err(panic) => {
+            let _ = dispose_panic_payload(panic);
+            false
+        }
+    }
+}
+
+/// Finish one rejected declaration cleanup after every sibling value has been released.
+pub(super) fn finish_rejected_window_cleanup(
+    runtime: Option<&RuntimeInner>,
+    window: crate::resource::ScopeId,
+    publication: WindowPublicationId,
+    kind: RejectedWindowCleanupKind,
+    cleanup_released: bool,
+) {
+    let Some(runtime) = runtime else {
+        return;
+    };
+    if !cleanup_released {
+        request_rejected_window_cleanup_restart(runtime, window, publication, kind);
+        return;
+    }
+    if let Err(panic) = catch_unwind(AssertUnwindSafe(|| runtime.reap_pending_owner_closures())) {
+        let _ = dispose_panic_payload(panic);
+        request_rejected_window_cleanup_restart(runtime, window, publication, kind);
+    }
+}
+
+fn request_rejected_window_cleanup_restart(
+    runtime: &RuntimeInner,
+    window: crate::resource::ScopeId,
+    publication: WindowPublicationId,
+    kind: RejectedWindowCleanupKind,
+) {
+    let restart = catch_unwind(AssertUnwindSafe(|| {
+        runtime.request_restart(kind.restart_reason(window, publication));
+    }));
+    if let Err(panic) = restart {
+        let _ = dispose_panic_payload(panic);
     }
 }
 
@@ -661,6 +835,63 @@ mod tests {
             None,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn rejected_handler_cleanup_reaps_owner_after_value_release() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = window(&mut app, 0);
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let drops = Rc::new(Cell::new(0));
+        let captured = app.new_entity(DropCapture(Rc::clone(&drops))).unwrap();
+        let captured_id = captured.id();
+        let handler = move || {
+            let _ = &captured;
+        };
+
+        super::drop_rejected_handler_value(
+            Some(app.runtime().as_ref()),
+            window,
+            publication,
+            handler,
+        );
+
+        assert_eq!(drops.get(), 1);
+        assert!(matches!(
+            app.entity_origin(captured_id),
+            Err(crate::entity::EntityError::Stale { entity }) if entity == captured_id
+        ));
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn rejected_handler_cleanup_preserves_the_final_reaper_first_fault() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = window(&mut app, 10);
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let drops = Rc::new(Cell::new(0));
+        let captured = app.new_entity(PanickingCapture(Rc::clone(&drops))).unwrap();
+        let owner = app.entity_origin(captured.id()).unwrap().owner();
+        let handler = move || {
+            let _ = &captured;
+        };
+
+        super::drop_rejected_handler_value(
+            Some(app.runtime().as_ref()),
+            window,
+            publication,
+            handler,
+        );
+
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting { owner })
+        );
     }
 
     #[test]

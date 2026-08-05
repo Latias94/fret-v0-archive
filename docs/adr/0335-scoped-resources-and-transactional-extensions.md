@@ -449,10 +449,20 @@ to be observed. Ordinary publication and dispatch remain closed. A successful pr
 an owned, inactive runtime publication candidate without retaining an `Application` borrow, so
 multiple Window candidates may coexist without publishing a head or activating a source. Candidate
 drop aborts its runtime products and releases their carriers before failing the originating
-reconstruction request. The participant still cannot build the matching sibling UI candidates,
-seal one all-Window batch, apply the complete interaction patch, atomically publish all new heads
-and sources, or produce production reconstruction acknowledgements. Exact intersections therefore
-remain supervised-restart-only.
+reconstruction request. Every checked-out target now participates in one transaction identity:
+request abandonment, retained participant failure, or an earlier clean candidate failure defers the
+generic reconstruction fault until all checked-out targets have finished, so a later Handler or
+Subscription cleanup fault can remain first. A failed batch cannot accept or seal a success proof.
+Drafts, render attempts, pending declarations, and prepared runtime candidates share one exact
+cleanup barrier; closing the draft seals declaration admission before another code carrier can be
+registered, and fallible rejection returns the original user values. The infallible assertion path
+uses one outer owner-reap deferral for all rejected Handler/Subscription siblings, isolates each
+destructor, and runs at most one final reaper only after every sibling releases; a destructor or
+reaper fault enters the same precise first-fault order. This is fail-closed runtime ownership, not
+the final all-Window success proof. The participant still cannot build the matching sibling UI
+candidates, seal one all-Window batch, apply the complete interaction patch, atomically publish all
+new heads and sources, or produce production reconstruction acknowledgements. Exact intersections
+therefore remain supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an

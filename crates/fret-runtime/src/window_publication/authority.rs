@@ -1,4 +1,4 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
@@ -214,6 +214,7 @@ impl PreparedExtensionWindowUiRetirement {
             departing,
             retained_extensions: self.retained_extensions,
             targets: self.targets.into_boxed_slice(),
+            reconstruction: RefCell::new(Weak::new()),
         });
         (
             ExtensionWindowUiRetirementRequest {
@@ -238,6 +239,7 @@ struct ExtensionWindowUiRetirementBatchIdentity {
     departing: Vec<ExtensionId>,
     retained_extensions: Vec<ExtensionId>,
     targets: Box<[ExtensionWindowUiRetirementCoordinate]>,
+    reconstruction: RefCell<Weak<ExtensionWindowUiReconstructionBatchIdentity>>,
 }
 
 impl ExtensionWindowUiRetirementBatchIdentity {
@@ -262,6 +264,22 @@ impl ExtensionWindowUiRetirementBatchIdentity {
     }
 
     fn request_reconstruction_restart(&self) {
+        let reconstruction = self.reconstruction.borrow().upgrade();
+        if let Some(reconstruction) = reconstruction {
+            reconstruction.request_restart();
+            return;
+        }
+        self.emit_reconstruction_restart_isolated();
+    }
+
+    fn emit_reconstruction_restart_isolated(&self) {
+        let restart = catch_unwind(AssertUnwindSafe(|| self.emit_reconstruction_restart()));
+        if let Err(panic) = restart {
+            let _ = dispose_panic_payload(panic);
+        }
+    }
+
+    fn emit_reconstruction_restart(&self) {
         if let Some(runtime) = self.runtime.upgrade() {
             runtime.request_restart(self.reconstruction_restart_reason());
         }
@@ -329,10 +347,18 @@ impl PreparedExtensionWindowUiReconstruction {
             .map(ExtensionWindowUiReconstructionCoordinate::from_retirement)
             .collect::<Vec<_>>();
         let pending = targets.clone();
+        let retirement = self.retirement_identity;
         let identity = Rc::new(ExtensionWindowUiReconstructionBatchIdentity {
-            retirement: self.retirement_identity,
+            retirement: Rc::clone(&retirement),
             targets: targets.into_boxed_slice(),
+            checked_out_targets: Cell::new(0),
+            generic_failure_pending: Cell::new(false),
         });
+        let previous = retirement.reconstruction.replace(Rc::downgrade(&identity));
+        debug_assert!(
+            previous.upgrade().is_none(),
+            "one retirement batch can issue only one live reconstruction batch"
+        );
         (
             ExtensionWindowUiReconstructionRequest {
                 identity: Some(Rc::clone(&identity)),
@@ -631,6 +657,8 @@ impl ExtensionWindowUiReconstructionCoordinate {
 struct ExtensionWindowUiReconstructionBatchIdentity {
     retirement: Rc<ExtensionWindowUiRetirementBatchIdentity>,
     targets: Box<[ExtensionWindowUiReconstructionCoordinate]>,
+    checked_out_targets: Cell<usize>,
+    generic_failure_pending: Cell<bool>,
 }
 
 /// Cloneable runtime-internal view of one move-only reconstruction target.
@@ -678,7 +706,44 @@ impl ExtensionWindowUiReconstructionBatchIdentity {
     }
 
     fn request_restart(&self) {
-        self.retirement.request_reconstruction_restart();
+        self.generic_failure_pending.set(true);
+        self.flush_pending_restart();
+    }
+
+    fn checkout_target(&self) -> bool {
+        if self.generic_failure_pending.get() {
+            return false;
+        }
+        self.checked_out_targets.set(
+            self.checked_out_targets
+                .get()
+                .checked_add(1)
+                .expect("one reconstruction request cannot check out more than usize::MAX targets"),
+        );
+        true
+    }
+
+    fn finish_checked_out_target(&self, failed: bool) {
+        let checked_out = self.checked_out_targets.get();
+        debug_assert!(
+            checked_out > 0,
+            "a reconstruction target can finish only once"
+        );
+        self.checked_out_targets.set(checked_out.saturating_sub(1));
+        if failed {
+            self.generic_failure_pending.set(true);
+        }
+        self.flush_pending_restart();
+    }
+
+    fn flush_pending_restart(&self) {
+        if self.generic_failure_pending.get() && self.checked_out_targets.get() == 0 {
+            self.retirement.emit_reconstruction_restart_isolated();
+        }
+    }
+
+    fn admission_open(&self) -> bool {
+        !self.generic_failure_pending.get()
     }
 }
 
@@ -689,6 +754,11 @@ impl std::fmt::Debug for ExtensionWindowUiReconstructionBatchIdentity {
             .field("revision", &self.retirement.revision)
             .field("departing", &self.retirement.departing)
             .field("targets", &self.targets)
+            .field("checked_out_targets", &self.checked_out_targets.get())
+            .field(
+                "generic_failure_pending",
+                &self.generic_failure_pending.get(),
+            )
             .finish_non_exhaustive()
     }
 }
@@ -700,14 +770,14 @@ pub(crate) struct ExtensionWindowUiReconstructionExpectation {
 
 impl ExtensionWindowUiReconstructionExpectation {
     pub(crate) fn matches(&self, proof: &ExtensionWindowUiReconstructionProof) -> bool {
-        Rc::ptr_eq(&self.identity, &proof.identity)
+        Rc::ptr_eq(&self.identity, &proof.identity) && self.identity.admission_open()
     }
 
     pub(crate) fn matches_admission(
         &self,
         admission: &ExtensionWindowUiReconstructionAdmission,
     ) -> bool {
-        admission.matches_expectation(self)
+        admission.matches_expectation(self) && self.identity.admission_open()
     }
 
     pub(crate) fn restart_reason(&self) -> ExtensionRestartReason {
@@ -771,9 +841,17 @@ impl ExtensionWindowUiReconstructionRequest {
                 },
             );
         };
+        if !self.identity().checkout_target() {
+            return Err(
+                WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                    window: coordinate.window,
+                    source_publication: coordinate.source_publication,
+                },
+            );
+        }
         self.pending.swap_remove(index);
         Ok(ExtensionWindowUiReconstructionTarget {
-            identity: Rc::clone(self.identity()),
+            identity: Some(Rc::clone(self.identity())),
             coordinate,
         })
     }
@@ -782,6 +860,10 @@ impl ExtensionWindowUiReconstructionRequest {
         &mut self,
         proof: ExtensionWindowUiReconstructionItemProof,
     ) -> Result<(), WindowPublicationError> {
+        if !self.identity().admission_open() {
+            self.identity().request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+        }
         let coordinate = proof.coordinate;
         let valid = Rc::ptr_eq(self.identity(), &proof.identity)
             && self.identity().targets.contains(&coordinate)
@@ -813,6 +895,10 @@ impl ExtensionWindowUiReconstructionRequest {
             .identity
             .take()
             .expect("an unsealed reconstruction request retains its batch identity");
+        if !identity.admission_open() {
+            identity.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+        }
         let remaining = identity.targets.len().saturating_sub(self.accepted.len());
         if !self.pending.is_empty() || remaining != 0 {
             identity.request_restart();
@@ -839,32 +925,42 @@ impl Drop for ExtensionWindowUiReconstructionRequest {
 #[must_use = "publish the replacement before returning its acknowledgement to the batch"]
 #[derive(Debug)]
 pub struct ExtensionWindowUiReconstructionTarget {
-    identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+    identity: Option<Rc<ExtensionWindowUiReconstructionBatchIdentity>>,
     coordinate: ExtensionWindowUiReconstructionCoordinate,
 }
 
 impl ExtensionWindowUiReconstructionTarget {
+    fn identity(&self) -> &Rc<ExtensionWindowUiReconstructionBatchIdentity> {
+        self.identity
+            .as_ref()
+            .expect("an unfinished reconstruction target retains its batch identity")
+    }
+
     pub const fn coordinate(&self) -> ExtensionWindowUiReconstructionCoordinate {
         self.coordinate
     }
 
     pub fn revision(&self) -> u64 {
-        self.identity.retirement.revision
+        self.identity().retirement.revision
     }
 
     pub fn departing_extensions(&self) -> &[ExtensionId] {
-        &self.identity.retirement.departing
+        &self.identity().retirement.departing
     }
 
     pub(crate) fn admission(&self) -> ExtensionWindowUiReconstructionAdmission {
         ExtensionWindowUiReconstructionAdmission {
-            identity: Rc::clone(&self.identity),
+            identity: Rc::clone(self.identity()),
             coordinate: self.coordinate,
         }
     }
 
-    pub(crate) fn fail_reconstruction(&self) {
-        self.identity.request_restart();
+    pub(crate) fn fail_reconstruction(mut self) {
+        let identity = self
+            .identity
+            .take()
+            .expect("a reconstruction target can fail only once");
+        identity.finish_checked_out_target(true);
     }
 
     #[cfg(test)]
@@ -875,13 +971,26 @@ impl ExtensionWindowUiReconstructionTarget {
 
     #[cfg(test)]
     pub(crate) fn acknowledge_replacement_for_test(
-        self,
+        mut self,
         replacement_publication: WindowPublicationId,
     ) -> ExtensionWindowUiReconstructionItemProof {
+        let identity = self
+            .identity
+            .take()
+            .expect("a reconstruction target can acknowledge only once");
+        identity.finish_checked_out_target(false);
         ExtensionWindowUiReconstructionItemProof {
-            identity: self.identity,
+            identity,
             coordinate: self.coordinate,
             replacement_publication,
+        }
+    }
+}
+
+impl Drop for ExtensionWindowUiReconstructionTarget {
+    fn drop(&mut self) {
+        if let Some(identity) = self.identity.take() {
+            identity.finish_checked_out_target(true);
         }
     }
 }

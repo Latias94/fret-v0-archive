@@ -187,13 +187,28 @@ dispatch remains closed. Preparation transfers the runtime publication products 
 inactive candidate without retaining `Application`; several Window candidates can therefore coexist
 without installing a head, activating a source, or acknowledging reconstruction. Candidate failure
 or drop aborts its publication, releases installed products and attempt pins, and only then records
-the generic reconstruction failure so a more precise cleanup fault remains first. The UI participant
-still exposes no production acknowledgement producer and has not built the matching sibling UI
-candidates, applied the complete interaction patch, sealed one all-Window candidate batch, or
-atomically published new heads and sources. Pending Handler/Subscription declarations are
-transferable but are not yet type-bound to the reconstruction draft lifetime, and the future batch
-must clean every candidate before recording a generic batch failure. Exact production intersections
-therefore remain supervised-restart-only.
+the generic reconstruction failure so a more precise cleanup fault remains first. Every draft,
+render attempt, pending Handler/Subscription declaration, and prepared runtime candidate carries one
+exact shared cleanup barrier. Draft drop or preparation seals that barrier; fallible declaration
+entry rejects after sealing and does so before registering a carrier, returning the original closure
+or declaration tuple so an uncounted runtime path never chooses where user Drop runs. The move-only
+accepted user value and its original ledger lease remain one transferable carrier, while the barrier
+retains the exact reconstruction target until every derived holder has cleaned its value, runtime
+product, and pin. When an infallible assertion path must destroy rejected values, it holds one outer
+owner-reap deferral across every Handler/Subscription sibling, catches each destructor separately,
+and runs one final reaper only after the complete sibling set releases; destructor and reaper faults
+share the same precise first-fault arbitration. Request abandonment, a retained participant failure
+capability, and individual candidate failure mark one generic fault pending on the shared transaction
+identity, but do not emit it until every checked-out target finishes. Cleanup of a later candidate can
+therefore report a precise Handler or Subscription fault before the generic fallback, even when
+another candidate, the participant, or the request failed first. Once failure is pending, the batch
+cannot accept an item or seal a success proof. Raw target and barrier finalization isolate restart-
+bookkeeping panic and run no owner reaper. This is a runtime-enforced linear cleanup lifetime, not a
+Rust borrow: forgetting a holder can delay the target, so the bounded transaction deadline remains
+the final fail-closed fallback. The UI participant still exposes no production acknowledgement
+producer and has not built the matching sibling UI candidates, applied the complete interaction
+patch, sealed one all-Window candidate batch, or atomically published new heads and sources. Exact
+production intersections therefore remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 

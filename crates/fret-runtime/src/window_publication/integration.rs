@@ -24,7 +24,8 @@ use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
 use super::transaction::{
     PreparedExtensionWindowPublication, PreparedWindowPublication, PreparedWindowPublicationParts,
-    WindowPublicationAdmission, WindowPublicationDraft, WindowPublicationPreparation,
+    WindowPublicationAdmission, WindowPublicationCleanupBarrier, WindowPublicationDraft,
+    WindowPublicationPreparation,
 };
 use super::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, ViewPlacementId, WindowHandlerBinding,
@@ -182,7 +183,7 @@ impl Application {
             window,
             handler_site_sequence: Rc::new(std::cell::Cell::new(0)),
             admission: WindowPublicationAdmission::ordinary(),
-            reconstruction_target: None,
+            cleanup_barrier: Some(WindowPublicationCleanupBarrier::ordinary()),
             active: true,
         })
     }
@@ -231,7 +232,9 @@ impl Application {
             window: coordinate.window(),
             handler_site_sequence: Rc::new(std::cell::Cell::new(0)),
             admission: WindowPublicationAdmission::extension_reconstruction(admission),
-            reconstruction_target: Some(target),
+            cleanup_barrier: Some(WindowPublicationCleanupBarrier::extension_reconstruction(
+                target,
+            )),
             active: true,
         })
     }
@@ -277,6 +280,7 @@ impl Application {
             pins,
             handler_site_sequence: Rc::clone(&draft.handler_site_sequence),
             admission: draft.admission.clone(),
+            cleanup_barrier: draft.cleanup_barrier().clone(),
         })
     }
 
@@ -347,7 +351,8 @@ impl Application {
             pending_subscriptions,
             WindowPublicationPreparationKind::Ordinary,
         )?;
-        debug_assert!(parts.reconstruction_target.is_none());
+        debug_assert!(!parts.cleanup_barrier.is_extension_reconstruction());
+        drop(parts.cleanup_barrier);
         Ok(PreparedWindowPublication {
             app: Some(self),
             _authority: authority,
@@ -456,6 +461,14 @@ impl Application {
                     publication: preparation.id(),
                 });
             }
+            if !attempt
+                .cleanup_barrier
+                .matches(preparation.cleanup_barrier())
+            {
+                return Err(WindowPublicationError::PublicationCleanupBarrierMismatch {
+                    publication: preparation.id(),
+                });
+            }
             self.runtime()
                 .window_publications
                 .borrow()
@@ -525,6 +538,7 @@ impl Application {
                 &runtime,
                 preparation.id(),
                 publication_window,
+                preparation.cleanup_barrier(),
                 &attempt_owners,
             )?;
             if !handler_sites.insert(handler.site_id()) {
@@ -537,7 +551,7 @@ impl Application {
         let mut subscription_keys = HashSet::with_capacity(pending_subscriptions.len());
         let mut subscription_parts = Vec::with_capacity(pending_subscriptions.len());
         for subscription in pending_subscriptions {
-            subscription.validate_for(&runtime, preparation.id())?;
+            subscription.validate_for(&runtime, preparation.id(), preparation.cleanup_barrier())?;
             let (parts, handler) = subscription.into_parts();
             if !subscription_keys.insert((parts.placement, parts.key.clone())) {
                 return Err(WindowPublicationError::DuplicateWindowSubscriptionKey {
@@ -549,6 +563,7 @@ impl Application {
                 &runtime,
                 preparation.id(),
                 publication_window,
+                preparation.cleanup_barrier(),
                 &attempt_owners,
             )?;
             if !handler_sites.insert(handler.site_id()) {
@@ -673,7 +688,7 @@ impl Application {
         }
         let id = preparation.id();
         let window = preparation.window();
-        let (attempt_pins, reconstruction_target) = preparation.finish();
+        let (attempt_pins, cleanup_barrier) = preparation.finish();
         Ok(PreparedWindowPublicationParts {
             runtime,
             id,
@@ -681,7 +696,7 @@ impl Application {
             attempt_pins,
             handler_bindings: installed_handler_bindings,
             external_ui_attribution,
-            reconstruction_target,
+            cleanup_barrier,
         })
     }
 

@@ -13,10 +13,14 @@ use crate::subscription::source::{
 use crate::task::dispose_panic_payload;
 
 use super::super::attempt::ViewRenderAttempt;
-use super::super::handler_binding::PendingWindowHandler;
+use super::super::handler_binding::{
+    PendingWindowHandler, RejectedWindowCleanupKind, drop_rejected_window_value_without_reap,
+    finish_rejected_window_cleanup,
+};
+use super::super::transaction::WindowPublicationCleanupBarrier;
 use super::super::{
-    RenderAttemptId, ViewPlacementId, WindowHandlerBinding, WindowPublicationError,
-    WindowPublicationId,
+    RejectedWindowDeclaration, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
+    WindowPublicationError, WindowPublicationId,
 };
 use super::contract::{
     WINDOW_SUBSCRIPTION_HANDLER_KIND, WINDOW_SUBSCRIPTION_PROTOCOL, WindowSubscriptionKey,
@@ -24,6 +28,8 @@ use super::contract::{
 
 type WindowSubscriptionActivator = dyn FnOnce(WindowSubscriptionActivation) -> Result<SourceActivationReceipt, SourceActivationError>
     + 'static;
+type RejectedWindowSubscriptionDeclaration<A, C> =
+    Box<RejectedWindowDeclaration<(WindowSubscriptionKey, SourceDescriptor, A, C)>>;
 
 struct PendingWindowSubscriptionSource {
     attempt: RenderAttemptId,
@@ -35,6 +41,7 @@ pub(in crate::window_publication) struct PendingWindowSourceActivator {
     publication: WindowPublicationId,
     origin: CodeOrigin,
     carrier: Option<TransferableCodeCarrier<Box<WindowSubscriptionActivator>>>,
+    cleanup_barrier: WindowPublicationCleanupBarrier,
 }
 
 impl PendingWindowSourceActivator {
@@ -162,6 +169,7 @@ impl PendingWindowSubscription {
         &self,
         runtime: &Rc<RuntimeInner>,
         publication: WindowPublicationId,
+        cleanup_barrier: &WindowPublicationCleanupBarrier,
     ) -> Result<(), WindowPublicationError> {
         let source = &self.source;
         let carrier = source
@@ -175,6 +183,9 @@ impl PendingWindowSubscription {
                     attempt: source.attempt,
                 },
             );
+        }
+        if !source.activation.cleanup_barrier.matches(cleanup_barrier) {
+            return Err(WindowPublicationError::PublicationCleanupBarrierMismatch { publication });
         }
         if self.handler.attempt_id() != source.attempt {
             return Err(
@@ -267,18 +278,92 @@ impl ViewRenderAttempt {
         ) -> Result<(), SourceDecodeError>
         + 'static,
     ) -> PendingWindowSubscription {
-        let runtime = self
-            .runtime
-            .upgrade()
-            .expect("an active render attempt retains its Application runtime");
-        let placement_owner = runtime
-            .window_publications
-            .borrow()
-            .placement_owner(self.id.placement_id())
-            .expect("an active render attempt retains its placement owner");
-        let origin = runtime
-            .owner_origin(placement_owner)
-            .expect("an active placement retains its code origin");
+        match self.try_window_subscription(key, descriptor, activate, callback) {
+            Ok(subscription) => subscription,
+            Err(rejected) => {
+                let (error, (key, descriptor, activate, callback)) = rejected.into_parts();
+                drop(key);
+                drop(descriptor);
+                let runtime = self.runtime.upgrade();
+                drop_rejected_window_subscription_values(
+                    runtime.as_deref(),
+                    self.window,
+                    self.publication,
+                    activate,
+                    callback,
+                );
+                panic!(
+                    "an active render attempt must accept Window Subscription declarations: {error}"
+                );
+            }
+        }
+    }
+
+    /// Fallibly declare a source only while the originating draft and render attempt remain open.
+    #[doc(hidden)]
+    pub fn try_window_subscription<V: 'static, A, C>(
+        &self,
+        key: WindowSubscriptionKey,
+        descriptor: SourceDescriptor,
+        activate: A,
+        callback: C,
+    ) -> Result<PendingWindowSubscription, RejectedWindowSubscriptionDeclaration<A, C>>
+    where
+        A: FnOnce(
+                WindowSubscriptionActivation,
+            ) -> Result<SourceActivationReceipt, SourceActivationError>
+            + 'static,
+        C: for<'a> FnMut(
+                &mut V,
+                Arc<[u8]>,
+                &mut crate::entity::UpdateCx<'a, V>,
+            ) -> Result<(), SourceDecodeError>
+            + 'static,
+    {
+        let admission = (|| {
+            let runtime =
+                self.runtime
+                    .upgrade()
+                    .ok_or(WindowPublicationError::StalePublication {
+                        publication: self.publication,
+                    })?;
+            self.cleanup_barrier.require_open(self.publication)?;
+            runtime.validate_view_render_attempt_admission(
+                &self.admission,
+                self.window,
+                self.publication,
+                self.id,
+            )?;
+            let placement_owner = runtime
+                .window_publications
+                .borrow()
+                .placement_owner(self.id.placement_id())?;
+            let origin = runtime.owner_origin(placement_owner)?;
+            Ok((runtime, origin))
+        })();
+        let (runtime, origin) = match admission {
+            Ok(admission) => admission,
+            Err(error) => {
+                return Err(Box::new(RejectedWindowDeclaration::new(
+                    error,
+                    (key, descriptor, activate, callback),
+                )));
+            }
+        };
+        let handler = match self.try_listener(callback) {
+            Ok(handler) => handler.bind(
+                WINDOW_SUBSCRIPTION_HANDLER_KIND,
+                HandlerCategory::Event,
+                WINDOW_SUBSCRIPTION_PROTOCOL,
+            ),
+            Err(rejected) => {
+                let (error, callback) = rejected.into_parts();
+                return Err(Box::new(RejectedWindowDeclaration::new(
+                    error,
+                    (key, descriptor, activate, callback),
+                )));
+            }
+        };
         let carrier = TransferableCodeCarrier::new(
             runtime.register_static_code(
                 origin,
@@ -287,12 +372,7 @@ impl ViewRenderAttempt {
             ),
             Box::new(activate) as Box<WindowSubscriptionActivator>,
         );
-        let handler = self.listener(callback).bind(
-            WINDOW_SUBSCRIPTION_HANDLER_KIND,
-            HandlerCategory::Event,
-            WINDOW_SUBSCRIPTION_PROTOCOL,
-        );
-        PendingWindowSubscription {
+        Ok(PendingWindowSubscription {
             key,
             descriptor,
             handler,
@@ -303,9 +383,51 @@ impl ViewRenderAttempt {
                     publication: self.publication,
                     origin,
                     carrier: Some(carrier),
+                    cleanup_barrier: self.cleanup_barrier.clone(),
                 },
             },
-        }
+        })
+    }
+}
+
+fn drop_rejected_window_subscription_values<A, C>(
+    runtime: Option<&RuntimeInner>,
+    window: crate::resource::ScopeId,
+    publication: WindowPublicationId,
+    activate: A,
+    callback: C,
+) {
+    let reap_deferral = runtime.map(RuntimeInner::defer_owner_reaping);
+    let callback_released = drop_rejected_window_value_without_reap(callback);
+    let source_released = drop_rejected_window_value_without_reap(activate);
+    drop(reap_deferral);
+
+    if !callback_released {
+        finish_rejected_window_cleanup(
+            runtime,
+            window,
+            publication,
+            RejectedWindowCleanupKind::Handler,
+            false,
+        );
+    }
+    if !source_released {
+        finish_rejected_window_cleanup(
+            runtime,
+            window,
+            publication,
+            RejectedWindowCleanupKind::Subscription,
+            false,
+        );
+    }
+    if callback_released && source_released {
+        finish_rejected_window_cleanup(
+            runtime,
+            window,
+            publication,
+            RejectedWindowCleanupKind::Subscription,
+            true,
+        );
     }
 }
 
@@ -334,6 +456,106 @@ mod tests {
             self.0.set(self.0.get() + 1);
             panic!("intentional pending source capture drop panic");
         }
+    }
+
+    struct SiblingDropObservation {
+        sibling: crate::entity::WeakEntity<DropCapture>,
+        sibling_released: Rc<Cell<bool>>,
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for SiblingDropObservation {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            self.sibling_released.set(self.sibling.upgrade().is_none());
+        }
+    }
+
+    #[test]
+    fn rejected_subscription_cleanup_reaps_only_after_both_sibling_values() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5a04),
+                "rejected Subscription cleanup",
+                None,
+            )
+            .unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let callback_drops = Rc::new(Cell::new(0));
+        let source_drops = Rc::new(Cell::new(0));
+        let sibling_released = Rc::new(Cell::new(false));
+        let source = app
+            .new_entity(DropCapture(Rc::clone(&source_drops)))
+            .unwrap();
+        let callback = app
+            .new_entity(SiblingDropObservation {
+                sibling: source.downgrade(),
+                sibling_released: Rc::clone(&sibling_released),
+                drops: Rc::clone(&callback_drops),
+            })
+            .unwrap();
+        let activate = move || {
+            let _ = &source;
+        };
+        let callback = move || {
+            let _ = &callback;
+        };
+
+        drop_rejected_window_subscription_values(
+            Some(app.runtime().as_ref()),
+            window,
+            publication,
+            activate,
+            callback,
+        );
+
+        assert_eq!(callback_drops.get(), 1);
+        assert_eq!(source_drops.get(), 1);
+        assert!(
+            sibling_released.get(),
+            "the final reaper must not run between callback and source cleanup"
+        );
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn rejected_subscription_cleanup_preserves_callback_first_fault_across_siblings() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5a05),
+                "rejected Subscription first fault",
+                None,
+            )
+            .unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let callback_drops = Rc::new(Cell::new(0));
+        let source_drops = Rc::new(Cell::new(0));
+
+        drop_rejected_window_subscription_values(
+            Some(app.runtime().as_ref()),
+            window,
+            publication,
+            PanickingDropCapture(Rc::clone(&source_drops)),
+            PanickingDropCapture(Rc::clone(&callback_drops)),
+        );
+
+        assert_eq!(callback_drops.get(), 1);
+        assert_eq!(source_drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(
+                crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                    window,
+                    publication,
+                }
+            )
+        );
     }
 
     #[test]

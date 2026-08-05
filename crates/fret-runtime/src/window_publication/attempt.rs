@@ -7,7 +7,7 @@ use crate::entity::{Entity, EntityId, EntityRenderPin};
 use crate::resource::{Resource, ResourceDependency, ResourceError, ScopeId};
 use crate::task::dispose_panic_payload;
 
-use super::transaction::WindowPublicationAdmission;
+use super::transaction::{WindowPublicationAdmission, WindowPublicationCleanupBarrier};
 use super::{RenderAttemptId, WindowPublicationError, WindowPublicationId};
 
 /// One in-progress placement render. Observations remain private until sealing.
@@ -25,6 +25,7 @@ pub struct ViewRenderAttempt {
     pub(super) pins: RenderPinBatch,
     pub(super) handler_site_sequence: Rc<Cell<u32>>,
     pub(super) admission: WindowPublicationAdmission,
+    pub(super) cleanup_barrier: WindowPublicationCleanupBarrier,
 }
 
 impl ViewRenderAttempt {
@@ -132,6 +133,7 @@ impl ViewRenderAttempt {
             entity_dependencies: self.entity_dependencies,
             pins: self.pins,
             admission: self.admission,
+            cleanup_barrier: self.cleanup_barrier,
         }
     }
 
@@ -176,6 +178,7 @@ pub struct SealedViewRenderAttempt {
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
     pub(super) pins: RenderPinBatch,
     pub(super) admission: WindowPublicationAdmission,
+    pub(super) cleanup_barrier: WindowPublicationCleanupBarrier,
 }
 
 pub(super) struct RenderPinBatch {
