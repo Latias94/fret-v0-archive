@@ -14,12 +14,14 @@ use fret_runtime::{
     ExtensionRestartReason, ExtensionScopeTarget, ExtensionVersion,
 };
 use fret_runtime::{census::CodeCarrierKind, owner::OwnerState};
-use fret_ui::authoring::{Element, ElementLoweringCx, ElementOutput};
-use fret_ui::element::{AnyElement, ElementKind, StackProps, TextProps};
+use fret_ui::authoring::{Element, ElementLoweringCx, ElementNode, ElementOutput};
+use fret_ui::element::{
+    AnyElement, ElementKind, StackProps, SvgIconProps, TextInputProps, TextProps,
+};
 use fret_ui::publication::WindowUiRuntime;
 use fret_ui::{
     AuthoringError, ComponentCx, Fragment, GlobalElementId, IntoElement, ParentElement, RenderOnce,
-    View, ViewCx,
+    SvgSource, View, ViewCx,
 };
 use slotmap::KeyData;
 
@@ -284,13 +286,62 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
 }
 
 #[test]
-fn production_window_product_remains_unattributed_until_the_field_inventory_is_closed() {
+fn code_free_production_window_product_does_not_block_a_disjoint_extension_replacement() {
     let (mut app, window, mut windows, bounds) = setup();
     let _ = app
         .install_extension(publication_retention_extension(0))
         .unwrap();
-    windows
+    let publication = windows
         .publish_window(&mut app, window, bounds, "root", TextProps::new("current"))
+        .unwrap();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+    let mut transaction = app
+        .begin_replace_extension(publication_retention_extension(1))
+        .unwrap();
+    assert!(
+        app.take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .is_none(),
+        "a complete product with no Extension origin is disjoint from the replacement"
+    );
+    let commit = match app.poll_extension_transaction(&mut transaction) {
+        std::task::Poll::Ready(Ok(commit)) => commit,
+        std::task::Poll::Ready(Err(rejected)) => {
+            panic!("disjoint replacement was rejected: {:?}", rejected.reason())
+        }
+        std::task::Poll::Pending => panic!("disjoint replacement unexpectedly remained pending"),
+    };
+
+    assert_eq!(commit.revision(), revision + 1);
+    assert_ne!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_restart_reason(), None);
+    assert_eq!(
+        windows
+            .current_snapshot(&app, window)
+            .unwrap()
+            .unwrap()
+            .publication_id(),
+        publication
+    );
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn legacy_model_bound_window_product_remains_restart_only_until_model_provenance_closes() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let _ = app
+        .install_extension(publication_retention_extension(0))
+        .unwrap();
+    let model = app.models_mut().insert(String::from("legacy model"));
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "root",
+            ElementNode::new(ElementKind::TextInput(TextInputProps::new(model.id()))),
+        )
         .unwrap();
     let before = app.extension_graph_fingerprint();
     let revision = app.extension_graph_revision();
@@ -312,14 +363,46 @@ fn production_window_product_remains_unattributed_until_the_field_inventory_is_c
     assert_eq!(app.extension_restart_reason(), Some(reason.clone()));
     assert_eq!(app.extension_graph_fingerprint(), before);
     assert_eq!(app.extension_graph_revision(), revision);
-    assert!(matches!(
-        windows.current_snapshot(&app, window),
-        Err(AuthoringError::WindowPublication(WindowPublicationError::Runtime(
-            RuntimeEntryError::RestartPending {
-                reason: RuntimeRestartReason::Extension(actual),
-            }
-        ))) if actual == reason
-    ));
+    windows.shutdown(&mut app).unwrap();
+}
+
+#[test]
+fn static_svg_window_product_remains_restart_only_until_pointer_provenance_closes() {
+    let (mut app, window, mut windows, bounds) = setup();
+    let _ = app
+        .install_extension(publication_retention_extension(0))
+        .unwrap();
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "root",
+            ElementNode::new(ElementKind::SvgIcon(SvgIconProps::new(SvgSource::Static(
+                b"<svg/>",
+            )))),
+        )
+        .unwrap();
+    let before = app.extension_graph_fingerprint();
+    let revision = app.extension_graph_revision();
+    let reason = ExtensionRestartReason::UnattributedWindowUiProducts {
+        departing: vec![PUBLICATION_RETENTION_EXTENSION],
+        product_count: 1,
+    };
+
+    let rejected = app
+        .begin_replace_extension(publication_retention_extension(1))
+        .unwrap_err();
+
+    assert_eq!(
+        rejected.reason(),
+        &ExtensionError::RestartRequired {
+            reason: reason.clone(),
+        }
+    );
+    assert_eq!(app.extension_restart_reason(), Some(reason));
+    assert_eq!(app.extension_graph_fingerprint(), before);
+    assert_eq!(app.extension_graph_revision(), revision);
     windows.shutdown(&mut app).unwrap();
 }
 

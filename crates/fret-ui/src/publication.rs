@@ -26,14 +26,101 @@ use crate::{Theme, UiTree};
 struct WindowUiPublication {
     id: WindowPublicationId,
     window_scope: fret_runtime::resource::ScopeId,
-    tree: UiTree,
+    candidate: DetachedWindowUiCandidate,
     root: NodeId,
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     interaction_targets: InteractionTargetCatalog,
-    _frame: WindowFrame,
     _element_state: WindowElementState,
     _scroll_bindings: Vec<ScrollHandleBinding>,
     retention: WindowUiRetention,
+}
+
+struct DetachedWindowUiPublication {
+    id: WindowPublicationId,
+    window_scope: fret_runtime::resource::ScopeId,
+    candidate: DetachedWindowUiCandidate,
+    root: NodeId,
+    placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    interaction_targets: InteractionTargetCatalog,
+    element_state: WindowElementState,
+    scroll_bindings: Vec<ScrollHandleBinding>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowUiProductInventory {
+    Complete,
+    Incomplete(WindowUiProductInventoryGap),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowUiProductInventoryGap {
+    TreeField,
+    FrameField,
+    LegacyModelBinding,
+    StaticPointer,
+    LegacyTypedState,
+}
+
+impl DetachedWindowUiPublication {
+    fn retained_field_inventory(&self) -> WindowUiProductInventory {
+        let Self {
+            id: _,
+            window_scope: _,
+            candidate,
+            root: _,
+            placements: _,
+            interaction_targets: _,
+            element_state,
+            scroll_bindings: _,
+        } = self;
+        let DetachedWindowUiCandidate { tree, frame } = candidate;
+        if !tree.retained_product_is_code_free() {
+            return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
+        }
+        if frame.contains_legacy_model_binding() {
+            return WindowUiProductInventory::Incomplete(
+                WindowUiProductInventoryGap::LegacyModelBinding,
+            );
+        }
+        if frame.contains_unattributed_static_pointer() {
+            return WindowUiProductInventory::Incomplete(
+                WindowUiProductInventoryGap::StaticPointer,
+            );
+        }
+        if !frame.retained_product_is_code_free() {
+            return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::FrameField);
+        }
+        if !element_state.retained_product_is_code_free() {
+            return WindowUiProductInventory::Incomplete(
+                WindowUiProductInventoryGap::LegacyTypedState,
+            );
+        }
+        WindowUiProductInventory::Complete
+    }
+
+    fn with_retention(self, retention: WindowUiRetention) -> WindowUiPublication {
+        let Self {
+            id,
+            window_scope,
+            candidate,
+            root,
+            placements,
+            interaction_targets,
+            element_state,
+            scroll_bindings,
+        } = self;
+        WindowUiPublication {
+            id,
+            window_scope,
+            candidate,
+            root,
+            placements,
+            interaction_targets,
+            _element_state: element_state,
+            _scroll_bindings: scroll_bindings,
+            retention,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -49,12 +136,17 @@ impl WindowUiPublication {
         source_scope: fret_runtime::resource::ScopeId,
         source_publication: WindowPublicationId,
     ) -> InteractionSnapshot {
-        let focus = self.tree.focus().and_then(|node| {
-            let retained = self.tree.node_element_record(node)?;
-            let frame_record = self._frame.instances.get(node)?;
+        let focus = self.candidate.tree.focus().and_then(|node| {
+            let retained = self.candidate.tree.node_element_record(node)?;
+            let frame_record = self.candidate.frame.instances.get(node)?;
             if frame_record.element != retained.element()
                 || frame_record.instance.kernel_kind() != retained.kind()
-                || self._frame.instances.node_for_element(retained.element()) != Some(node)
+                || self
+                    .candidate
+                    .frame
+                    .instances
+                    .node_for_element(retained.element())
+                    != Some(node)
                 || !frame_record
                     .instance
                     .allows_focus_only_interaction_patch_target()
@@ -394,20 +486,29 @@ impl WindowUiRuntime {
             );
             patch.apply();
         }
-        let (runtime, retention) = runtime.register_external_ui_retention()?;
-        let DetachedWindowUiCandidate { tree, frame } = candidate;
-        let product = WindowUiPublication {
+        let detached_product = DetachedWindowUiPublication {
             id: publication,
             window_scope,
-            tree,
+            candidate,
             root: mounted_root,
             placements,
             interaction_targets,
-            _frame: frame,
-            _element_state: element_state,
-            _scroll_bindings: scroll_bindings,
-            retention,
+            element_state,
+            scroll_bindings,
         };
+        let mut runtime = runtime;
+        let mut attribution = runtime.take_external_ui_product_attribution()?;
+        if detached_product.retained_field_inventory() == WindowUiProductInventory::Complete {
+            // SAFETY: `retained_field_inventory` exhaustively classifies every field in the exact
+            // detached product. Runtime-owned Entity, Resource, Handler, and Subscription origins
+            // were already recorded in this publication-bound attribution.
+            unsafe { attribution.mark_complete() };
+        }
+        // SAFETY: the attribution was issued by this exact prepared publication and the returned
+        // receipt is moved into the audited detached product before either becomes reachable.
+        let (runtime, retention) =
+            unsafe { runtime.register_external_ui_retention_with_attribution(attribution) }?;
+        let product = detached_product.with_retention(retention);
         let replaced = self.publications.insert(publication, product);
         debug_assert!(
             replaced.is_none(),
@@ -637,7 +738,7 @@ impl WindowUiRuntime {
         let Some(product) = self.current_product_mut(app, window)? else {
             return Ok(false);
         };
-        product.tree.request_semantics_snapshot();
+        product.candidate.tree.request_semantics_snapshot();
         Ok(true)
     }
 
@@ -648,9 +749,13 @@ impl WindowUiRuntime {
         app: &Application,
         window: AppWindowId,
     ) -> Result<Option<fret_core::PublishedSemanticsSnapshot>, AuthoringError> {
-        Ok(self
-            .current_product(app, window)?
-            .and_then(|product| product.tree.published_semantics_snapshot().cloned()))
+        Ok(self.current_product(app, window)?.and_then(|product| {
+            product
+                .candidate
+                .tree
+                .published_semantics_snapshot()
+                .cloned()
+        }))
     }
 
     pub fn current_snapshot(
@@ -661,10 +766,10 @@ impl WindowUiRuntime {
         let Some(product) = self.current_product(app, window)? else {
             return Ok(None);
         };
-        let children = product.tree.children(product.root);
+        let children = product.candidate.tree.children(product.root);
         let child_elements = children
             .iter()
-            .map(|node| product.tree.debug_node_element(*node))
+            .map(|node| product.candidate.tree.debug_node_element(*node))
             .collect();
         Ok(Some(WindowUiSnapshot {
             publication: product.id,
@@ -684,11 +789,12 @@ impl WindowUiRuntime {
         let Some(product) = self.current_product(app, window)? else {
             return Ok(None);
         };
-        let roots = product.tree.children(product.root);
-        let mut nodes = HashMap::with_capacity(product._frame.instances.len());
-        for (node, record) in product._frame.instances.iter() {
+        let roots = product.candidate.tree.children(product.root);
+        let mut nodes = HashMap::with_capacity(product.candidate.frame.instances.len());
+        for (node, record) in product.candidate.frame.instances.iter() {
             let children = product
-                ._frame
+                .candidate
+                .frame
                 .children
                 .get(node)
                 .map(|children| children.to_vec())
@@ -779,11 +885,11 @@ impl WindowUiRuntime {
             let WindowUiPublication {
                 id,
                 window_scope,
-                tree,
-                _frame: frame,
+                candidate,
                 _element_state: elements,
                 ..
             } = product;
+            let DetachedWindowUiCandidate { tree, frame } = candidate;
             let publication = *id;
             let window_scope = *window_scope;
             let mut dispatch_error = None;
@@ -956,20 +1062,20 @@ fn destroy_ui_publication(
     let WindowUiPublication {
         id: _,
         window_scope: _,
-        tree,
+        candidate,
         root: _,
         placements,
         interaction_targets,
-        _frame,
         mut _element_state,
         _scroll_bindings,
         retention,
     } = publication;
+    let DetachedWindowUiCandidate { tree, frame } = candidate;
     let mut panicked = false;
     drop_ui_publication_field(tree, &mut panicked);
     drop_ui_publication_field(placements, &mut panicked);
     drop_ui_publication_field(interaction_targets, &mut panicked);
-    drop_ui_publication_field(_frame, &mut panicked);
+    drop_ui_publication_field(frame, &mut panicked);
     panicked |= _element_state.drop_legacy_typed_values_isolated();
     drop_ui_publication_field(_element_state, &mut panicked);
     drop_ui_publication_field(_scroll_bindings, &mut panicked);
@@ -1025,7 +1131,7 @@ mod tests {
         UiHandlerAdvertisement, UiHandlerKind, pressable,
     };
     use crate::canvas::CanvasPaintHooks;
-    use crate::declarative::frame::{ElementInstance, WindowFrame};
+    use crate::declarative::frame::ElementInstance;
     use crate::declarative::{ElementRecord, KernelElementKind};
     use crate::element::{
         CanvasProps, ElementKind, InteractivityGateProps, LayoutStyle, Length, ManagedSurfaceProps,
@@ -1049,8 +1155,9 @@ mod tests {
     };
 
     use super::{
-        WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime, drop_ui_publication,
-        drop_ui_publication_field,
+        DetachedWindowUiCandidate, DetachedWindowUiPublication, WindowUiProductInventory,
+        WindowUiProductInventoryGap, WindowUiPublication, WindowUiRetentionFinish, WindowUiRuntime,
+        drop_ui_publication, drop_ui_publication_field,
     };
 
     fn handler_tree(
@@ -1084,6 +1191,75 @@ mod tests {
                 panic!("isolated publication field destructor panic");
             }
         }
+    }
+
+    fn detached_inventory_product(
+        app: &mut Application,
+        window_scope: fret_runtime::resource::ScopeId,
+        element_state: WindowElementState,
+    ) -> DetachedWindowUiPublication {
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let draft = app
+            .begin_window_publication(&authority, window_scope)
+            .unwrap();
+        let id = draft.id();
+        drop(draft);
+        drop(authority);
+        DetachedWindowUiPublication {
+            id,
+            window_scope,
+            candidate: DetachedWindowUiCandidate {
+                tree: Default::default(),
+                frame: Default::default(),
+            },
+            root: NodeId::default(),
+            placements: HashMap::new(),
+            interaction_targets: InteractionTargetCatalog::default(),
+            element_state,
+            scroll_bindings: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn retained_field_inventory_completes_only_for_sealed_product_fields() {
+        let mut app = Application::new();
+        let window_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_4f01),
+                "complete product inventory",
+                None,
+            )
+            .unwrap();
+        let product =
+            detached_inventory_product(&mut app, window_scope, WindowElementState::default());
+
+        let expected = if cfg!(feature = "diagnostics") {
+            WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField)
+        } else {
+            WindowUiProductInventory::Complete
+        };
+        assert_eq!(product.retained_field_inventory(), expected);
+    }
+
+    #[test]
+    fn legacy_typed_state_keeps_the_retained_field_inventory_incomplete() {
+        let mut app = Application::new();
+        let window_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_4f02),
+                "incomplete product inventory",
+                None,
+            )
+            .unwrap();
+        let kind = app.legacy_element_state_kind_id::<u32>();
+        let mut element_state = WindowElementState::default();
+        element_state.with_state_mut(GlobalElementId(1), kind, || 7_u32, |_| {});
+        let product = detached_inventory_product(&mut app, window_scope, element_state);
+
+        assert_eq!(
+            product.retained_field_inventory(),
+            WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::LegacyTypedState)
+        );
     }
 
     #[derive(Default)]
@@ -1432,7 +1608,8 @@ mod tests {
     ) -> GlobalElementId {
         let product = windows.current_product_mut(app, window).unwrap().unwrap();
         let (node, element) = product
-            ._frame
+            .candidate
+            .frame
             .instances
             .iter()
             .find_map(|(node, record)| {
@@ -1440,8 +1617,8 @@ mod tests {
                     .then_some((node, record.element))
             })
             .expect("the current publication contains a Pressable");
-        product.tree.set_focus(Some(node));
-        assert_eq!(product.tree.focus(), Some(node));
+        product.candidate.tree.set_focus(Some(node));
+        assert_eq!(product.candidate.tree.focus(), Some(node));
         element
     }
 
@@ -1452,9 +1629,10 @@ mod tests {
     ) -> Option<ElementRecord> {
         let product = windows.current_product(app, window).unwrap().unwrap();
         product
+            .candidate
             .tree
             .focus()
-            .and_then(|node| product.tree.node_element_record(node))
+            .and_then(|node| product.candidate.tree.node_element_record(node))
     }
 
     #[test]
@@ -1672,6 +1850,7 @@ mod tests {
                 .current_product(&app, window)
                 .unwrap()
                 .unwrap()
+                .candidate
                 .tree
                 .captured_for(pointer_id)
                 .is_some()
@@ -1688,11 +1867,12 @@ mod tests {
             .unwrap();
 
         let product = windows.current_product(&app, window).unwrap().unwrap();
-        assert_eq!(product.tree.captured_for(pointer_id), None);
+        assert_eq!(product.candidate.tree.captured_for(pointer_id), None);
         let restored = product
+            .candidate
             .tree
             .focus()
-            .and_then(|node| product.tree.node_element_record(node))
+            .and_then(|node| product.candidate.tree.node_element_record(node))
             .expect("eligible focus should transfer independently of transient pointer state");
         assert_eq!(restored.element(), focused_element);
         windows.shutdown(&mut app).unwrap();
@@ -2026,8 +2206,12 @@ mod tests {
         let old_element;
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let node = product.tree.children_ref(product.root)[0];
-            let element = product.tree.node_element(node).expect("published canvas");
+            let node = product.candidate.tree.children_ref(product.root)[0];
+            let element = product
+                .candidate
+                .tree
+                .node_element(node)
+                .expect("published canvas");
             old_element = element;
             let old_calls = old_calls.clone();
             product._element_state.with_state_mut(
@@ -2058,8 +2242,12 @@ mod tests {
             .unwrap();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let node = product.tree.children_ref(product.root)[0];
-            let element = product.tree.node_element(node).expect("replacement canvas");
+            let node = product.candidate.tree.children_ref(product.root)[0];
+            let element = product
+                .candidate
+                .tree
+                .node_element(node)
+                .expect("replacement canvas");
             assert_eq!(element, old_element);
             let new_calls = new_calls.clone();
             product._element_state.with_state_mut(
@@ -2177,7 +2365,7 @@ mod tests {
         let mut phase = crate::window_phase::WindowUiPhase::published(
             window,
             product.id,
-            &product._frame,
+            &product.candidate.frame,
             &mut product._element_state,
             &mut dispatch_error,
         );
@@ -2211,7 +2399,7 @@ mod tests {
         let mut phase = crate::window_phase::WindowUiPhase::published(
             window,
             product.id,
-            &product._frame,
+            &product.candidate.frame,
             &mut product._element_state,
             &mut dispatch_error,
         );
@@ -2253,8 +2441,12 @@ mod tests {
         let hooks_kind = app.legacy_element_state_kind_id::<CanvasPaintHooks>();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let node = product.tree.children_ref(product.root)[0];
-            let element = product.tree.node_element(node).expect("published canvas");
+            let node = product.candidate.tree.children_ref(product.root)[0];
+            let element = product
+                .candidate
+                .tree
+                .node_element(node)
+                .expect("published canvas");
             product._element_state.with_state_mut(
                 element,
                 hooks_kind,
@@ -2342,6 +2534,7 @@ mod tests {
             .current_product_mut(&app, window)
             .unwrap()
             .unwrap()
+            .candidate
             .tree
             .request_post_layout_window_runtime_snapshot_refine();
         let mut services = LayoutPanicServices;
@@ -2459,8 +2652,9 @@ mod tests {
         let hooks_kind = app.legacy_element_state_kind_id::<ManagedSurfaceHooks>();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let managed_surface = product.tree.children_ref(product.root)[0];
+            let managed_surface = product.candidate.tree.children_ref(product.root)[0];
             let element = product
+                .candidate
                 .tree
                 .node_element(managed_surface)
                 .expect("managed surface root element");
@@ -2521,6 +2715,7 @@ mod tests {
             .current_product_mut(&app, window)
             .unwrap()
             .unwrap()
+            .candidate
             .tree
             .set_debug_enabled(true);
 
@@ -2568,13 +2763,14 @@ mod tests {
         let first_element;
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let node = product.tree.children_ref(product.root)[0];
+            let node = product.candidate.tree.children_ref(product.root)[0];
             let element = product
+                .candidate
                 .tree
                 .node_element(node)
                 .expect("published text input element");
             first_element = element;
-            product.tree.set_focus(Some(node));
+            product.candidate.tree.set_focus(Some(node));
             product._element_state.with_state_mut(
                 element,
                 hooks_kind,
@@ -2651,13 +2847,14 @@ mod tests {
             .unwrap();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let node = product.tree.children_ref(product.root)[0];
+            let node = product.candidate.tree.children_ref(product.root)[0];
             let element = product
+                .candidate
                 .tree
                 .node_element(node)
                 .expect("replacement text input element");
             assert_eq!(element, first_element);
-            product.tree.set_focus(Some(node));
+            product.candidate.tree.set_focus(Some(node));
         }
         app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
             assert_eq!(
@@ -2701,8 +2898,8 @@ mod tests {
             .unwrap();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let node = product.tree.children_ref(product.root)[0];
-            product.tree.set_focus(Some(node));
+            let node = product.candidate.tree.children_ref(product.root)[0];
+            product.candidate.tree.set_focus(Some(node));
         }
 
         let mut services = LayoutPanicServices;
@@ -2793,12 +2990,13 @@ mod tests {
         let hooks_kind = app.legacy_element_state_kind_id::<TextInputRegionActionHooks>();
         {
             let product = windows.current_product_mut(&app, window).unwrap().unwrap();
-            let node = product.tree.children_ref(product.root)[0];
+            let node = product.candidate.tree.children_ref(product.root)[0];
             let element = product
+                .candidate
                 .tree
                 .node_element(node)
                 .expect("published text input element");
-            product.tree.set_focus(Some(node));
+            product.candidate.tree.set_focus(Some(node));
             product._element_state.with_state_mut(
                 element,
                 hooks_kind,
@@ -2906,11 +3104,10 @@ mod tests {
         let product = WindowUiPublication {
             id: publication,
             window_scope,
-            tree: UiTree::new(),
+            candidate: Default::default(),
             root: NodeId::default(),
             placements: HashMap::new(),
             interaction_targets: Default::default(),
-            _frame: WindowFrame::default(),
             _element_state: element_state,
             _scroll_bindings: Vec::new(),
             retention,

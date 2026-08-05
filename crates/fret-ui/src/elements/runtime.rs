@@ -1872,6 +1872,109 @@ impl LayoutQueryRegionStore {
 }
 
 impl WindowElementState {
+    /// Whether this retained state contains only sealed framework/kernel values.
+    ///
+    /// The concrete stores in this type are code-free by construction. The two legacy maps are
+    /// the remaining escape hatch for arbitrary user values, callbacks, vtables, and drop glue;
+    /// any entry keeps the enclosing Window product conservatively unattributed.
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            rendered_state,
+            next_state,
+            selectable_text_state: _,
+            virtual_list_state: _,
+            retained_virtual_list_host_state: _,
+            scroll_state: _,
+            scrollbar_state: _,
+            view_cache_build_boundaries: _,
+            action_route_fallback_roots: _,
+            retained_subtree_boundaries: _,
+            raf_notify_roots: _,
+            #[cfg(feature = "diagnostics")]
+                raf_notify_roots_debug: _,
+            pending_retained_virtual_list_reconciles: _,
+            #[cfg(test)]
+                retained_virtual_list_dual_seed_fault: _,
+            command_action_availability_demand: _,
+            retained_virtual_list_keep_alive_roots: _,
+            prepared_frame: _,
+            #[cfg(any(test, feature = "diagnostics"))]
+                strict_ownership: _,
+            prev_unkeyed_fingerprints: _,
+            cur_unkeyed_fingerprints: _,
+            observed_models_rendered,
+            observed_models_next,
+            observed_globals_rendered,
+            observed_globals_next,
+            observed_deps_rendered: _,
+            observed_deps_next: _,
+            observed_layout_queries_rendered: _,
+            observed_layout_queries_next: _,
+            observed_environment_rendered: _,
+            observed_environment_next: _,
+            layout_query_regions: _,
+            environment_revisions: _,
+            environment_changed_this_frame: _,
+            timer_targets: _,
+            scratch_view_cache_keep_alive_elements: _,
+            scratch_view_cache_keep_alive_visited_roots: _,
+            scratch_view_cache_keep_alive_stack: _,
+            transient_events: _,
+            authoring_identities_current_frame: _,
+            nodes: _,
+            root_bounds: _,
+            element_root_bounds: _,
+            prev_bounds: _,
+            cur_bounds: _,
+            prev_visual_bounds: _,
+            cur_visual_bounds: _,
+            prev_effective_opacity: _,
+            cur_effective_opacity: _,
+            committed_viewport_bounds: _,
+            committed_scale_factor: _,
+            committed_color_scheme: _,
+            committed_prefers_reduced_motion: _,
+            committed_text_scale_factor: _,
+            committed_prefers_reduced_transparency: _,
+            committed_accent_color: _,
+            committed_contrast_preference: _,
+            committed_forced_colors_mode: _,
+            committed_primary_pointer_type: _,
+            committed_safe_area_insets: _,
+            committed_occlusion_insets: _,
+            focused_element: _,
+            active_text_selection: _,
+            hovered_pressable: _,
+            hovered_pressable_node: _,
+            hovered_pressable_raw: _,
+            hovered_pressable_raw_node: _,
+            hovered_pressable_raw_below_barrier: _,
+            hovered_pressable_raw_below_barrier_node: _,
+            pressed_pressable: _,
+            pressed_pressable_node: _,
+            hovered_hover_region: _,
+            hovered_hover_region_node: _,
+            continuous_frames: _,
+            #[cfg(feature = "diagnostics")]
+                continuous_frame_owners: _,
+            #[cfg(feature = "diagnostics")]
+                debug_identity: _,
+            #[cfg(feature = "diagnostics")]
+                debug_node_entry_root_overwrites: _,
+            #[cfg(feature = "diagnostics")]
+                identity_warnings: _,
+            #[cfg(feature = "diagnostics")]
+                overlay_placement: _,
+        } = self;
+
+        rendered_state.is_empty()
+            && next_state.is_empty()
+            && observed_models_rendered.is_empty()
+            && observed_models_next.is_empty()
+            && observed_globals_rendered.is_empty()
+            && observed_globals_next.is_empty()
+    }
+
     pub(crate) fn prepare_detached_for_frame(
         &mut self,
         frame_id: FrameId,

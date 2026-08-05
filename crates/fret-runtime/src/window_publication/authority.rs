@@ -38,6 +38,9 @@ impl WindowUiExtensionOrigin {
 #[must_use = "a Window UI product attribution must be consumed by its exact registration"]
 #[derive(Debug)]
 pub struct WindowUiProductAttribution {
+    runtime: Option<Weak<RuntimeInner>>,
+    window: Option<ScopeId>,
+    publication: Option<WindowPublicationId>,
     origins: Vec<WindowUiExtensionOrigin>,
     complete: bool,
 }
@@ -45,13 +48,79 @@ pub struct WindowUiProductAttribution {
 impl WindowUiProductAttribution {
     pub const fn incomplete() -> Self {
         Self {
+            runtime: None,
+            window: None,
+            publication: None,
             origins: Vec::new(),
             complete: false,
         }
     }
 
+    pub(crate) fn from_runtime_origins(
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        origins: impl IntoIterator<Item = CodeOrigin>,
+    ) -> Result<Self, WindowPublicationError> {
+        let mut attribution = Self {
+            runtime: Some(Rc::downgrade(runtime)),
+            window: Some(window),
+            publication: Some(publication),
+            origins: Vec::new(),
+            complete: false,
+        };
+        for origin in origins {
+            attribution.record_runtime_origin(runtime, origin)?;
+        }
+        Ok(attribution)
+    }
+
     pub fn record_extension_origin(&mut self, origin: WindowUiExtensionOrigin) {
         self.origins.push(origin);
+    }
+
+    fn record_runtime_origin(
+        &mut self,
+        runtime: &Rc<RuntimeInner>,
+        origin: CodeOrigin,
+    ) -> Result<(), WindowPublicationError> {
+        runtime.validate_origin(origin)?;
+        let Some(extension_owner) = runtime.nearest_extension_ancestor(origin.owner())? else {
+            return Ok(());
+        };
+        let extension = runtime
+            .extensions
+            .borrow()
+            .extension_for_owner(extension_owner)
+            .ok_or(WindowPublicationError::UiProductAttributionOwnerMissing { origin })?;
+        let extension_origin = runtime.owner_origin(extension_owner)?;
+        let claim = WindowUiExtensionOrigin::new(extension, extension_origin);
+        if !self.origins.contains(&claim) {
+            self.origins.push(claim);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn matches_registration(
+        &self,
+        runtime: &Rc<RuntimeInner>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        match (&self.runtime, self.window, self.publication) {
+            (Some(expected), Some(expected_window), Some(expected_publication)) => {
+                expected
+                    .upgrade()
+                    .is_some_and(|actual| Rc::ptr_eq(&actual, runtime))
+                    && expected_window == window
+                    && expected_publication == publication
+            }
+            // The unbound constructor is retained only for hidden test/fixture probes that
+            // exercise the unsafe attribution seam itself. Production code obtains a bound
+            // inventory from `PreparedWindowPublication`.
+            (None, None, None) => true,
+            _ => false,
+        }
     }
 
     /// Declares a product that retains no callback, vtable, user drop glue, or other Extension code.
@@ -63,6 +132,9 @@ impl WindowUiProductAttribution {
     /// typed value, callback, trait object, or function pointer makes this declaration invalid.
     pub unsafe fn code_free() -> Self {
         Self {
+            runtime: None,
+            window: None,
+            publication: None,
             origins: Vec::new(),
             complete: true,
         }
@@ -603,6 +675,11 @@ impl WindowUiRetentionRegistration {
         publication: WindowPublicationId,
         attribution: WindowUiProductAttribution,
     ) -> Result<(Rc<Self>, WindowUiRetention), WindowPublicationError> {
+        if !attribution.matches_registration(runtime, window, publication) {
+            return Err(
+                WindowPublicationError::UiProductAttributionPublicationMismatch { publication },
+            );
+        }
         let mut origins = Vec::with_capacity(attribution.origins.len());
         for claim in attribution.origins {
             runtime.validate_origin(claim.origin)?;
@@ -952,14 +1029,22 @@ mod tests {
     use std::rc::Rc;
 
     use crate::census::EpochCensusError;
-    use crate::extension::{ExtensionManifest, ExtensionRegistrar, ExtensionVersion};
+    use crate::extension::{
+        ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionScopeTarget,
+        ExtensionVersion,
+    };
     use crate::owner::{OwnerError, OwnerKind, OwnerState};
-    use crate::resource::ScopeKey;
+    use crate::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
     use crate::restart::RuntimeRestartReason;
 
     use super::*;
 
     const ATTRIBUTION_EXTENSION: ExtensionId = ExtensionId::from_u128(0x3444_6f01);
+    const ATTRIBUTION_RESOURCE: Resource<u32> = Resource::transient(
+        ResourceId::from_u128(0x3444_6f02),
+        "tests.window-ui-attribution-resource",
+        ResourceScopes::APP,
+    );
 
     fn attribution_extension() -> crate::extension::Extension {
         ExtensionRegistrar::new(ExtensionManifest::new(
@@ -969,6 +1054,24 @@ mod tests {
         ))
         .unwrap()
         .finish()
+    }
+
+    fn attribution_extension_with_resource() -> crate::extension::Extension {
+        let mut registrar = ExtensionRegistrar::new(ExtensionManifest::new(
+            ATTRIBUTION_EXTENSION,
+            "window-ui-attribution-resource-test-extension",
+            ExtensionVersion::new(1, 0, 0),
+        ))
+        .unwrap();
+        registrar
+            .provide_resource(
+                ContributionId::from_u128(0x3444_6f03),
+                ExtensionScopeTarget::App,
+                ATTRIBUTION_RESOURCE,
+                7_u32,
+            )
+            .unwrap();
+        registrar.finish()
     }
 
     #[test]
@@ -1124,6 +1227,152 @@ mod tests {
                 publication,
             })
         );
+    }
+
+    #[test]
+    fn prepared_attribution_cannot_cross_runtimes() {
+        let mut first = Application::new();
+        let first_window = first
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_600a),
+                "first bound attribution",
+                None,
+            )
+            .unwrap();
+        let first_authority = first.acquire_window_ui_authority().unwrap();
+        let first_draft = first
+            .begin_window_publication(&first_authority, first_window)
+            .unwrap();
+        let mut first_prepared = first
+            .prepare_window_publication(&first_authority, first_draft, Vec::new())
+            .unwrap();
+        let attribution = first_prepared
+            .take_external_ui_product_attribution()
+            .unwrap();
+
+        let mut second = Application::new();
+        let second_window = second
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_600a),
+                "second bound attribution",
+                None,
+            )
+            .unwrap();
+        let second_authority = second.acquire_window_ui_authority().unwrap();
+        let second_draft = second
+            .begin_window_publication(&second_authority, second_window)
+            .unwrap();
+        let second_publication = second_draft.id();
+        let second_prepared = second
+            .prepare_window_publication(&second_authority, second_draft, Vec::new())
+            .unwrap();
+        // SAFETY: this deliberately submits a foreign bound inventory to prove that registration
+        // rejects it before creating any external retention.
+        let error = match unsafe {
+            second_prepared.register_external_ui_retention_with_attribution(attribution)
+        } {
+            Ok(_) => panic!("a bound attribution must not cross runtimes"),
+            Err(error) => error,
+        };
+        assert_eq!(
+            error,
+            WindowPublicationError::UiProductAttributionPublicationMismatch {
+                publication: second_publication,
+            }
+        );
+        assert_eq!(second.runtime().outstanding_window_ui_product_count(), 0);
+    }
+
+    #[test]
+    fn prepared_attribution_cannot_cross_publications_in_one_runtime() {
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_600b),
+                "publication-bound attribution",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let first_draft = app.begin_window_publication(&authority, window).unwrap();
+        let first_publication = first_draft.id();
+        let mut first_prepared = app
+            .prepare_window_publication(&authority, first_draft, Vec::new())
+            .unwrap();
+        let attribution = first_prepared
+            .take_external_ui_product_attribution()
+            .unwrap();
+        drop(first_prepared);
+
+        let second_draft = app.begin_window_publication(&authority, window).unwrap();
+        let second_publication = second_draft.id();
+        assert_ne!(first_publication, second_publication);
+        let second_prepared = app
+            .prepare_window_publication(&authority, second_draft, Vec::new())
+            .unwrap();
+
+        // SAFETY: this deliberately submits an inventory bound to an aborted predecessor so the
+        // exact publication coordinate is checked before registration.
+        let error = match unsafe {
+            second_prepared.register_external_ui_retention_with_attribution(attribution)
+        } {
+            Ok(_) => panic!("a bound attribution must not cross publications"),
+            Err(error) => error,
+        };
+        assert_eq!(
+            error,
+            WindowPublicationError::UiProductAttributionPublicationMismatch {
+                publication: second_publication,
+            }
+        );
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
+    }
+
+    #[test]
+    fn prepared_attribution_collects_the_exact_extension_resource_origin() {
+        let mut app = Application::new();
+        let _ = app
+            .install_extension(attribution_extension_with_resource())
+            .unwrap();
+        let extension_owner = app
+            .runtime()
+            .extensions
+            .borrow()
+            .owner(ATTRIBUTION_EXTENSION)
+            .unwrap();
+        let extension_origin = app.owner_origin(extension_owner).unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_600c),
+                "resource-origin publication attribution",
+                None,
+            )
+            .unwrap();
+        let entity = app.new_entity(()).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let mut attempt = app.begin_view_render(&draft, placement).unwrap();
+        assert_eq!(
+            attempt
+                .read_resource(ATTRIBUTION_RESOURCE, |value| *value)
+                .unwrap(),
+            7
+        );
+        let mut prepared = app
+            .prepare_window_publication(&authority, draft, vec![attempt.seal()])
+            .unwrap();
+
+        let attribution = prepared.take_external_ui_product_attribution().unwrap();
+
+        assert_eq!(
+            attribution.origins,
+            vec![WindowUiExtensionOrigin::new(
+                ATTRIBUTION_EXTENSION,
+                extension_origin,
+            )]
+        );
+        assert!(!attribution.complete);
     }
 
     #[test]

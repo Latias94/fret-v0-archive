@@ -553,6 +553,181 @@ pub struct UiTree {
     deferred_cleanup: Vec<NodeKernel>,
 }
 
+impl UiTree {
+    /// Whether every retained node uses the sealed production kernel.
+    ///
+    /// The production kernel stores only concrete mechanism state and runtime-issued IDs. Test
+    /// behavior trait objects deliberately keep a product incomplete so test-only extensibility
+    /// cannot accidentally justify a production attribution proof. Diagnostics builds also remain
+    /// incomplete while retained author callsite strings use unowned static pointers.
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            nodes,
+            element_node_index: _,
+            activation_handlers: _,
+            live_topology: _,
+            layers: _,
+            layer_order: _,
+            root_to_layer: _,
+            base_layer: _,
+            focus: _,
+            pending_focus_target: _,
+            captured: _,
+            pointer_gestures: _,
+            active_touch_drag_target: _,
+            last_pointer_move_hit: _,
+            touch_pointer_down_outside_candidates: _,
+            hit_test_path_cache: _,
+            hit_test_bounds_trees: _,
+            last_internal_drag_target: _,
+            window: _,
+            ime_allowed: _,
+            ime_composing: _,
+            suppress_text_input_until_key_up: _,
+            pending_shortcut: _,
+            replaying_pending_shortcut: _,
+            alt_menu_bar_arm_key: _,
+            alt_menu_bar_canceled: _,
+            observed_in_layout: _,
+            observed_in_paint: _,
+            observed_globals_in_layout: _,
+            observed_globals_in_paint: _,
+            measure_stack: _,
+            measure_cache_this_frame: _,
+            frame_arena: _,
+            paint_pass: _,
+            scratch_pending_invalidations: _,
+            scratch_node_stack: _,
+            scratch_element_nodes: _,
+            scratch_paint_observed_deps_presence: _,
+            scratch_paint_observed_deps_presence_active: _,
+            scratch_bounds_records: _,
+            scratch_element_root_bounds_records: _,
+            scratch_prev_element_root_bounds_records: _,
+            scratch_visual_bounds_records: _,
+            measure_reentrancy_diagnostics: _,
+            layout_engine: _,
+            layout_call_depth: _,
+            layout_performed_nodes: _,
+            layout_invalidations_count: _,
+            last_layout_frame_id: _,
+            last_layout_bounds: _,
+            last_layout_scale_factor: _,
+            interactive_resize_active: _,
+            interactive_resize_needs_full_rebuild: _,
+            interactive_resize_stable_frames: _,
+            interactive_resize_last_updated_frame: _,
+            interactive_resize_last_bounds_delta: _,
+            clean_geometry_scroll_side_effect_fallback_nodes: _,
+            viewport_roots: _,
+            current_frame_viewport_roots: _,
+            retained_viewport_root_bounds: _,
+            pending_barrier_relayouts: _,
+            pending_declarative_window_snapshot_roots: _,
+            pending_post_layout_window_runtime_snapshot_refine: _,
+            dispatch_snapshot_products: _,
+            command_routing_snapshots: _,
+            #[cfg(debug_assertions)]
+                debug_last_declarative_render_root_frame_id: _,
+            debug_enabled: _,
+            debug_stats: _,
+            debug_view_cache_roots: _,
+            debug_view_cache_contained_relayout_roots: _,
+            debug_paint_cache_replays: _,
+            debug_paint_widget_exclusive_started: _,
+            debug_layout_request_build_roots: _,
+            debug_layout_root_applies: _,
+            debug_layout_engine_solves: _,
+            debug_clean_geometry_solve_skip_rejections: _,
+            debug_layout_hotspots: _,
+            debug_layout_inclusive_hotspots: _,
+            debug_layout_stack: _,
+            debug_layout_dirty_sources: _,
+            debug_widget_measure_hotspots: _,
+            debug_widget_measure_stack: _,
+            debug_paint_widget_hotspots: _,
+            debug_paint_text_prepare_hotspots: _,
+            debug_paint_stack: _,
+            debug_measure_children: _,
+            debug_invalidation_walks: _,
+            debug_model_change_hotspots: _,
+            debug_model_change_unobserved: _,
+            debug_global_change_hotspots: _,
+            debug_global_change_unobserved: _,
+            debug_command_availability_hotspots: _,
+            debug_hover_edge_this_frame: _,
+            debug_hover_declarative_invalidations: _,
+            debug_dirty_views: _,
+            #[cfg(feature = "diagnostics")]
+                debug_notify_requests: _,
+            debug_virtual_list_windows: _,
+            debug_virtual_list_window_shift_samples: _,
+            debug_retained_virtual_list_reconciles: _,
+            debug_scroll_handle_changes: _,
+            debug_scroll_nodes: _,
+            debug_scrollbars: _,
+            debug_prepaint_actions: _,
+            #[cfg(feature = "diagnostics")]
+                debug_set_children_writes: _,
+            #[cfg(feature = "diagnostics")]
+                debug_parent_sever_writes: _,
+            #[cfg(feature = "diagnostics")]
+                debug_layer_visible_writes: _,
+            #[cfg(feature = "diagnostics")]
+                debug_overlay_policy_decisions: _,
+            #[cfg(feature = "diagnostics")]
+                debug_remove_subtree_frame_context: _,
+            #[cfg(feature = "diagnostics")]
+                debug_removed_subtrees: _,
+            #[cfg(feature = "diagnostics")]
+                debug_reachable_from_layer_roots: _,
+            #[cfg(feature = "diagnostics")]
+                debug_dispatch_snapshot: _,
+            #[cfg(feature = "diagnostics")]
+                debug_text_constraints_measured: _,
+            #[cfg(feature = "diagnostics")]
+                debug_text_constraints_prepared: _,
+            view_cache_enabled: _,
+            paint_cache_policy: _,
+            inspection_active: _,
+            window_paint_replay: _,
+            interaction_cache: _,
+            view_boundaries: _,
+            retained_paint_cache_entries: _,
+            dirty_view_frontier: _,
+            last_redraw_request_tick: _,
+            propagation_depth_generation: _,
+            propagation_depth_cache: _,
+            propagation_chain: _,
+            propagation_entries: _,
+            invalidation_dedup: _,
+            invalidated_layout_nodes: _,
+            invalidated_paint_nodes: _,
+            invalidated_hit_test_nodes: _,
+            semantics: _,
+            accessibility: _,
+            semantics_dirty: _,
+            semantics_dirty_all: _,
+            semantics_requested: _,
+            layout_node_profile: _,
+            measure_node_profile: _,
+            scroll_layout_kind_profile_stack: _,
+            deferred_cleanup,
+        } = self;
+
+        #[cfg(feature = "diagnostics")]
+        let diagnostics_are_code_free = false;
+        #[cfg(not(feature = "diagnostics"))]
+        let diagnostics_are_code_free = true;
+
+        diagnostics_are_code_free
+            && nodes.values().all(Node::retained_product_is_code_free)
+            && deferred_cleanup
+                .iter()
+                .all(NodeKernel::retained_product_is_code_free)
+    }
+}
+
 #[cfg(test)]
 thread_local! {
     static COMMAND_AVAILABILITY_INTEREST_PROBE_COUNT: std::cell::Cell<usize> =

@@ -111,6 +111,12 @@ validates every claimed origin, walks it to the nearest live Extension ancestor,
 Extension ledger mapping before any receipt or index record becomes visible. Duplicate descendant
 origins normalize to one Extension-root generation.
 
+Publication preparation derives the initial inventory from every runtime relationship retained by
+the candidate: placement-owning and observed Entities, resolved Resource provider slots, published
+Handler bindings, and Subscription source activators. The resulting move-only inventory is bound to
+the exact runtime, Window scope, and publication ID; registration against another coordinate fails
+before any product receipt or carrier becomes visible.
+
 An inventory is explicitly complete or incomplete. Complete means every callback, vtable, drop path,
 provider-derived typed value, static pointer, and other code-bearing field has been classified;
 declaring completion without that exhaustive proof violates the sibling integration contract. Any
@@ -123,6 +129,15 @@ pre-close coordinator can do so, the operation is restart-only. Carrier unregist
 are one panic-isolated accounting boundary: failure poisons admission and cannot expose owner zero.
 The index is admission evidence, not by itself an owner-zero proof.
 
+The production UI owner may mark the runtime-derived inventory complete only after an exhaustive
+outer-field audit of the detached sibling product. The current audit explicitly destructures the
+publication, retained tree and node products, the Window frame, every element-instance variant, and
+Window element state, so adding a retained field requires a new classification before compilation
+succeeds. A sealed default product can therefore publish a complete inventory. Test behavior trait
+objects, legacy typed state, legacy model/application-wide observation or model-backed element
+bindings, static SVG sources, and diagnostics builds that retain author callsite static pointers
+remain explicitly incomplete and continue to block every Extension departure.
+
 The runtime-side pre-close handoff is represented by a private, move-only batch protocol. An exact
 intersection enters `RequestAvailable` and then `AwaitingProof`; the UI-side participant consumes
 each exact `(Window, publication)` target only after the current runtime head and its publication
@@ -131,8 +146,10 @@ receipt. Only a sealed all-product proof can enter `ProofAccepted`; the departin
 remains `Open` until the next transaction poll crosses that boundary. Duplicate, foreign, partial,
 stale, or failed-cleanup acknowledgements request the named restart reason and cannot forge owner
 zero. This typestate currently proves the runtime substrate with complete synthetic products while
-the production retained-field inventory and sealed all-Window participant remain open; production
-products therefore continue to use the conservative restart-only path.
+the sealed all-Window participant remains open. Production code-free products may now be complete
+and disjoint from an unrelated departure, but any incomplete product remains a global blocker and
+any exact intersection remains restart-only until the participant retires and reconstructs every
+affected Window.
 
 ### Owner, placement owner, epoch, and origin
 

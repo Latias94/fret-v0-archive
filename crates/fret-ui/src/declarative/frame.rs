@@ -31,6 +31,43 @@ impl Default for WindowFrame {
     }
 }
 
+impl WindowFrame {
+    /// Exhaustive production retained-field audit for the detached frame product.
+    ///
+    /// Every `ElementInstance` variant owns only concrete mechanism values. Executable hooks and
+    /// arbitrary typed state live in `WindowElementState` and are audited separately. Keeping this
+    /// match exhaustive makes a new retained instance family fail compilation until it is
+    /// classified here.
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        self.retained_instances()
+            .iter()
+            .all(|(_, record)| record.instance.retained_product_is_code_free())
+    }
+
+    pub(crate) fn contains_legacy_model_binding(&self) -> bool {
+        self.retained_instances()
+            .iter()
+            .any(|(_, record)| record.instance.contains_legacy_model_binding())
+    }
+
+    pub(crate) fn contains_unattributed_static_pointer(&self) -> bool {
+        self.retained_instances()
+            .iter()
+            .any(|(_, record)| record.instance.contains_unattributed_static_pointer())
+    }
+
+    fn retained_instances(&self) -> &FrameElementRecordStore {
+        let Self {
+            frame_id: _,
+            revision: _,
+            instances,
+            children: _,
+            accessibility_hook_stamps: _,
+        } = self;
+        instances
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct AccessibilityHookStamp {
     pub(crate) invoke: bool,
@@ -95,6 +132,75 @@ pub(crate) enum ElementInstance {
 }
 
 impl ElementInstance {
+    const fn contains_legacy_model_binding(&self) -> bool {
+        matches!(
+            self,
+            Self::TextInput(_) | Self::TextArea(_) | Self::ResizablePanelGroup(_)
+        )
+    }
+
+    const fn contains_unattributed_static_pointer(&self) -> bool {
+        match self {
+            Self::SvgIcon(props) => matches!(props.svg, crate::SvgSource::Static(_)),
+            Self::SvgImage(props) => matches!(props.svg, crate::SvgSource::Static(_)),
+            _ => false,
+        }
+    }
+
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Container(_)
+            | Self::Semantics(_)
+            | Self::SemanticFlex(_)
+            | Self::FocusScope(_)
+            | Self::LayoutQueryRegion(_)
+            | Self::InteractivityGate(_)
+            | Self::HitTestGate(_)
+            | Self::FocusTraversalGate(_)
+            | Self::ForegroundScope(_)
+            | Self::Opacity(_)
+            | Self::EffectLayer(_)
+            | Self::BackdropSourceGroup(_)
+            | Self::MaskLayer(_)
+            | Self::CompositeGroup(_)
+            | Self::ViewCache(_)
+            | Self::VisualTransform(_)
+            | Self::RenderTransform(_)
+            | Self::FractionalRenderTransform(_)
+            | Self::Anchored(_)
+            | Self::Pressable(_)
+            | Self::PointerRegion(_)
+            | Self::TextInputRegion(_)
+            | Self::InternalDragRegion(_)
+            | Self::ExternalDragRegion(_)
+            | Self::LayerInteractionRoot(_)
+            | Self::RovingFlex(_)
+            | Self::Stack(_)
+            | Self::Spacer(_)
+            | Self::Text(_)
+            | Self::StyledText(_)
+            | Self::SelectableText(_)
+            | Self::VirtualList(_)
+            | Self::Flex(_)
+            | Self::Grid(_)
+            | Self::Image(_)
+            | Self::Canvas(_)
+            | Self::ManagedSurface(_)
+            | Self::ViewportSurface(_)
+            | Self::SvgIcon(_)
+            | Self::SvgImage(_)
+            | Self::Spinner(_)
+            | Self::HoverRegion(_)
+            | Self::WheelRegion(_)
+            | Self::ScrollContentTransform(_)
+            | Self::Scroll(_)
+            | Self::Scrollbar(_) => true,
+            // These concrete props retain legacy `ModelId` bindings. Their owner/provenance
+            // inventory is still part of U9b and therefore keeps the publication conservative.
+            Self::TextInput(_) | Self::TextArea(_) | Self::ResizablePanelGroup(_) => false,
+        }
+    }
+
     pub(crate) const fn kernel_kind(&self) -> super::KernelElementKind {
         use super::KernelElementKind;
 

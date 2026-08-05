@@ -12,7 +12,8 @@ use super::authority::WindowUiRetentionRegistration;
 use super::store::PreparedPlacementProduct;
 use super::{
     PreparedWindowHandlerBinding, WindowPublicationError, WindowPublicationId,
-    WindowSubscriptionActivationOutcome, WindowUiAuthority, WindowUiRetention,
+    WindowSubscriptionActivationOutcome, WindowUiAuthority, WindowUiProductAttribution,
+    WindowUiRetention,
 };
 
 /// A detached Window candidate. Dropping it aborts the candidate.
@@ -194,6 +195,7 @@ pub struct PreparedWindowPublication<'app, 'authority> {
     pub(super) window: ScopeId,
     pub(super) attempt_pins: Option<PreparedPinBatch>,
     pub(super) handler_bindings: Vec<PreparedWindowHandlerBinding>,
+    pub(super) external_ui_attribution: Option<WindowUiProductAttribution>,
     pub(super) active: bool,
 }
 
@@ -333,10 +335,26 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
         &self.handler_bindings
     }
 
+    /// Take the runtime-derived provenance inventory for this exact prepared publication.
+    ///
+    /// The inventory is bound to this Application, Window scope, and publication ID. The UI
+    /// product owner may add only its own audited claims before consuming it through the unsafe
+    /// registration seam.
+    #[doc(hidden)]
+    pub fn take_external_ui_product_attribution(
+        &mut self,
+    ) -> Result<WindowUiProductAttribution, WindowPublicationError> {
+        self.external_ui_attribution.take().ok_or(
+            WindowPublicationError::PublicationRetentionFailed {
+                publication: self.id,
+            },
+        )
+    }
+
     /// Registers the sibling UI product before it becomes reachable outside the runtime.
     #[doc(hidden)]
     pub fn register_external_ui_retention(
-        self,
+        mut self,
     ) -> Result<
         (
             PreparedWindowPublicationWithUiRetention<'app, 'authority>,
@@ -344,13 +362,10 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
         ),
         WindowPublicationError,
     > {
-        // SAFETY: an incomplete inventory authorizes no disjoint Extension departure and is created
-        // here for this exact prepared product.
-        unsafe {
-            self.register_external_ui_retention_with_attribution(
-                super::WindowUiProductAttribution::incomplete(),
-            )
-        }
+        let attribution = self.take_external_ui_product_attribution()?;
+        // SAFETY: the runtime-derived inventory is bound to this exact prepared product. It is
+        // deliberately incomplete until the sibling UI owner proves every retained field.
+        unsafe { self.register_external_ui_retention_with_attribution(attribution) }
     }
 
     /// Registers a sibling product with an audited Extension-origin inventory.

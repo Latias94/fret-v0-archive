@@ -122,16 +122,21 @@ ancestry and the live Extension ledger, and register exact generation carriers. 
 still block every departure; complete disjoint products do not. The runtime now issues a
 transaction-bound exact pre-close batch for complete intersections: each named current head must
 retire, preserve Window management/platform binding, release its receipt, and contribute to one
-sealed proof before owner close. The sealed all-Window coordinator and production complete inventory
-are not present, so production products remain restart-only.
+sealed proof before owner close. The sealed all-Window coordinator is not present, so exact
+intersecting production products remain restart-only.
 Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
-prepared product; the ordinary production path can register only incomplete. Carrier and index
-release are one panic-isolated accounting boundary, including partial multi-origin failure.
-Fresh install remains available. Production `WindowUiPublication` deliberately registers incomplete:
-its typed values, provider provenance, static pointers, and other retained fields do not yet have an
-exhaustive inventory. This closes the attribution-index substrate only; U9a still has generic state,
-frozen Window runtimes, legacy action hooks, production attribution, pre-close retirement, and final
-old-epoch-zero coordination open.
+prepared product. Preparation now binds the exact Entity, resolved Resource-provider, Handler, and
+Subscription origins to one runtime/Window/publication inventory. The ordinary production path may
+mark it complete only after `fret-ui` exhaustively classifies the detached publication, tree, nodes,
+frame variants, and Window element state. Carrier and index release are one panic-isolated
+accounting boundary, including partial multi-origin failure.
+Fresh install remains available. Sealed code-free `WindowUiPublication` products now register
+complete and no longer block an unrelated Extension replacement. Legacy typed state, model/global
+observation or model-backed elements, static SVG pointers, diagnostics callsite pointers, and test
+behavior remain explicitly incomplete and continue to force restart before departure. This closes
+the production retained-field/provenance inventory slice; U9a still has generic-state deletion,
+frozen Window runtimes, legacy action hooks, the sealed all-Window participant/reconstruction, and
+final old-epoch-zero coordination open.
 
 Required Resource failure on a current placement now records one code-free interest keyed by the
 placement generation, declaration, lookup-start Window, resolution stamp, and monotonic attempt.
@@ -171,10 +176,11 @@ preserves natural Task completion, and is cancelled by replacement, uninstall, o
 Production Extension Subscription activation uses a code-free inbox, counted callback route, exact
 diagnostics, and panic fencing. The runtime exact pre-close Window retirement typestate now proves
 the synthetic complete-product ordering and preserves the first fault on duplicate, foreign,
-partial, or cleanup-failed acknowledgements; it does not yet make production attribution complete
-or provide the sealed all-Window participant. This does not close U9a: production attribution,
-ordered focus fallback, caret/selection/IME, scroll/attachment, the all-Window epoch participant,
-and final epoch coordination remain open. U8a still owns the typed third-party
+partial, or cleanup-failed acknowledgements. Production attribution now selectively completes only
+the audited sealed class and keeps every known legacy/static/diagnostics gap conservative; it does
+not yet provide the sealed all-Window participant. This does not close U9a: ordered focus fallback,
+caret/selection/IME, scroll/attachment, the all-Window epoch participant/reconstruction, and final
+epoch coordination remain open. U8a still owns the typed third-party
 builder, local contribution keys, activation slots, child sessions/factories, observation, and
 per-scope authoring contract.
 
@@ -280,9 +286,12 @@ into the U14a/U14b owners.
    2026-08-05 runtime slice adds the exact pre-close request/proof typestate and Window-preserving
    current-head retirement for complete synthetic products; its focused proof covers two Windows,
    partial/duplicate/foreign proof rejection, cleanup first-fault arbitration, and platform binding
-   preservation. Close the production retained-field/provenance inventory, then seal the all-Window
-   participant and reconstruction path; incomplete products must keep the conservative restart-only
-   gate.
+   preservation. The production retained-field/provenance inventory slice closed on 2026-08-05:
+   runtime preparation binds exact Entity, Resource-provider, Handler, and Subscription origins to
+   one runtime/Window/publication inventory, and `fret-ui` completes only the exhaustively audited
+   sealed product class. Continue by sealing the all-Window participant and reconstruction path;
+   incomplete legacy/static/diagnostics products and every exact intersection must keep the
+   conservative restart-only gate.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact

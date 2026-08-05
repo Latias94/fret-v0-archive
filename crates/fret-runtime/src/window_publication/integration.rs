@@ -17,7 +17,7 @@ use crate::task::dispose_panic_payload;
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{
     ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
-    WindowUiAuthorityLease,
+    WindowUiAuthorityLease, WindowUiProductAttribution,
 };
 use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
@@ -426,6 +426,10 @@ impl Application {
                 ))
             })
             .collect::<Result<Vec<_>, WindowPublicationError>>()?;
+        let subscription_origins: Vec<_> = subscription_parts
+            .iter()
+            .map(|declaration| declaration.origin)
+            .collect();
         let subscription_bindings = subscription_parts
             .into_iter()
             .map(|declaration| {
@@ -453,6 +457,31 @@ impl Application {
             preparation.window(),
             preparation.id(),
             subscription_bindings,
+        )?;
+        let mut retained_origins = Vec::new();
+        for product in &products {
+            retained_origins.push(self.runtime().entity_origin(product.owner)?);
+            for (entity, _) in &product.entity_dependencies {
+                retained_origins.push(self.runtime().entity_origin(*entity)?);
+            }
+            for dependency in &product.resource_dependencies {
+                if let Some(slot) = dependency.resolved_slot() {
+                    retained_origins.push(self.runtime().resources.borrow().origin(slot)?);
+                }
+            }
+        }
+        retained_origins.extend(
+            handler_batch
+                .published_products()
+                .into_iter()
+                .map(|product| product.binding.handler_id().origin()),
+        );
+        retained_origins.extend(subscription_origins);
+        let external_ui_attribution = WindowUiProductAttribution::from_runtime_origins(
+            &runtime,
+            preparation.window(),
+            preparation.id(),
+            retained_origins,
         )?;
         let products = self
             .runtime()
@@ -485,6 +514,7 @@ impl Application {
             window,
             attempt_pins: Some(attempt_pins),
             handler_bindings: installed_handler_bindings,
+            external_ui_attribution: Some(external_ui_attribution),
             active: true,
         })
     }

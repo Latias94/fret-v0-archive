@@ -308,6 +308,12 @@ pub enum WindowPublicationError {
         extension: crate::extension::ExtensionId,
         origin: crate::owner::CodeOrigin,
     },
+    #[error("Window UI product attribution has no installed Extension for origin {origin:?}")]
+    #[doc(hidden)]
+    UiProductAttributionOwnerMissing { origin: crate::owner::CodeOrigin },
+    #[error("Window UI product attribution does not belong to publication {publication:?}")]
+    #[doc(hidden)]
+    UiProductAttributionPublicationMismatch { publication: WindowPublicationId },
     #[error("retired publication {publication:?} received a mismatched external retirement proof")]
     #[doc(hidden)]
     PublicationRetirementProofMismatch { publication: WindowPublicationId },

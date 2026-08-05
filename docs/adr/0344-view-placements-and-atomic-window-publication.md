@@ -398,6 +398,15 @@ exhaustively classified must remain incomplete. A complete inventory proof is no
 single-use for the exact prepared publication and sibling product it audited. Carrier release and
 per-publication index removal remain one panic-isolated retirement boundary.
 
+Preparation derives the runtime-owned part of that inventory from the exact candidate's Entity
+owners and observations, resolved Resource providers, Handler bindings, and Subscription source
+activators. The inventory is bound to the runtime, Window, and candidate publication before it
+crosses into `fret-ui`. The UI-side detached product then performs an exhaustive compile-backed
+outer-field audit across the publication, tree, nodes, frame variants, and Window element state.
+Only the sealed code-free class marks the inventory complete. Legacy typed state, legacy model or
+application-wide bindings, static SVG byte pointers, diagnostics callsite pointers, and test
+behavior trait objects remain incomplete and therefore fail closed.
+
 Extension departure preflight treats any incomplete product as a global blocker. A complete product
 is irrelevant to a disjoint departure, but a product intersecting a departing owner generation must
 be destroyed across every affected Window and have its receipt acknowledged before that owner enters
@@ -414,7 +423,9 @@ scope's UI-managed enrollment and platform binding for later reconstruction. The
 not begin departing owner close until the sealed proof is accepted and a subsequent poll crosses
 the phase boundary. Any missing, duplicate, foreign, or cleanup-failed item remains restart-only;
 the first runtime/UI fault wins. This is the pre-close substrate proof, not the final sealed
-all-Window epoch participant or production code-free attribution inventory.
+all-Window epoch participant. Production code-free products can now prove disjointness, but exact
+intersections still require that participant and its reconstruction path before replacement or
+uninstall can proceed in-process.
 
 ### Multi-Window epoch rebuild is coordinated
 

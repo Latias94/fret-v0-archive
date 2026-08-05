@@ -159,6 +159,14 @@ pub(super) enum NodeKernel {
 }
 
 impl NodeKernel {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Element(_) => true,
+            #[cfg(test)]
+            Self::TestBehavior(_) => false,
+        }
+    }
+
     pub(super) fn element(record: crate::declarative::ElementRecord) -> Self {
         Self::Element(Box::new(crate::declarative::ElementKernelState::new(
             record,
@@ -643,6 +651,42 @@ pub(super) struct Node {
     pub(super) view_cache: ViewCacheFlags,
     pub(super) view_cache_needs_rerender: bool,
     pub(super) text_boundary_mode_override: Option<fret_runtime::TextBoundaryMode>,
+}
+
+impl Node {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            kernel,
+            element: _,
+            element_binding_generation: _,
+            parent: _,
+            children: _,
+            children_write_policy: _,
+            bounds: _,
+            bounds_written_paint_pass: _,
+            measured_size: _,
+            paint_geometry_fingerprint: _,
+            inherited_text_style_fingerprint: _,
+            paint_passthrough: _,
+            measure_cache: _,
+            text_wrap_none_measure_cache: _,
+            text_wrapped_measure_cache: _,
+            invalidation: _,
+            semantics_dirty: _,
+            subtree_semantics_dirty_count: _,
+            subtree_layout_dirty_count: _,
+            layout_dirty_children_suppressed: _,
+            paint_invalidated_by_hit_test_only: _,
+            prepaint_hit_test: _,
+            widget_prepaint_enabled: _,
+            view_cache: _,
+            view_cache_needs_rerender: _,
+            text_boundary_mode_override: _,
+        } = self;
+        kernel
+            .as_ref()
+            .is_none_or(NodeKernel::retained_product_is_code_free)
+    }
 }
 
 #[cfg(test)]
