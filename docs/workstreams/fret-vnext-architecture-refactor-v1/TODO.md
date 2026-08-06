@@ -163,11 +163,12 @@ Fresh install remains available. Sealed code-free `WindowUiPublication` products
 complete and no longer block an unrelated Extension replacement. Legacy typed state, model/global
 observation or model-backed elements, static SVG pointers, diagnostics callsite pointers, and test
 behavior remain explicitly incomplete and continue to force restart before departure. This closes
-the production retained-field/provenance inventory slice; U9a still has generic-state deletion,
-frozen Window runtimes, legacy action hooks, stable replacement placement mapping, complete
-interaction patches, all-candidate success acknowledgement/sealing, atomic multi-Window
-publication/reconstruction source activation, the production proof producer, and final
-old-epoch-zero coordination open. Pending Handler and
+the production retained-field/provenance inventory slice. Reconstruction now allocates fresh View
+placements and rebases interaction provenance only through one unique same-`GlobalElementId`,
+same-`EntityId` occurrence; changed or ambiguous identity fails that target closed. U9a still has
+generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
+all-candidate success acknowledgement/sealing, atomic multi-Window publication/reconstruction source
+activation, the production proof producer, and final old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
 fallible rejection returns the original values, and the infallible assertion path defers owner
@@ -218,10 +219,11 @@ the synthetic complete-product ordering and preserves the first fault on duplica
 partial, or cleanup-failed acknowledgements. Production attribution now selectively completes only
 the audited sealed class and keeps every known legacy/static/diagnostics gap conservative. The
 prepare-only participant closes all-Window snapshot/preflight without exposing retirement or proof
-authority. Destructive retirement and inactive reconstruction failure cleanup now exist, but this
-does not close U9a: ordered focus fallback, caret/selection/IME, scroll/attachment, stable
-replacement mapping, all-candidate success acknowledgement/sealing, atomic visibility and
-reconstruction activation, the production proof producer, and final epoch coordination remain open.
+authority. Destructive retirement, inactive reconstruction failure cleanup, and exact same-Entity
+replacement placement rebasing now exist, but this does not close U9a: ordered focus fallback,
+caret/selection/IME, scroll/attachment, all-candidate success acknowledgement/sealing, atomic
+visibility and reconstruction activation, the production proof producer, and final epoch
+coordination remain open.
 U8a still owns the typed third-party
 builder, local contribution keys, activation slots, child sessions/factories, observation, and
 per-scope authoring contract.
@@ -359,10 +361,13 @@ into the U14a/U14b owners.
    precise UI or reaper fault still wins over the generic fallback. Equal-descriptor Subscription
    reuse also retains its otherwise-unused activator through commit, releases the full set no-reap,
    and performs one final reaper before new-source activation; failure reports the committed head as
-   restart-required. Continue with Entity-owner render admission where still missing, stable
-   replacement placement mapping, complete interaction patches, all-candidate success sealing and
-   acknowledgement, atomic multi-Window head/source visibility, reconstruction source activation,
-   and the production acknowledgement/proof producer. A forgotten runtime holder remains
+   restart-required. Stable reconstruction placement rebasing now records code-free source
+   occurrence/Entity identity, allocates a fresh candidate placement, rewrites every placement
+   provenance segment for a unique same-Entity match, and fails closed across Entity changes without
+   publishing a head. Continue with Entity-owner render admission where still missing, complete
+   interaction patches, all-candidate success sealing and acknowledgement, atomic multi-Window
+   head/source visibility, reconstruction source activation, and the production
+   acknowledgement/proof producer. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the
    conservative restart-only gate until that full barrier closes.

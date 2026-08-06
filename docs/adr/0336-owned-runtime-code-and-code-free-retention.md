@@ -245,11 +245,14 @@ Participant preparation is itself single-use: one pristine retirement request is
 all-Window participant, which must consume the exact reconstruction request into a bound batch. Only
 that batch can seal a production proof, and seal consumes the participant so successful
 reconstruction leaves no stale generic-failure capability. The test-only raw-request seal is not a
-production ownership path. The UI participant still exposes no production acknowledgement producer
-and has not implemented stable replacement placement mapping, the complete interaction patch,
-all-candidate success acknowledgement/sealing, atomic multi-Window head/source visibility and
-reconstruction activation, or host presentation. Exact production intersections therefore remain
-supervised-restart-only.
+production ownership path. Reconstruction snapshots now retain only a code-free source occurrence
+map, and a candidate may rebase a retired View placement only through one unique
+`GlobalElementId + EntityId` match. The old placement remains retired; changed Entity identity,
+missing occurrences, or ambiguous placement ownership fails the interaction target closed. The UI
+participant still exposes no production acknowledgement producer and has not implemented the
+complete interaction patch, all-candidate success acknowledgement/sealing, atomic multi-Window
+head/source visibility and reconstruction activation, or host presentation. Exact production
+intersections therefore remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 

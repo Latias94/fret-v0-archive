@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use fret_core::AppWindowId;
+use fret_runtime::entity::EntityId;
 use fret_runtime::resource::ScopeId;
 use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
 
@@ -13,6 +14,18 @@ use crate::declarative::KernelElementKind;
 pub(crate) enum InteractionPlacement {
     WindowRoot,
     View(ViewPlacementId),
+}
+
+impl InteractionPlacement {
+    fn remap_view_placements<F>(self, remap: &F) -> Option<Self>
+    where
+        F: Fn(ViewPlacementId) -> Option<ViewPlacementId>,
+    {
+        match self {
+            Self::WindowRoot => Some(Self::WindowRoot),
+            Self::View(placement) => Some(Self::View(remap(placement)?)),
+        }
+    }
 }
 
 /// One exact, code-free segment in a transferable authoring identity path.
@@ -49,6 +62,22 @@ impl InteractionIdentityPath {
         segments.extend(self.0.iter().cloned());
         segments.push(segment);
         Self(Arc::from(segments))
+    }
+
+    fn remap_view_placements<F>(&self, remap: &F) -> Option<Self>
+    where
+        F: Fn(ViewPlacementId) -> Option<ViewPlacementId>,
+    {
+        let mut segments = Vec::with_capacity(self.0.len());
+        for segment in self.0.iter() {
+            segments.push(match segment {
+                InteractionIdentitySegment::ViewPlacement(placement) => {
+                    InteractionIdentitySegment::ViewPlacement(remap(*placement)?)
+                }
+                other => other.clone(),
+            });
+        }
+        Some(Self(Arc::from(segments)))
     }
 }
 
@@ -137,6 +166,19 @@ pub(crate) struct InteractionTargetProvenance {
     path: InteractionIdentityPath,
 }
 
+impl InteractionTargetProvenance {
+    fn remap_view_placements<F>(self, remap: &F) -> Option<Self>
+    where
+        F: Fn(ViewPlacementId) -> Option<ViewPlacementId>,
+    {
+        Some(Self {
+            placement: self.placement.remap_view_placements(remap)?,
+            stability: self.stability,
+            path: self.path.remap_view_placements(remap)?,
+        })
+    }
+}
+
 /// Exhaustive lowering-time catalog for targets that may cross an ordinary republication.
 ///
 /// An identity seen through an unstable, unkeyed, or conflicting exact path is permanently
@@ -184,11 +226,32 @@ pub(crate) struct StableInteractionTarget {
     pub(crate) kind: KernelElementKind,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ViewPlacementOccurrence {
+    element: GlobalElementId,
+    entity: EntityId,
+    placement: ViewPlacementId,
+}
+
+impl StableInteractionTarget {
+    fn remap_view_placements<F>(self, remap: &F) -> Option<Self>
+    where
+        F: Fn(ViewPlacementId) -> Option<ViewPlacementId>,
+    {
+        Some(Self {
+            provenance: self.provenance.remap_view_placements(remap)?,
+            element: self.element,
+            kind: self.kind,
+        })
+    }
+}
+
 /// Immutable, code-free interaction projection for one exact current publication.
 pub(crate) struct InteractionSnapshot {
     source_window: AppWindowId,
     source_scope: ScopeId,
     source_publication: WindowPublicationId,
+    view_placements: Arc<[ViewPlacementOccurrence]>,
     focus: Option<StableInteractionTarget>,
 }
 
@@ -199,6 +262,7 @@ impl InteractionSnapshot {
         source_publication: WindowPublicationId,
         focus: Option<(GlobalElementId, KernelElementKind)>,
         targets: &InteractionTargetCatalog,
+        view_placements: impl IntoIterator<Item = (GlobalElementId, EntityId, ViewPlacementId)>,
     ) -> Self {
         let focus = focus.and_then(|(element, kind)| {
             Some(StableInteractionTarget {
@@ -207,11 +271,21 @@ impl InteractionSnapshot {
                 kind,
             })
         });
+        let mut view_placements = view_placements
+            .into_iter()
+            .map(|(element, entity, placement)| ViewPlacementOccurrence {
+                element,
+                entity,
+                placement,
+            })
+            .collect::<Vec<_>>();
+        view_placements.sort_unstable_by_key(|occurrence| occurrence.element.0);
 
         Self {
             source_window,
             source_scope,
             source_publication,
+            view_placements: Arc::from(view_placements),
             focus,
         }
     }
@@ -225,12 +299,65 @@ impl InteractionSnapshot {
         target_window: AppWindowId,
         target_scope: ScopeId,
         target_publication: WindowPublicationId,
+        candidate_view_placements: impl IntoIterator<
+            Item = (GlobalElementId, EntityId, ViewPlacementId),
+        >,
     ) -> Option<StableInteractionTarget> {
-        (self.source_window == target_window
+        let target = (self.source_window == target_window
             && self.source_scope == target_scope
             && self.source_publication != target_publication)
             .then(|| self.focus.clone())
-            .flatten()
+            .flatten()?;
+        let candidate_view_placements = candidate_view_placements
+            .into_iter()
+            .map(|(element, entity, placement)| ViewPlacementOccurrence {
+                element,
+                entity,
+                placement,
+            })
+            .collect::<Vec<_>>();
+        target.remap_view_placements(&|source| {
+            self.replacement_view_placement(source, &candidate_view_placements)
+        })
+    }
+
+    fn replacement_view_placement(
+        &self,
+        source: ViewPlacementId,
+        candidate_view_placements: &[ViewPlacementOccurrence],
+    ) -> Option<ViewPlacementId> {
+        let mut source_occurrence = None;
+        for occurrence in self.view_placements.iter().copied() {
+            if occurrence.placement != source {
+                continue;
+            }
+            if source_occurrence.replace(occurrence).is_some() {
+                return None;
+            }
+        }
+        let source_occurrence = source_occurrence?;
+
+        let mut replacement_occurrence = None;
+        for occurrence in candidate_view_placements.iter().copied() {
+            if occurrence.element != source_occurrence.element
+                || occurrence.entity != source_occurrence.entity
+            {
+                continue;
+            }
+            if replacement_occurrence.replace(occurrence).is_some() {
+                return None;
+            }
+        }
+        let replacement_occurrence = replacement_occurrence?;
+        if candidate_view_placements
+            .iter()
+            .filter(|occurrence| occurrence.placement == replacement_occurrence.placement)
+            .count()
+            != 1
+        {
+            return None;
+        }
+        Some(replacement_occurrence.placement)
     }
 }
 

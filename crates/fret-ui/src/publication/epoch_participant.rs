@@ -610,6 +610,7 @@ impl WindowUiRuntime {
                 replacement,
                 &mut detached.candidate,
                 &detached.interaction_targets,
+                &detached.placements,
             );
             patch.apply();
         }
@@ -954,7 +955,9 @@ mod tests {
     use fret_runtime::{ExtensionRestartReason, RuntimeRestartReason};
     use slotmap::KeyData;
 
-    use crate::element::TextProps;
+    use crate::authoring::{ParentElement, pressable};
+    use crate::declarative::frame::ElementInstance;
+    use crate::element::{PressableProps, TextProps};
     use crate::{IntoElement, View, ViewCx};
 
     use super::*;
@@ -977,6 +980,8 @@ mod tests {
         values: Rc<RefCell<Vec<(u32, u32)>>>,
         dependency: Entity<u32>,
     }
+
+    struct PlacementFocusResourceView;
 
     struct FieldDropProbe {
         label: &'static str,
@@ -1041,6 +1046,14 @@ mod tests {
             Ok(TextProps::new(format!(
                 "entity {entity}, resource {resource}"
             )))
+        }
+    }
+
+    impl View for PlacementFocusResourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let value = cx.read_resource(RESOURCE, |value| *value)?;
+            Ok(pressable(PressableProps::default())
+                .child(TextProps::new(format!("extension value {value}"))))
         }
     }
 
@@ -1510,6 +1523,192 @@ mod tests {
         ));
         windows.shutdown(&mut app).unwrap();
         drop(view);
+    }
+
+    #[test]
+    fn reconstruction_rebases_view_placement_focus_without_reusing_retired_placement() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) =
+            bind_window(&mut app, 0x3444_8a55, "replacement placement focus window");
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let view = app.new_entity(PlacementFocusResourceView).unwrap();
+        let source = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "replacement-placement-root",
+                view.clone(),
+            )
+            .unwrap();
+        let (source_entity, source_placement, focused_element) = {
+            let product = windows.publications.get_mut(&source).unwrap();
+            let binding = product
+                .placements
+                .values()
+                .next()
+                .expect("the source View owns one placement");
+            let (node, element) = product
+                .candidate
+                .frame
+                .instances
+                .iter()
+                .find_map(|(node, record)| {
+                    matches!(&record.instance, ElementInstance::Pressable(_))
+                        .then_some((node, record.element))
+                })
+                .expect("the source View contains one focusable Pressable");
+            product.candidate.tree.set_focus(Some(node));
+            (binding.entity, binding.placement, element)
+        };
+        assert_eq!(source_entity, view.id());
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+
+        reconstruction
+            .prepare_next_candidate(&mut app, view.clone())
+            .unwrap();
+
+        let product = reconstruction.candidates[0].product.as_ref().unwrap();
+        let replacement_binding = product
+            .placements
+            .values()
+            .next()
+            .expect("the replacement View owns one placement");
+        assert_eq!(replacement_binding.entity, source_entity);
+        assert_ne!(replacement_binding.placement, source_placement);
+        let focused = product
+            .candidate
+            .tree
+            .focus()
+            .expect("the exact replacement occurrence must restore focus");
+        let record = product.candidate.frame.instances.get(focused).unwrap();
+        assert!(matches!(&record.instance, ElementInstance::Pressable(_)));
+        assert_eq!(record.element, focused_element);
+        assert!(reconstruction.ui.publications.is_empty());
+        assert_eq!(app.window_publication_head(scope).unwrap(), None);
+
+        reconstruction.abort().unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(view);
+    }
+
+    #[test]
+    fn reconstruction_does_not_rebase_view_placement_across_entity_identity_change() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) = bind_window(
+            &mut app,
+            0x3444_8a56,
+            "replacement placement entity mismatch window",
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let source_view = app.new_entity(PlacementFocusResourceView).unwrap();
+        let replacement_view = app.new_entity(PlacementFocusResourceView).unwrap();
+        let source = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "replacement-placement-entity-mismatch-root",
+                source_view.clone(),
+            )
+            .unwrap();
+        let source_placement = {
+            let product = windows.publications.get_mut(&source).unwrap();
+            let placement = product
+                .placements
+                .values()
+                .next()
+                .expect("the source View owns one placement")
+                .placement;
+            let node = product
+                .candidate
+                .frame
+                .instances
+                .iter()
+                .find_map(|(node, record)| {
+                    matches!(&record.instance, ElementInstance::Pressable(_)).then_some(node)
+                })
+                .expect("the source View contains one focusable Pressable");
+            product.candidate.tree.set_focus(Some(node));
+            placement
+        };
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+
+        reconstruction
+            .prepare_next_candidate(&mut app, replacement_view.clone())
+            .unwrap();
+
+        let product = reconstruction.candidates[0].product.as_ref().unwrap();
+        let replacement_binding = product
+            .placements
+            .values()
+            .next()
+            .expect("the replacement View owns one placement");
+        assert_eq!(replacement_binding.entity, replacement_view.id());
+        assert_ne!(replacement_binding.entity, source_view.id());
+        assert_ne!(replacement_binding.placement, source_placement);
+        assert_eq!(product.candidate.tree.focus(), None);
+        assert!(reconstruction.ui.publications.is_empty());
+        assert_eq!(app.window_publication_head(scope).unwrap(), None);
+
+        reconstruction.abort().unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(source_view);
+        drop(replacement_view);
     }
 
     #[test]

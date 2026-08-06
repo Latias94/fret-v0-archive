@@ -495,6 +495,9 @@ impl WindowUiPublication {
             source_publication,
             focus,
             &self.interaction_targets,
+            self.placements
+                .iter()
+                .map(|(element, binding)| (*element, binding.entity, binding.placement)),
         )
     }
 }
@@ -563,9 +566,17 @@ impl<'candidate> PreparedInteractionPatch<'candidate> {
         target_publication: WindowPublicationId,
         candidate: &'candidate mut DetachedWindowUiCandidate,
         targets: &InteractionTargetCatalog,
+        placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     ) -> Self {
         let focus = snapshot
-            .focus_for_candidate(target_window, target_scope, target_publication)
+            .focus_for_candidate(
+                target_window,
+                target_scope,
+                target_publication,
+                placements
+                    .iter()
+                    .map(|(element, binding)| (*element, binding.entity, binding.placement)),
+            )
             .and_then(|target| candidate.prepare_exact_focus_target(targets, target));
         Self {
             _source_publication: snapshot.source_publication(),
@@ -877,6 +888,7 @@ impl WindowUiRuntime {
                 publication,
                 &mut detached.candidate,
                 &detached.interaction_targets,
+                &detached.placements,
             );
             patch.apply();
         }

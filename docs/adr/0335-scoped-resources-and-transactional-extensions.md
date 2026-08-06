@@ -490,11 +490,13 @@ registered, and fallible rejection returns the original user values. The infalli
 uses one outer owner-reap deferral for all rejected Handler/Subscription siblings, isolates each
 destructor, and runs at most one final reaper only after every sibling releases; a destructor or
 reaper fault enters the same precise first-fault order. This closes owned inactive sibling
-construction and its complete failure cleanup, not the final all-Window success proof. Stable
-replacement placement mapping, the complete interaction patch, all-candidate success
-acknowledgement/sealing, atomic publication of every new head and source, reconstruction source
-activation, host presentation, and the production proof producer remain unavailable. Exact
-intersections therefore remain supervised-restart-only.
+construction and its complete failure cleanup, not the final all-Window success proof. The
+code-free reconstruction snapshot now maps a source View occurrence to a replacement placement only
+through one exact `GlobalElementId + EntityId` match; the candidate receives a new placement ID, and
+missing, changed-Entity, duplicate, or ambiguous mappings reset that interaction target. The
+complete interaction patch, all-candidate success acknowledgement/sealing, atomic publication of
+every new head and source, reconstruction source activation, host presentation, and the production
+proof producer remain unavailable. Exact intersections therefore remain supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an

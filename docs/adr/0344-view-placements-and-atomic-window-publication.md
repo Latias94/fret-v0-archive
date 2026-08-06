@@ -191,6 +191,18 @@ canonical `ElementKey` equality exists; the interim arbitrary-`Hash` path must f
 unkeyed runtime-sized collection permanently poisons every descendant identity in that branch.
 Probe rendering must roll back its interaction-target catalog together with its callsite counters.
 
+Structural reconstruction never reuses a retired `ViewPlacementId` as continuity evidence. The
+source snapshot instead retains a code-free occurrence map from exact `GlobalElementId` to
+`(EntityId, ViewPlacementId)`, and the sealed candidate supplies the corresponding replacement map.
+A source placement may rebase to a newly allocated candidate placement only when exactly one source
+occurrence and exactly one candidate occurrence have the same `GlobalElementId` and `EntityId`, and
+the replacement placement is unique in the candidate. The patch rewrites both the target's owning
+placement and every View-placement segment in its provenance path before candidate validation.
+Missing occurrences, changed Entity identity, duplicate source or candidate placement ownership, or
+any other ambiguity rejects only that interaction target and resets it according to the ordinary
+fallback contract; it does not reuse the retired placement or invalidate an otherwise sealed
+candidate.
+
 Focus restores in this order: the same eligible target, a valid trigger of a closing overlay, the
 nearest surviving active focus-scope default, the Window default, then clear focus. It never crosses
 an active modal or inert boundary. Kernel text caret/range selection belongs to the snapshot;
@@ -519,10 +531,12 @@ One pristine retirement request can issue only one all-Window participant. The p
 exact reconstruction request are then consumed into a bound batch, and only that batch can seal a
 production proof. Successful seal consumes both capabilities, preventing a retained
 pre-reconstruction participant from failing an already accepted transaction. The raw-request seal
-remains test-only. Production still lacks stable replacement placement mapping, the complete
-interaction patch, all-candidate success acknowledgement/sealing, atomic multi-Window head/source
-visibility and reconstruction source activation, host presentation, and the production proof
-producer. Exact production intersections therefore stay supervised-restart-only.
+remains test-only. Reconstruction now rebases a retired placement through the unique code-free
+source/candidate occurrence and Entity match described above, without reusing the retired ID or
+publishing the inactive candidate. Production still lacks the complete interaction patch,
+all-candidate success acknowledgement/sealing, atomic multi-Window head/source visibility and
+reconstruction source activation, host presentation, and the production proof producer. Exact
+production intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 
