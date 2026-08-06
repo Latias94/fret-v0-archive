@@ -117,34 +117,31 @@ impl PendingWindowSourceActivator {
             }
         }
     }
-}
 
-impl Drop for PendingWindowSourceActivator {
-    fn drop(&mut self) {
+    pub(super) fn finish_without_reap(mut self) -> bool {
+        self.finish_with_policy(OwnerReapPolicy::Deferred)
+    }
+
+    fn finish_with_policy(&mut self, reap: OwnerReapPolicy) -> bool {
         let Some(activation) = self.carrier.take() else {
-            return;
+            return true;
         };
         let runtime = activation.runtime();
-        let reap = if std::thread::panicking() {
-            OwnerReapPolicy::Deferred
-        } else {
-            OwnerReapPolicy::AfterSuccessfulRelease
-        };
         let cleanup = catch_unwind(AssertUnwindSafe(|| activation.finish(reap)));
-        let failed = match cleanup {
-            Ok(outcome) if outcome.is_released() => false,
+        let released = match cleanup {
+            Ok(outcome) if outcome.is_released() => true,
             Ok(outcome) => {
                 if let Some(panic) = outcome.into_panic() {
                     let _ = dispose_panic_payload(panic);
                 }
-                true
+                false
             }
             Err(panic) => {
                 let _ = dispose_panic_payload(panic);
-                true
+                false
             }
         };
-        if failed && let Some(runtime) = runtime {
+        if !released && let Some(runtime) = runtime {
             runtime.request_restart(
                 crate::restart::RuntimeRestartReason::UiPublicationSubscriptionCleanupPanicked {
                     window: self.window,
@@ -152,6 +149,18 @@ impl Drop for PendingWindowSourceActivator {
                 },
             );
         }
+        released
+    }
+}
+
+impl Drop for PendingWindowSourceActivator {
+    fn drop(&mut self) {
+        let reap = if std::thread::panicking() {
+            OwnerReapPolicy::Deferred
+        } else {
+            OwnerReapPolicy::AfterSuccessfulRelease
+        };
+        let _ = self.finish_with_policy(reap);
     }
 }
 
@@ -165,6 +174,25 @@ pub struct PendingWindowSubscription {
 }
 
 impl PendingWindowSubscription {
+    pub(in crate::window_publication) fn placement(&self) -> ViewPlacementId {
+        self.source.attempt.placement_id()
+    }
+
+    pub(in crate::window_publication) fn key(&self) -> &WindowSubscriptionKey {
+        &self.key
+    }
+
+    pub(in crate::window_publication) fn handler(&self) -> &PendingWindowHandler {
+        &self.handler
+    }
+
+    pub(in crate::window_publication) fn prepare_source(
+        &self,
+        runtime: &RuntimeInner,
+    ) -> Result<(), WindowPublicationError> {
+        self.source.activation.prepare(runtime)
+    }
+
     pub(in crate::window_publication) fn validate_for(
         &self,
         runtime: &Rc<RuntimeInner>,

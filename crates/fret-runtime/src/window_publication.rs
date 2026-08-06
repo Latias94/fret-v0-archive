@@ -8,7 +8,7 @@ mod subscription_binding;
 mod transaction;
 
 #[doc(hidden)]
-pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
+pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt, ViewRenderOwnerReader};
 #[doc(hidden)]
 pub use authority::{
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiParticipantWindow,
@@ -41,7 +41,9 @@ pub use transaction::{
     PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationWithUiRetention,
     PreparedWindowPublication, PreparedWindowPublicationWithUiRetention,
     WindowPublicationActivation, WindowPublicationDraft, WindowPublicationPostCommit,
-    WindowPublicationRetirementProof, WindowPublicationRetirementRequest, WindowPublicationSwap,
+    WindowPublicationRetirementProof, WindowPublicationRetirementRequest,
+    WindowPublicationSiblingCleanupGuard, WindowPublicationSiblingCleanupReporter,
+    WindowPublicationSwap,
 };
 
 pub(crate) use authority::{

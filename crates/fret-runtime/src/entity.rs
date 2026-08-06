@@ -14,6 +14,9 @@ use crate::restart::RuntimeEntryError;
 use crate::subscription::source::Source;
 use crate::subscription::{Subscription, SubscriptionError};
 use crate::task::{Task, TaskError};
+use crate::window_publication::{
+    RenderAttemptId, WindowPublicationAdmission, WindowPublicationError, WindowPublicationId,
+};
 
 slotmap::new_key_type! {
     struct EntitySlot;
@@ -29,6 +32,29 @@ pub struct EntityId {
 impl EntityId {
     fn new(runtime: RuntimeId, slot: EntitySlot) -> Self {
         Self { runtime, slot }
+    }
+}
+
+pub(crate) struct ViewRenderEntityReadAdmission<'a> {
+    admission: &'a WindowPublicationAdmission,
+    window: ScopeId,
+    publication: WindowPublicationId,
+    attempt: RenderAttemptId,
+}
+
+impl<'a> ViewRenderEntityReadAdmission<'a> {
+    pub(crate) const fn new(
+        admission: &'a WindowPublicationAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        attempt: RenderAttemptId,
+    ) -> Self {
+        Self {
+            admission,
+            window,
+            publication,
+            attempt,
+        }
     }
 }
 
@@ -438,6 +464,36 @@ impl RuntimeInner {
         read: impl FnOnce(&T) -> R,
     ) -> Result<R, EntityError> {
         let (value, origin, _revision, active) = self.take_entity::<T>(entity, label)?;
+        self.finish_entity_read(entity, origin, value, active, read)
+    }
+
+    pub(crate) fn read_entity_for_view_render<T: Any, R>(
+        &self,
+        admission: ViewRenderEntityReadAdmission<'_>,
+        entity: EntityId,
+        label: &'static str,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, WindowPublicationError> {
+        let (value, origin, _revision, active) = self.take_entity_for_view_render::<T>(
+            admission.admission,
+            admission.window,
+            admission.publication,
+            admission.attempt,
+            entity,
+            label,
+        )?;
+        self.finish_entity_read(entity, origin, value, active, read)
+            .map_err(Into::into)
+    }
+
+    fn finish_entity_read<T: Any, R>(
+        &self,
+        entity: EntityId,
+        origin: CodeOrigin,
+        value: Box<T>,
+        active: CodeLease,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, EntityError> {
         let reap_deferral = self.defer_owner_reaping();
         let result = catch_unwind(AssertUnwindSafe(|| read(&value)));
         finish_entity_access(

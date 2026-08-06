@@ -2,9 +2,10 @@ use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
-use crate::application::{Application, RuntimeInner};
+use crate::application::{Application, OwnedOwnerReapDeferralGuard, RuntimeInner};
 use crate::execution::{DispatcherHandle, FutureSpawner};
 use crate::resource::ScopeId;
+use crate::restart::RuntimeRestartReason;
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
@@ -13,7 +14,11 @@ use super::authority::{
     ExtensionWindowUiReconstructionCandidateCleanupRequest, ExtensionWindowUiReconstructionTarget,
     WindowUiRetentionRegistration,
 };
+use super::handler_binding::InstalledWindowHandlerBatch;
 use super::store::PreparedPlacementProduct;
+use super::subscription_binding::{
+    InstalledWindowSubscriptionBatch, PendingWindowSubscriptionParts,
+};
 use super::{
     PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding,
     WindowPublicationError, WindowPublicationId, WindowSubscriptionActivationOutcome,
@@ -108,6 +113,124 @@ pub(super) struct WindowPublicationCleanupBarrier {
     inner: Rc<WindowPublicationCleanupBarrierInner>,
 }
 
+/// Exact cleanup lifetime for a detached sibling UI product before retention registration.
+///
+/// This guard keeps reconstruction failure and owner reaping behind sibling field destruction. It
+/// exposes only precise failure attribution; it cannot publish or acknowledge a candidate.
+#[doc(hidden)]
+#[must_use = "retain the sibling cleanup guard until every detached UI field is destroyed"]
+pub struct WindowPublicationSiblingCleanupGuard {
+    reporter: WindowPublicationSiblingCleanupReporter,
+    _owner_reap_deferral: OwnedOwnerReapDeferralGuard,
+    _barrier: WindowPublicationCleanupBarrier,
+}
+
+impl WindowPublicationSiblingCleanupGuard {
+    #[doc(hidden)]
+    pub fn reporter(&self) -> WindowPublicationSiblingCleanupReporter {
+        self.reporter.clone()
+    }
+
+    #[doc(hidden)]
+    pub fn request_cleanup_restart(&self) {
+        self.reporter.request_cleanup_restart();
+    }
+
+    /// Runs the deferred owner reaper before either sibling can become externally reachable.
+    #[doc(hidden)]
+    pub fn flush_owner_reaping(&self) -> Result<(), WindowPublicationError> {
+        let runtime =
+            self.reporter
+                .runtime
+                .upgrade()
+                .ok_or(WindowPublicationError::StalePublication {
+                    publication: self.reporter.publication,
+                })?;
+        let allow_extension_closing = self._owner_reap_deferral.allows_extension_closing();
+        runtime.require_owner_reap_checkpoint(allow_extension_closing)?;
+        if self._owner_reap_deferral.flush() {
+            return Ok(());
+        }
+        self.reporter.request_cleanup_restart();
+        match runtime.require_owner_reap_checkpoint(allow_extension_closing) {
+            Err(error) => Err(error.into()),
+            Ok(()) => Err(WindowPublicationError::PublicationRetentionFailed {
+                publication: self.reporter.publication,
+            }),
+        }
+    }
+
+    fn matches_preparation(&self, preparation: &WindowPublicationPreparation) -> bool {
+        self.reporter.publication == preparation.id()
+            && self.reporter.window == preparation.window()
+            && self._barrier.matches(preparation.cleanup_barrier())
+    }
+
+    fn matches_prepared_window(&self, prepared: &PreparedWindowPublication<'_, '_>) -> bool {
+        let Some(runtime) = self.reporter.runtime.upgrade() else {
+            return false;
+        };
+        let Some(app) = prepared.app.as_deref() else {
+            return false;
+        };
+        self.reporter.publication == prepared.id
+            && self.reporter.window == prepared.window
+            && Rc::ptr_eq(&runtime, app.runtime())
+    }
+
+    fn matches_prepared_extension(&self, prepared: &PreparedExtensionWindowPublication) -> bool {
+        self.reporter.publication == prepared.id
+            && self.reporter.window == prepared.window
+            && self
+                .reporter
+                .runtime
+                .upgrade()
+                .is_some_and(|runtime| Rc::ptr_eq(&runtime, &prepared.runtime))
+            && prepared
+                .cleanup_barrier
+                .as_ref()
+                .is_some_and(|barrier| self._barrier.matches(barrier))
+    }
+}
+
+/// Cloneable fault attribution retained by a detached sibling while its lifetime guard is owned by
+/// the runtime preparation or registration transaction.
+#[doc(hidden)]
+#[derive(Clone)]
+pub struct WindowPublicationSiblingCleanupReporter {
+    runtime: Weak<RuntimeInner>,
+    window: ScopeId,
+    publication: WindowPublicationId,
+}
+
+impl WindowPublicationSiblingCleanupReporter {
+    #[doc(hidden)]
+    pub fn request_cleanup_restart(&self) {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            runtime.request_restart(RuntimeRestartReason::UiPublicationRetirementFailed {
+                window: self.window,
+                publication: self.publication,
+            });
+        }));
+        if let Err(panic) = result {
+            let _ = dispose_panic_payload(panic);
+        }
+    }
+}
+
+impl std::fmt::Debug for WindowPublicationSiblingCleanupGuard {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("WindowPublicationSiblingCleanupGuard")
+            .field("window", &self.reporter.window)
+            .field("publication", &self.reporter.publication)
+            .finish_non_exhaustive()
+    }
+}
+
 impl WindowPublicationCleanupBarrier {
     pub(super) fn ordinary() -> Self {
         Self {
@@ -181,6 +304,33 @@ impl WindowPublicationDraft {
         self.id
     }
 
+    /// Retain the exact draft cleanup lifetime while a sibling UI product is being constructed.
+    #[doc(hidden)]
+    pub fn sibling_cleanup_guard(
+        &self,
+    ) -> Result<WindowPublicationSiblingCleanupGuard, WindowPublicationError> {
+        let runtime = self
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: self.id,
+            })?;
+        self.cleanup_barrier().require_open(self.id)?;
+        runtime.validate_window_publication_admission(&self.admission, self.window)?;
+        let cleanup_barrier = self.cleanup_barrier().clone();
+        let allow_extension_closing =
+            cleanup_barrier.inner.kind == WindowPublicationCleanupKind::ExtensionReconstruction;
+        Ok(WindowPublicationSiblingCleanupGuard {
+            reporter: WindowPublicationSiblingCleanupReporter {
+                runtime: Rc::downgrade(&runtime),
+                window: self.window,
+                publication: self.id,
+            },
+            _owner_reap_deferral: runtime.defer_owner_reaping_owned(allow_extension_closing),
+            _barrier: cleanup_barrier,
+        })
+    }
+
     fn disarm(&mut self) {
         self.active = false;
     }
@@ -227,6 +377,9 @@ pub(super) struct WindowPublicationPreparation {
     pins: Option<PreparedPinBatch>,
     pending_handlers: Option<Vec<PendingWindowHandler>>,
     pending_subscriptions: Option<Vec<PendingWindowSubscription>>,
+    subscription_parts: Option<Vec<PendingWindowSubscriptionParts>>,
+    installed_handlers: Option<InstalledWindowHandlerBatch>,
+    installed_subscriptions: Option<InstalledWindowSubscriptionBatch>,
 }
 
 impl WindowPublicationPreparation {
@@ -243,6 +396,9 @@ impl WindowPublicationPreparation {
             pins: None,
             pending_handlers: Some(pending_handlers),
             pending_subscriptions: Some(pending_subscriptions),
+            subscription_parts: None,
+            installed_handlers: None,
+            installed_subscriptions: None,
         }
     }
 
@@ -324,6 +480,18 @@ impl WindowPublicationPreparation {
             .expect("an active preparation must retain its pending handlers")
     }
 
+    pub(super) fn pending_handlers_mut(&mut self) -> &mut Vec<PendingWindowHandler> {
+        self.pending_handlers
+            .as_mut()
+            .expect("an active preparation must retain its pending handlers")
+    }
+
+    pub(super) fn pending_subscriptions(&self) -> &[PendingWindowSubscription] {
+        self.pending_subscriptions
+            .as_deref()
+            .expect("an active preparation must retain its pending subscriptions")
+    }
+
     pub(super) fn take_pending_handlers(&mut self) -> Vec<PendingWindowHandler> {
         self.pending_handlers
             .take()
@@ -336,7 +504,73 @@ impl WindowPublicationPreparation {
             .expect("pending Window subscriptions can be consumed only once")
     }
 
-    pub(super) fn finish(mut self) -> (PreparedPinBatch, WindowPublicationCleanupBarrier) {
+    pub(super) fn set_subscription_parts(&mut self, parts: Vec<PendingWindowSubscriptionParts>) {
+        assert!(
+            self.subscription_parts.is_none(),
+            "pending Window Subscription parts can be staged only once"
+        );
+        self.subscription_parts = Some(parts);
+    }
+
+    pub(super) fn subscription_parts(&self) -> &[PendingWindowSubscriptionParts] {
+        self.subscription_parts
+            .as_deref()
+            .expect("an active preparation retains its staged Window Subscription parts")
+    }
+
+    pub(super) fn take_subscription_parts(&mut self) -> Vec<PendingWindowSubscriptionParts> {
+        self.subscription_parts
+            .take()
+            .expect("staged Window Subscription parts can be consumed only once")
+    }
+
+    pub(super) fn set_installed_handlers(&mut self, batch: InstalledWindowHandlerBatch) {
+        assert!(
+            self.installed_handlers.is_none(),
+            "Window handlers can be installed only once per preparation"
+        );
+        self.installed_handlers = Some(batch);
+    }
+
+    pub(super) fn installed_handlers(&self) -> &InstalledWindowHandlerBatch {
+        self.installed_handlers
+            .as_ref()
+            .expect("an active preparation retains its installed Window handlers")
+    }
+
+    pub(super) fn set_installed_subscriptions(&mut self, batch: InstalledWindowSubscriptionBatch) {
+        assert!(
+            self.installed_subscriptions.is_none(),
+            "Window Subscriptions can be installed only once per preparation"
+        );
+        self.installed_subscriptions = Some(batch);
+    }
+
+    pub(super) fn installed_subscriptions(&self) -> &InstalledWindowSubscriptionBatch {
+        self.installed_subscriptions
+            .as_ref()
+            .expect("an active preparation retains its installed Window Subscriptions")
+    }
+
+    pub(super) fn prepare_installed_product_commit(
+        &self,
+        runtime: &RuntimeInner,
+    ) -> Result<(), WindowPublicationError> {
+        self.installed_subscriptions().prepare_commit(runtime)
+    }
+
+    pub(super) fn commit_installed_products(&mut self, runtime: &RuntimeInner) {
+        self.installed_subscriptions
+            .take()
+            .expect("a successful preparation retains its installed Window Subscriptions")
+            .commit(runtime);
+        self.installed_handlers
+            .take()
+            .expect("a successful preparation retains its installed Window handlers")
+            .disarm();
+    }
+
+    pub(super) fn finish(&mut self) -> (PreparedPinBatch, WindowPublicationCleanupBarrier) {
         let mut draft = self
             .draft
             .take()
@@ -353,6 +587,157 @@ impl WindowPublicationPreparation {
     }
 }
 
+pub(super) struct WindowPublicationSiblingPreparation<S> {
+    sibling: Rc<RefCell<Option<S>>>,
+    preparation: Option<WindowPublicationPreparation>,
+    cleanup_guard: Option<WindowPublicationSiblingCleanupGuard>,
+}
+
+impl<S> WindowPublicationSiblingPreparation<S> {
+    pub(super) fn new(
+        sibling: S,
+        preparation: WindowPublicationPreparation,
+        cleanup_guard: WindowPublicationSiblingCleanupGuard,
+    ) -> Self {
+        Self {
+            sibling: Rc::new(RefCell::new(Some(sibling))),
+            preparation: Some(preparation),
+            cleanup_guard: Some(cleanup_guard),
+        }
+    }
+
+    pub(super) fn preparation_mut(&mut self) -> &mut WindowPublicationPreparation {
+        self.preparation
+            .as_mut()
+            .expect("an active sibling preparation retains its runtime preparation")
+    }
+
+    pub(super) fn pair_is_exact(&self) -> bool {
+        let preparation = self
+            .preparation
+            .as_ref()
+            .expect("an active sibling preparation retains its runtime preparation");
+        self.cleanup_guard
+            .as_ref()
+            .expect("an active sibling preparation retains its cleanup lifetime")
+            .matches_preparation(preparation)
+    }
+
+    pub(super) fn sibling_cell(&self) -> Rc<RefCell<Option<S>>> {
+        Rc::clone(&self.sibling)
+    }
+
+    pub(super) fn finish(mut self) -> (S, WindowPublicationSiblingCleanupGuard) {
+        let sibling = self
+            .sibling
+            .borrow_mut()
+            .take()
+            .expect("a successful sibling preparation retains its sibling product");
+        drop(self.preparation.take());
+        let cleanup_guard = self
+            .cleanup_guard
+            .take()
+            .expect("a successful sibling preparation retains its cleanup lifetime");
+        (sibling, cleanup_guard)
+    }
+}
+
+impl<S> Drop for WindowPublicationSiblingPreparation<S> {
+    fn drop(&mut self) {
+        let sibling = self.sibling.borrow_mut().take();
+        drop(sibling);
+        drop(self.preparation.take());
+        drop(self.cleanup_guard.take());
+    }
+}
+
+pub(super) struct WindowPublicationSiblingPreCleanup<S> {
+    sibling: Option<Rc<RefCell<Option<S>>>>,
+    active: bool,
+}
+
+impl<S> WindowPublicationSiblingPreCleanup<S> {
+    pub(super) fn new(sibling: Option<Rc<RefCell<Option<S>>>>) -> Self {
+        Self {
+            sibling,
+            active: true,
+        }
+    }
+
+    pub(super) fn disarm(&mut self) {
+        self.active = false;
+    }
+}
+
+impl<S> Drop for WindowPublicationSiblingPreCleanup<S> {
+    fn drop(&mut self) {
+        if self.active
+            && let Some(sibling) = self.sibling.as_ref()
+        {
+            let sibling = sibling.borrow_mut().take();
+            drop(sibling);
+        }
+    }
+}
+
+struct WindowPublicationSiblingRegistration<P, S> {
+    sibling: Rc<RefCell<Option<S>>>,
+    prepared: Option<P>,
+    cleanup_guard: Option<WindowPublicationSiblingCleanupGuard>,
+}
+
+impl<P, S> WindowPublicationSiblingRegistration<P, S> {
+    fn new(sibling: S, prepared: P, cleanup_guard: WindowPublicationSiblingCleanupGuard) -> Self {
+        Self {
+            sibling: Rc::new(RefCell::new(Some(sibling))),
+            prepared: Some(prepared),
+            cleanup_guard: Some(cleanup_guard),
+        }
+    }
+
+    fn prepared(&self) -> &P {
+        self.prepared
+            .as_ref()
+            .expect("an active sibling registration retains its runtime candidate")
+    }
+
+    fn cleanup_guard(&self) -> &WindowPublicationSiblingCleanupGuard {
+        self.cleanup_guard
+            .as_ref()
+            .expect("an active sibling registration retains its cleanup lifetime")
+    }
+
+    fn sibling_cell(&self) -> Rc<RefCell<Option<S>>> {
+        Rc::clone(&self.sibling)
+    }
+
+    fn finish(mut self) -> (P, S, WindowPublicationSiblingCleanupGuard) {
+        let prepared = self
+            .prepared
+            .take()
+            .expect("a successful sibling registration retains its runtime candidate");
+        let sibling = self
+            .sibling
+            .borrow_mut()
+            .take()
+            .expect("a successful sibling registration retains its sibling product");
+        let cleanup_guard = self
+            .cleanup_guard
+            .take()
+            .expect("a successful sibling registration retains its cleanup lifetime");
+        (prepared, sibling, cleanup_guard)
+    }
+}
+
+impl<P, S> Drop for WindowPublicationSiblingRegistration<P, S> {
+    fn drop(&mut self) {
+        let sibling = self.sibling.borrow_mut().take();
+        drop(sibling);
+        drop(self.prepared.take());
+        drop(self.cleanup_guard.take());
+    }
+}
+
 impl Drop for WindowPublicationPreparation {
     fn drop(&mut self) {
         let Some(mut draft) = self.draft.take() else {
@@ -362,6 +747,8 @@ impl Drop for WindowPublicationPreparation {
         let window = draft.window;
         let publication = draft.id;
         let cleanup_barrier = draft.take_cleanup_barrier();
+        drop(self.installed_subscriptions.take());
+        drop(self.installed_handlers.take());
         if draft.active
             && let Some(runtime) = draft.runtime.upgrade()
         {
@@ -390,6 +777,7 @@ impl Drop for WindowPublicationPreparation {
             }
         }
         drop(self.pins.take());
+        drop(self.subscription_parts.take());
         drop(self.pending_subscriptions.take());
         drop(self.pending_handlers.take());
         drop(cleanup_barrier);
@@ -534,8 +922,7 @@ impl PreparedExtensionWindowPublication {
         ),
         WindowPublicationError,
     > {
-        // SAFETY: this method exposes the same proof obligation to its caller and consumes the
-        // attribution for this exact inactive publication.
+        // SAFETY: this method exposes the exact attribution and transfer obligation to its caller.
         let (registration, retention) = unsafe {
             WindowUiRetentionRegistration::register(
                 &self.runtime,
@@ -550,6 +937,58 @@ impl PreparedExtensionWindowPublication {
                 retention: registration,
             },
             retention,
+        ))
+    }
+
+    /// Registers an inactive reconstruction sibling while owning UI-first failure cleanup.
+    ///
+    /// # Safety
+    ///
+    /// The attribution must describe `sibling`, and the returned retention receipt must be moved
+    /// into that same sibling before either product becomes externally reachable.
+    #[doc(hidden)]
+    pub unsafe fn register_external_ui_retention_with_sibling_cleanup<S>(
+        self,
+        attribution: WindowUiProductAttribution,
+        sibling: S,
+        cleanup_guard: WindowPublicationSiblingCleanupGuard,
+    ) -> Result<
+        (
+            PreparedExtensionWindowPublicationWithUiRetention,
+            WindowUiRetention,
+            S,
+            WindowPublicationSiblingCleanupGuard,
+        ),
+        WindowPublicationError,
+    > {
+        let registration = WindowPublicationSiblingRegistration::new(sibling, self, cleanup_guard);
+        if !registration
+            .cleanup_guard()
+            .matches_prepared_extension(registration.prepared())
+        {
+            return Err(WindowPublicationError::PublicationCleanupBarrierMismatch {
+                publication: registration.prepared().id,
+            });
+        }
+        // SAFETY: this method exposes the exact attribution and transfer obligation to its caller.
+        let (retention_registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register_with_sibling_cleanup(
+                &registration.prepared().runtime,
+                registration.prepared().window,
+                registration.prepared().id,
+                attribution,
+                registration.sibling_cell(),
+            )
+        }?;
+        let (prepared, sibling, cleanup_guard) = registration.finish();
+        Ok((
+            PreparedExtensionWindowPublicationWithUiRetention {
+                prepared: Some(prepared),
+                retention: retention_registration,
+            },
+            retention,
+            sibling,
+            cleanup_guard,
         ))
     }
 }
@@ -823,8 +1262,7 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
             .app
             .as_deref()
             .expect("a prepared publication retains its exclusive Application borrow");
-        // SAFETY: this method exposes the same proof obligation to its caller and consumes the
-        // attribution for this exact prepared publication.
+        // SAFETY: this method exposes the exact attribution and transfer obligation to its caller.
         let (registration, retention) = unsafe {
             WindowUiRetentionRegistration::register(
                 app.runtime(),
@@ -839,6 +1277,63 @@ impl<'app, 'authority> PreparedWindowPublication<'app, 'authority> {
                 retention: registration,
             },
             retention,
+        ))
+    }
+
+    /// Registers an ordinary sibling while owning UI-first failure cleanup.
+    ///
+    /// # Safety
+    ///
+    /// The attribution must describe `sibling`, and the returned retention receipt must be moved
+    /// into that same sibling before either product becomes externally reachable.
+    #[doc(hidden)]
+    pub unsafe fn register_external_ui_retention_with_sibling_cleanup<S>(
+        self,
+        attribution: super::WindowUiProductAttribution,
+        sibling: S,
+        cleanup_guard: WindowPublicationSiblingCleanupGuard,
+    ) -> Result<
+        (
+            PreparedWindowPublicationWithUiRetention<'app, 'authority>,
+            WindowUiRetention,
+            S,
+            WindowPublicationSiblingCleanupGuard,
+        ),
+        WindowPublicationError,
+    > {
+        let registration = WindowPublicationSiblingRegistration::new(sibling, self, cleanup_guard);
+        if !registration
+            .cleanup_guard()
+            .matches_prepared_window(registration.prepared())
+        {
+            return Err(WindowPublicationError::PublicationCleanupBarrierMismatch {
+                publication: registration.prepared().id,
+            });
+        }
+        let prepared = registration.prepared();
+        let app = prepared
+            .app
+            .as_deref()
+            .expect("a prepared publication retains its exclusive Application borrow");
+        // SAFETY: this method exposes the exact attribution and transfer obligation to its caller.
+        let (retention_registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register_with_sibling_cleanup(
+                app.runtime(),
+                prepared.window,
+                prepared.id,
+                attribution,
+                registration.sibling_cell(),
+            )
+        }?;
+        let (prepared, sibling, cleanup_guard) = registration.finish();
+        Ok((
+            PreparedWindowPublicationWithUiRetention {
+                prepared: Some(prepared),
+                retention: retention_registration,
+            },
+            retention,
+            sibling,
+            cleanup_guard,
         ))
     }
 

@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
@@ -7,7 +8,7 @@ use fret_core::AppWindowId;
 use crate::application::{Application, RuntimeInner};
 use crate::code_registry::TakeCodeError;
 use crate::entity::EntityId;
-use crate::handler::HandlerError;
+use crate::handler::{HandlerError, HandlerId};
 use crate::owner::{OwnerId, OwnerKind};
 use crate::resource::{
     ResourceDependency, ResourceId, ResourceObservationState, ScopeError, ScopeId, ScopeKind,
@@ -25,7 +26,8 @@ use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscr
 use super::transaction::{
     PreparedExtensionWindowPublication, PreparedWindowPublication, PreparedWindowPublicationParts,
     WindowPublicationAdmission, WindowPublicationCleanupBarrier, WindowPublicationDraft,
-    WindowPublicationPreparation,
+    WindowPublicationPreparation, WindowPublicationSiblingCleanupGuard,
+    WindowPublicationSiblingPreCleanup, WindowPublicationSiblingPreparation,
 };
 use super::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, ViewPlacementId, WindowHandlerBinding,
@@ -365,6 +367,65 @@ impl Application {
         })
     }
 
+    /// Prepares an ordinary runtime publication while owning its detached sibling cleanup order.
+    #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_window_publication_with_sibling_cleanup<'app, 'authority, S>(
+        &'app mut self,
+        authority: &'authority WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        pending_handlers: Vec<PendingWindowHandler>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
+        sibling: S,
+        cleanup_guard: WindowPublicationSiblingCleanupGuard,
+    ) -> Result<
+        (
+            PreparedWindowPublication<'app, 'authority>,
+            S,
+            WindowPublicationSiblingCleanupGuard,
+        ),
+        WindowPublicationError,
+    > {
+        let preparation = WindowPublicationPreparation::new(
+            draft,
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+        );
+        let mut preparation =
+            WindowPublicationSiblingPreparation::new(sibling, preparation, cleanup_guard);
+        if !preparation.pair_is_exact() {
+            return Err(WindowPublicationError::PublicationCleanupBarrierMismatch {
+                publication: preparation.preparation_mut().id(),
+            });
+        }
+        let sibling = preparation.sibling_cell();
+        let parts = self.prepare_window_publication_parts_inner(
+            authority,
+            preparation.preparation_mut(),
+            WindowPublicationPreparationKind::Ordinary,
+            Some(sibling),
+        )?;
+        let (sibling, cleanup_guard) = preparation.finish();
+        debug_assert!(!parts.cleanup_barrier.is_extension_reconstruction());
+        drop(parts.cleanup_barrier);
+        Ok((
+            PreparedWindowPublication {
+                app: Some(self),
+                _authority: authority,
+                id: parts.id,
+                window: parts.window,
+                attempt_pins: Some(parts.attempt_pins),
+                handler_bindings: parts.handler_bindings,
+                external_ui_attribution: Some(parts.external_ui_attribution),
+                active: true,
+            },
+            sibling,
+            cleanup_guard,
+        ))
+    }
+
     /// Prepares one exact inactive replacement without publishing a Window head.
     #[doc(hidden)]
     pub fn prepare_extension_window_ui_reconstruction_publication(
@@ -406,6 +467,55 @@ impl Application {
         Ok(PreparedExtensionWindowPublication::from_parts(parts))
     }
 
+    /// Prepares an inactive reconstruction publication while owning its detached sibling cleanup
+    /// order across rejection and unwind.
+    #[doc(hidden)]
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare_extension_window_ui_reconstruction_publication_with_sibling_cleanup<S>(
+        &mut self,
+        authority: &WindowUiAuthority,
+        draft: WindowPublicationDraft,
+        attempts: Vec<SealedViewRenderAttempt>,
+        pending_handlers: Vec<PendingWindowHandler>,
+        pending_subscriptions: Vec<PendingWindowSubscription>,
+        sibling: S,
+        cleanup_guard: WindowPublicationSiblingCleanupGuard,
+    ) -> Result<
+        (
+            PreparedExtensionWindowPublication,
+            S,
+            WindowPublicationSiblingCleanupGuard,
+        ),
+        WindowPublicationError,
+    > {
+        let preparation = WindowPublicationPreparation::new(
+            draft,
+            attempts,
+            pending_handlers,
+            pending_subscriptions,
+        );
+        let mut preparation =
+            WindowPublicationSiblingPreparation::new(sibling, preparation, cleanup_guard);
+        if !preparation.pair_is_exact() {
+            return Err(WindowPublicationError::PublicationCleanupBarrierMismatch {
+                publication: preparation.preparation_mut().id(),
+            });
+        }
+        let sibling = preparation.sibling_cell();
+        let parts = self.prepare_window_publication_parts_inner(
+            authority,
+            preparation.preparation_mut(),
+            WindowPublicationPreparationKind::ExtensionReconstruction,
+            Some(sibling),
+        )?;
+        let (sibling, cleanup_guard) = preparation.finish();
+        Ok((
+            PreparedExtensionWindowPublication::from_parts(parts),
+            sibling,
+            cleanup_guard,
+        ))
+    }
+
     fn prepare_window_publication_parts(
         &mut self,
         authority: &WindowUiAuthority,
@@ -421,6 +531,16 @@ impl Application {
             pending_handlers,
             pending_subscriptions,
         );
+        self.prepare_window_publication_parts_inner::<()>(authority, &mut preparation, kind, None)
+    }
+
+    fn prepare_window_publication_parts_inner<S>(
+        &mut self,
+        authority: &WindowUiAuthority,
+        preparation: &mut WindowPublicationPreparation,
+        kind: WindowPublicationPreparationKind,
+        sibling: Option<Rc<RefCell<Option<S>>>>,
+    ) -> Result<PreparedWindowPublicationParts, WindowPublicationError> {
         authority.validate(self)?;
         let runtime = preparation.runtime()?;
         if !Rc::ptr_eq(&runtime, self.runtime()) {
@@ -525,15 +645,14 @@ impl Application {
             }
         }
 
-        let mut pending_handlers = preparation.take_pending_handlers();
-        let pending_subscriptions = preparation.take_pending_subscriptions();
-        let direct_handler_sites: Vec<_> = pending_handlers
+        let direct_handler_sites: Vec<_> = preparation
+            .pending_handlers()
             .iter()
             .map(PendingWindowHandler::site_id)
             .collect();
-        let mut handler_sites = HashSet::with_capacity(pending_handlers.len());
+        let mut handler_sites = HashSet::with_capacity(preparation.pending_handlers().len());
         let publication_window = preparation.window();
-        for handler in &pending_handlers {
+        for handler in preparation.pending_handlers() {
             handler.validate_for(
                 &runtime,
                 preparation.id(),
@@ -546,46 +665,69 @@ impl Application {
                     site: handler.site_id(),
                 });
             }
+            handler.prepare_install(&runtime)?;
         }
 
-        let mut subscription_keys = HashSet::with_capacity(pending_subscriptions.len());
-        let mut subscription_parts = Vec::with_capacity(pending_subscriptions.len());
-        for subscription in pending_subscriptions {
-            subscription.validate_for(&runtime, preparation.id(), preparation.cleanup_barrier())?;
-            let (parts, handler) = subscription.into_parts();
-            if !subscription_keys.insert((parts.placement, parts.key.clone())) {
-                return Err(WindowPublicationError::DuplicateWindowSubscriptionKey {
-                    placement: parts.placement,
-                    key: parts.key,
-                });
-            }
-            handler.validate_for(
-                &runtime,
-                preparation.id(),
-                publication_window,
-                preparation.cleanup_barrier(),
-                &attempt_owners,
-            )?;
-            if !handler_sites.insert(handler.site_id()) {
-                return Err(WindowPublicationError::DuplicatePendingHandlerSite {
-                    site: handler.site_id(),
-                });
-            }
-            pending_handlers.push(handler);
-            subscription_parts.push(parts);
-        }
-        if !subscription_parts.is_empty() && !self.has_execution_ports() {
+        let subscription_count = preparation.pending_subscriptions().len();
+        if subscription_count != 0 && !self.has_execution_ports() {
             return Err(WindowPublicationError::SubscriptionExecutionUnavailable);
         }
+        preparation
+            .pending_handlers_mut()
+            .try_reserve(subscription_count)
+            .map_err(|_| WindowPublicationError::HandlerBindingCapacity {
+                publication: preparation.id(),
+            })?;
+        let mut subscription_keys = HashSet::with_capacity(subscription_count);
+        let mut subscription_parts = Vec::with_capacity(subscription_count);
+        for subscription in preparation.pending_subscriptions() {
+            subscription.validate_for(&runtime, preparation.id(), preparation.cleanup_barrier())?;
+            let placement = subscription.placement();
+            if !subscription_keys.insert((placement, subscription.key().clone())) {
+                return Err(WindowPublicationError::DuplicateWindowSubscriptionKey {
+                    placement,
+                    key: subscription.key().clone(),
+                });
+            }
+            let handler = subscription.handler();
+            handler.validate_for(
+                &runtime,
+                preparation.id(),
+                publication_window,
+                preparation.cleanup_barrier(),
+                &attempt_owners,
+            )?;
+            if !handler_sites.insert(handler.site_id()) {
+                return Err(WindowPublicationError::DuplicatePendingHandlerSite {
+                    site: handler.site_id(),
+                });
+            }
+            handler.prepare_install(&runtime)?;
+            subscription.prepare_source(&runtime)?;
+        }
+        for subscription in preparation.take_pending_subscriptions() {
+            let (parts, handler) = subscription.into_parts();
+            preparation.pending_handlers_mut().push(handler);
+            subscription_parts.push(parts);
+        }
+        preparation.set_subscription_parts(subscription_parts);
 
-        pending_handlers.sort_unstable_by_key(|handler| handler.site_id().sequence());
+        preparation
+            .pending_handlers_mut()
+            .sort_unstable_by_key(|handler| handler.site_id().sequence());
         let products = preparation.build_products();
+        let pending_handlers = preparation.take_pending_handlers();
         let handler_batch = runtime.install_window_handlers(
             preparation.window(),
             preparation.id(),
             pending_handlers,
+            sibling.as_ref().map(Rc::clone),
         )?;
-        let mut products_by_site = handler_batch.products_by_site();
+        let mut handler_batch_cleanup =
+            WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
+        preparation.set_installed_handlers(handler_batch);
+        handler_batch_cleanup.disarm();
+        let mut products_by_site = preparation.installed_handlers().products_by_site();
         let installed_handler_bindings = direct_handler_sites
             .into_iter()
             .map(|site| {
@@ -608,28 +750,32 @@ impl Application {
                 ))
             })
             .collect::<Result<Vec<_>, WindowPublicationError>>()?;
-        let subscription_origins: Vec<_> = subscription_parts
+        let subscription_origins: Vec<_> = preparation
+            .subscription_parts()
             .iter()
             .map(|declaration| declaration.origin)
             .collect();
-        let subscription_bindings = subscription_parts
-            .into_iter()
-            .map(|declaration| {
-                let callback = products_by_site.remove(&declaration.callback_site).ok_or(
-                    WindowPublicationError::HandlerSiteAssociation {
-                        publication: preparation.id(),
-                    },
-                )?;
-                debug_assert!(matches!(
-                    callback.membership,
-                    super::handler_binding::WindowHandlerMembership::Placement(_)
-                ));
-                Ok(PendingWindowSubscriptionBinding::new(
-                    declaration,
-                    callback.binding,
-                ))
-            })
-            .collect::<Result<Vec<_>, WindowPublicationError>>()?;
+        let mut subscription_bindings = Vec::with_capacity(preparation.subscription_parts().len());
+        for declaration in preparation.take_subscription_parts() {
+            let mut cleanup =
+                WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
+            let callback = products_by_site.remove(&declaration.callback_site).ok_or(
+                WindowPublicationError::HandlerSiteAssociation {
+                    publication: preparation.id(),
+                },
+            )?;
+            debug_assert!(matches!(
+                callback.membership,
+                super::handler_binding::WindowHandlerMembership::Placement(_)
+            ));
+            subscription_bindings.push(PendingWindowSubscriptionBinding::new(
+                declaration,
+                callback.binding,
+            ));
+            cleanup.disarm();
+        }
+        let mut subscription_bindings_cleanup =
+            WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
         if !products_by_site.is_empty() {
             return Err(WindowPublicationError::HandlerSiteAssociation {
                 publication: preparation.id(),
@@ -639,7 +785,13 @@ impl Application {
             preparation.window(),
             preparation.id(),
             subscription_bindings,
+            sibling.as_ref().map(Rc::clone),
         )?;
+        let mut subscription_batch_cleanup =
+            WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
+        preparation.set_installed_subscriptions(subscription_batch);
+        subscription_batch_cleanup.disarm();
+        subscription_bindings_cleanup.disarm();
         let mut retained_origins = Vec::new();
         for product in &products {
             retained_origins.push(self.runtime().entity_origin(product.owner)?);
@@ -653,7 +805,8 @@ impl Application {
             }
         }
         retained_origins.extend(
-            handler_batch
+            preparation
+                .installed_handlers()
                 .published_products()
                 .into_iter()
                 .map(|product| product.binding.handler_id().origin()),
@@ -665,6 +818,7 @@ impl Application {
             preparation.id(),
             retained_origins,
         )?;
+        preparation.prepare_installed_product_commit(&runtime)?;
         let products = self
             .runtime()
             .window_publications
@@ -672,12 +826,11 @@ impl Application {
             .mark_prepared(
                 preparation.id(),
                 products,
-                handler_batch.published_products(),
-                subscription_batch.products().to_vec(),
-                subscription_batch.new_sources(),
+                preparation.installed_handlers().published_products(),
+                preparation.installed_subscriptions().products().to_vec(),
+                preparation.installed_subscriptions().new_sources(),
             )?;
-        handler_batch.disarm();
-        subscription_batch.disarm();
+        preparation.commit_installed_products(&runtime);
         self.runtime()
             .queue_owner_closes(products.removed_placement_owners);
         {
@@ -825,6 +978,25 @@ impl Application {
 }
 
 impl RuntimeInner {
+    fn cleanup_window_publication_code(
+        &self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        handlers: impl IntoIterator<Item = HandlerId>,
+    ) {
+        let activators_released = self.release_retained_window_subscription_activators(publication);
+        self.cleanup_window_handlers_after(
+            window,
+            publication,
+            handlers,
+            !activators_released,
+            crate::restart::RuntimeRestartReason::UiPublicationRetirementFailed {
+                window,
+                publication,
+            },
+        );
+    }
+
     pub(crate) fn validate_window_publication_admission(
         &self,
         admission: &WindowPublicationAdmission,
@@ -1009,7 +1181,7 @@ impl RuntimeInner {
                 &aborted.subscription_sources,
             );
             self.fence_owner_closes(aborted.placement_owners);
-            self.cleanup_window_handlers(
+            self.cleanup_window_publication_code(
                 aborted.window,
                 publication,
                 aborted
@@ -1049,7 +1221,7 @@ impl RuntimeInner {
                     retired_products.subscription_sources.iter().copied(),
                 );
                 self.fence_owner_closes(retired_products.placement_owners);
-                self.cleanup_window_handlers(
+                self.cleanup_window_publication_code(
                     retired_products.window,
                     retired_id,
                     retired_products
@@ -1082,7 +1254,7 @@ impl RuntimeInner {
             products.subscription_sources.iter().copied(),
         );
         self.fence_owner_closes(products.placement_owners);
-        self.cleanup_window_handlers(
+        self.cleanup_window_publication_code(
             window,
             publication,
             products
@@ -1143,7 +1315,7 @@ impl RuntimeInner {
         );
         for (window, products) in &removed {
             for (publication, bindings, _) in &products.publications {
-                self.cleanup_window_handlers(
+                self.cleanup_window_publication_code(
                     *window,
                     *publication,
                     bindings.iter().map(|binding| binding.handler_id()),

@@ -462,9 +462,8 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
             .application_mut()
             .begin_view_render(self.build.draft, placement)?;
         let mut view_cx = ViewCx::new(attempt);
-        let view_output = entity.read(self.elements.application(), |view| {
-            view.render(&mut view_cx)
-        })?;
+        let owner_reader = view_cx.owner_reader();
+        let view_output = owner_reader.read::<V, _>(|view| view.render(&mut view_cx))?;
         self.build.active_cores.push(view_cx.into_core());
 
         let build = &mut *self.build;

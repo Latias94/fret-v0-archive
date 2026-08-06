@@ -1,5 +1,6 @@
 #[cfg(test)]
 use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
@@ -21,6 +22,7 @@ use crate::subscription::{
 };
 use crate::task::dispose_panic_payload;
 
+use super::super::transaction::WindowPublicationSiblingPreCleanup;
 use super::super::{
     ViewPlacementId, WindowHandlerBinding, WindowPublicationError, WindowPublicationId,
 };
@@ -73,6 +75,7 @@ pub(crate) struct WindowSubscriptionRegistry {
     runtime: RuntimeId,
     sources: SlotMap<WindowSubscriptionSourceSlot, WindowSubscriptionSourceRecord>,
     by_subscription: HashMap<SubscriptionId, WindowSubscriptionSourceId>,
+    retained_reuse_activators: HashMap<WindowPublicationId, Vec<PendingWindowSourceActivator>>,
     ready_sources: Arc<WindowSourceReadyIndex>,
     #[cfg(test)]
     drain_source_visits: Cell<usize>,
@@ -84,6 +87,7 @@ impl WindowSubscriptionRegistry {
             runtime,
             sources: SlotMap::with_key(),
             by_subscription: HashMap::new(),
+            retained_reuse_activators: HashMap::new(),
             ready_sources: Arc::new(WindowSourceReadyIndex::default()),
             #[cfg(test)]
             drain_source_visits: Cell::new(0),
@@ -126,6 +130,57 @@ impl WindowSubscriptionRegistry {
     #[cfg(test)]
     pub(in crate::window_publication) fn source_count(&self) -> usize {
         self.sources.len()
+    }
+
+    #[cfg(test)]
+    pub(in crate::window_publication) fn retained_reuse_activator_count(
+        &self,
+        publication: WindowPublicationId,
+    ) -> usize {
+        self.retained_reuse_activators
+            .get(&publication)
+            .map_or(0, Vec::len)
+    }
+
+    fn prepare_reuse_activator_retention(
+        &mut self,
+        publication: WindowPublicationId,
+        count: usize,
+    ) -> Result<(), WindowPublicationError> {
+        if count == 0 {
+            return Ok(());
+        }
+        if self.retained_reuse_activators.contains_key(&publication) {
+            return Err(WindowPublicationError::SubscriptionSourceAccounting { publication });
+        }
+        self.retained_reuse_activators
+            .try_reserve(1)
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })
+    }
+
+    fn commit_reuse_activator_retention(
+        &mut self,
+        publication: WindowPublicationId,
+        activators: &mut Vec<PendingWindowSourceActivator>,
+    ) {
+        if activators.is_empty() {
+            return;
+        }
+        let std::collections::hash_map::Entry::Vacant(entry) =
+            self.retained_reuse_activators.entry(publication)
+        else {
+            panic!("a prepared publication can retain reused source activators only once");
+        };
+        entry.insert(std::mem::take(activators));
+    }
+
+    fn take_retained_reuse_activators(
+        &mut self,
+        publication: WindowPublicationId,
+    ) -> Vec<PendingWindowSourceActivator> {
+        self.retained_reuse_activators
+            .remove(&publication)
+            .unwrap_or_default()
     }
 
     fn reserve(
@@ -529,6 +584,7 @@ pub(in crate::window_publication) struct InstalledWindowSubscriptionBatch {
     publication: WindowPublicationId,
     products: Vec<PublishedWindowSubscription>,
     new_sources: Vec<WindowSubscriptionSourceId>,
+    reused_activators: Vec<PendingWindowSourceActivator>,
     active: bool,
 }
 
@@ -541,7 +597,21 @@ impl InstalledWindowSubscriptionBatch {
         &self.new_sources
     }
 
-    pub(in crate::window_publication) fn disarm(mut self) {
+    pub(in crate::window_publication) fn prepare_commit(
+        &self,
+        runtime: &RuntimeInner,
+    ) -> Result<(), WindowPublicationError> {
+        runtime
+            .window_subscriptions
+            .borrow_mut()
+            .prepare_reuse_activator_retention(self.publication, self.reused_activators.len())
+    }
+
+    pub(in crate::window_publication) fn commit(mut self, runtime: &RuntimeInner) {
+        runtime
+            .window_subscriptions
+            .borrow_mut()
+            .commit_reuse_activator_retention(self.publication, &mut self.reused_activators);
         self.active = false;
     }
 }
@@ -562,22 +632,53 @@ impl Drop for InstalledWindowSubscriptionBatch {
 }
 
 impl RuntimeInner {
-    pub(in crate::window_publication) fn install_window_subscriptions(
+    fn release_retained_window_subscription_activators_inner(
+        &self,
+        publication: WindowPublicationId,
+    ) -> (bool, bool) {
+        let activators = self
+            .window_subscriptions
+            .borrow_mut()
+            .take_retained_reuse_activators(publication);
+        let had_activators = !activators.is_empty();
+        let mut all_released = true;
+        for activation in activators {
+            all_released &= activation.finish_without_reap();
+        }
+        (all_released, had_activators)
+    }
+
+    pub(in crate::window_publication) fn release_retained_window_subscription_activators(
+        &self,
+        publication: WindowPublicationId,
+    ) -> bool {
+        self.release_retained_window_subscription_activators_inner(publication)
+            .0
+    }
+
+    pub(in crate::window_publication) fn install_window_subscriptions<S>(
         &self,
         window: crate::resource::ScopeId,
         publication: WindowPublicationId,
         bindings: Vec<PendingWindowSubscriptionBinding>,
+        sibling: Option<Rc<RefCell<Option<S>>>>,
     ) -> Result<InstalledWindowSubscriptionBatch, WindowPublicationError> {
+        let mut initial_cleanup =
+            WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
         let mut batch = InstalledWindowSubscriptionBatch {
             runtime: self.weak_self(),
             window,
             publication,
             products: Vec::with_capacity(bindings.len()),
             new_sources: Vec::new(),
+            reused_activators: Vec::new(),
             active: true,
         };
+        initial_cleanup.disarm();
         for binding in bindings {
             let declaration = binding.declaration;
+            let mut cleanup =
+                WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
             let identity = WindowSubscriptionIdentity {
                 placement: declaration.placement,
                 key: declaration.key,
@@ -596,11 +697,10 @@ impl RuntimeInner {
                     )
                 });
             let source = if let Some(source) = reusable {
-                drop(declaration.activation);
                 self.require_user_dispatch_open()?;
+                batch.reused_activators.push(declaration.activation);
                 source
             } else {
-                declaration.activation.prepare(self)?;
                 let source = self.window_subscriptions.borrow_mut().reserve(
                     window,
                     identity.clone(),
@@ -618,6 +718,7 @@ impl RuntimeInner {
                 source,
                 callback: binding.callback,
             });
+            cleanup.disarm();
         }
         Ok(batch)
     }
@@ -665,6 +766,25 @@ impl RuntimeInner {
             },
         );
         true
+    }
+
+    fn finish_retained_window_subscription_activators(
+        &self,
+        window: crate::resource::ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        let (all_released, had_activators) =
+            self.release_retained_window_subscription_activators_inner(publication);
+        if !all_released {
+            return false;
+        }
+        if !had_activators {
+            return self.require_user_dispatch_open().is_ok();
+        }
+        if self.reap_window_subscription_activation_owners(window, publication) {
+            return false;
+        }
+        self.require_user_dispatch_open().is_ok()
     }
 
     pub(in crate::window_publication) fn begin_window_subscription_retirement(
@@ -723,6 +843,7 @@ impl RuntimeInner {
             };
             (window, sources)
         };
+        let _ = self.finish_retained_window_subscription_activators(window, publication);
         let prepared = {
             let registry = self.window_subscriptions.borrow();
             sources
@@ -769,6 +890,9 @@ impl crate::application::Application {
                 return WindowSubscriptionActivationOutcome::RestartRequired;
             }
         };
+        if !runtime.finish_retained_window_subscription_activators(window, publication) {
+            return WindowSubscriptionActivationOutcome::RestartRequired;
+        }
         let sources = match runtime
             .window_publications
             .borrow()

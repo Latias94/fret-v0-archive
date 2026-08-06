@@ -188,45 +188,68 @@ inactive candidate without retaining `Application`; several Window candidates ca
 without installing a head, activating a source, or acknowledging reconstruction. Candidate failure
 or drop aborts its publication, releases installed products and attempt pins, and only then records
 the generic reconstruction failure so a more precise cleanup fault remains first. A reconstruction
-candidate may bind one exact registered-but-unpublished sibling retention. The runtime wrapper
-issues one move-only cleanup request; after all sibling code-bearing fields are destroyed,
+candidate may bind one exact registered-but-unpublished sibling retention. The UI side now builds
+that sibling as an owned detached product under the same exact cleanup barrier as the runtime draft,
+render attempts, pending declarations, installed products, and prepared candidate. Preparation and
+retention-registration typestates keep the sibling ahead of runtime rollback in their Drop order.
+Failure therefore destroys every UI field first, including legacy typed values, then releases
+runtime products and only then releases the cleanup barrier. Registration rollback is also
+mutation-safe: after a root carrier, any Extension carriers, or the product-index row has been
+inserted, a sibling pre-cleanup guard still destroys the UI product before the staged accounting
+mutations are undone. A successful registration transfers both halves plus the exact cleanup guard;
+no independently droppable weak-runtime/raw-ID/user-value triple is introduced.
+
+The runtime wrapper issues one move-only cleanup request. After complete sibling field destruction,
 consuming the receipt and request unregisters exact root/Extension carriers and the product-index
-entry and yields an identity-bound proof. The wrapper accepts only that proof for its explicit clean-abort operation;
-wrapper Drop still aborts runtime products fail-closed.
-Published retirement and unpublished abort have distinct registration terminal states, so this
-path cannot clean-abort an ordinary prepared publication. Before cleanup completes, request or
-receipt loss fences the exact retention, wrapper loss leaves it counted, and carrier or index
-failure retains the blocker and poisons accounting. After successful cleanup, proof loss cannot
-recreate released carriers or the removed index row; wrapper Drop instead records
-the generic reconstruction failure. A runtime-owned code-free pending restart reason survives gate-
-borrow contention and flushes before later admission or diagnostic reads, preserving the first exact
-fault ahead of generic reconstruction fallback. Every draft,
-render attempt, pending Handler/Subscription declaration, and prepared runtime candidate carries one
-exact shared cleanup barrier. Draft drop or preparation seals that barrier; fallible declaration
-entry rejects after sealing and does so before registering a carrier, returning the original closure
-or declaration tuple so an uncounted runtime path never chooses where user Drop runs. The move-only
-accepted user value and its original ledger lease remain one transferable carrier, while the barrier
-retains the exact reconstruction target until every derived holder has cleaned its value, runtime
-product, and pin. When an infallible assertion path must destroy rejected values, it holds one outer
-owner-reap deferral across every Handler/Subscription sibling, catches each destructor separately,
-and runs one final reaper only after the complete sibling set releases; destructor and reaper faults
-share the same precise first-fault arbitration. Request abandonment, a retained participant failure
-capability, and individual candidate failure mark one generic fault pending on the shared transaction
-identity, but do not emit it until every checked-out target finishes. Cleanup of a later candidate can
-therefore report a precise Handler or Subscription fault before the generic fallback, even when
-another candidate, the participant, or the request failed first. Once failure is pending, the batch
-cannot accept an item or seal a success proof. Raw target and barrier finalization isolate restart-
-bookkeeping panic and run no owner reaper. This is a runtime-enforced linear cleanup lifetime, not a
-Rust borrow: forgetting a holder can delay the target, so the bounded transaction deadline remains
-the final fail-closed fallback. Participant preparation is itself single-use: one pristine
-retirement request issues one move-only all-Window participant, which must consume the exact
-reconstruction request into a bound batch. Only that batch can seal a production proof, and seal
-consumes the participant so successful reconstruction leaves no stale generic-failure capability.
-The test-only raw-request seal is not a production ownership path. The UI participant still exposes
-no production acknowledgement producer and has not built the matching sibling UI candidates,
-implemented their complete failure cleanup, applied the complete interaction patch, sealed one
-all-Window success batch, or atomically published new heads and sources. Exact production
-intersections therefore remain supervised-restart-only.
+entry and yields an identity-bound proof. The wrapper accepts only that proof for explicit clean
+abort; wrapper Drop still aborts runtime products fail-closed. Published retirement and unpublished
+abort have distinct terminal states, so this path cannot clean-abort an ordinary prepared
+publication. Before cleanup completes, request or receipt loss fences the exact retention, wrapper
+loss leaves it counted, and carrier or index failure retains the blocker and poisons accounting.
+After successful cleanup, proof loss cannot recreate released carriers or the removed index row;
+wrapper Drop instead records the generic reconstruction failure.
+
+Both ordinary publication and reconstruction execute an explicit owner-reap checkpoint after
+runtime preparation and again after external-retention registration, before the UI product map or
+Window head can make the pair reachable. The ordinary guard admits that checkpoint only while the
+runtime is open. A reconstruction guard freezes the exact target-derived permission to checkpoint
+while `ExtensionClosing`; no other caller gains that authority. Its owner-reap deferral is destroyed
+before the generic reconstruction barrier, so a precise reaper panic is recorded before the generic
+fallback. Flushing temporarily releases one depth token and restores it relative to the then-current
+depth, preserving a nested deferral created and retained by user `Drop` during the reaper. Checkpoint
+failure destroys both inactive siblings and prevents head publication or candidate success.
+
+A runtime-owned code-free pending restart reason survives gate-borrow contention and flushes before
+later admission or diagnostic reads, preserving the first exact fault ahead of generic reconstruction
+fallback. Every draft, render attempt, pending Handler/Subscription declaration, and prepared runtime
+candidate carries one exact shared cleanup barrier. Draft drop or preparation seals that barrier;
+fallible declaration entry rejects after sealing and does so before registering a carrier, returning
+the original closure or declaration tuple so an uncounted runtime path never chooses where user Drop
+runs. The move-only accepted user value and its original ledger lease remain one transferable
+carrier, while the barrier retains the exact reconstruction target until every derived holder has
+cleaned its value, runtime product, sibling product, and pin. When an infallible assertion path must
+destroy rejected values, it holds one outer owner-reap deferral across every Handler/Subscription
+sibling, catches each destructor separately, and runs one final reaper only after the complete sibling
+set releases; destructor and reaper faults share the same precise first-fault arbitration. Request
+abandonment, a retained participant failure capability, and individual candidate failure mark one
+generic fault pending on the shared transaction identity, but do not emit it until every checked-out
+target finishes. Cleanup of a later candidate can therefore report a precise Handler, Subscription,
+UI-field, carrier, or reaper fault before the generic fallback, even when another candidate, the
+participant, or the request failed first. Once failure is pending, the batch cannot accept an item or
+seal a success proof. Raw target and barrier finalization isolate restart-bookkeeping panic and run no
+owner reaper. This is a runtime-enforced linear cleanup lifetime, not a Rust borrow: forgetting a
+holder can delay the target, so the bounded transaction deadline remains the final fail-closed
+fallback.
+
+Participant preparation is itself single-use: one pristine retirement request issues one move-only
+all-Window participant, which must consume the exact reconstruction request into a bound batch. Only
+that batch can seal a production proof, and seal consumes the participant so successful
+reconstruction leaves no stale generic-failure capability. The test-only raw-request seal is not a
+production ownership path. The UI participant still exposes no production acknowledgement producer
+and has not implemented stable replacement placement mapping, the complete interaction patch,
+all-candidate success acknowledgement/sealing, atomic multi-Window head/source visibility and
+reconstruction activation, or host presentation. Exact production intersections therefore remain
+supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 
@@ -422,6 +445,15 @@ Source reuse requires equal `(placement, stable key)` identity and exact equalit
 code-free descriptor. A descriptor includes stable source kind/schema, executor lane, and canonical
 registration configuration. A fingerprint is diagnostic only. Each `(kind, schema)` has one
 canonical decoder; different payload meaning requires a different kind or schema.
+
+Reuse does not make the newly declared activator unowned. The prepared batch retains that otherwise
+unused value-plus-lease carrier until the publication commits, then transfers it into a
+publication-bound runtime bucket. Post-commit activation first releases every retained reuse
+activator through no-reap completion, runs one final owner reaper after the complete set is gone, and
+only then starts genuinely new sources. Abandonment, retirement, and publication-code cleanup drain
+the same bucket. A destructor, accounting, or final-reaper failure keeps the committed head, fences
+activation, and reports restart-required; it cannot turn a pre-commit user-value Drop into apparent
+publication success.
 
 Source failure diagnostics are bounded, omit payloads and secret configuration, and remain until
 record retirement. Extension-source decoder and callback panics record distinct phases against the

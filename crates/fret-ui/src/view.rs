@@ -6,6 +6,7 @@ use fret_runtime::entity::{Entity, UpdateCx};
 use fret_runtime::resource::Resource;
 use fret_runtime::window_publication::{
     PendingWindowSubscription, RenderAttemptId, SealedViewRenderAttempt, ViewRenderAttempt,
+    ViewRenderOwnerReader,
 };
 
 use crate::authoring::{
@@ -41,6 +42,10 @@ impl ViewRenderCore {
 
     pub(crate) fn attempt_id(&self) -> RenderAttemptId {
         self.attempt.id()
+    }
+
+    pub(crate) fn owner_reader(&self) -> ViewRenderOwnerReader {
+        self.attempt.owner_reader()
     }
 
     pub(crate) fn listener<V: 'static, P: 'static, R: 'static>(
@@ -113,6 +118,10 @@ impl<V: ?Sized> ViewCx<V> {
 
     pub(crate) fn into_core(self) -> ViewRenderCore {
         self.core
+    }
+
+    pub(crate) fn owner_reader(&self) -> ViewRenderOwnerReader {
+        self.core.owner_reader()
     }
 
     pub fn read_entity<T: 'static, R>(

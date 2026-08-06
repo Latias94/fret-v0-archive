@@ -4464,6 +4464,7 @@ mod tests {
             .install_extension(extension_with_resource_version(0, 1))
             .unwrap();
         let entity = app.new_entity(()).unwrap();
+        let dependency = app.new_entity(41_u32).unwrap();
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7120, attribution);
@@ -4498,6 +4499,18 @@ mod tests {
                 RuntimeEntryError::ExtensionClosing
             ))
         ));
+        assert!(matches!(
+            ordinary_attempt.read_entity(&dependency, |value| *value),
+            Err(crate::window_publication::WindowPublicationError::Runtime(
+                RuntimeEntryError::ExtensionClosing
+            ))
+        ));
+        assert!(matches!(
+            ordinary_attempt.owner_reader().read::<(), _>(|_| ()),
+            Err(crate::window_publication::WindowPublicationError::Runtime(
+                RuntimeEntryError::ExtensionClosing
+            ))
+        ));
         drop(ordinary_attempt);
         drop(ordinary_draft);
         let coordinate = request.targets()[0];
@@ -4508,6 +4521,10 @@ mod tests {
         let placement = app.create_view_placement(&draft, entity.id()).unwrap();
         let mut stale_attempt = app.begin_view_render(&draft, placement).unwrap();
         let mut attempt = app.begin_view_render(&draft, placement).unwrap();
+        assert_eq!(
+            attempt.read_entity(&dependency, |value| *value).unwrap(),
+            41
+        );
         assert_eq!(attempt.read_resource(RESOURCE, |value| value.0).unwrap(), 2);
         let candidate = app
             .prepare_extension_window_ui_reconstruction_publication(
@@ -4557,6 +4574,7 @@ mod tests {
         app.shutdown_ui_managed_window_scopes(&authority, &[window])
             .unwrap();
         drop(authority);
+        drop(dependency);
         drop(entity);
     }
 

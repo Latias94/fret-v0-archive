@@ -267,6 +267,16 @@ capability. Neither the post-commit sum nor the retirement-required swap exposes
 Any pre-commit error or panic leaves the entire previous head authoritative; no mutation-journal
 rollback is needed because partial visibility never occurs.
 
+Detached preparation owns the sibling UI build and runtime preparation under one exact cleanup
+guard. Every fallible stage, including Handler sealing, source installation, product-attribution
+registration, and mutation-after registration failure, destroys UI fields before rolling back
+runtime products, carriers, or index entries. After runtime preparation and again after external
+retention registration, an explicit owner-reap checkpoint must succeed before the UI product map or
+head can make the candidate reachable. The checkpoint is ordinary-runtime-only except for the exact
+target-derived `ExtensionClosing` authority used by reconstruction. Failure preserves the old head
+for ordinary publication, leaves reconstruction heads absent, records the precise first fault, and
+destroys both inactive siblings.
+
 ### Current-head execution is borrowed and fail-closed
 
 Layout, paint, event dispatch, accessibility ingress, semantics, command-snapshot publication, and
@@ -341,6 +351,13 @@ complete descriptor, including stable source kind/schema, canonical registration
 and executor lane. Fingerprints are diagnostics only. Equal identity/descriptor reuses one external
 registration while atomically replacing callback membership; changed descriptor retires and
 replaces it; distinct placement never shares the binding accidentally. Duplicate keys fail prepare.
+
+The activator supplied by a reusable declaration is still a counted user-code value. Preparation
+must not drop it before commit. Commit transfers every such unused activator into a bucket owned by
+the new publication. Before any genuinely new source activates, the runtime releases the complete
+bucket with no owner reaping, runs one final reaper, and rechecks admission. Abandonment and
+retirement drain the same bucket. Cleanup or reaper failure leaves the head committed, starts no
+further source, and returns the publication's explicit restart-required activation outcome.
 
 An unsafe advanced adapter must emit only its declared codec, use the activation-supplied dispatcher,
 and submit the complete unregister driver before ingress becomes reachable. Raw receivers, permits,
@@ -446,51 +463,66 @@ preserving Window enrollment/platform bindings and retaining only code-free reco
 descriptors. That retired batch crosses owner close and graph apply, then accepts only the exact
 originating reconstruction request; drop or foreign binding fails closed.
 
-The runtime transaction now enforces the post-retirement half even though the UI continuation is not
-implemented. Retirement proof permits owner close and graph apply, but the runtime retains
-`ExtensionClosing`, the close guard, and a code-free pending commit in
-`ReconstructionRequestAvailable` / `AwaitingReconstructionProof`. One exact replacement
-acknowledgement is required for every retired Window. Opening Extension activation sessions and
-deadlines begin only after the sealed reconstruction proof is accepted; the following poll returns
-the commit and reopens admission. Request drop, `mem::forget` plus the runtime deadline, foreign
-proof, panic, and shutdown remain fail-closed under `WindowUiReconstructionIncomplete`, with the
-first fault sticky. The runtime now admits post-apply reconstruction only through a private target-
-derived capability that revalidates the exact transaction, revision, Window, retired source
-publication, preserved Window binding, absent head, draft, and render attempt. This permits the
-candidate to observe the new Resource graph without reopening ordinary dispatch. Preparation yields
-an owned, inactive runtime candidate, releases the `Application` borrow, and allows candidates for
-multiple Windows to coexist while every head remains absent and every source remains inactive.
-Dropping a candidate aborts its runtime products and fails the exact reconstruction request; it
-cannot publish, activate, acknowledge, or prove success. The inactive runtime candidate may register
-one exact sibling UI retention before visibility and issue one single-use unpublished-cleanup
-request. After the UI side destroys every code-bearing sibling field, its receipt consumes that
-request, unregisters root/Extension carriers and the product-index row, and returns a proof accepted
-only by the matching runtime wrapper. The proof authorizes only clean abort; wrapper Drop always
-aborts the runtime candidate fail-closed. Before cleanup, request or receipt loss fences
-`UiPublicationRetirementFailed`, wrapper loss leaves the retention counted, and carrier or index
-failure also poisons accounting. After cleanup, proof loss cannot recreate released retention and
-falls back to the generic reconstruction failure. A runtime-owned code-free pending restart reason
-survives runtime-gate borrow contention and is flushed before later gate reads, while a clean
-earlier candidate abort cannot emit the generic batch fault before later holders finish. This does
-not expose a publish, activation, acknowledgement, or success-proof operation. The draft, its
-render attempts, pending Handler and Subscription declarations, and the prepared runtime candidate share one exact
-cleanup barrier. Sealing or dropping the draft rejects later declarations before carrier
-registration and returns their original user values; the target is released only after all derived
-holders finish cleanup. The infallible assertion path defers owner reaping across the complete
-rejected Handler/Subscription sibling set, isolates each user destructor, and runs at most one final
-reaper after every sibling releases. The reconstruction request also counts every checked-out
-target, so request abandonment, retained participant failure, or an earlier candidate failure cannot emit the
-generic fault before a later candidate reports a precise cleanup fault. Once failed, the batch cannot
-accept or seal a success proof. Raw target and barrier Drop isolate restart bookkeeping panic. A
-forgotten holder still relies on the bounded transaction deadline. One pristine retirement request
-can issue only one all-Window participant. The participant and the exact reconstruction request are
-then consumed into a bound batch, and only that batch can seal a production proof. Successful seal
-consumes both capabilities, preventing a retained pre-reconstruction participant from failing an
-already accepted transaction. The raw-request seal remains test-only. Production still has no
-sibling UI candidate owner or proof producer: stable replacement placement mapping, complete
-interaction patching, full sibling-product failure cleanup, all-candidate success sealing, atomic
-multi-Window head/source visibility, and host presentation remain unavailable. Exact production
-intersections therefore stay supervised-restart-only.
+The runtime transaction enforces the post-retirement half, and the UI continuation now implements
+owned inactive candidate construction plus complete failure cleanup. Retirement proof permits owner
+close and graph apply, but the runtime retains `ExtensionClosing`, the close guard, and a code-free
+pending commit in `ReconstructionRequestAvailable` / `AwaitingReconstructionProof`. One exact
+replacement acknowledgement is required for every retired Window. Opening Extension activation
+sessions and deadlines begin only after the sealed reconstruction proof is accepted; the following
+poll returns the commit and reopens admission. Request drop, `mem::forget` plus the runtime deadline,
+foreign proof, panic, and shutdown remain fail-closed under `WindowUiReconstructionIncomplete`, with
+the first fault sticky.
+
+Post-apply reconstruction is admitted only through a private target-derived capability that
+revalidates the exact transaction, revision, Window, retired source publication, preserved Window
+binding, absent head, draft, and render attempt. This permits the candidate to observe the new
+Resource graph without reopening ordinary dispatch. UI construction begins under the same exact
+cleanup guard as the runtime draft. Preparation pairs the detached UI build with an owned inactive
+runtime candidate, releases the `Application` borrow, and allows candidates for multiple Windows to
+coexist while every head remains absent and every source remains inactive. Handler sealing,
+preparation, and external-retention registration all retain UI-first rollback. Even a fault after the
+root carrier or product-index row has been inserted destroys the detached sibling before undoing
+those accounting mutations.
+
+The pair executes an owner-reap checkpoint after runtime preparation and again after retention
+registration. The guard carries only this reconstruction target's authority to run those checkpoints
+while `ExtensionClosing`; a failure destroys both inactive halves and cannot publish, activate,
+acknowledge, or prove success. The owner-reap deferral is released before the generic reconstruction
+barrier, so a reaper panic caused by an Entity handle released from a UI field remains the precise
+first restart reason. Relative depth restoration preserves a nested deferral created by user Drop.
+
+After registration, one inactive UI epoch candidate owns the detached product and its runtime
+candidate together. Abort destroys every code-bearing UI field first, consumes the exact
+unpublished-cleanup request and receipt, unregisters root/Extension carriers and the product-index
+row, and only then clean-aborts the runtime wrapper. Candidate Drop runs the same fail-closed order.
+Batch cleanup continues through later candidates after one sibling field panics; the first precise UI,
+carrier, or reaper fault remains sticky and the complete batch cannot seal. Before cleanup, request
+or receipt loss fences `UiPublicationRetirementFailed`, wrapper loss leaves the retention counted,
+and carrier or index failure poisons accounting. After cleanup, proof loss cannot recreate released
+retention and falls back to the generic reconstruction failure. A runtime-owned code-free pending
+restart reason survives runtime-gate borrow contention and is flushed before later gate reads, while
+a clean earlier candidate abort cannot emit the generic batch fault before later holders finish.
+
+The draft, render attempts, pending Handler and Subscription declarations, installed runtime
+products, detached sibling, and prepared candidate share one exact cleanup barrier. Sealing or
+dropping the draft rejects later declarations before carrier registration and returns their original
+user values; the target is released only after all derived holders finish cleanup. The infallible
+assertion path defers owner reaping across the complete rejected Handler/Subscription sibling set,
+isolates each user destructor, and runs at most one final reaper after every sibling releases. The
+reconstruction request also counts every checked-out target, so request abandonment, retained
+participant failure, or an earlier candidate failure cannot emit the generic fault before a later
+candidate reports a precise cleanup fault. Once failed, the batch cannot accept or seal a success
+proof. Raw target and barrier Drop isolate restart bookkeeping panic. A forgotten holder still
+relies on the bounded transaction deadline.
+
+One pristine retirement request can issue only one all-Window participant. The participant and the
+exact reconstruction request are then consumed into a bound batch, and only that batch can seal a
+production proof. Successful seal consumes both capabilities, preventing a retained
+pre-reconstruction participant from failing an already accepted transaction. The raw-request seal
+remains test-only. Production still lacks stable replacement placement mapping, the complete
+interaction patch, all-candidate success acknowledgement/sealing, atomic multi-Window head/source
+visibility and reconstruction source activation, host presentation, and the production proof
+producer. Exact production intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

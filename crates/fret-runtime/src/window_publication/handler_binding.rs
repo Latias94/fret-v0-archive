@@ -1,5 +1,5 @@
 use std::any::TypeId;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -17,7 +17,9 @@ use crate::owner::CodeOrigin;
 use crate::task::dispose_panic_payload;
 
 use super::attempt::ViewRenderAttempt;
-use super::transaction::{WindowPublicationCleanupBarrier, WindowPublicationDraft};
+use super::transaction::{
+    WindowPublicationCleanupBarrier, WindowPublicationDraft, WindowPublicationSiblingPreCleanup,
+};
 use super::{
     RejectedWindowDeclaration, RenderAttemptId, ViewPlacementId, WindowHandlerBinding,
     WindowHandlerKindId, WindowHandlerSiteId, WindowPublicationError, WindowPublicationId,
@@ -308,6 +310,31 @@ impl PendingWindowHandler {
             .validate_origin(core.origin)
             .map_err(HandlerError::from)?;
         Ok(())
+    }
+
+    pub(super) fn prepare_install(
+        &self,
+        runtime: &RuntimeInner,
+    ) -> Result<(), WindowPublicationError> {
+        let core = self
+            .core
+            .as_ref()
+            .expect("an uninstalled pending handler must retain its core");
+        let carrier = core
+            .carrier
+            .as_ref()
+            .expect("an uninstalled pending handler must retain its carrier");
+        runtime
+            .reclassify_static_carrier(
+                carrier.carrier_id(),
+                core.origin,
+                CodeCarrierKind::FrameLocal,
+                CodeCarrierKind::CodeRegistry,
+                "Window publication handler",
+            )
+            .map_err(|_| WindowPublicationError::HandlerSiteAssociation {
+                publication: core.publication,
+            })
     }
 
     fn into_parts(mut self) -> PendingHandlerParts {
@@ -666,12 +693,15 @@ fn reserve_handler_site(sequence: &Cell<u32>) -> WindowHandlerSiteId {
 }
 
 impl RuntimeInner {
-    pub(super) fn install_window_handlers(
+    pub(super) fn install_window_handlers<S>(
         &self,
         window: crate::resource::ScopeId,
         publication: WindowPublicationId,
         handlers: Vec<PendingWindowHandler>,
+        sibling: Option<Rc<RefCell<Option<S>>>>,
     ) -> Result<InstalledWindowHandlerBatch, WindowPublicationError> {
+        let mut initial_cleanup =
+            WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
         if handlers.len() > u32::MAX as usize {
             return Err(WindowPublicationError::HandlerBindingCapacity { publication });
         }
@@ -682,24 +712,19 @@ impl RuntimeInner {
             handlers: Vec::with_capacity(handlers.len()),
             active: true,
         };
+        initial_cleanup.disarm();
         for (index, handler) in handlers.into_iter().enumerate() {
             let slot = u32::try_from(index)
                 .expect("handler count was checked against the publication slot width");
             let parts = handler.into_parts();
+            let mut cleanup =
+                WindowPublicationSiblingPreCleanup::new(sibling.as_ref().map(Rc::clone));
             debug_assert_eq!(parts.publication, publication);
             let carrier = parts.carrier;
             assert!(
                 carrier.belongs_to(self),
                 "a validated pending handler must retain its registering runtime"
             );
-            self.reclassify_static_carrier(
-                carrier.carrier_id(),
-                parts.origin,
-                CodeCarrierKind::FrameLocal,
-                CodeCarrierKind::CodeRegistry,
-                "Window publication handler",
-            )
-            .expect("a validated pending handler must retain its frame-local carrier");
             let metadata = HandlerMetadata::new_window_erased(
                 parts.route,
                 publication,
@@ -724,6 +749,7 @@ impl RuntimeInner {
                     membership: parts.membership,
                 },
             });
+            cleanup.disarm();
         }
         Ok(batch)
     }
@@ -734,7 +760,26 @@ impl RuntimeInner {
         publication: WindowPublicationId,
         handlers: impl IntoIterator<Item = HandlerId>,
     ) {
-        let mut cleanup_failed = false;
+        self.cleanup_window_handlers_after(
+            window,
+            publication,
+            handlers,
+            false,
+            crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
+                window,
+                publication,
+            },
+        );
+    }
+
+    pub(super) fn cleanup_window_handlers_after(
+        &self,
+        window: crate::resource::ScopeId,
+        publication: WindowPublicationId,
+        handlers: impl IntoIterator<Item = HandlerId>,
+        mut cleanup_failed: bool,
+        reaper_failure_reason: crate::restart::RuntimeRestartReason,
+    ) {
         for handler in handlers {
             let entry = match self.handlers.borrow_mut().remove(handler.slot) {
                 Ok(entry) => entry,
@@ -786,12 +831,7 @@ impl RuntimeInner {
                 catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures()))
         {
             let _ = dispose_panic_payload(panic);
-            self.request_restart(
-                crate::restart::RuntimeRestartReason::UiPublicationHandlerCleanupPanicked {
-                    window,
-                    publication,
-                },
-            );
+            self.request_restart(reaper_failure_reason);
         }
     }
 }

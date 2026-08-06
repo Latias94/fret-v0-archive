@@ -445,28 +445,40 @@ request. The runtime now derives a private, transaction-bound publication admiss
 move-only reconstruction target. It validates the exact runtime, graph revision, Window, source
 publication, live transaction expectation, preserved Window enrollment/platform binding, absent
 old head, and matching draft/render attempt before allowing the post-apply graph or Resource state
-to be observed. Ordinary publication and dispatch remain closed. A successful preparation returns
-an owned, inactive runtime publication candidate without retaining an `Application` borrow, so
-multiple Window candidates may coexist without publishing a head or activating a source. Candidate
-drop aborts its runtime products and releases their carriers before failing the originating
-reconstruction request. One inactive runtime candidate may now register one exact census-visible
-sibling UI retention before either candidate becomes reachable. It may issue one move-only cleanup
-request while that sibling is still registered but unpublished. Only complete sibling destruction
-may consume the receipt and request, remove the root and Extension carriers plus product-index row,
-and return a proof to the exact runtime wrapper. That proof authorizes only a clean abort; wrapper
-Drop still aborts the runtime products fail-closed. Before cleanup finishes, request or receipt loss
-fences the exact retention, wrapper loss leaves it counted, and carrier or index failure preserves
-the blocker while poisoning accounting. Once cleanup has released those carriers and the index row,
-losing the returned proof cannot recreate them; wrapper Drop then records the generic reconstruction
-failure. A runtime-owned code-free pending slot preserves the first restart reason across
-runtime-gate borrow contention and flushes it before the next gate observation, so an exact
-retention fault remains ahead of the generic fallback. A clean earlier abort likewise waits for a
-later precise candidate fault. This is abort-side retention substrate, not a production sibling UI
-candidate or success path.
-Every checked-out target now participates in one transaction identity:
+to be observed. Ordinary publication and dispatch remain closed. A successful preparation now pairs
+an owned detached UI build with an inactive runtime publication candidate under one exact cleanup
+guard and without retaining an `Application` borrow, so multiple Window candidates may coexist
+without publishing a head or activating a source. Handler sealing, runtime preparation, and
+retention registration all own UI-first rollback. A mutation-after failure that has already inserted
+the root carrier, Extension carriers, or product-index row destroys the sibling UI fields before
+rolling those accounting mutations back.
+
+The paired candidate executes an explicit owner-reap checkpoint after preparation and again after
+retention registration. Only the exact target-derived guard may run it while `ExtensionClosing`.
+Its owner-reap deferral is released before the generic reconstruction barrier, so an Entity owner
+reaped because a UI field released the final handle can record its precise fault first. Relative
+depth restoration preserves a nested deferral created by user Drop. Checkpoint failure leaves every
+head absent and destroys both inactive halves; it cannot publish, activate, acknowledge, or prove
+success.
+
+After registration, the inactive UI epoch candidate owns the sibling product and runtime wrapper
+together. Abort destroys every code-bearing UI field first, consumes the move-only cleanup request
+and receipt, removes the root and Extension carriers plus product-index row, and only then
+clean-aborts the runtime candidate. Candidate Drop follows the same fail-closed order. Batch cleanup
+continues through later candidates after one sibling destructor fails, preserving the first precise
+UI, carrier, or reaper fault. Before cleanup finishes, request or receipt loss fences the exact
+retention, wrapper loss leaves it counted, and carrier or index failure preserves the blocker while
+poisoning accounting. Once cleanup has released those carriers and the index row, losing the returned
+proof cannot recreate them; wrapper Drop then records the generic reconstruction failure. A
+runtime-owned code-free pending slot preserves the first restart reason across runtime-gate borrow
+contention and flushes it before the next gate observation. A clean earlier abort likewise waits for
+a later precise candidate fault.
+
+Every checked-out target participates in one transaction identity:
 request abandonment, retained participant failure, or an earlier clean candidate failure defers the
 generic reconstruction fault until all checked-out targets have finished, so a later Handler or
-Subscription cleanup fault can remain first. A failed batch cannot accept or seal a success proof.
+Subscription, UI-field, carrier, or reaper cleanup fault can remain first. A failed batch cannot
+accept or seal a success proof.
 One pristine retirement request may issue exactly one all-Window participant. After graph apply,
 that move-only participant consumes the exact reconstruction request into one bound batch; only the
 bound batch may seal a production reconstruction proof. Successful seal consumes both capabilities,
@@ -477,12 +489,12 @@ cleanup barrier; closing the draft seals declaration admission before another co
 registered, and fallible rejection returns the original user values. The infallible assertion path
 uses one outer owner-reap deferral for all rejected Handler/Subscription siblings, isolates each
 destructor, and runs at most one final reaper only after every sibling releases; a destructor or
-reaper fault enters the same precise first-fault order. This is fail-closed runtime ownership, not
-the final all-Window success proof. The participant still cannot build and retain the matching
-sibling UI candidates, drive their complete batch cleanup on failure, seal one all-Window success
-batch, apply the complete interaction patch, atomically publish all new heads and sources, or
-produce production reconstruction acknowledgements. Exact intersections therefore remain
-supervised-restart-only.
+reaper fault enters the same precise first-fault order. This closes owned inactive sibling
+construction and its complete failure cleanup, not the final all-Window success proof. Stable
+replacement placement mapping, the complete interaction patch, all-candidate success
+acknowledgement/sealing, atomic publication of every new head and source, reconstruction source
+activation, host presentation, and the production proof producer remain unavailable. Exact
+intersections therefore remain supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an

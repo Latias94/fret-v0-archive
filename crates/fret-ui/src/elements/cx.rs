@@ -465,10 +465,6 @@ impl<'a> ElementContext<'a> {
             .unwrap_or_else(|| self.root_id())
     }
 
-    pub(crate) fn application(&self) -> &Application {
-        self.app
-    }
-
     pub(crate) fn application_mut(&mut self) -> &mut Application {
         self.app
     }

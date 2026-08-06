@@ -438,6 +438,117 @@ fn matching_window_subscription_reuses_source_and_routes_to_the_new_callback() {
 }
 
 #[test]
+fn reused_source_cleans_unused_activator_only_after_commit_and_reports_reaper_failure() {
+    struct PanickingActivatorOwner(Rc<Cell<usize>>);
+
+    impl Drop for PanickingActivatorOwner {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("unused source activator owner drop panic");
+        }
+    }
+
+    let mut app = test_application();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = window(&mut app);
+    let entity = app.new_entity(0_u64).unwrap();
+    let probe = TestSubscriptionProbe::new();
+    let spawner = RetainedDriverSpawner::default();
+
+    let first_draft = app.begin_window_publication(&authority, window).unwrap();
+    let placement = app
+        .create_view_placement(&first_draft, entity.id())
+        .unwrap();
+    let first_attempt = app.begin_view_render(&first_draft, placement).unwrap();
+    let first_pending = test_window_subscription(&first_attempt, "retained-reuse", 1, 1, &probe);
+    let first = unsafe {
+        app.prepare_window_publication_with_subscriptions(
+            &authority,
+            first_draft,
+            vec![first_attempt.seal()],
+            vec![first_pending],
+        )
+        .unwrap()
+        .publish_code_free_for_test()
+    };
+    assert_eq!(
+        first.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::Activated
+    );
+
+    let drops = Rc::new(Cell::new(0));
+    let captured = app
+        .new_entity(PanickingActivatorOwner(Rc::clone(&drops)))
+        .unwrap();
+    let captured_origin = app.entity_origin(captured.id()).unwrap();
+    let second_draft = app.begin_window_publication(&authority, window).unwrap();
+    let publication = second_draft.id();
+    let second_attempt = app.begin_view_render(&second_draft, placement).unwrap();
+    let descriptor = SourceDescriptor::new(
+        TEST_SUBSCRIPTION_SOURCE,
+        1,
+        SourceDriverKind::Send,
+        Arc::<[u8]>::from([1_u8]),
+    );
+    let second_pending = second_attempt.window_subscription(
+        WindowSubscriptionKey::new("retained-reuse"),
+        descriptor,
+        move |_activation| {
+            let _ = &captured;
+            panic!("a reused source must not run its replacement activator");
+        },
+        |_value: &mut u64, _payload, _cx| Ok(()),
+    );
+    let runtime = Rc::clone(app.runtime());
+    let second = unsafe {
+        app.prepare_window_publication_with_subscriptions(
+            &authority,
+            second_draft,
+            vec![second_attempt.seal()],
+            vec![second_pending],
+        )
+        .unwrap()
+        .publish_code_free_for_test()
+    };
+
+    assert_eq!(drops.get(), 0);
+    assert!(runtime.require_user_dispatch_open().is_ok());
+    assert_eq!(
+        runtime.window_publications.borrow().head(window),
+        Some(publication)
+    );
+    assert_eq!(
+        runtime
+            .window_subscriptions
+            .borrow()
+            .retained_reuse_activator_count(publication),
+        1
+    );
+
+    assert_eq!(
+        second.complete_with_spawner(&spawner),
+        WindowSubscriptionActivationOutcome::RestartRequired
+    );
+    assert_eq!(drops.get(), 1);
+    assert_eq!(
+        runtime
+            .window_subscriptions
+            .borrow()
+            .retained_reuse_activator_count(publication),
+        0
+    );
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(publication)
+    );
+    assert!(matches!(
+        app.restart_reason(),
+        Some(crate::restart::RuntimeRestartReason::AsyncWorkAccounting { owner })
+            if owner == captured_origin.owner()
+    ));
+}
+
+#[test]
 fn changed_window_subscription_retires_before_new_source_activation() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();

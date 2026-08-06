@@ -53,6 +53,7 @@ use crate::task::{
 };
 use crate::task_group::{QuiescencePoll, QuiescenceProof, TaskGroups};
 use crate::window_publication::{
+    RenderAttemptId, WindowPublicationAdmission, WindowPublicationError, WindowPublicationId,
     WindowPublicationStore, WindowSubscriptionRegistry, WindowUiProductIndex,
 };
 use crate::{CommandId, CommandRegistry};
@@ -183,6 +184,98 @@ impl Drop for OwnerReapDeferralGuard<'_> {
             .checked_sub(1)
             .expect("an owner-reap deferral guard must be balanced");
         self.depth.set(depth);
+    }
+}
+
+pub(crate) struct OwnedOwnerReapDeferralGuard {
+    runtime: Weak<RuntimeInner>,
+    depth: Rc<Cell<usize>>,
+    allow_extension_closing: bool,
+}
+
+struct OwnedOwnerReapFlushRestore {
+    depth: Rc<Cell<usize>>,
+}
+
+impl Drop for OwnedOwnerReapFlushRestore {
+    fn drop(&mut self) {
+        let depth = self
+            .depth
+            .get()
+            .checked_add(1)
+            .expect("owner-reap deferral depth overflow while restoring a flush");
+        self.depth.set(depth);
+    }
+}
+
+impl OwnedOwnerReapDeferralGuard {
+    pub(crate) const fn allows_extension_closing(&self) -> bool {
+        self.allow_extension_closing
+    }
+
+    pub(crate) fn flush(&self) -> bool {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return false;
+        };
+        if runtime
+            .require_owner_reap_checkpoint(self.allow_extension_closing)
+            .is_err()
+            || runtime.owner_reap_state.get() != OwnerReapState::Idle
+        {
+            return false;
+        }
+        let depth = self
+            .depth
+            .get()
+            .checked_sub(1)
+            .expect("an owned owner-reap deferral guard must remain active while flushing");
+        if depth != 0 {
+            return false;
+        }
+        self.depth.set(depth);
+        let restore = OwnedOwnerReapFlushRestore {
+            depth: Rc::clone(&self.depth),
+        };
+        let result = catch_unwind(AssertUnwindSafe(|| runtime.reap_pending_owner_closures()));
+        drop(restore);
+        match result {
+            Ok(_) => runtime
+                .require_owner_reap_checkpoint(self.allow_extension_closing)
+                .is_ok(),
+            Err(panic) => {
+                runtime.record_unattributed_owner_reap_fault(runtime.root_owner);
+                let _ = dispose_panic_payload(panic);
+                false
+            }
+        }
+    }
+}
+
+impl Drop for OwnedOwnerReapDeferralGuard {
+    fn drop(&mut self) {
+        let depth = self
+            .depth
+            .get()
+            .checked_sub(1)
+            .expect("an owned owner-reap deferral guard must be balanced");
+        self.depth.set(depth);
+        if depth != 0 {
+            return;
+        }
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
+        if runtime
+            .require_owner_reap_checkpoint(self.allow_extension_closing)
+            .is_err()
+        {
+            return;
+        }
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| runtime.reap_pending_owner_closures()))
+        {
+            runtime.record_unattributed_owner_reap_fault(runtime.root_owner);
+            let _ = dispose_panic_payload(panic);
+        }
     }
 }
 
@@ -321,7 +414,7 @@ pub(crate) struct RuntimeInner {
     effects: RefCell<Vec<OriginatedEffect>>,
     pending_owner_reaps: RefCell<Vec<PendingOwnerClose>>,
     owner_reap_state: Cell<OwnerReapState>,
-    owner_reap_deferrals: Cell<usize>,
+    owner_reap_deferrals: Rc<Cell<usize>>,
     pub(crate) window_ui_products: RefCell<WindowUiProductIndex>,
     pending_restart_reason: RefCell<Option<RuntimeRestartReason>>,
     runtime_gate: RefCell<RuntimeGate>,
@@ -449,7 +542,7 @@ impl Application {
                 effects: RefCell::new(Vec::new()),
                 pending_owner_reaps: RefCell::new(Vec::new()),
                 owner_reap_state: Cell::new(OwnerReapState::Idle),
-                owner_reap_deferrals: Cell::new(0),
+                owner_reap_deferrals: Rc::new(Cell::new(0)),
                 window_ui_products: RefCell::new(WindowUiProductIndex::default()),
                 pending_restart_reason: RefCell::new(None),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
@@ -1886,6 +1979,21 @@ impl RuntimeInner {
         }
     }
 
+    pub(crate) fn require_owner_reap_checkpoint(
+        &self,
+        allow_extension_closing: bool,
+    ) -> Result<(), RuntimeEntryError> {
+        self.flush_pending_restart_reason();
+        match &*self.runtime_gate.borrow() {
+            RuntimeGate::Open => Ok(()),
+            RuntimeGate::ExtensionClosing if allow_extension_closing => Ok(()),
+            RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
+            RuntimeGate::RestartPending(reason) => Err(RuntimeEntryError::RestartPending {
+                reason: reason.clone(),
+            }),
+        }
+    }
+
     pub(crate) fn require_ui_shutdown_cleanup_admission(&self) -> Result<(), RuntimeEntryError> {
         self.flush_pending_restart_reason();
         match &*self.runtime_gate.borrow() {
@@ -2367,6 +2475,28 @@ impl RuntimeInner {
         label: &'static str,
     ) -> Result<(Box<T>, CodeOrigin, u64, CodeLease), EntityError> {
         self.require_user_dispatch_open()?;
+        self.take_entity_after_runtime_admission(entity, label)
+    }
+
+    pub(crate) fn take_entity_for_view_render<T: 'static>(
+        &self,
+        admission: &WindowPublicationAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        attempt: RenderAttemptId,
+        entity: EntityId,
+        label: &'static str,
+    ) -> Result<(Box<T>, CodeOrigin, u64, CodeLease), WindowPublicationError> {
+        self.validate_view_render_attempt_admission(admission, window, publication, attempt)?;
+        self.take_entity_after_runtime_admission(entity, label)
+            .map_err(Into::into)
+    }
+
+    fn take_entity_after_runtime_admission<T: 'static>(
+        &self,
+        entity: EntityId,
+        label: &'static str,
+    ) -> Result<(Box<T>, CodeOrigin, u64, CodeLease), EntityError> {
         let taken = {
             let owners = self.owners.borrow();
             let epoch = self.epoch.get();
@@ -2561,6 +2691,23 @@ impl RuntimeInner {
         self.owner_reap_deferrals.set(depth);
         OwnerReapDeferralGuard {
             depth: &self.owner_reap_deferrals,
+        }
+    }
+
+    pub(crate) fn defer_owner_reaping_owned(
+        &self,
+        allow_extension_closing: bool,
+    ) -> OwnedOwnerReapDeferralGuard {
+        let depth = self
+            .owner_reap_deferrals
+            .get()
+            .checked_add(1)
+            .expect("owner-reap deferral depth overflow");
+        self.owner_reap_deferrals.set(depth);
+        OwnedOwnerReapDeferralGuard {
+            runtime: self.self_weak.clone(),
+            depth: Rc::clone(&self.owner_reap_deferrals),
+            allow_extension_closing,
         }
     }
 
@@ -3880,19 +4027,41 @@ fn resume_first_panic(panic: Option<PanicPayload>) {
 
 #[cfg(test)]
 mod panic_tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::panic::{AssertUnwindSafe, catch_unwind, panic_any, resume_unwind};
-    use std::rc::Rc;
+    use std::rc::{Rc, Weak};
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use super::{Application, CarrierTeardownOutcome, OwnerReapPolicy, resume_first_panic};
+    use super::{
+        Application, CarrierTeardownOutcome, OwnedOwnerReapDeferralGuard, OwnerReapPolicy,
+        RuntimeInner, resume_first_panic,
+    };
     use crate::census::{CodeCarrierKind, FrameCarrierFinish};
     use crate::extension::ExtensionRestartReason;
     use crate::owner::{OwnerError, OwnerKind, OwnerState};
     use crate::restart::RuntimeRestartReason;
 
     struct PanicPayloadBomb(Arc<AtomicUsize>);
+
+    struct NestedOwnerReapDeferralDrop {
+        runtime: Weak<RuntimeInner>,
+        retained: Rc<RefCell<Option<OwnedOwnerReapDeferralGuard>>>,
+        drops: Rc<Cell<usize>>,
+    }
+
+    impl Drop for NestedOwnerReapDeferralDrop {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            let runtime = self
+                .runtime
+                .upgrade()
+                .expect("the outer owner-reap checkpoint retains the runtime");
+            self.retained
+                .borrow_mut()
+                .replace(runtime.defer_owner_reaping_owned(false));
+        }
+    }
 
     impl Drop for PanicPayloadBomb {
         fn drop(&mut self) {
@@ -4092,6 +4261,38 @@ mod panic_tests {
                 owner: pending_origin.owner(),
             })
         );
+    }
+
+    #[test]
+    fn owner_reap_flush_preserves_a_nested_guard_created_by_user_drop() {
+        let mut app = Application::new();
+        let retained = Rc::new(RefCell::new(None));
+        let drops = Rc::new(Cell::new(0));
+        let entity = app
+            .new_entity(NestedOwnerReapDeferralDrop {
+                runtime: Rc::downgrade(app.runtime()),
+                retained: Rc::clone(&retained),
+                drops: Rc::clone(&drops),
+            })
+            .unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let outer = app.runtime().defer_owner_reaping_owned(false);
+
+        drop(entity);
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 1);
+        assert!(outer.flush());
+        assert_eq!(drops.get(), 1);
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 2);
+
+        drop(outer);
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 1);
+        drop(retained.borrow_mut().take());
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 0);
+        assert!(matches!(
+            app.owner_state(origin.owner()),
+            Err(OwnerError::Stale { owner }) if owner == origin.owner()
+        ));
+        assert_eq!(app.restart_reason(), None);
     }
 
     #[test]

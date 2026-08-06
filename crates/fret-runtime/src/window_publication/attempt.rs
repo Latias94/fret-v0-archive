@@ -3,7 +3,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use crate::application::RuntimeInner;
-use crate::entity::{Entity, EntityId, EntityRenderPin};
+use crate::entity::{Entity, EntityId, EntityRenderPin, ViewRenderEntityReadAdmission};
 use crate::resource::{Resource, ResourceDependency, ResourceError, ScopeId};
 use crate::task::dispose_panic_payload;
 
@@ -101,6 +101,13 @@ impl ViewRenderAttempt {
                 placement: self.id.placement,
             });
         }
+        self.cleanup_barrier.require_open(self.publication)?;
+        runtime.validate_view_render_attempt_admission(
+            &self.admission,
+            self.window,
+            self.publication,
+            self.id,
+        )?;
         let revision = runtime.entity_revision(entity.id())?;
         let existing = self
             .entity_dependencies
@@ -112,13 +119,42 @@ impl ViewRenderAttempt {
             let pin = runtime.pin_entity_for_render(entity.id())?;
             self.pins.push_source(pin);
         }
-        let result = runtime.read_entity_by_id(entity.id(), "View render Entity read", read)?;
+        let result = runtime.read_entity_for_view_render(
+            ViewRenderEntityReadAdmission::new(
+                &self.admission,
+                self.window,
+                self.publication,
+                self.id,
+            ),
+            entity.id(),
+            "View render Entity read",
+            read,
+        )?;
         if let Some(index) = existing {
             self.entity_dependencies[index].1 = revision;
         } else {
             self.entity_dependencies.push((entity.id(), revision));
         }
         Ok(result)
+    }
+
+    /// Create a one-shot reader for the Entity that owns this render attempt.
+    ///
+    /// The reader carries the exact publication admission so the UI layer can invoke `View::render`
+    /// while ordinary user dispatch is closed for Extension reconstruction. It is distinct from
+    /// `read_entity`: the owner revision and render pin were recorded when the attempt began, so the
+    /// owner must not also become a source dependency.
+    #[doc(hidden)]
+    pub fn owner_reader(&self) -> ViewRenderOwnerReader {
+        ViewRenderOwnerReader {
+            runtime: self.runtime.clone(),
+            publication: self.publication,
+            window: self.window,
+            attempt: self.id,
+            owner: self.owner,
+            admission: self.admission.clone(),
+            cleanup_barrier: self.cleanup_barrier.clone(),
+        }
     }
 
     pub fn seal(self) -> SealedViewRenderAttempt {
@@ -151,6 +187,56 @@ impl ViewRenderAttempt {
                 || current.resource_id() != dependency.resource_id()
         });
         self.resource_dependencies.push(dependency);
+    }
+}
+
+/// One-shot exact admission for reading the Entity that owns a View render attempt.
+#[doc(hidden)]
+#[must_use = "read the render owner or discard the exact admission"]
+pub struct ViewRenderOwnerReader {
+    runtime: Weak<RuntimeInner>,
+    publication: WindowPublicationId,
+    window: ScopeId,
+    attempt: RenderAttemptId,
+    owner: EntityId,
+    admission: WindowPublicationAdmission,
+    cleanup_barrier: WindowPublicationCleanupBarrier,
+}
+
+impl ViewRenderOwnerReader {
+    #[doc(hidden)]
+    pub fn read<T: 'static, R>(
+        self,
+        read: impl FnOnce(&T) -> R,
+    ) -> Result<R, WindowPublicationError> {
+        let runtime = self
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: self.publication,
+            })?;
+        self.cleanup_barrier.require_open(self.publication)?;
+        runtime.read_entity_for_view_render(
+            ViewRenderEntityReadAdmission::new(
+                &self.admission,
+                self.window,
+                self.publication,
+                self.attempt,
+            ),
+            self.owner,
+            "View render owner Entity read",
+            read,
+        )
+    }
+}
+
+impl std::fmt::Debug for ViewRenderOwnerReader {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ViewRenderOwnerReader")
+            .field("publication", &self.publication)
+            .field("attempt", &self.attempt)
+            .finish_non_exhaustive()
     }
 }
 

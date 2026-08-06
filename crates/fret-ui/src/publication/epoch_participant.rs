@@ -1,3 +1,4 @@
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use fret_core::{AppWindowId, Rect};
@@ -6,16 +7,20 @@ use fret_runtime::extension::{ExtensionError, ExtensionId, ExtensionTransaction}
 use fret_runtime::resource::{ScopeId, ScopeKey};
 use fret_runtime::window_publication::{
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiReconstructionBatch,
+    ExtensionWindowUiReconstructionCandidateCleanupFinish,
     ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionRequest,
     ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
-    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest, WindowPublicationError,
-    WindowPublicationId,
+    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
+    PreparedExtensionWindowPublicationWithUiRetention, WindowPublicationError, WindowPublicationId,
 };
 
-use crate::authoring::AuthoringError;
+use crate::authoring::{AuthoringError, IntoElement};
 use crate::interaction_snapshot::InteractionSnapshot;
 
-use super::{WindowUiRuntime, retire_ui_publication_for_extension};
+use super::{
+    PreparedInteractionPatch, WindowUiPublication, WindowUiRuntime, build_detached_window_ui,
+    destroy_ui_publication, retire_ui_publication_for_extension,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum WindowUiEpochError {
@@ -27,6 +32,16 @@ pub(crate) enum WindowUiEpochError {
         "Extension Window UI publication {publication:?} failed destructive retirement and requires a supervised restart"
     )]
     RetirementRestartRequired { publication: WindowPublicationId },
+    #[error(
+        "inactive Extension Window UI publication {publication:?} failed sibling cleanup and requires a supervised restart"
+    )]
+    CandidateCleanupRestartRequired { publication: WindowPublicationId },
+}
+
+impl From<WindowPublicationError> for WindowUiEpochError {
+    fn from(error: WindowPublicationError) -> Self {
+        Self::Authoring(error.into())
+    }
 }
 
 fn remember_first_epoch_error(
@@ -196,10 +211,17 @@ impl RetiredWindowUiEpochBatch {
         &self.windows
     }
 
-    pub(crate) fn begin_reconstruction(
+    pub(crate) fn begin_reconstruction<'ui>(
         mut self,
+        ui: &'ui mut WindowUiRuntime,
+        app: &Application,
         request: ExtensionWindowUiReconstructionRequest,
-    ) -> Result<ReconstructingWindowUiEpochBatch, WindowUiEpochError> {
+    ) -> Result<ReconstructingWindowUiEpochBatch<'ui>, WindowUiEpochError> {
+        ui.validate_retired_extension_window_ui_batch(app, &self.windows)?;
+        let mut candidates = Vec::new();
+        candidates
+            .try_reserve_exact(request.targets().len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
         let runtime = self
             .runtime
             .take()
@@ -211,6 +233,8 @@ impl RetiredWindowUiEpochBatch {
         Ok(ReconstructingWindowUiEpochBatch {
             reconstruction,
             windows,
+            candidates,
+            ui,
         })
     }
 }
@@ -223,18 +247,102 @@ impl Drop for RetiredWindowUiEpochBatch {
     }
 }
 
-/// Code-free participant state bound to the exact runtime reconstruction request.
-///
-/// This slice intentionally exposes no target acknowledgement producer. Dropping the batch uses
-/// the request's runtime-owned fail-closed path, so production Extension replacement remains
-/// supervised-restart-only.
-#[must_use = "the reconstruction epoch cannot yet complete in production"]
-pub(crate) struct ReconstructingWindowUiEpochBatch {
-    reconstruction: ExtensionWindowUiReconstructionBatch,
-    windows: Vec<WindowUiEpochDescriptor>,
+struct InactiveWindowUiEpochCandidate {
+    runtime: Option<PreparedExtensionWindowPublicationWithUiRetention>,
+    product: Option<WindowUiPublication>,
 }
 
-impl ReconstructingWindowUiEpochBatch {
+impl InactiveWindowUiEpochCandidate {
+    fn publication(&self) -> WindowPublicationId {
+        self.runtime
+            .as_ref()
+            .map(PreparedExtensionWindowPublicationWithUiRetention::id)
+            .or_else(|| self.product.as_ref().map(|product| product.id))
+            .expect("an inactive Window UI epoch candidate retains one paired product")
+    }
+
+    fn cleanup_in_place(&mut self) -> Result<(), WindowUiEpochError> {
+        let publication = self.publication();
+        let mut runtime = self
+            .runtime
+            .take()
+            .expect("an inactive Window UI epoch candidate retains its runtime product");
+        let request = runtime.take_unpublished_ui_cleanup_request();
+        let product = self
+            .product
+            .take()
+            .expect("an inactive Window UI epoch candidate retains its sibling UI product");
+        let retention = destroy_ui_publication(product);
+
+        let request = match request {
+            Ok(request) => request,
+            Err(error) => {
+                if let Ok(retention) = retention {
+                    drop(retention);
+                }
+                drop(runtime);
+                return Err(AuthoringError::from(error).into());
+            }
+        };
+        let retention = match retention {
+            Ok(retention) => retention,
+            Err(_) => {
+                drop(request);
+                drop(runtime);
+                return Err(WindowUiEpochError::CandidateCleanupRestartRequired { publication });
+            }
+        };
+        // SAFETY: `destroy_ui_publication` returned the receipt only after consuming every
+        // code-bearing field in this exact sibling product.
+        let finish = unsafe { retention.release_after_unpublished_reconstruction_cleanup(request) };
+        match finish {
+            ExtensionWindowUiReconstructionCandidateCleanupFinish::Cleaned(proof) => runtime
+                .abort_after_unpublished_ui_cleanup(proof)
+                .map_err(AuthoringError::from)
+                .map_err(Into::into),
+            ExtensionWindowUiReconstructionCandidateCleanupFinish::RestartRequired => {
+                drop(runtime);
+                Err(WindowUiEpochError::CandidateCleanupRestartRequired { publication })
+            }
+        }
+    }
+}
+
+impl Drop for InactiveWindowUiEpochCandidate {
+    fn drop(&mut self) {
+        if self.runtime.is_none() && self.product.is_none() {
+            return;
+        }
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
+            let _ = self.cleanup_in_place();
+        })) {
+            crate::elements::drop_panic_payload_isolated(payload);
+        }
+        if let Some(product) = self.product.take() {
+            let _ = destroy_ui_publication(product);
+        }
+        if let Some(runtime) = self.runtime.take()
+            && let Err(payload) = catch_unwind(AssertUnwindSafe(|| drop(runtime)))
+        {
+            crate::elements::drop_panic_payload_isolated(payload);
+        }
+    }
+}
+
+/// Runtime-bound all-Window state that may own exact inactive sibling UI candidates.
+///
+/// Candidate products remain outside the active publication map. Dropping the batch destroys every
+/// sibling before releasing its runtime product, then uses the request's fail-closed path. This
+/// slice still exposes no publication, source activation, acknowledgement, or proof producer.
+#[must_use = "the reconstruction epoch cannot yet complete in production"]
+pub(crate) struct ReconstructingWindowUiEpochBatch<'ui> {
+    reconstruction: ExtensionWindowUiReconstructionBatch,
+    windows: Vec<WindowUiEpochDescriptor>,
+    candidates: Vec<InactiveWindowUiEpochCandidate>,
+    ui: &'ui mut WindowUiRuntime,
+}
+
+impl ReconstructingWindowUiEpochBatch<'_> {
     pub(crate) fn revision(&self) -> u64 {
         self.reconstruction.revision()
     }
@@ -254,9 +362,297 @@ impl ReconstructingWindowUiEpochBatch {
     pub(crate) fn retained_extensions(&self) -> &[ExtensionId] {
         self.reconstruction.retained_extensions()
     }
+
+    pub(crate) fn candidate_count(&self) -> usize {
+        self.candidates.len()
+    }
+
+    pub(crate) fn prepare_next_candidate<R>(
+        &mut self,
+        app: &mut Application,
+        root: R,
+    ) -> Result<WindowPublicationId, WindowUiEpochError>
+    where
+        R: IntoElement,
+    {
+        let Self {
+            reconstruction,
+            windows,
+            candidates,
+            ui,
+        } = self;
+        let descriptor = windows
+            .iter()
+            .filter(|window| window.is_retirement_target())
+            .nth(candidates.len())
+            .ok_or(AuthoringError::WindowPublication(
+                WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+            ))?;
+        let candidate =
+            ui.prepare_extension_window_ui_candidate(app, reconstruction, descriptor, root)?;
+        let publication = candidate.publication();
+        candidates.push(candidate);
+        Ok(publication)
+    }
+
+    pub(crate) fn abort(mut self) -> Result<(), WindowUiEpochError> {
+        self.cleanup_candidates()
+    }
+
+    fn cleanup_candidates(&mut self) -> Result<(), WindowUiEpochError> {
+        let mut first_error = None;
+        for mut candidate in std::mem::take(&mut self.candidates) {
+            let publication = candidate.publication();
+            match catch_unwind(AssertUnwindSafe(|| candidate.cleanup_in_place())) {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => remember_first_epoch_error(&mut first_error, error),
+                Err(payload) => {
+                    crate::elements::drop_panic_payload_isolated(payload);
+                    remember_first_epoch_error(
+                        &mut first_error,
+                        WindowUiEpochError::CandidateCleanupRestartRequired { publication },
+                    );
+                }
+            }
+        }
+        match first_error {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
+impl Drop for ReconstructingWindowUiEpochBatch<'_> {
+    fn drop(&mut self) {
+        let _ = self.cleanup_candidates();
+    }
 }
 
 impl WindowUiRuntime {
+    fn validate_retired_extension_window_ui_batch(
+        &self,
+        app: &Application,
+        windows: &[WindowUiEpochDescriptor],
+    ) -> Result<(), AuthoringError> {
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        authority.validate(app)?;
+
+        for window in windows {
+            authority.validate_extension_window_ui_reconstruction_coordinate(
+                app,
+                window.platform_window(),
+                window.window_scope(),
+            )?;
+            let head = app.window_publication_head(window.window_scope())?;
+            if window.is_retirement_target() {
+                if head.is_some()
+                    || window.source_publication().is_none()
+                    || self
+                        .publications
+                        .values()
+                        .any(|product| product.window_scope == window.window_scope())
+                {
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+                }
+                continue;
+            }
+
+            match window.source_publication() {
+                Some(publication) => {
+                    let Some(product) = self.publications.get(&publication) else {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    };
+                    if head != Some(publication)
+                        || product.id != publication
+                        || product.platform_window != window.platform_window()
+                        || product.window_scope != window.window_scope()
+                    {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    }
+                }
+                None => {
+                    if head.is_some()
+                        || self
+                            .publications
+                            .values()
+                            .any(|product| product.window_scope == window.window_scope())
+                    {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    }
+                }
+            }
+        }
+
+        if self.publications.iter().any(|(publication, product)| {
+            !windows.iter().any(|window| {
+                !window.is_retirement_target()
+                    && window.source_publication() == Some(*publication)
+                    && window.platform_window() == product.platform_window
+                    && window.window_scope() == product.window_scope
+            })
+        }) {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+        }
+        Ok(())
+    }
+
+    fn prepare_extension_window_ui_candidate<R>(
+        &self,
+        app: &mut Application,
+        reconstruction: &mut ExtensionWindowUiReconstructionBatch,
+        descriptor: &WindowUiEpochDescriptor,
+        root: R,
+    ) -> Result<InactiveWindowUiEpochCandidate, WindowUiEpochError>
+    where
+        R: IntoElement,
+    {
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        authority.validate(app)?;
+        let publication =
+            descriptor
+                .source_publication()
+                .ok_or(AuthoringError::WindowPublication(
+                    WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+                ))?;
+        let bounds = descriptor
+            .bounds()
+            .ok_or(AuthoringError::WindowPublication(
+                WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+            ))?;
+        let root_name = descriptor
+            .root_name()
+            .ok_or(AuthoringError::WindowPublication(
+                WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+            ))?;
+        authority.validate_extension_window_ui_reconstruction_coordinate(
+            app,
+            descriptor.platform_window(),
+            descriptor.window_scope(),
+        )?;
+        if !descriptor.is_retirement_target()
+            || app
+                .window_publication_head(descriptor.window_scope())?
+                .is_some()
+            || self
+                .publications
+                .values()
+                .any(|product| product.window_scope == descriptor.window_scope())
+        {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+        }
+        let coordinate = reconstruction
+            .targets()
+            .iter()
+            .copied()
+            .find(|coordinate| {
+                coordinate.window() == descriptor.window_scope()
+                    && coordinate.source_publication() == publication
+            })
+            .ok_or(AuthoringError::WindowPublication(
+                WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+            ))?;
+        let target = reconstruction.take_target(coordinate)?;
+        let draft = app.begin_extension_window_ui_reconstruction_publication(authority, target)?;
+        let replacement = draft.id();
+        let empty_placements = std::collections::HashMap::new();
+        let mut build = build_detached_window_ui(
+            app,
+            &draft,
+            descriptor.platform_window(),
+            descriptor.window_scope(),
+            bounds,
+            root_name,
+            root,
+            &empty_placements,
+        )?;
+        let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
+            build.take_runtime_parts();
+        let cleanup_guard = build.take_cleanup_guard();
+        let (runtime, build, cleanup_guard) = app
+            .prepare_extension_window_ui_reconstruction_publication_with_sibling_cleanup(
+                authority,
+                draft,
+                attempts,
+                pending_handlers,
+                pending_subscriptions,
+                build,
+                cleanup_guard,
+            )?;
+        let mut prepared =
+            super::PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+        prepared.flush_owner_reaping()?;
+        {
+            let (build, runtime) = prepared.split_mut();
+            build
+                .product_mut()
+                .candidate
+                .tree
+                .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+        }
+        if let Some(snapshot) = descriptor.interaction() {
+            let detached = prepared.build_mut().product_mut();
+            let patch = PreparedInteractionPatch::prepare(
+                snapshot,
+                descriptor.platform_window(),
+                descriptor.window_scope(),
+                replacement,
+                &mut detached.candidate,
+                &detached.interaction_targets,
+            );
+            patch.apply();
+        }
+
+        let mut attribution = prepared
+            .split_mut()
+            .1
+            .take_external_ui_product_attribution()?;
+        if prepared
+            .build_mut()
+            .product_mut()
+            .retained_field_inventory()
+            == super::WindowUiProductInventory::Complete
+        {
+            // SAFETY: the same exhaustive detached-product inventory used by ordinary publication
+            // covers this exact inactive sibling. Runtime origins came from its prepared product.
+            unsafe { attribution.mark_complete() };
+        }
+        // SAFETY: this exact prepared runtime product issued the attribution, and the returned
+        // receipt moves into the sibling before either candidate becomes externally reachable.
+        let (build, runtime, cleanup_guard) = prepared.into_parts();
+        let (runtime, retention, build, cleanup_guard) = unsafe {
+            runtime.register_external_ui_retention_with_sibling_cleanup(
+                attribution,
+                build,
+                cleanup_guard,
+            )
+        }?;
+        let mut prepared =
+            super::PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+        prepared.flush_owner_reaping()?;
+        let product = prepared
+            .build_mut()
+            .take_product()
+            .with_retention(retention);
+        let runtime = prepared.take_runtime();
+        drop(prepared);
+        Ok(InactiveWindowUiEpochCandidate {
+            runtime: Some(runtime),
+            product: Some(product),
+        })
+    }
+
     pub(crate) fn prepare_extension_window_ui_batch(
         &self,
         app: &Application,
@@ -542,12 +938,14 @@ impl WindowUiRuntime {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::rc::Rc;
     use std::task::Poll;
 
     use fret_core::{Point, Px, Size};
+    use fret_runtime::census::CodeCarrierKind;
+    use fret_runtime::entity::Entity;
     use fret_runtime::extension::{
         ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy,
         ExtensionScopeTarget, ExtensionVersion,
@@ -571,10 +969,44 @@ mod tests {
 
     struct ResourceView;
 
+    struct RecordingResourceView {
+        values: Rc<RefCell<Vec<u32>>>,
+    }
+
+    struct RecordingEntityAndResourceView {
+        values: Rc<RefCell<Vec<(u32, u32)>>>,
+        dependency: Entity<u32>,
+    }
+
     struct FieldDropProbe {
         label: &'static str,
         drops: Rc<RefCell<Vec<&'static str>>>,
         panics: bool,
+    }
+
+    struct PanickingReapedEntity {
+        drops: Rc<RefCell<Vec<&'static str>>>,
+    }
+
+    impl Drop for PanickingReapedEntity {
+        fn drop(&mut self) {
+            self.drops.borrow_mut().push("entity-value");
+            panic!("Extension reconstruction owner-reap entity drop panic");
+        }
+    }
+
+    struct EntityReleaseProbe {
+        entity: Option<Entity<PanickingReapedEntity>>,
+        drops: Rc<RefCell<Vec<&'static str>>>,
+        release_count: Rc<Cell<usize>>,
+    }
+
+    impl Drop for EntityReleaseProbe {
+        fn drop(&mut self) {
+            self.drops.borrow_mut().push("entity-handle");
+            self.release_count.set(self.release_count.get() + 1);
+            drop(self.entity.take());
+        }
     }
 
     impl Drop for FieldDropProbe {
@@ -590,6 +1022,25 @@ mod tests {
         fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
             let value = cx.read_resource(RESOURCE, |value| *value)?;
             Ok(TextProps::new(format!("extension value {value}")))
+        }
+    }
+
+    impl View for RecordingResourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let value = cx.read_resource(RESOURCE, |value| *value)?;
+            self.values.borrow_mut().push(value);
+            Ok(TextProps::new(format!("extension value {value}")))
+        }
+    }
+
+    impl View for RecordingEntityAndResourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let entity = cx.read_entity(&self.dependency, |value| *value)?;
+            let resource = cx.read_resource(RESOURCE, |value| *value)?;
+            self.values.borrow_mut().push((entity, resource));
+            Ok(TextProps::new(format!(
+                "entity {entity}, resource {resource}"
+            )))
         }
     }
 
@@ -884,7 +1335,9 @@ mod tests {
             .take_extension_window_ui_reconstruction_request(&mut transaction)
             .unwrap()
             .expect("graph apply must issue one matching reconstruction request");
-        let reconstruction = retired.begin_reconstruction(request).unwrap();
+        let reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
         assert_eq!(reconstruction.departing_extensions(), &[EXTENSION]);
         assert_eq!(reconstruction.retained_extensions(), &[EXTENSION]);
         assert_eq!(reconstruction.targets().len(), 1);
@@ -905,6 +1358,366 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn reconstruction_owns_a_complete_inactive_sibling_until_clean_abort() {
+        let mut app = Application::new();
+        let epoch = app.code_epoch();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) = bind_window(
+            &mut app,
+            0x3444_8a50,
+            "inactive sibling reconstruction window",
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let values = Rc::new(RefCell::new(Vec::new()));
+        let view = app
+            .new_entity(RecordingResourceView {
+                values: Rc::clone(&values),
+            })
+            .unwrap();
+        let source = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "inactive-sibling-root",
+                view.clone(),
+            )
+            .unwrap();
+        assert_eq!(*values.borrow(), [1]);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, view.clone())
+            .unwrap();
+
+        assert_ne!(replacement, source);
+        assert_eq!(reconstruction.candidate_count(), 1);
+        assert_eq!(*values.borrow(), [1, 2]);
+        assert!(reconstruction.ui.publications.is_empty());
+        assert_eq!(app.window_publication_head(scope).unwrap(), None);
+        assert_eq!(
+            reconstruction.candidates[0].product.as_ref().unwrap().id,
+            replacement
+        );
+
+        reconstruction.abort().unwrap();
+
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        let blockers = app.check_epoch_empty(epoch).unwrap_err();
+        assert!(!blockers.blockers().iter().any(|blocker| {
+            blocker.kind() == CodeCarrierKind::ExternalRegistration
+                && blocker.label().contains(&format!("{replacement:?}"))
+        }));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(view);
+    }
+
+    #[test]
+    fn reconstruction_owner_render_can_read_an_admitted_entity_dependency() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, _scope, _) = bind_window(
+            &mut app,
+            0x3444_8a54,
+            "inactive sibling entity dependency window",
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let dependency = app.new_entity(41_u32).unwrap();
+        let values = Rc::new(RefCell::new(Vec::new()));
+        let view = app
+            .new_entity(RecordingEntityAndResourceView {
+                values: Rc::clone(&values),
+                dependency,
+            })
+            .unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "inactive-sibling-entity-root",
+                view.clone(),
+            )
+            .unwrap();
+        assert_eq!(*values.borrow(), [(41, 1)]);
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+
+        reconstruction
+            .prepare_next_candidate(&mut app, view.clone())
+            .unwrap();
+
+        assert_eq!(*values.borrow(), [(41, 1), (41, 2)]);
+        reconstruction.abort().unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(view);
+    }
+
+    #[test]
+    fn inactive_sibling_cleanup_preserves_later_precise_fault_and_finishes_the_batch() {
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let epoch = app.code_epoch();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let mut roots = Vec::new();
+        for (raw, name, width) in [
+            (0x3444_8a51, "first inactive sibling", 320.0),
+            (0x3444_8a52, "second inactive sibling", 480.0),
+            (0x3444_8a53, "third inactive sibling", 640.0),
+        ] {
+            let (window, scope, key) = bind_window(&mut app, raw, name);
+            let view = app.new_entity(ResourceView).unwrap();
+            let publication = windows
+                .publish_window(&mut app, window, bounds(width), name, view.clone())
+                .unwrap();
+            roots.push((scope, key, view, publication));
+        }
+        assert!(roots.windows(2).all(|pair| pair[0].1 < pair[1].1));
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("all Resource-backed products must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let mut replacements = Vec::new();
+        for (_, _, view, _) in &roots {
+            replacements.push(
+                reconstruction
+                    .prepare_next_candidate(&mut app, view.clone())
+                    .unwrap(),
+            );
+        }
+        assert_eq!(reconstruction.candidate_count(), 3);
+        assert!(reconstruction.ui.publications.is_empty());
+
+        let kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        for (index, (label, panics)) in [(1, ("second", true)), (2, ("third", false))] {
+            reconstruction.candidates[index]
+                .product
+                .as_mut()
+                .unwrap()
+                ._element_state
+                .with_state_mut(
+                    crate::GlobalElementId(0x3444_8a60 + index as u64),
+                    kind,
+                    || FieldDropProbe {
+                        label,
+                        drops: Rc::clone(&drops),
+                        panics,
+                    },
+                    |_| {},
+                );
+        }
+
+        let error = reconstruction.abort().unwrap_err();
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::CandidateCleanupRestartRequired { publication }
+                if publication == replacements[1]
+        ));
+        assert_eq!(*drops.borrow(), ["second", "third"]);
+        assert!(windows.publications.is_empty());
+        for (scope, _, _, _) in &roots {
+            assert_eq!(app.window_publication_head(*scope).unwrap(), None);
+        }
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPublicationRetirementFailed {
+                window: roots[1].0,
+                publication: replacements[1],
+            })
+        );
+        let blockers = app.check_epoch_empty(epoch).unwrap_err();
+        for (index, replacement) in replacements.iter().enumerate() {
+            let retained = blockers.blockers().iter().any(|blocker| {
+                blocker.kind() == CodeCarrierKind::ExternalRegistration
+                    && blocker.label().contains(&format!("{replacement:?}"))
+            });
+            assert_eq!(retained, index == 1);
+        }
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        drop(transaction);
+        drop(roots);
+        drop(windows);
+        let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+        assert!(
+            shutdown.is_ok(),
+            "runtime shutdown must isolate the poisoned inactive sibling after restart"
+        );
+    }
+
+    #[test]
+    fn reconstruction_error_reaps_sibling_released_entity_before_generic_failure() {
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let release_count = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, _, _) = bind_window(&mut app, 0x3444_8a54, "reconstruction owner-reap window");
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let published_root = app.new_entity(ResourceView).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "reconstruction owner-reap root",
+                published_root.clone(),
+            )
+            .unwrap();
+        let root = app.new_entity(ResourceView).unwrap();
+        let released = app
+            .new_entity(PanickingReapedEntity {
+                drops: Rc::clone(&drops),
+            })
+            .unwrap();
+        let released_origin = app.entity_origin(released.id()).unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, root.clone())
+            .unwrap();
+        let kind = app.legacy_element_state_kind_id::<EntityReleaseProbe>();
+        reconstruction.candidates[0]
+            .product
+            .as_mut()
+            .unwrap()
+            ._element_state
+            .with_state_mut(
+                crate::GlobalElementId(0x3444_8a64),
+                kind,
+                || EntityReleaseProbe {
+                    entity: Some(released),
+                    drops: Rc::clone(&drops),
+                    release_count: Rc::clone(&release_count),
+                },
+                |_| {},
+            );
+
+        let error = reconstruction.abort().unwrap_err();
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::CandidateCleanupRestartRequired { publication }
+                if publication == replacement
+        ));
+        assert_eq!(release_count.get(), 1);
+        assert_eq!(*drops.borrow(), ["entity-handle", "entity-value"]);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: released_origin.owner(),
+            })
+        );
+        assert!(windows.publications.is_empty());
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        drop(transaction);
+        drop(root);
+        drop(windows);
+        let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+        assert!(shutdown.is_ok());
     }
 
     #[test]
@@ -967,10 +1780,11 @@ mod tests {
             second_request,
         ) = reconstruction_request_fixture(0x3444_8a4b);
 
-        let error = match first_retired.begin_reconstruction(second_request) {
-            Ok(_) => panic!("a foreign reconstruction request must not bind the retired batch"),
-            Err(error) => error,
-        };
+        let error =
+            match first_retired.begin_reconstruction(&mut first_windows, &first, second_request) {
+                Ok(_) => panic!("a foreign reconstruction request must not bind the retired batch"),
+                Err(error) => error,
+            };
 
         assert!(matches!(
             error,
