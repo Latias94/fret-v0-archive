@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-05
+Last updated: 2026-08-06
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -165,7 +165,12 @@ observation or model-backed elements, static SVG pointers, diagnostics callsite 
 behavior remain explicitly incomplete and continue to force restart before departure. This closes
 the production retained-field/provenance inventory slice. Reconstruction now allocates fresh View
 placements and rebases interaction provenance only through one unique same-`GlobalElementId`,
-same-`EntityId` occurrence; changed or ambiguous identity fails that target closed. U9a still has
+same-`EntityId` occurrence; changed or ambiguous identity fails that target closed. A consuming
+precommit transition now requires the complete descriptor set and one paired inactive candidate per
+exact runtime target. Partial preparation consumes and aborts the whole batch, while the complete
+move-only typestate exposes only abort, leaves retired targets without replacement heads or sources,
+preserves disjoint heads and sources unchanged, and produces no acknowledgement or proof.
+U9a still has
 generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
 all-candidate success acknowledgement/sealing, atomic multi-Window publication/reconstruction source
 activation, the production proof producer, and final old-epoch-zero coordination open. Pending Handler and
@@ -364,8 +369,12 @@ into the U14a/U14b owners.
    restart-required. Stable reconstruction placement rebasing now records code-free source
    occurrence/Entity identity, allocates a fresh candidate placement, rewrites every placement
    provenance segment for a unique same-Entity match, and fails closed across Entity changes without
-   publishing a head. Continue with Entity-owner render admission where still missing, complete
-   interaction patches, all-candidate success sealing and acknowledgement, atomic multi-Window
+   publishing a head. The complete inactive candidate-set precommit transition now consumes the
+   batch only after both descriptor and paired-candidate counts equal the exact runtime target set;
+   partial preparation aborts fail-closed, while the completed typestate exposes only abort and no
+   publication, activation, acknowledgement, or proof authority. Continue with Entity-owner render
+   admission where still missing, complete interaction patches, all-candidate success sealing and
+   acknowledgement, atomic multi-Window
    head/source visibility, reconstruction source activation, and the production
    acknowledgement/proof producer. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.

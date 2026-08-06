@@ -249,7 +249,12 @@ production ownership path. Reconstruction snapshots now retain only a code-free 
 map, and a candidate may rebase a retired View placement only through one unique
 `GlobalElementId + EntityId` match. The old placement remains retired; changed Entity identity,
 missing occurrences, or ambiguous placement ownership fails the interaction target closed. The UI
-participant still exposes no production acknowledgement producer and has not implemented the
+participant now has one consuming precommit transition that requires the complete code-free
+descriptor set and one paired inactive candidate for every exact runtime target. Incomplete
+preparation consumes and aborts the whole batch fail-closed. The resulting move-only typestate
+exposes only abort; it cannot publish a head or source, activate reconstruction, acknowledge an
+item, or create or seal a proof. The participant still exposes no production acknowledgement
+producer and has not implemented the
 complete interaction patch, all-candidate success acknowledgement/sealing, atomic multi-Window
 head/source visibility and reconstruction activation, or host presentation. Exact production
 intersections therefore remain supervised-restart-only.

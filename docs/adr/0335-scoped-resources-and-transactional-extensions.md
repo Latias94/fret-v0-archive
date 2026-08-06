@@ -494,6 +494,11 @@ construction and its complete failure cleanup, not the final all-Window success 
 code-free reconstruction snapshot now maps a source View occurrence to a replacement placement only
 through one exact `GlobalElementId + EntityId` match; the candidate receives a new placement ID, and
 missing, changed-Entity, duplicate, or ambiguous mappings reset that interaction target. The
+participant has one consuming precommit transition only after its code-free retirement descriptors
+and paired inactive candidates both match the exact runtime target count. Partial preparation
+consumes and aborts the batch fail-closed; the resulting move-only typestate exposes only abort and
+cannot install a head, activate a source, acknowledge an item, or produce or seal a proof. This
+closes ownership of the complete inactive candidate set, not reconstruction success. The
 complete interaction patch, all-candidate success acknowledgement/sealing, atomic publication of
 every new head and source, reconstruction source activation, host presentation, and the production
 proof producer remain unavailable. Exact intersections therefore remain supervised-restart-only.

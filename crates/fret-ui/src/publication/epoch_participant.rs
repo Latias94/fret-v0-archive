@@ -36,6 +36,10 @@ pub(crate) enum WindowUiEpochError {
         "inactive Extension Window UI publication {publication:?} failed sibling cleanup and requires a supervised restart"
     )]
     CandidateCleanupRestartRequired { publication: WindowPublicationId },
+    #[error(
+        "Extension Window UI reconstruction prepared {prepared} of {expected} required candidates"
+    )]
+    CandidateSetIncomplete { prepared: usize, expected: usize },
 }
 
 impl From<WindowPublicationError> for WindowUiEpochError {
@@ -342,7 +346,17 @@ pub(crate) struct ReconstructingWindowUiEpochBatch<'ui> {
     ui: &'ui mut WindowUiRuntime,
 }
 
-impl ReconstructingWindowUiEpochBatch<'_> {
+/// Complete inactive candidate set that has not crossed any publication or activation boundary.
+///
+/// This typestate proves only that one paired runtime/UI candidate exists for every exact
+/// reconstruction target. It intentionally exposes no head installation, source activation,
+/// acknowledgement, or proof producer.
+#[must_use = "the complete inactive candidate set must remain owned until a later atomic operation"]
+pub(crate) struct PreparedWindowUiEpochCandidateBatch<'ui> {
+    reconstruction: ReconstructingWindowUiEpochBatch<'ui>,
+}
+
+impl<'ui> ReconstructingWindowUiEpochBatch<'ui> {
     pub(crate) fn revision(&self) -> u64 {
         self.reconstruction.revision()
     }
@@ -395,6 +409,27 @@ impl ReconstructingWindowUiEpochBatch<'_> {
         Ok(publication)
     }
 
+    pub(crate) fn finish_candidate_preparation(
+        self,
+    ) -> Result<PreparedWindowUiEpochCandidateBatch<'ui>, WindowUiEpochError> {
+        let expected = self.reconstruction.targets().len();
+        let described = self
+            .windows
+            .iter()
+            .filter(|window| window.is_retirement_target())
+            .count();
+        if described != expected {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+        }
+        let prepared = self.candidates.len();
+        if prepared != expected {
+            return Err(WindowUiEpochError::CandidateSetIncomplete { prepared, expected });
+        }
+        Ok(PreparedWindowUiEpochCandidateBatch {
+            reconstruction: self,
+        })
+    }
+
     pub(crate) fn abort(mut self) -> Result<(), WindowUiEpochError> {
         self.cleanup_candidates()
     }
@@ -419,6 +454,12 @@ impl ReconstructingWindowUiEpochBatch<'_> {
             Some(error) => Err(error),
             None => Ok(()),
         }
+    }
+}
+
+impl PreparedWindowUiEpochCandidateBatch<'_> {
+    pub(crate) fn abort(self) -> Result<(), WindowUiEpochError> {
+        self.reconstruction.abort()
     }
 }
 
@@ -1457,6 +1498,180 @@ mod tests {
         ));
         windows.shutdown(&mut app).unwrap();
         drop(view);
+    }
+
+    #[test]
+    fn partial_reconstruction_candidate_set_cannot_enter_precommit_typestate() {
+        let mut app = Application::new();
+        let epoch = app.code_epoch();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let mut roots = Vec::new();
+        for (raw, name) in [
+            (0x3444_8a57, "partial candidate first window"),
+            (0x3444_8a58, "partial candidate second window"),
+        ] {
+            let (window, scope, _) = bind_window(&mut app, raw, name);
+            let view = app.new_entity(ResourceView).unwrap();
+            windows
+                .publish_window(&mut app, window, bounds(320.0), name, view.clone())
+                .unwrap();
+            roots.push((scope, view));
+        }
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both Resource-backed products must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, roots[0].1.clone())
+            .unwrap();
+
+        let error = match reconstruction.finish_candidate_preparation() {
+            Ok(_) => panic!("a partial candidate set cannot enter the precommit typestate"),
+            Err(error) => error,
+        };
+        assert!(matches!(
+            error,
+            WindowUiEpochError::CandidateSetIncomplete {
+                prepared: 1,
+                expected: 2,
+            }
+        ));
+        assert!(windows.publications.is_empty());
+        for (scope, _) in &roots {
+            assert_eq!(app.window_publication_head(*scope).unwrap(), None);
+        }
+        let blockers = app.check_epoch_empty(epoch).unwrap_err();
+        assert!(!blockers.blockers().iter().any(|blocker| {
+            blocker.kind() == CodeCarrierKind::ExternalRegistration
+                && blocker.label().contains(&format!("{replacement:?}"))
+        }));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(roots);
+    }
+
+    #[test]
+    fn complete_reconstruction_candidate_set_enters_precommit_without_publication() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let mut roots = Vec::new();
+        for (raw, name) in [
+            (0x3444_8a59, "complete candidate first window"),
+            (0x3444_8a5a, "complete candidate second window"),
+        ] {
+            let (window, scope, _) = bind_window(&mut app, raw, name);
+            let view = app.new_entity(ResourceView).unwrap();
+            let source = windows
+                .publish_window(&mut app, window, bounds(320.0), name, view.clone())
+                .unwrap();
+            roots.push((scope, view, source));
+        }
+        let (disjoint_window, disjoint_scope, _) =
+            bind_window(&mut app, 0x3444_8a5b, "complete candidate disjoint window");
+        let disjoint_publication = windows
+            .publish_window(
+                &mut app,
+                disjoint_window,
+                bounds(640.0),
+                "complete candidate disjoint root",
+                TextProps::new("disjoint"),
+            )
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both Resource-backed products must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let mut replacements = Vec::new();
+        for (_, view, _) in &roots {
+            replacements.push(
+                reconstruction
+                    .prepare_next_candidate(&mut app, view.clone())
+                    .unwrap(),
+            );
+        }
+
+        let prepared = reconstruction.finish_candidate_preparation().unwrap();
+
+        assert_eq!(prepared.reconstruction.candidates.len(), 2);
+        assert_eq!(prepared.reconstruction.reconstruction.targets().len(), 2);
+        assert_eq!(prepared.reconstruction.ui.publications.len(), 1);
+        assert!(
+            prepared
+                .reconstruction
+                .ui
+                .publications
+                .contains_key(&disjoint_publication)
+        );
+        for ((scope, _, source), replacement) in roots.iter().zip(&replacements) {
+            assert_ne!(replacement, source);
+            assert_eq!(app.window_publication_head(*scope).unwrap(), None);
+        }
+        assert_eq!(
+            app.window_publication_head(disjoint_scope).unwrap(),
+            Some(disjoint_publication)
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+
+        prepared.abort().unwrap();
+        assert_eq!(windows.publications.len(), 1);
+        assert!(windows.publications.contains_key(&disjoint_publication));
+        assert_eq!(
+            app.window_publication_head(disjoint_scope).unwrap(),
+            Some(disjoint_publication)
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(roots);
     }
 
     #[test]
