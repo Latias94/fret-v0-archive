@@ -12,14 +12,15 @@ pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 #[doc(hidden)]
 pub use authority::{
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiParticipantWindow,
-    ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionItemProof,
-    ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
-    ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
-    ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
-    ExtensionWindowUiRetirementItemProof, ExtensionWindowUiRetirementProof,
-    ExtensionWindowUiRetirementRequest, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
-    WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
-    WindowUiRetentionFinish, WindowUiRetirementFinish,
+    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionCoordinate,
+    ExtensionWindowUiReconstructionItemProof, ExtensionWindowUiReconstructionProof,
+    ExtensionWindowUiReconstructionRequest, ExtensionWindowUiReconstructionTarget,
+    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementCoordinate,
+    ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementItemProof,
+    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
+    ExtensionWindowUiRetirementTarget, WindowUiAuthority, WindowUiExtensionOrigin,
+    WindowUiProductAttribution, WindowUiRetention, WindowUiRetentionFinish,
+    WindowUiRetirementFinish,
 };
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,

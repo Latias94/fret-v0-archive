@@ -327,9 +327,13 @@ into the U14a/U14b owners.
    pending Handler/Subscription declarations, and prepared candidate one exact sealed barrier.
    Late fallible declarations register no carrier and return their original values; the infallible
    assertion path cleans all rejected siblings under one owner-reap deferral and one final reaper.
-   Early request release, retained participant failure, and an earlier clean candidate wait for every
-   checked-out target, so later precise cleanup faults remain first; failed batches cannot accept or
-   seal success. Continue with the sibling UI candidate and safe unpublished external-retention
+   The 2026-08-06 success-typestate slice now permits one pristine retirement request to issue only
+   one all-Window participant. That move-only participant consumes the exact reconstruction request
+   into a bound batch, and only the bound batch can seal a production proof; successful seal leaves
+   no stale participant failure capability, while the raw request seal is test-only. Bound-batch
+   abandonment and an earlier clean candidate wait for every checked-out target, so later precise
+   cleanup faults remain first; failed batches cannot accept or seal success. Continue with the
+   sibling UI candidate and safe unpublished external-retention
    cleanup, Entity-owner render admission, stable replacement placement mapping, complete interaction
    patches, all-candidate success sealing and acknowledgement, atomic multi-Window head/source
    visibility, source activation sequencing, and the production acknowledgement producer. A

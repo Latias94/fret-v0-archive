@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-04
+Last amended: 2026-08-06
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -205,7 +205,12 @@ another candidate, the participant, or the request failed first. Once failure is
 cannot accept an item or seal a success proof. Raw target and barrier finalization isolate restart-
 bookkeeping panic and run no owner reaper. This is a runtime-enforced linear cleanup lifetime, not a
 Rust borrow: forgetting a holder can delay the target, so the bounded transaction deadline remains
-the final fail-closed fallback. The UI participant still exposes no production acknowledgement
+the final fail-closed fallback. Participant preparation is itself single-use: one pristine
+retirement request issues one move-only all-Window participant, which must consume the exact
+reconstruction request into a bound batch. Only that batch can seal a production proof, and seal
+consumes the participant so successful reconstruction leaves no stale generic-failure capability.
+The test-only raw-request seal is not a production ownership path. The UI participant still exposes
+no production acknowledgement
 producer and has not built the matching sibling UI candidates, applied the complete interaction
 patch, sealed one all-Window candidate batch, or atomically published new heads and sources. Exact
 production intersections therefore remain supervised-restart-only.

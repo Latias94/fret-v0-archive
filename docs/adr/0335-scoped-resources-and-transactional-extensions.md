@@ -36,7 +36,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-05
+Last amended: 2026-08-06
 
 Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
 ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
@@ -453,6 +453,11 @@ reconstruction request. Every checked-out target now participates in one transac
 request abandonment, retained participant failure, or an earlier clean candidate failure defers the
 generic reconstruction fault until all checked-out targets have finished, so a later Handler or
 Subscription cleanup fault can remain first. A failed batch cannot accept or seal a success proof.
+One pristine retirement request may issue exactly one all-Window participant. After graph apply,
+that move-only participant consumes the exact reconstruction request into one bound batch; only the
+bound batch may seal a production reconstruction proof. Successful seal consumes both capabilities,
+so a stale participant cannot later replace the committed outcome with a generic reconstruction
+fault. An unbound-request seal exists only inside runtime tests and is not an integration path.
 Drafts, render attempts, pending declarations, and prepared runtime candidates share one exact
 cleanup barrier; closing the draft seals declaration admission before another code carrier can be
 registered, and fallible rejection returns the original user values. The infallible assertion path

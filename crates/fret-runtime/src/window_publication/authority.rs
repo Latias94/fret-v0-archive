@@ -221,6 +221,7 @@ impl PreparedExtensionWindowUiRetirement {
                 identity: Rc::clone(&identity),
                 pending,
                 accepted: Vec::with_capacity(identity.targets.len()),
+                participant_prepared: false,
             },
             ExtensionWindowUiRetirementExpectation { identity },
         )
@@ -378,6 +379,7 @@ pub struct ExtensionWindowUiRetirementRequest {
     identity: Rc<ExtensionWindowUiRetirementBatchIdentity>,
     pending: Vec<ExtensionWindowUiRetirementCoordinate>,
     accepted: Vec<ExtensionWindowUiRetirementCoordinate>,
+    participant_prepared: bool,
 }
 
 impl ExtensionWindowUiRetirementRequest {
@@ -405,7 +407,17 @@ impl ExtensionWindowUiRetirementRequest {
     }
 
     fn is_pristine_for_participant_preparation(&self) -> bool {
-        self.accepted.is_empty() && self.pending.as_slice() == self.identity.targets.as_ref()
+        !self.participant_prepared
+            && self.accepted.is_empty()
+            && self.pending.as_slice() == self.identity.targets.as_ref()
+    }
+
+    fn mark_participant_prepared(&mut self) {
+        debug_assert!(
+            self.is_pristine_for_participant_preparation(),
+            "one retirement request can issue only one pristine UI participant"
+        );
+        self.participant_prepared = true;
     }
 
     /// Fail closed when the external Window UI participant cannot prepare the complete batch.
@@ -533,16 +545,34 @@ impl ExtensionWindowUiParticipantPreparation {
         &self.windows
     }
 
-    pub fn matches_reconstruction_request(
-        &self,
-        request: &ExtensionWindowUiReconstructionRequest,
-    ) -> bool {
-        Rc::ptr_eq(&self.identity, &request.identity().retirement)
+    /// Bind this unique all-Window participant to its exact runtime reconstruction request.
+    ///
+    /// The returned batch is the only production capability that can seal a reconstruction proof.
+    /// Consuming the participant here prevents a successful transaction from leaving a stale
+    /// failure capability alive after the replacement commits.
+    #[doc(hidden)]
+    pub fn bind_reconstruction(
+        self,
+        request: ExtensionWindowUiReconstructionRequest,
+    ) -> Result<ExtensionWindowUiReconstructionBatch, WindowPublicationError> {
+        let Self {
+            identity,
+            windows: _,
+        } = self;
+        if !Rc::ptr_eq(&identity, &request.identity().retirement) {
+            request.fail_reconstruction();
+            identity.request_reconstruction_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        Ok(ExtensionWindowUiReconstructionBatch {
+            request: Some(request),
+            participant: Some(identity),
+        })
     }
 
     /// Fail closed when the prepared UI participant cannot continue through reconstruction.
     #[doc(hidden)]
-    pub fn fail_reconstruction(&self) {
+    pub fn fail_reconstruction(self) {
         self.identity.request_reconstruction_restart();
     }
 }
@@ -886,15 +916,45 @@ impl ExtensionWindowUiReconstructionRequest {
         Ok(())
     }
 
-    pub fn fail_reconstruction(&self) {
-        self.identity().request_restart();
-    }
-
-    pub fn seal(mut self) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
+    pub fn fail_reconstruction(mut self) {
         let identity = self
             .identity
             .take()
             .expect("an unsealed reconstruction request retains its batch identity");
+        identity.request_restart();
+    }
+
+    fn seal_with_participant(
+        mut self,
+        participant: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+    ) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
+        let identity = self
+            .identity
+            .take()
+            .expect("an unsealed reconstruction request retains its batch identity");
+        if !Rc::ptr_eq(&participant, &identity.retirement) {
+            identity.request_restart();
+            participant.request_reconstruction_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        self.seal_identity(identity)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seal_for_test(
+        mut self,
+    ) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
+        let identity = self
+            .identity
+            .take()
+            .expect("an unsealed reconstruction request retains its batch identity");
+        self.seal_identity(identity)
+    }
+
+    fn seal_identity(
+        self,
+        identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+    ) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
         if !identity.admission_open() {
             identity.request_restart();
             return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
@@ -917,6 +977,79 @@ impl Drop for ExtensionWindowUiReconstructionRequest {
         if let Some(identity) = self.identity.as_ref() {
             identity.request_restart();
         }
+    }
+}
+
+/// One unique all-Window participant bound to its exact runtime reconstruction request.
+///
+/// Dropping this batch fails reconstruction through the request's checked-out-target coordinator.
+/// Successful sealing consumes both the request and the participant, so no stale participant can
+/// later overwrite a successful transaction with a generic reconstruction fault.
+#[doc(hidden)]
+#[must_use = "finish or fail the exact all-Window reconstruction batch"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiReconstructionBatch {
+    request: Option<ExtensionWindowUiReconstructionRequest>,
+    participant: Option<Rc<ExtensionWindowUiRetirementBatchIdentity>>,
+}
+
+impl ExtensionWindowUiReconstructionBatch {
+    fn request(&self) -> &ExtensionWindowUiReconstructionRequest {
+        self.request
+            .as_ref()
+            .expect("an unsealed reconstruction batch retains its runtime request")
+    }
+
+    fn request_mut(&mut self) -> &mut ExtensionWindowUiReconstructionRequest {
+        self.request
+            .as_mut()
+            .expect("an unsealed reconstruction batch retains its runtime request")
+    }
+
+    pub fn revision(&self) -> u64 {
+        self.request().revision()
+    }
+
+    pub fn departing_extensions(&self) -> &[ExtensionId] {
+        self.request().departing_extensions()
+    }
+
+    pub fn retained_extensions(&self) -> &[ExtensionId] {
+        &self
+            .participant
+            .as_ref()
+            .expect("an unsealed reconstruction batch retains its UI participant")
+            .retained_extensions
+    }
+
+    pub fn targets(&self) -> &[ExtensionWindowUiReconstructionCoordinate] {
+        self.request().targets()
+    }
+
+    pub fn take_target(
+        &mut self,
+        coordinate: ExtensionWindowUiReconstructionCoordinate,
+    ) -> Result<ExtensionWindowUiReconstructionTarget, WindowPublicationError> {
+        self.request_mut().take_target(coordinate)
+    }
+
+    pub fn accept(
+        &mut self,
+        proof: ExtensionWindowUiReconstructionItemProof,
+    ) -> Result<(), WindowPublicationError> {
+        self.request_mut().accept(proof)
+    }
+
+    pub fn seal(mut self) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
+        let request = self
+            .request
+            .take()
+            .expect("an unsealed reconstruction batch retains its runtime request");
+        let participant = self
+            .participant
+            .take()
+            .expect("an unsealed reconstruction batch retains its UI participant");
+        request.seal_with_participant(participant)
     }
 }
 
@@ -1203,7 +1336,7 @@ impl WindowUiAuthority {
     pub fn prepare_extension_window_ui_participant(
         &self,
         app: &Application,
-        request: &ExtensionWindowUiRetirementRequest,
+        request: &mut ExtensionWindowUiRetirementRequest,
     ) -> Result<ExtensionWindowUiParticipantPreparation, WindowPublicationError> {
         let result = (|| {
             self.validate(app)?;
@@ -1269,6 +1402,7 @@ impl WindowUiAuthority {
                 }
             }
 
+            request.mark_participant_prepared();
             Ok(ExtensionWindowUiParticipantPreparation {
                 identity: Rc::clone(&request.identity),
                 windows: windows.into_boxed_slice(),

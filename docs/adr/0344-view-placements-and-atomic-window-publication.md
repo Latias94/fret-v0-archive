@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-04
+Last amended: 2026-08-06
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, code-free
@@ -471,7 +471,11 @@ after every sibling releases. The reconstruction request also counts every check
 request abandonment, retained participant failure, or an earlier candidate failure cannot emit the
 generic fault before a later candidate reports a precise cleanup fault. Once failed, the batch cannot
 accept or seal a success proof. Raw target and barrier Drop isolate restart bookkeeping panic. A
-forgotten holder still relies on the bounded transaction deadline. Production still has no sibling
+forgotten holder still relies on the bounded transaction deadline. One pristine retirement request
+can issue only one all-Window participant. The participant and the exact reconstruction request are
+then consumed into a bound batch, and only that batch can seal a production proof. Successful seal
+consumes both capabilities, preventing a retained pre-reconstruction participant from failing an
+already accepted transaction. The raw-request seal remains test-only. Production still has no sibling
 UI candidate or proof producer: stable replacement placement mapping, complete interaction patching,
 all-candidate success sealing, sibling-product cleanup, atomic multi-Window head/source visibility,
 and host presentation remain unavailable. Exact production intersections therefore stay supervised-

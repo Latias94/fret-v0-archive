@@ -3243,10 +3243,11 @@ mod tests {
     };
     use crate::subscription::source::{SourceDescriptor, SourceDriverKind, SourceKindId};
     use crate::window_publication::{
-        ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
-        ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementRequest,
-        WindowPublicationPostCommit, WindowSubscriptionActivationOutcome, WindowSubscriptionKey,
-        WindowUiAuthority, WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
+        ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionProof,
+        ExtensionWindowUiReconstructionRequest, ExtensionWindowUiRetirementFinish,
+        ExtensionWindowUiRetirementRequest, WindowPublicationError, WindowPublicationPostCommit,
+        WindowSubscriptionActivationOutcome, WindowSubscriptionKey, WindowUiAuthority,
+        WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
         WindowUiRetentionFinish,
     };
 
@@ -4149,7 +4150,20 @@ mod tests {
             let target = request.take_target(coordinate).unwrap();
             request.accept(target.acknowledge_for_test()).unwrap();
         }
-        request.seal().unwrap()
+        request.seal_for_test().unwrap()
+    }
+
+    fn seal_bound_extension_window_ui_reconstruction(
+        mut reconstruction: ExtensionWindowUiReconstructionBatch,
+    ) -> ExtensionWindowUiReconstructionProof {
+        let targets = reconstruction.targets().to_vec();
+        for coordinate in targets {
+            let target = reconstruction.take_target(coordinate).unwrap();
+            reconstruction
+                .accept(target.acknowledge_for_test())
+                .unwrap();
+        }
+        reconstruction.seal().unwrap()
     }
 
     #[test]
@@ -4348,7 +4362,7 @@ mod tests {
         assert_eq!(request.retained_extensions(), &[EXTENSION]);
         assert_eq!(request.targets().len(), 1);
         let participant = authority
-            .prepare_extension_window_ui_participant(&app, &request)
+            .prepare_extension_window_ui_participant(&app, &mut request)
             .unwrap();
         retire_external_window_ui_product_for_extension(&mut app, &mut request, retention);
         let proof = request.seal().unwrap();
@@ -4372,8 +4386,8 @@ mod tests {
             .take_extension_window_ui_reconstruction_request(&mut transaction)
             .unwrap()
             .expect("graph apply must issue the matching reconstruction request");
-        assert!(participant.matches_reconstruction_request(&reconstruction));
-        let proof = seal_synthetic_extension_window_ui_reconstruction(reconstruction);
+        let reconstruction = participant.bind_reconstruction(reconstruction).unwrap();
+        let proof = seal_bound_extension_window_ui_reconstruction(reconstruction);
         app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
             .unwrap();
         assert!(
@@ -4401,6 +4415,46 @@ mod tests {
         app.shutdown_ui_managed_window_scopes(&authority, &[window])
             .unwrap();
         drop(authority);
+    }
+
+    #[test]
+    fn one_retirement_request_issues_only_one_window_ui_participant() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7130, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7130)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the intersecting product requires exact retirement");
+
+        let participant = authority
+            .prepare_extension_window_ui_participant(&app, &mut request)
+            .unwrap();
+        assert_eq!(participant.windows().len(), 1);
+        assert!(matches!(
+            authority.prepare_extension_window_ui_participant(&app, &mut request),
+            Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch)
+        ));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiRetirementIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+
+        drop(participant);
+        drop(request);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        release_external_window_ui_product(&mut app, authority, window, retention);
     }
 
     #[test]
@@ -4543,7 +4597,7 @@ mod tests {
             .unwrap()
             .expect("both complete products require exact retirement");
         let participant = authority
-            .prepare_extension_window_ui_participant(&app, &retirement)
+            .prepare_extension_window_ui_participant(&app, &mut retirement)
             .unwrap();
         retire_external_window_ui_product_for_extension(&mut app, &mut retirement, first_retention);
         retire_external_window_ui_product_for_extension(
@@ -4558,11 +4612,11 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Pending
         ));
-        let mut request = app
+        let request = app
             .take_extension_window_ui_reconstruction_request(&mut transaction)
             .unwrap()
             .expect("both retired products require reconstruction");
-        assert!(participant.matches_reconstruction_request(&request));
+        let mut request = participant.bind_reconstruction(request).unwrap();
         let targets = request.targets().to_vec();
         assert_eq!(targets.len(), 2);
 
@@ -5083,7 +5137,7 @@ mod tests {
             .unwrap()
             .expect("both complete products require exact retirement");
         let participant = authority
-            .prepare_extension_window_ui_participant(&app, &retirement)
+            .prepare_extension_window_ui_participant(&app, &mut retirement)
             .unwrap();
         retire_external_window_ui_product_for_extension(&mut app, &mut retirement, first_retention);
         retire_external_window_ui_product_for_extension(
@@ -5098,11 +5152,11 @@ mod tests {
             app.poll_extension_transaction(&mut transaction),
             Poll::Pending
         ));
-        let mut request = app
+        let request = app
             .take_extension_window_ui_reconstruction_request(&mut transaction)
             .unwrap()
             .expect("both retired products require reconstruction");
-        assert!(participant.matches_reconstruction_request(&request));
+        let mut request = participant.bind_reconstruction(request).unwrap();
         let first_coordinate = request
             .targets()
             .iter()
@@ -5164,12 +5218,6 @@ mod tests {
 
         drop(request);
         assert_eq!(app.restart_reason(), None);
-        participant.fail_reconstruction();
-        assert_eq!(
-            app.restart_reason(),
-            None,
-            "the retained participant must route failure through checked-out target coordination"
-        );
         drop(first_candidate);
         assert_eq!(app.restart_reason(), None);
         drop(second_candidate);
@@ -5445,7 +5493,7 @@ mod tests {
                 .accept(target.acknowledge_for_test())
                 .unwrap();
         }
-        let proof = reconstruction.seal().unwrap();
+        let proof = reconstruction.seal_for_test().unwrap();
         app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
             .unwrap();
         let commit = match app.poll_extension_transaction(&mut transaction) {
@@ -5631,7 +5679,7 @@ mod tests {
         );
         let target = request.take_target(request.targets()[0]).unwrap();
 
-        request.fail_reconstruction();
+        target.admission().request_restart();
         assert_eq!(app.restart_reason(), None);
         let item = target.acknowledge_for_test();
         assert_eq!(
@@ -5641,7 +5689,7 @@ mod tests {
             )
         );
         assert!(matches!(
-            request.seal(),
+            request.seal_for_test(),
             Err(
                 crate::window_publication::WindowPublicationError::ExtensionWindowUiReconstructionFailed
             )

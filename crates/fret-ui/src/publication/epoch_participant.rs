@@ -5,10 +5,11 @@ use fret_runtime::Application;
 use fret_runtime::extension::{ExtensionError, ExtensionId, ExtensionTransaction};
 use fret_runtime::resource::{ScopeId, ScopeKey};
 use fret_runtime::window_publication::{
-    ExtensionWindowUiParticipantPreparation, ExtensionWindowUiReconstructionCoordinate,
-    ExtensionWindowUiReconstructionRequest, ExtensionWindowUiRetirementCoordinate,
-    ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementProof,
-    ExtensionWindowUiRetirementRequest, WindowPublicationError, WindowPublicationId,
+    ExtensionWindowUiParticipantPreparation, ExtensionWindowUiReconstructionBatch,
+    ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionRequest,
+    ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
+    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest, WindowPublicationError,
+    WindowPublicationId,
 };
 
 use crate::authoring::AuthoringError;
@@ -201,24 +202,14 @@ impl RetiredWindowUiEpochBatch {
     ) -> Result<ReconstructingWindowUiEpochBatch, WindowUiEpochError> {
         let runtime = self
             .runtime
-            .as_ref()
-            .expect("a retired Window UI epoch batch retains its runtime preparation");
-        if !runtime.matches_reconstruction_request(&request) {
-            request.fail_reconstruction();
-            runtime.fail_reconstruction();
-            return Err(AuthoringError::WindowPublication(
-                WindowPublicationError::ExtensionWindowUiParticipantMismatch,
-            )
-            .into());
-        }
-        let runtime = self
-            .runtime
             .take()
             .expect("a retired Window UI epoch batch retains its runtime preparation");
+        let reconstruction = runtime
+            .bind_reconstruction(request)
+            .map_err(AuthoringError::from)?;
         let windows = std::mem::take(&mut self.windows);
         Ok(ReconstructingWindowUiEpochBatch {
-            request,
-            runtime,
+            reconstruction,
             windows,
         })
     }
@@ -226,7 +217,7 @@ impl RetiredWindowUiEpochBatch {
 
 impl Drop for RetiredWindowUiEpochBatch {
     fn drop(&mut self) {
-        if let Some(runtime) = self.runtime.as_ref() {
+        if let Some(runtime) = self.runtime.take() {
             runtime.fail_reconstruction();
         }
     }
@@ -239,22 +230,21 @@ impl Drop for RetiredWindowUiEpochBatch {
 /// supervised-restart-only.
 #[must_use = "the reconstruction epoch cannot yet complete in production"]
 pub(crate) struct ReconstructingWindowUiEpochBatch {
-    request: ExtensionWindowUiReconstructionRequest,
-    runtime: ExtensionWindowUiParticipantPreparation,
+    reconstruction: ExtensionWindowUiReconstructionBatch,
     windows: Vec<WindowUiEpochDescriptor>,
 }
 
 impl ReconstructingWindowUiEpochBatch {
     pub(crate) fn revision(&self) -> u64 {
-        self.request.revision()
+        self.reconstruction.revision()
     }
 
     pub(crate) fn departing_extensions(&self) -> &[ExtensionId] {
-        self.request.departing_extensions()
+        self.reconstruction.departing_extensions()
     }
 
     pub(crate) fn targets(&self) -> &[ExtensionWindowUiReconstructionCoordinate] {
-        self.request.targets()
+        self.reconstruction.targets()
     }
 
     pub(crate) fn windows(&self) -> &[WindowUiEpochDescriptor] {
@@ -262,7 +252,7 @@ impl ReconstructingWindowUiEpochBatch {
     }
 
     pub(crate) fn retained_extensions(&self) -> &[ExtensionId] {
-        self.runtime.retained_extensions()
+        self.reconstruction.retained_extensions()
     }
 }
 
@@ -270,9 +260,9 @@ impl WindowUiRuntime {
     pub(crate) fn prepare_extension_window_ui_batch(
         &self,
         app: &Application,
-        request: ExtensionWindowUiRetirementRequest,
+        mut request: ExtensionWindowUiRetirementRequest,
     ) -> Result<PreparedWindowUiEpochBatch, AuthoringError> {
-        let result = self.prepare_extension_window_ui_batch_inner(app, &request);
+        let result = self.prepare_extension_window_ui_batch_inner(app, &mut request);
 
         match result {
             Ok((runtime, windows)) => Ok(PreparedWindowUiEpochBatch {
@@ -290,7 +280,7 @@ impl WindowUiRuntime {
     fn prepare_extension_window_ui_batch_inner(
         &self,
         app: &Application,
-        request: &ExtensionWindowUiRetirementRequest,
+        request: &mut ExtensionWindowUiRetirementRequest,
     ) -> Result<
         (
             ExtensionWindowUiParticipantPreparation,
