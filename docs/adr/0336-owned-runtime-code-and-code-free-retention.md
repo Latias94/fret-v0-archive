@@ -486,6 +486,19 @@ or reaper faults win before the generic placement restart. The committed heads a
 products remain visible, ingress stays closed, and no acknowledgement or proof is produced. A
 source-free batch skips execution-port and platform-source work entirely.
 
+Activated reconstruction still retains every candidate render-attempt pin and an armed witness for
+the exact active source batch. Before a later proof stage may inspect candidate liveness without
+those pins, the runtime revalidates every committed member, exact source registration and origin,
+and sealed cleanup barrier; releases the complete pin set under one runtime-wide owner-reap
+deferral; consumes that deferral through exactly one final reaper checkpoint; and repeats the same
+validation after user destructors and owner close have run. A nested deferral retained by user Drop,
+an owner-reaper fault, a source owner entering `Closing`, or any runtime/UI/source drift rejects the
+transition. The resulting kernel-ready state remains deliberately proof-free: it keeps the active
+source guard, cleanup barriers, and reconstruction targets armed, exposes no acknowledgement,
+sealing, interaction transfer, or presentation operation, and fails closed on Drop. Independent
+replacement Entity/placement liveness still requires an explicit later proof before reconstruction
+can complete.
+
 Source failure diagnostics are bounded, omit payloads and secret configuration, and remain until
 record retirement. Extension-source decoder and callback panics record distinct phases against the
 exact Extension/contribution route before resuming the primary payload; diagnostic text is fixed

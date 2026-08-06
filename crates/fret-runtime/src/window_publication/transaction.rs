@@ -17,8 +17,8 @@ use super::authority::{
 use super::handler_binding::InstalledWindowHandlerBatch;
 use super::store::{PreparedPlacementProduct, WindowPublicationStore};
 use super::subscription_binding::{
-    InstalledWindowSubscriptionBatch, PendingWindowSubscriptionParts,
-    PreparedWindowSubscriptionActivationBatch,
+    ActivatedWindowSubscriptionSourceBatch, InstalledWindowSubscriptionBatch,
+    PendingWindowSubscriptionParts, PreparedWindowSubscriptionActivationBatch,
 };
 use super::{
     PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding,
@@ -281,6 +281,13 @@ impl WindowPublicationCleanupBarrier {
             return Ok(());
         }
         Err(WindowPublicationError::PublicationDeclarationsClosed { publication })
+    }
+
+    fn ready_for_no_proof(&self) -> bool {
+        self.inner.kind == WindowPublicationCleanupKind::ExtensionReconstruction
+            && self.inner.state.get() == WindowPublicationCleanupState::Sealed
+            && Rc::strong_count(&self.inner) == 1
+            && self.inner.reconstruction_target.borrow().is_some()
     }
 }
 
@@ -905,13 +912,39 @@ pub struct CommittedExtensionWindowPublicationBatch {
 /// Reconstruction heads whose complete source batch activated successfully.
 ///
 /// This state still cannot acknowledge the Window products or construct an Extension
-/// reconstruction proof. Dropping it preserves the committed heads and releases only the
-/// attempt pins and reconstruction cleanup barriers.
+/// reconstruction proof. Dropping it preserves the committed heads, retires the new source batch,
+/// releases the attempt pins and reconstruction cleanup barriers, and fails the transaction closed.
 #[doc(hidden)]
-#[must_use = "the activated reconstruction batch still requires interaction and acknowledgement"]
+#[must_use = "the activated reconstruction batch still requires kernel-ready validation and a later proof transition"]
 pub struct ActivatedExtensionWindowPublicationBatch {
+    runtime: Rc<RuntimeInner>,
+    sources: Option<ActivatedWindowSubscriptionSourceBatch>,
     members: Vec<CommittedExtensionWindowPublicationMember>,
     publications: Vec<WindowPublicationId>,
+    cleanup_armed: bool,
+}
+
+/// Committed reconstruction products whose render pins were released and whose runtime/UI/source
+/// coordinates were revalidated, but whose reconstruction request remains unsealed.
+///
+/// This typestate is deliberately not a reconstruction acknowledgement or proof. It retains the
+/// armed source guard and every cleanup barrier, so dropping it still retires the new sources and
+/// fails the pending transaction closed. Host presentation, interaction transfer, target
+/// acknowledgement, and proof sealing remain unavailable.
+#[doc(hidden)]
+#[must_use = "kernel-ready reconstruction state still requires a later proof transition"]
+pub struct KernelReadyNoProofExtensionWindowPublicationBatch {
+    runtime: Rc<RuntimeInner>,
+    sources: Option<ActivatedWindowSubscriptionSourceBatch>,
+    members: Vec<CommittedExtensionWindowPublicationMember>,
+    publications: Vec<WindowPublicationId>,
+}
+
+impl KernelReadyNoProofExtensionWindowPublicationBatch {
+    #[doc(hidden)]
+    pub fn publication_ids(&self) -> &[WindowPublicationId] {
+        &self.publications
+    }
 }
 
 impl PreparedExtensionWindowPublication {
@@ -1329,10 +1362,9 @@ impl CommittedExtensionWindowPublicationBatch {
             }
         }
         let Some(subscriptions) = self.subscriptions.take() else {
-            return Ok(ActivatedExtensionWindowPublicationBatch {
-                members: std::mem::take(&mut self.members),
-                publications: std::mem::take(&mut self.publications),
-            });
+            self.runtime
+                .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            return Err(first_publication);
         };
         let activated_sources = subscriptions.activate_after_commit(app)?;
         for member in &self.members {
@@ -1349,14 +1381,16 @@ impl CommittedExtensionWindowPublicationBatch {
                 return Err(member.publication);
             }
         }
-        if let Err(publication) = activated_sources.validate_after_final_reap() {
+        if let Err(publication) = activated_sources.validate_exact_active_set() {
             activated_sources.fail_closed();
             return Err(publication);
         }
-        activated_sources.accept();
         Ok(ActivatedExtensionWindowPublicationBatch {
+            runtime: Rc::clone(&self.runtime),
+            sources: Some(activated_sources),
             members: std::mem::take(&mut self.members),
             publications: std::mem::take(&mut self.publications),
+            cleanup_armed: true,
         })
     }
 }
@@ -1380,16 +1414,125 @@ impl ActivatedExtensionWindowPublicationBatch {
     pub fn publication_ids(&self) -> &[WindowPublicationId] {
         &self.publications
     }
+
+    /// Release every render-attempt pin under one owner-reap deferral, run one final reaper, and
+    /// revalidate the exact committed/source set without consuming any reconstruction target.
+    #[doc(hidden)]
+    pub fn finish_kernel_ready_no_proof(
+        mut self,
+        app: &Application,
+    ) -> Result<KernelReadyNoProofExtensionWindowPublicationBatch, WindowPublicationId> {
+        let first_publication = self
+            .publications
+            .first()
+            .copied()
+            .expect("an activated reconstruction batch retains at least one publication");
+        let runtime = Rc::clone(&self.runtime);
+        if !Rc::ptr_eq(&runtime, app.runtime())
+            || !matches!(
+                runtime.require_user_dispatch_open(),
+                Err(crate::restart::RuntimeEntryError::ExtensionClosing)
+            )
+        {
+            runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            return Err(first_publication);
+        }
+        self.validate_kernel_ready_no_proof()?;
+        let reaper_succeeded = {
+            let reap_deferral = runtime.defer_owner_reaping_owned(true);
+            for member in &mut self.members {
+                drop(member.attempt_pins.take());
+            }
+            reap_deferral.flush_once_and_release()
+        };
+        if !reaper_succeeded {
+            return Err(first_publication);
+        }
+        self.validate_kernel_ready_no_proof()?;
+
+        // A consuming Rust value still runs Drop after its fields move into the next typestate.
+        // Disarm first so that success cannot enter a second, unvalidated owner-reap checkpoint.
+        self.cleanup_armed = false;
+        let runtime = Rc::clone(&self.runtime);
+        let sources = self.sources.take();
+        let members = std::mem::take(&mut self.members);
+        let publications = std::mem::take(&mut self.publications);
+        Ok(KernelReadyNoProofExtensionWindowPublicationBatch {
+            runtime,
+            sources,
+            members,
+            publications,
+        })
+    }
+
+    fn validate_kernel_ready_no_proof(&self) -> Result<(), WindowPublicationId> {
+        for member in &self.members {
+            if self
+                .runtime
+                .validate_committed_window_publication_reconstruction_admission(
+                    &member.admission,
+                    member.window,
+                    member.publication,
+                )
+                .is_err()
+            {
+                return Err(member.publication);
+            }
+        }
+        self.sources
+            .as_ref()
+            .expect("an activated reconstruction batch retains its source guard")
+            .validate_exact_active_set()?;
+        for member in &self.members {
+            if !member
+                .cleanup_barrier
+                .as_ref()
+                .is_some_and(WindowPublicationCleanupBarrier::ready_for_no_proof)
+            {
+                member.admission.request_restart();
+                return Err(member.publication);
+            }
+        }
+        Ok(())
+    }
 }
 
 impl Drop for ActivatedExtensionWindowPublicationBatch {
     fn drop(&mut self) {
-        for member in &mut self.members {
+        if !self.cleanup_armed {
+            return;
+        }
+        fail_closed_activated_reconstruction(&self.runtime, &mut self.sources, &mut self.members);
+    }
+}
+
+impl Drop for KernelReadyNoProofExtensionWindowPublicationBatch {
+    fn drop(&mut self) {
+        fail_closed_activated_reconstruction(&self.runtime, &mut self.sources, &mut self.members);
+    }
+}
+
+fn fail_closed_activated_reconstruction(
+    runtime: &Rc<RuntimeInner>,
+    sources: &mut Option<ActivatedWindowSubscriptionSourceBatch>,
+    members: &mut [CommittedExtensionWindowPublicationMember],
+) {
+    {
+        let reap_deferral = runtime.defer_owner_reaping_owned(true);
+        for member in members.iter_mut() {
             drop(member.attempt_pins.take());
         }
-        for member in &mut self.members {
-            drop(member.cleanup_barrier.take());
-        }
+        let _ = reap_deferral.flush_once_and_release();
+    }
+    let mut sources = sources.take();
+    if let Some(sources) = sources.as_mut() {
+        sources.retire_without_reap();
+    }
+    for member in members.iter_mut() {
+        drop(member.cleanup_barrier.take());
+    }
+    if let Some(sources) = sources {
+        sources.finish_failure_cleanup_now();
     }
 }
 
@@ -2006,6 +2149,7 @@ impl WindowPublicationActivation<'_> {
 
 #[cfg(test)]
 mod retirement_proof_tests {
+    use crate::owner::{OwnerError, OwnerKind, OwnerState};
     use crate::resource::ScopeKey;
 
     use super::*;
@@ -2051,5 +2195,30 @@ mod retirement_proof_tests {
 
         let other_app = Application::new();
         assert!(!proof.matches(other_app.runtime(), window, retired, publication));
+    }
+
+    #[test]
+    fn disarmed_activated_transfer_does_not_enter_a_second_owner_reaper() {
+        let mut app = Application::new();
+        let owner = app
+            .create_owner_internal(OwnerKind::Entity, Some(app.owner()))
+            .unwrap();
+        app.runtime().fence_owner_closes([owner]);
+        assert_eq!(app.owner_state(owner), Ok(OwnerState::Closing));
+
+        drop(ActivatedExtensionWindowPublicationBatch {
+            runtime: Rc::clone(app.runtime()),
+            sources: None,
+            members: Vec::new(),
+            publications: Vec::new(),
+            cleanup_armed: false,
+        });
+
+        assert_eq!(app.owner_state(owner), Ok(OwnerState::Closing));
+        assert!(app.runtime().reap_pending_owner_closures());
+        assert!(matches!(
+            app.owner_state(owner),
+            Err(OwnerError::Stale { owner: stale }) if stale == owner
+        ));
     }
 }

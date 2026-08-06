@@ -191,6 +191,7 @@ pub(crate) struct OwnedOwnerReapDeferralGuard {
     runtime: Weak<RuntimeInner>,
     depth: Rc<Cell<usize>>,
     allow_extension_closing: bool,
+    active: bool,
 }
 
 struct OwnedOwnerReapFlushRestore {
@@ -249,10 +250,29 @@ impl OwnedOwnerReapDeferralGuard {
             }
         }
     }
+
+    /// Runs one owner-reap checkpoint and releases this guard without a second Drop checkpoint.
+    ///
+    /// A nested deferral retained by user Drop keeps the result fail-closed even when the reaper
+    /// itself completed successfully.
+    pub(crate) fn flush_once_and_release(mut self) -> bool {
+        let succeeded = self.flush();
+        let depth = self
+            .depth
+            .get()
+            .checked_sub(1)
+            .expect("an owned owner-reap deferral guard must remain active while finishing");
+        self.depth.set(depth);
+        self.active = false;
+        succeeded && depth == 0
+    }
 }
 
 impl Drop for OwnedOwnerReapDeferralGuard {
     fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
         let depth = self
             .depth
             .get()
@@ -2735,6 +2755,7 @@ impl RuntimeInner {
             runtime: self.self_weak.clone(),
             depth: Rc::clone(&self.owner_reap_deferrals),
             allow_extension_closing,
+            active: true,
         }
     }
 
@@ -4313,6 +4334,54 @@ mod panic_tests {
 
         drop(outer);
         assert_eq!(app.runtime().owner_reap_deferrals.get(), 1);
+        drop(retained.borrow_mut().take());
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 0);
+        assert!(matches!(
+            app.owner_state(origin.owner()),
+            Err(OwnerError::Stale { owner }) if owner == origin.owner()
+        ));
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn consuming_owner_reap_flush_releases_its_depth_after_one_checkpoint() {
+        let mut app = Application::new();
+        let drops = Rc::new(Cell::new(0));
+        let origin = prepare_pending_owner(&mut app, CountOnlyDrop(Rc::clone(&drops)));
+        let guard = app.runtime().defer_owner_reaping_owned(false);
+
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 1);
+        assert!(guard.flush_once_and_release());
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 0);
+        assert_eq!(drops.get(), 1);
+        assert!(!app.inner.reap_pending_owner_closures());
+        assert!(matches!(
+            app.owner_state(origin.owner()),
+            Err(OwnerError::Stale { owner }) if owner == origin.owner()
+        ));
+        assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn consuming_owner_reap_flush_rejects_a_nested_guard_created_by_user_drop() {
+        let mut app = Application::new();
+        let retained = Rc::new(RefCell::new(None));
+        let drops = Rc::new(Cell::new(0));
+        let entity = app
+            .new_entity(NestedOwnerReapDeferralDrop {
+                runtime: Rc::downgrade(app.runtime()),
+                retained: Rc::clone(&retained),
+                drops: Rc::clone(&drops),
+            })
+            .unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let guard = app.runtime().defer_owner_reaping_owned(false);
+
+        drop(entity);
+        assert!(!guard.flush_once_and_release());
+        assert_eq!(drops.get(), 1);
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 1);
+
         drop(retained.borrow_mut().take());
         assert_eq!(app.runtime().owner_reap_deferrals.get(), 0);
         assert!(matches!(

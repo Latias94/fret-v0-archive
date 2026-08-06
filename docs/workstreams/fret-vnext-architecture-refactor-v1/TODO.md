@@ -181,11 +181,19 @@ removes the unstarted tail, releases every unused permit before one final reaper
 committed product/head visible under sticky restart. After that reaper, every committed member and
 exact active source is revalidated; a normal gate transition or identity mismatch cancels all
 started sources instead of returning Activated. A source-free batch requires no execution ports or
-platform-source lookup. The resulting activated typestate still has no acknowledgement or proof
-operation, so abandonment remains fail-closed.
+platform-source lookup. Activated reconstruction retains the armed exact-source witness. Its private
+kernel-ready transition validates the committed runtime/source/barrier and exact UI product sets,
+releases every render-attempt pin under one owned deferral and one consuming final owner-reap
+checkpoint, then repeats the validation after resulting destructors and owner close. Reaper panic,
+a nested deferral retained by user Drop, UI drift, or source-owner closure fails closed. The resulting
+`KernelReadyNoProof` runtime/UI typestates keep sources, barriers, targets, and the reconstruction
+request armed and expose no acknowledgement, seal, proof, interaction transfer, or presentation
+operation. Abandonment retires sources and fails closed while committed heads/products remain visible
+for supervised recovery.
 U9a still has
 generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
-all-candidate success acknowledgement/sealing, the production proof producer, and final
+independent replacement Entity/placement liveness proof, all-candidate success
+acknowledgement/sealing, the production proof producer, and final
 old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
@@ -394,7 +402,13 @@ into the U14a/U14b owners.
    unstarted tail, releases unused permits before one final reaper, and preserves committed
    visibility. The final reaper is followed by complete member/source revalidation before Activated
    can be produced; source-free batches need no execution ports. The activated typestate still
-   exposes no acknowledgement or proof authority. Continue with Entity-owner render admission where
+   exposes no acknowledgement or proof authority and retains the armed exact-source witness. The
+   kernel-ready/no-proof slice now preflights the complete runtime/source/barrier and UI-product sets,
+   releases every render-attempt pin under one owned deferral and one consuming final reaper, then
+   revalidates after user Drop. Reaper panic, retained nested deferral, UI drift, and source-owner
+   closure fail closed. Success retains the source guard, barriers, targets, and pending request and
+   cannot acknowledge, seal, transfer interaction state, present, or produce proof. Continue with
+   Entity-owner render admission and independent replacement Entity/placement liveness proof where
    still missing, complete interaction patches, all-candidate success sealing and acknowledgement,
    and the production acknowledgement/proof producer. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.

@@ -562,11 +562,26 @@ owner-reap attempt, and reports the failing publication as restart-required with
 that reaper, the transaction revalidates every committed Window member and exact active source set;
 a normal restart transition or identity mismatch cancels all started sources rather than producing
 a false Activated state. Complete activation enters a distinct typestate that still cannot
-acknowledge or prove reconstruction. Dropping either post-commit state leaves the new products/heads
-visible and requires supervised recovery. Active IME preedit is now an explicit restart-only
-retirement blocker: the check occurs after complete structural preflight and before any target/head/
-product mutation. Production still lacks the complete interaction patch, host-mediated text-state
-transfer, all-candidate success acknowledgement/sealing, host presentation, and the production
+acknowledge or prove reconstruction and retains the armed exact-source witness.
+
+The next internal boundary is explicitly `KernelReadyNoProof`, not acknowledgement. It first checks
+the complete committed member/source/cleanup-barrier set and the exact replacement-plus-preserved UI
+product map. It then releases every render-attempt pin under one owned runtime-wide deferral, consumes
+that deferral through exactly one final owner-reaper checkpoint, and repeats the runtime, active-source,
+origin-owner, barrier, and UI-product validations after every resulting user destructor and owner
+close. A reaper panic, a nested deferral retained by user Drop, source-owner closure, UI-product
+drift, or any other mismatch rejects the transition. Success retains the armed source guard, every
+cleanup barrier, every exact reconstruction target, and the pending request. It consumes no target,
+produces no item acknowledgement or proof, seals nothing, transfers no interaction state, and grants
+no host-presentation authority. Dropping Activated or `KernelReadyNoProof` retires the new sources,
+releases the barriers, leaves the committed products/heads visible for supervised recovery, and
+cannot complete the transaction. Independent replacement Entity/placement liveness remains a later
+proof-stage requirement.
+
+Active IME preedit is now an explicit restart-only retirement blocker: the check occurs after
+complete structural preflight and before any target/head/product mutation. Production still lacks
+the complete interaction patch, host-mediated text-state transfer, independent Entity/placement
+liveness proof, all-candidate success acknowledgement/sealing, host presentation, and the production
 proof producer. Exact production intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated

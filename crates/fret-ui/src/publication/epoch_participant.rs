@@ -12,6 +12,7 @@ use fret_runtime::window_publication::{
     ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionRequest,
     ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
     ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
+    KernelReadyNoProofExtensionWindowPublicationBatch,
     PreparedExtensionWindowPublicationBatchAdmission,
     PreparedExtensionWindowPublicationWithUiRetention, WindowPublicationError, WindowPublicationId,
 };
@@ -46,6 +47,10 @@ pub(crate) enum WindowUiEpochError {
         "committed Extension Window UI publication {publication:?} failed source activation and requires a supervised restart"
     )]
     SourceActivationRestartRequired { publication: WindowPublicationId },
+    #[error(
+        "committed Extension Window UI publication {publication:?} failed kernel-ready validation and requires a supervised restart"
+    )]
+    KernelReadyRestartRequired { publication: WindowPublicationId },
     #[error(
         "Extension Window UI publication {publication:?} for platform Window {window:?} has an active IME preedit and requires a supervised restart before destructive retirement"
     )]
@@ -391,13 +396,34 @@ pub(crate) struct PublishedWindowUiEpochBatch<'ui> {
 
 /// Reconstruction products whose managed Window sources all activated successfully.
 ///
-/// Interaction acknowledgement and reconstruction proof remain intentionally unavailable in this
-/// slice; dropping the state leaves the committed products in place and fails the transaction
-/// closed through their runtime retention barriers.
-#[must_use = "the activated reconstruction batch still requires acknowledgement and proof"]
+/// The source guard remains armed until the kernel-ready no-proof transition. No target,
+/// acknowledgement, interaction transfer, host presentation, or reconstruction proof capability
+/// is exposed here.
+#[must_use = "the activated reconstruction batch still requires kernel-ready validation and a later proof transition"]
 pub(crate) struct ActivatedWindowUiEpochBatch<'ui> {
     runtime: ActivatedExtensionWindowPublicationBatch,
     reconstruction: ReconstructingWindowUiEpochBatch<'ui>,
+}
+
+/// Kernel-ready reconstruction state that deliberately carries no reconstruction proof.
+///
+/// The replacement products and active sources have passed the final runtime/UI consistency gate,
+/// but the exact reconstruction targets remain pending. Dropping this state retires the new
+/// sources, releases the cleanup barriers, and fails the transaction closed.
+#[must_use = "kernel-ready reconstruction still requires a later proof transition"]
+pub(crate) struct KernelReadyNoProofWindowUiEpochBatch<'ui> {
+    runtime: KernelReadyNoProofExtensionWindowPublicationBatch,
+    reconstruction: ReconstructingWindowUiEpochBatch<'ui>,
+}
+
+impl KernelReadyNoProofWindowUiEpochBatch<'_> {
+    pub(crate) fn publication_ids(&self) -> &[WindowPublicationId] {
+        self.runtime.publication_ids()
+    }
+
+    pub(crate) fn windows(&self) -> &[WindowUiEpochDescriptor] {
+        &self.reconstruction.windows
+    }
 }
 
 impl<'ui> ReconstructingWindowUiEpochBatch<'ui> {
@@ -651,13 +677,59 @@ impl<'ui> PublishedWindowUiEpochBatch<'ui> {
     }
 }
 
-impl ActivatedWindowUiEpochBatch<'_> {
+impl<'ui> ActivatedWindowUiEpochBatch<'ui> {
     pub(crate) fn publication_ids(&self) -> &[WindowPublicationId] {
         self.runtime.publication_ids()
     }
 
     pub(crate) fn windows(&self) -> &[WindowUiEpochDescriptor] {
         &self.reconstruction.windows
+    }
+
+    pub(crate) fn finish_kernel_ready_no_proof(
+        self,
+        app: &Application,
+    ) -> Result<KernelReadyNoProofWindowUiEpochBatch<'ui>, WindowUiEpochError> {
+        let Self {
+            runtime,
+            reconstruction,
+        } = self;
+        let publication = runtime
+            .publication_ids()
+            .first()
+            .copied()
+            .expect("an activated reconstruction batch retains at least one publication");
+        if reconstruction
+            .ui
+            .validate_kernel_ready_extension_window_ui_batch(
+                app,
+                &reconstruction.windows,
+                runtime.publication_ids(),
+            )
+            .is_err()
+        {
+            return Err(WindowUiEpochError::KernelReadyRestartRequired { publication });
+        }
+        let runtime = runtime
+            .finish_kernel_ready_no_proof(app)
+            .map_err(
+                |publication| WindowUiEpochError::KernelReadyRestartRequired { publication },
+            )?;
+        if reconstruction
+            .ui
+            .validate_kernel_ready_extension_window_ui_batch(
+                app,
+                &reconstruction.windows,
+                runtime.publication_ids(),
+            )
+            .is_err()
+        {
+            return Err(WindowUiEpochError::KernelReadyRestartRequired { publication });
+        }
+        Ok(KernelReadyNoProofWindowUiEpochBatch {
+            runtime,
+            reconstruction,
+        })
     }
 }
 
@@ -891,6 +963,94 @@ impl WindowUiRuntime {
             runtime: Some(runtime),
             product: Some(product),
         })
+    }
+
+    fn validate_kernel_ready_extension_window_ui_batch(
+        &self,
+        app: &Application,
+        windows: &[WindowUiEpochDescriptor],
+        publications: &[WindowPublicationId],
+    ) -> Result<(), AuthoringError> {
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        authority.validate(app)?;
+
+        let mut target_index = 0;
+        for window in windows {
+            match (window.is_retirement_target(), window.source_publication()) {
+                (true, Some(_source_publication)) => {
+                    let Some(publication) = publications.get(target_index).copied() else {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    };
+                    let Some(product) = self.publications.get(&publication) else {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    };
+                    if product.id != publication
+                        || product.platform_window != window.platform_window()
+                        || product.window_scope != window.window_scope()
+                        || Some(product.bounds) != window.bounds()
+                        || Some(product.root_name.as_ref()) != window.root_name()
+                    {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    }
+                    target_index += 1;
+                }
+                (false, Some(source_publication)) => {
+                    let Some(product) = self.publications.get(&source_publication) else {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    };
+                    if product.id != source_publication
+                        || product.platform_window != window.platform_window()
+                        || product.window_scope != window.window_scope()
+                        || Some(product.bounds) != window.bounds()
+                        || Some(product.root_name.as_ref()) != window.root_name()
+                    {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    }
+                }
+                (true, None) => {
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+                }
+                (false, None) => {
+                    if self
+                        .publications
+                        .values()
+                        .any(|product| product.window_scope == window.window_scope())
+                    {
+                        return Err(
+                            WindowPublicationError::ExtensionWindowUiParticipantMismatch.into()
+                        );
+                    }
+                }
+            }
+        }
+
+        if target_index != publications.len()
+            || self.publications.iter().any(|(publication, product)| {
+                !publications.contains(publication)
+                    && !windows.iter().any(|window| {
+                        !window.is_retirement_target()
+                            && window.source_publication() == Some(*publication)
+                            && window.platform_window() == product.platform_window
+                            && window.window_scope() == product.window_scope
+                    })
+            })
+        {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+        }
+        Ok(())
     }
 
     pub(crate) fn prepare_extension_window_ui_batch(
@@ -1255,6 +1415,10 @@ mod tests {
     struct RecordingEntityAndResourceView {
         values: Rc<RefCell<Vec<(u32, u32)>>>,
         dependency: Entity<u32>,
+    }
+
+    struct ReapingEntityView {
+        dependency: Entity<PanickingReapedEntity>,
     }
 
     struct PlacementFocusResourceView;
@@ -1628,6 +1792,14 @@ mod tests {
             Ok(TextProps::new(format!(
                 "entity {entity}, resource {resource}"
             )))
+        }
+    }
+
+    impl View for ReapingEntityView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            cx.read_entity(&self.dependency, |_| ())?;
+            let value = cx.read_resource(RESOURCE, |value| *value)?;
+            Ok(TextProps::new(format!("extension value {value}")))
         }
     }
 
@@ -2490,7 +2662,7 @@ mod tests {
     }
 
     #[test]
-    fn reconstruction_batch_activates_every_managed_source_without_producing_proof() {
+    fn reconstruction_batch_enters_kernel_ready_state_without_producing_proof() {
         let spawner = Arc::new(RetainingReservationSpawner::default());
         let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
             Arc::new(InlineDispatcher),
@@ -2585,7 +2757,16 @@ mod tests {
             Poll::Pending
         ));
 
-        drop(activated);
+        let kernel_ready = activated.finish_kernel_ready_no_proof(&app).unwrap();
+        assert_eq!(kernel_ready.publication_ids(), replacements);
+        assert_eq!(kernel_ready.windows().len(), 2);
+        assert_eq!(app.restart_reason(), None);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+
+        drop(kernel_ready);
         assert_eq!(
             app.extension_restart_reason(),
             Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
@@ -2691,7 +2872,12 @@ mod tests {
             Poll::Pending
         ));
 
-        drop(activated);
+        let kernel_ready = activated.finish_kernel_ready_no_proof(&app).unwrap();
+        assert_eq!(kernel_ready.publication_ids(), [replacement]);
+        assert_eq!(kernel_ready.windows().len(), 1);
+        assert_eq!(app.restart_reason(), None);
+
+        drop(kernel_ready);
         assert_eq!(
             app.extension_restart_reason(),
             Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
@@ -2706,6 +2892,319 @@ mod tests {
         windows.shutdown(&mut app).unwrap();
         drop(source_root);
         drop(candidate_root);
+    }
+
+    #[test]
+    fn kernel_ready_no_proof_rejects_ui_product_drift_without_consuming_target() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) = bind_window(
+            &mut app,
+            0x3444_8a67,
+            "kernel-ready UI product drift window",
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let source_root = app.new_entity(ResourceView).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "kernel-ready UI product drift source",
+                source_root.clone(),
+            )
+            .unwrap();
+        let candidate_root = app.new_entity(ResourceView).unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, candidate_root.clone())
+            .unwrap();
+        let activated = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap()
+            .publish(&app)
+            .unwrap()
+            .activate(&mut app)
+            .unwrap();
+
+        activated
+            .reconstruction
+            .ui
+            .publications
+            .get_mut(&replacement)
+            .expect("the replacement UI product remains installed")
+            .platform_window = platform_window(0x3444_8aff);
+        let error = match activated.finish_kernel_ready_no_proof(&app) {
+            Ok(_) => panic!("drifted UI products cannot become kernel-ready"),
+            Err(error) => error,
+        };
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::KernelReadyRestartRequired { publication }
+                if publication == replacement
+        ));
+        windows
+            .publications
+            .get_mut(&replacement)
+            .expect("the committed replacement UI product remains installed")
+            .platform_window = window;
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(replacement)
+        );
+        assert!(windows.publications.contains_key(&replacement));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(source_root);
+        drop(candidate_root);
+    }
+
+    #[test]
+    fn kernel_ready_no_proof_rejects_owner_reap_fault_after_releasing_pins() {
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) = bind_window(
+            &mut app,
+            0x3444_8a68,
+            "kernel-ready owner-reap fault window",
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let source_root = app.new_entity(ResourceView).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "kernel-ready owner-reap fault source",
+                source_root.clone(),
+            )
+            .unwrap();
+        let dependency = app
+            .new_entity(PanickingReapedEntity {
+                drops: Rc::clone(&drops),
+            })
+            .unwrap();
+        let dependency_origin = app.entity_origin(dependency.id()).unwrap();
+        let candidate_root = app
+            .new_entity(ReapingEntityView {
+                dependency: dependency.clone(),
+            })
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, candidate_root.clone())
+            .unwrap();
+        let activated = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap()
+            .publish(&app)
+            .unwrap()
+            .activate(&mut app)
+            .unwrap();
+        drop(candidate_root);
+        drop(dependency);
+
+        let error = match activated.finish_kernel_ready_no_proof(&app) {
+            Ok(_) => panic!("an owner-reap fault cannot produce kernel-ready state"),
+            Err(error) => error,
+        };
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::KernelReadyRestartRequired { publication }
+                if publication == replacement
+        ));
+        assert_eq!(*drops.borrow(), ["entity-value"]);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::AsyncWorkAccounting {
+                owner: dependency_origin.owner(),
+            })
+        );
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(replacement)
+        );
+        assert!(windows.publications.contains_key(&replacement));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        drop(transaction);
+        drop(source_root);
+        drop(windows);
+        let shutdown = catch_unwind(AssertUnwindSafe(|| drop(app)));
+        assert!(shutdown.is_ok());
+    }
+
+    #[test]
+    fn kernel_ready_no_proof_revalidates_active_source_owner_after_pin_reap() {
+        let spawner = Arc::new(RetainingReservationSpawner::default());
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            Arc::new(InlineDispatcher),
+            spawner.clone(),
+        );
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) =
+            bind_window(&mut app, 0x3444_8a69, "kernel-ready source owner window");
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let source_root = app.new_entity(ResourceView).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "kernel-ready source owner source",
+                source_root.clone(),
+            )
+            .unwrap();
+        let activation_order = Rc::new(RefCell::new(Vec::new()));
+        let receivers = Rc::new(RefCell::new(Vec::new()));
+        let unregisters = Arc::new(AtomicUsize::new(0));
+        let candidate_root = app
+            .new_entity(OrderedReconstructionSubscriptionView {
+                label: "owner-closing",
+                fail: false,
+                activation_order: Rc::clone(&activation_order),
+                receivers: Rc::clone(&receivers),
+                unregisters: Arc::clone(&unregisters),
+            })
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, candidate_root.clone())
+            .unwrap();
+        let activated = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap()
+            .publish(&app)
+            .unwrap()
+            .activate(&mut app)
+            .unwrap();
+        assert_eq!(activation_order.borrow().as_slice(), ["owner-closing"]);
+        assert_eq!(spawner.driver_count(), 1);
+        drop(candidate_root);
+
+        let error = match activated.finish_kernel_ready_no_proof(&app) {
+            Ok(_) => panic!("a closing active-source owner cannot become kernel-ready"),
+            Err(error) => error,
+        };
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::KernelReadyRestartRequired { publication }
+                if publication == replacement
+        ));
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(replacement)
+        );
+        assert!(windows.publications.contains_key(&replacement));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(spawner.poll_drivers(), [Poll::Ready(())]);
+        assert_eq!(unregisters.load(Ordering::SeqCst), 1);
+        windows.shutdown(&mut app).unwrap();
+        for receiver in receivers.borrow().iter() {
+            let payload = Arc::<[u8]>::from([1_u8]);
+            let error = receiver.submit(payload.clone()).unwrap_err();
+            assert_eq!(error.kind(), SourceSubmitErrorKind::Closed);
+            assert!(Arc::ptr_eq(&error.into_payload(), &payload));
+        }
+        drop(source_root);
     }
 
     #[test]
