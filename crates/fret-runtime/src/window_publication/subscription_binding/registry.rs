@@ -17,12 +17,13 @@ use crate::subscription::source::{
     SourceReceiver, WindowSourceInbox, WindowSourceReadyIndex, WindowSubscriptionActivation,
 };
 use crate::subscription::{
-    ManagedSubscriptionCapability, Subscription, SubscriptionId, SubscriptionIngress,
-    SubscriptionTicket,
+    ManagedSubscriptionCapability, Subscription, SubscriptionError, SubscriptionId,
+    SubscriptionIngress, SubscriptionTicket,
 };
 use crate::task::dispose_panic_payload;
 
-use super::super::transaction::WindowPublicationSiblingPreCleanup;
+use super::super::ExtensionWindowUiReconstructionAdmission;
+use super::super::transaction::{WindowPublicationAdmission, WindowPublicationSiblingPreCleanup};
 use super::super::{
     ViewPlacementId, WindowHandlerBinding, WindowPublicationError, WindowPublicationId,
 };
@@ -183,6 +184,12 @@ impl WindowSubscriptionRegistry {
             .unwrap_or_default()
     }
 
+    fn has_retained_reuse_activators(&self, publication: WindowPublicationId) -> bool {
+        self.retained_reuse_activators
+            .get(&publication)
+            .is_some_and(|activators| !activators.is_empty())
+    }
+
     fn reserve(
         &mut self,
         window: crate::resource::ScopeId,
@@ -285,6 +292,17 @@ impl WindowSubscriptionRegistry {
                     .map(|record| record.descriptor.driver_kind())
             })
             .flatten()
+    }
+
+    fn prepared_activation_metadata(
+        &self,
+        source: WindowSubscriptionSourceId,
+        publication: WindowPublicationId,
+    ) -> Option<(CodeOrigin, SourceDriverKind)> {
+        self.is_prepared_for(source, publication).then(|| {
+            self.get(source)
+                .map(|record| (record.origin, record.descriptor.driver_kind()))
+        })?
     }
 
     fn remove_activating(&mut self, source: WindowSubscriptionSourceId) {
@@ -562,6 +580,37 @@ struct PreparedSourceActivation {
     origin: CodeOrigin,
     inbox: Arc<WindowSourceInbox>,
     activation: PendingWindowSourceActivator,
+}
+
+struct PreparedWindowSubscriptionActivationAdmission {
+    window: crate::resource::ScopeId,
+    publication: WindowPublicationId,
+    source: WindowSubscriptionSourceId,
+    _platform_window: fret_core::AppWindowId,
+    _origin: CodeOrigin,
+    _permit: SourceDriverPermit,
+}
+
+/// Batch-wide source admission held across reconstruction head publication.
+///
+/// Every executor permit is reserved before this value is constructed. It deliberately retains
+/// no running source and performs no registration; later post-commit activation consumes the
+/// exact permits under the same reconstruction admission.
+pub(in crate::window_publication) struct PreparedWindowSubscriptionActivationBatch {
+    _dispatcher: Option<DispatcherHandle>,
+    activations: Vec<PreparedWindowSubscriptionActivationAdmission>,
+}
+
+impl PreparedWindowSubscriptionActivationBatch {
+    pub(in crate::window_publication) fn abort_prepared_sources(self, runtime: &RuntimeInner) {
+        for activation in &self.activations {
+            runtime.abort_prepared_window_subscription_sources(
+                activation.window,
+                activation.publication,
+                std::slice::from_ref(&activation.source),
+            );
+        }
+    }
 }
 
 impl PreparedSourceActivation {
@@ -871,6 +920,120 @@ impl RuntimeInner {
 }
 
 impl crate::application::Application {
+    pub(in crate::window_publication) fn admit_extension_reconstruction_window_subscriptions(
+        &self,
+        publications: &[(
+            WindowPublicationId,
+            crate::resource::ScopeId,
+            ExtensionWindowUiReconstructionAdmission,
+        )],
+    ) -> Result<PreparedWindowSubscriptionActivationBatch, WindowPublicationError> {
+        let runtime = Rc::clone(self.runtime());
+        let first_publication = publications
+            .first()
+            .map(|(publication, _, _)| *publication)
+            .ok_or(WindowPublicationError::ExtensionWindowUiParticipantMismatch)?;
+        let mut pending: Vec<(
+            crate::resource::ScopeId,
+            WindowPublicationId,
+            WindowSubscriptionSourceId,
+            fret_core::AppWindowId,
+            CodeOrigin,
+            SourceDriverKind,
+        )> = Vec::new();
+
+        for (publication, window, admission) in publications {
+            runtime.validate_window_publication_admission(
+                &WindowPublicationAdmission::extension_reconstruction(admission.clone()),
+                *window,
+            )?;
+            if runtime
+                .window_subscriptions
+                .borrow()
+                .has_retained_reuse_activators(*publication)
+            {
+                return Err(WindowPublicationError::SubscriptionSourceAccounting {
+                    publication: *publication,
+                });
+            }
+            let platform_window = runtime
+                .window_publications
+                .borrow()
+                .platform_window_for_scope(*window)?;
+            let sources = runtime
+                .window_publications
+                .borrow()
+                .subscription_sources_to_activate(*publication)?;
+            pending.try_reserve(sources.len()).map_err(|_| {
+                WindowPublicationError::PublicationCapacity {
+                    publication: *publication,
+                }
+            })?;
+            for source in sources {
+                if pending
+                    .iter()
+                    .any(|(_, _, pending_source, _, _, _)| *pending_source == source)
+                {
+                    return Err(WindowPublicationError::SubscriptionSourceAccounting {
+                        publication: *publication,
+                    });
+                }
+                let (origin, driver_kind) = runtime
+                    .window_subscriptions
+                    .borrow()
+                    .prepared_activation_metadata(source, *publication)
+                    .ok_or(WindowPublicationError::SubscriptionSourceAccounting {
+                        publication: *publication,
+                    })?;
+                self.validate_origin(origin)?;
+                pending.push((
+                    *window,
+                    *publication,
+                    source,
+                    platform_window,
+                    origin,
+                    driver_kind,
+                ));
+            }
+        }
+
+        if pending.is_empty() {
+            return Ok(PreparedWindowSubscriptionActivationBatch {
+                _dispatcher: None,
+                activations: Vec::new(),
+            });
+        }
+        let (dispatcher, spawner) = self
+            .execution_ports()
+            .ok_or(WindowPublicationError::SubscriptionExecutionUnavailable)?;
+        let mut activations = Vec::new();
+        activations.try_reserve_exact(pending.len()).map_err(|_| {
+            WindowPublicationError::PublicationCapacity {
+                publication: first_publication,
+            }
+        })?;
+        for (window, publication, source, platform_window, origin, driver_kind) in pending {
+            let permit =
+                SourceDriverPermit::reserve(driver_kind, spawner.as_ref()).map_err(|reason| {
+                    WindowPublicationError::Subscription(SubscriptionError::ExecutionRejected {
+                        reason,
+                    })
+                })?;
+            activations.push(PreparedWindowSubscriptionActivationAdmission {
+                window,
+                publication,
+                source,
+                _platform_window: platform_window,
+                _origin: origin,
+                _permit: permit,
+            });
+        }
+        Ok(PreparedWindowSubscriptionActivationBatch {
+            _dispatcher: Some(dispatcher),
+            activations,
+        })
+    }
+
     pub(in crate::window_publication) fn activate_window_subscription_sources(
         &mut self,
         publication: WindowPublicationId,

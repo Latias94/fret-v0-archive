@@ -38,12 +38,13 @@ pub use subscription_binding::{
 };
 #[doc(hidden)]
 pub use transaction::{
-    PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationWithUiRetention,
-    PreparedWindowPublication, PreparedWindowPublicationWithUiRetention,
-    WindowPublicationActivation, WindowPublicationDraft, WindowPublicationPostCommit,
-    WindowPublicationRetirementProof, WindowPublicationRetirementRequest,
-    WindowPublicationSiblingCleanupGuard, WindowPublicationSiblingCleanupReporter,
-    WindowPublicationSwap,
+    CommittedExtensionWindowPublicationBatch, ExtensionWindowPublicationHeadBatchCommit,
+    PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationBatchAdmission,
+    PreparedExtensionWindowPublicationWithUiRetention, PreparedWindowPublication,
+    PreparedWindowPublicationWithUiRetention, WindowPublicationActivation, WindowPublicationDraft,
+    WindowPublicationPostCommit, WindowPublicationRetirementProof,
+    WindowPublicationRetirementRequest, WindowPublicationSiblingCleanupGuard,
+    WindowPublicationSiblingCleanupReporter, WindowPublicationSwap,
 };
 
 pub(crate) use authority::{

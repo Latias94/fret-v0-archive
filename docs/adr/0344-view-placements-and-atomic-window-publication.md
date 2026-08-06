@@ -533,10 +533,17 @@ production proof. Successful seal consumes both capabilities, preventing a retai
 pre-reconstruction participant from failing an already accepted transaction. The raw-request seal
 remains test-only. Reconstruction now rebases a retired placement through the unique code-free
 source/candidate occurrence and Entity match described above, without reusing the retired ID or
-publishing the inactive candidate. Production still lacks the complete interaction patch,
-all-candidate success acknowledgement/sealing, atomic multi-Window head/source visibility and
-reconstruction source activation, host presentation, and the production proof producer. Exact
-production intersections therefore stay supervised-restart-only.
+publishing the inactive candidate. A complete candidate set can now reserve every source-driver
+permit before activation, preflight every replacement UI-map key, and hold one exclusive runtime
+publication-store borrow across insertion of all sibling UI products and the allocation-free
+multi-Window head swap. The public method boundary therefore exposes no mixed replacement set;
+disjoint Window products and heads remain unchanged. The post-commit state intentionally performs
+no managed Subscription registration, source activation, acknowledgement, or proof production.
+Dropping it leaves the new products/heads visible, aborts every unstarted source, and requires
+supervised recovery. Production still lacks the complete interaction patch, managed Subscription
+registration and reconstruction source activation, all-candidate success acknowledgement/sealing,
+host presentation, and the production proof producer. Exact production intersections therefore
+stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

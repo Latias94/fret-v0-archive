@@ -13,5 +13,6 @@ pub(in crate::window_publication) use declaration::{
 
 pub(crate) use registry::WindowSubscriptionRegistry;
 pub(in crate::window_publication) use registry::{
-    InstalledWindowSubscriptionBatch, PublishedWindowSubscription, WindowSubscriptionIdentity,
+    InstalledWindowSubscriptionBatch, PreparedWindowSubscriptionActivationBatch,
+    PublishedWindowSubscription, WindowSubscriptionIdentity,
 };

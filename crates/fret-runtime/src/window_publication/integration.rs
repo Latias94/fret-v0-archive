@@ -17,16 +17,17 @@ use crate::task::dispose_panic_payload;
 
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{
-    ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
-    ExtensionWindowUiRetirementTarget, WindowUiAuthority, WindowUiAuthorityLease,
-    WindowUiProductAttribution,
+    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionTarget,
+    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
+    WindowUiAuthorityLease, WindowUiProductAttribution,
 };
 use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
 use super::transaction::{
-    PreparedExtensionWindowPublication, PreparedWindowPublication, PreparedWindowPublicationParts,
-    WindowPublicationAdmission, WindowPublicationCleanupBarrier, WindowPublicationDraft,
-    WindowPublicationPreparation, WindowPublicationSiblingCleanupGuard,
+    PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationBatchAdmission,
+    PreparedExtensionWindowPublicationWithUiRetention, PreparedWindowPublication,
+    PreparedWindowPublicationParts, WindowPublicationAdmission, WindowPublicationCleanupBarrier,
+    WindowPublicationDraft, WindowPublicationPreparation, WindowPublicationSiblingCleanupGuard,
     WindowPublicationSiblingPreCleanup, WindowPublicationSiblingPreparation,
 };
 use super::{
@@ -239,6 +240,76 @@ impl Application {
             )),
             active: true,
         })
+    }
+
+    /// Admits every inactive reconstruction candidate and reserves all source-driver permits
+    /// before any sibling UI product or runtime head becomes visible.
+    #[doc(hidden)]
+    pub fn admit_extension_window_ui_reconstruction_publications(
+        &self,
+        reconstruction: &ExtensionWindowUiReconstructionBatch,
+        candidates: &[&PreparedExtensionWindowPublicationWithUiRetention],
+    ) -> Result<PreparedExtensionWindowPublicationBatchAdmission, WindowPublicationError> {
+        let expected = reconstruction.targets().len();
+        if expected == 0 || candidates.len() != expected {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        let mut members = Vec::new();
+        members.try_reserve_exact(expected).map_err(|_| {
+            WindowPublicationError::PublicationCapacity {
+                publication: candidates[0].id(),
+            }
+        })?;
+        let mut publications = Vec::new();
+        publications.try_reserve_exact(expected).map_err(|_| {
+            WindowPublicationError::PublicationCapacity {
+                publication: candidates[0].id(),
+            }
+        })?;
+
+        for candidate in candidates {
+            let publication = candidate.id();
+            let window = candidate.window_scope();
+            let admission = candidate.reconstruction_admission();
+            if !candidate.matches_runtime(self.runtime())
+                || !candidate.can_publish_after_batch_admission()
+                || !reconstruction.admits(&admission)
+                || members.iter().any(
+                    |(prior_publication, prior_window, prior_admission): &(
+                        WindowPublicationId,
+                        ScopeId,
+                        super::authority::ExtensionWindowUiReconstructionAdmission,
+                    )| {
+                        *prior_publication == publication
+                            || *prior_window == window
+                            || prior_admission.coordinate() == admission.coordinate()
+                    },
+                )
+            {
+                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+            }
+            self.runtime().validate_window_publication_admission(
+                &WindowPublicationAdmission::extension_reconstruction(admission.clone()),
+                window,
+            )?;
+            publications.push(publication);
+            members.push((publication, window, admission));
+        }
+        if reconstruction.targets().iter().any(|coordinate| {
+            !members
+                .iter()
+                .any(|(_, _, admission)| admission.coordinate() == *coordinate)
+        }) {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+
+        let subscriptions = self.admit_extension_reconstruction_window_subscriptions(&members)?;
+        Ok(PreparedExtensionWindowPublicationBatchAdmission::new(
+            Rc::clone(self.runtime()),
+            members,
+            publications,
+            subscriptions,
+        ))
     }
 
     #[doc(hidden)]

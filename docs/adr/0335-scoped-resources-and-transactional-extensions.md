@@ -496,12 +496,20 @@ through one exact `GlobalElementId + EntityId` match; the candidate receives a n
 missing, changed-Entity, duplicate, or ambiguous mappings reset that interaction target. The
 participant has one consuming precommit transition only after its code-free retirement descriptors
 and paired inactive candidates both match the exact runtime target count. Partial preparation
-consumes and aborts the batch fail-closed; the resulting move-only typestate exposes only abort and
-cannot install a head, activate a source, acknowledge an item, or produce or seal a proof. This
-closes ownership of the complete inactive candidate set, not reconstruction success. The
-complete interaction patch, all-candidate success acknowledgement/sealing, atomic publication of
-every new head and source, reconstruction source activation, host presentation, and the production
-proof producer remain unavailable. Exact intersections therefore remain supervised-restart-only.
+consumes and aborts the batch fail-closed. The complete move-only set may next enter one exact
+batch admission that revalidates every reconstruction capability, source origin, and platform
+Window, then reserves every send/local executor permit before any activator or managed
+Subscription registration runs. After UI-map capacity and key disjointness are preflighted, one
+exclusive runtime-store reservation spans insertion of every sibling product and an allocation-free
+multi-Window head swap. Safe observers therefore see either no replacement products/heads or the
+complete replacement set; unrelated Window products and heads remain unchanged. The resulting
+published typestate still cannot activate a source, acknowledge an item, or produce or seal a
+proof. Dropping it leaves committed products and heads in place, aborts all unstarted sources, and
+fails reconstruction closed. This closes batch-wide permit admission and atomic UI-product/head
+visibility, not reconstruction success. Managed Subscription registration, reconstruction source
+activation, the complete interaction patch, all-candidate success acknowledgement/sealing, host
+presentation, and the production proof producer remain unavailable. Exact intersections therefore
+remain supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an

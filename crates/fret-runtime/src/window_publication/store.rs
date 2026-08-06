@@ -659,6 +659,66 @@ impl WindowPublicationStore {
         retired
     }
 
+    /// Reserves every allocation needed by one reconstruction head batch before any head is
+    /// changed. The caller must keep the returned store borrow until `publish_head_batch` runs;
+    /// this makes the final swap a single non-reentrant visibility boundary.
+    pub(super) fn reserve_reconstruction_head_batch(
+        &mut self,
+        publications: &[WindowPublicationId],
+    ) -> Result<(), WindowPublicationError> {
+        if publications.is_empty() {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+
+        let mut migration_count = 0usize;
+        for (index, publication) in publications.iter().copied().enumerate() {
+            let record = self.publication(publication)?;
+            if record.state != PublicationState::Prepared {
+                return Err(WindowPublicationError::PublicationNotPrepared { publication });
+            }
+            if record.expected_head.is_some() || self.head(record.window).is_some() {
+                return Err(WindowPublicationError::StalePublication { publication });
+            }
+            if self.head(record.window) != record.expected_head {
+                return Err(WindowPublicationError::StalePublication { publication });
+            }
+            if publications[..index].iter().any(|prior| {
+                *prior == publication
+                    || self
+                        .publication(*prior)
+                        .is_ok_and(|prior_record| prior_record.window == record.window)
+            }) {
+                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+            }
+            migration_count = migration_count
+                .checked_add(record.required_resource_retry_migrations.len())
+                .ok_or(WindowPublicationError::PublicationCapacity { publication })?;
+        }
+
+        self.invalidated.try_reserve(migration_count).map_err(|_| {
+            WindowPublicationError::PublicationCapacity {
+                publication: publications[0],
+            }
+        })?;
+        self.invalidated_set
+            .try_reserve(migration_count)
+            .map_err(|_| WindowPublicationError::PublicationCapacity {
+                publication: publications[0],
+            })?;
+        Ok(())
+    }
+
+    /// Publishes a previously reserved reconstruction head batch. No fallible or re-entrant work
+    /// is allowed in this method; all validation and capacity reservation happens beforehand.
+    pub(super) fn publish_reconstruction_head_batch(
+        &mut self,
+        publications: &[WindowPublicationId],
+    ) {
+        for publication in publications {
+            let _retired = self.publish_head(*publication);
+        }
+    }
+
     pub(super) fn head(&self, window: ScopeId) -> Option<WindowPublicationId> {
         self.heads.get(&window).copied().flatten()
     }

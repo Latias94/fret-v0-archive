@@ -6,11 +6,12 @@ use fret_runtime::Application;
 use fret_runtime::extension::{ExtensionError, ExtensionId, ExtensionTransaction};
 use fret_runtime::resource::{ScopeId, ScopeKey};
 use fret_runtime::window_publication::{
-    ExtensionWindowUiParticipantPreparation, ExtensionWindowUiReconstructionBatch,
-    ExtensionWindowUiReconstructionCandidateCleanupFinish,
+    CommittedExtensionWindowPublicationBatch, ExtensionWindowUiParticipantPreparation,
+    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionCandidateCleanupFinish,
     ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionRequest,
     ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
     ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
+    PreparedExtensionWindowPublicationBatchAdmission,
     PreparedExtensionWindowPublicationWithUiRetention, WindowPublicationError, WindowPublicationId,
 };
 
@@ -356,6 +357,26 @@ pub(crate) struct PreparedWindowUiEpochCandidateBatch<'ui> {
     reconstruction: ReconstructingWindowUiEpochBatch<'ui>,
 }
 
+/// Complete candidate set with batch-wide source and runtime publication admission.
+///
+/// No source has run and no replacement is visible. The only visibility operation consumes this
+/// state through an exclusive runtime head reservation.
+#[must_use = "publish the admitted reconstruction batch or fail closed"]
+pub(crate) struct AdmittedWindowUiEpochCandidateBatch<'ui> {
+    prepared: PreparedWindowUiEpochCandidateBatch<'ui>,
+    runtime: PreparedExtensionWindowPublicationBatchAdmission,
+}
+
+/// Atomically visible reconstruction products before source activation or acknowledgement.
+///
+/// Dropping this state leaves the committed products and heads in place, aborts every unstarted
+/// source, and fails reconstruction closed. It intentionally has no proof-producing operation.
+#[must_use = "the published reconstruction batch cannot complete before source activation"]
+pub(crate) struct PublishedWindowUiEpochBatch<'ui> {
+    runtime: CommittedExtensionWindowPublicationBatch,
+    reconstruction: ReconstructingWindowUiEpochBatch<'ui>,
+}
+
 impl<'ui> ReconstructingWindowUiEpochBatch<'ui> {
     pub(crate) fn revision(&self) -> u64 {
         self.reconstruction.revision()
@@ -457,9 +478,133 @@ impl<'ui> ReconstructingWindowUiEpochBatch<'ui> {
     }
 }
 
-impl PreparedWindowUiEpochCandidateBatch<'_> {
+impl<'ui> PreparedWindowUiEpochCandidateBatch<'ui> {
+    pub(crate) fn admit(
+        self,
+        app: &Application,
+    ) -> Result<AdmittedWindowUiEpochCandidateBatch<'ui>, WindowUiEpochError> {
+        let mut candidates = Vec::new();
+        candidates
+            .try_reserve_exact(self.reconstruction.candidates.len())
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        for candidate in &self.reconstruction.candidates {
+            candidates.push(
+                candidate
+                    .runtime
+                    .as_ref()
+                    .expect("a complete inactive candidate retains its runtime sibling"),
+            );
+        }
+        let runtime = app.admit_extension_window_ui_reconstruction_publications(
+            &self.reconstruction.reconstruction,
+            &candidates,
+        )?;
+        Ok(AdmittedWindowUiEpochCandidateBatch {
+            prepared: self,
+            runtime,
+        })
+    }
+
     pub(crate) fn abort(self) -> Result<(), WindowUiEpochError> {
         self.reconstruction.abort()
+    }
+}
+
+impl<'ui> AdmittedWindowUiEpochCandidateBatch<'ui> {
+    pub(crate) fn publish(
+        self,
+        app: &Application,
+    ) -> Result<PublishedWindowUiEpochBatch<'ui>, WindowUiEpochError> {
+        let Self {
+            mut prepared,
+            runtime,
+        } = self;
+        let candidate_count = prepared.reconstruction.candidates.len();
+        let mut runtime_candidate_refs = Vec::new();
+        runtime_candidate_refs
+            .try_reserve_exact(candidate_count)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+        let mut runtime_candidates = Vec::new();
+        runtime_candidates
+            .try_reserve_exact(candidate_count)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+
+        for (index, candidate) in prepared.reconstruction.candidates.iter().enumerate() {
+            let runtime = candidate
+                .runtime
+                .as_ref()
+                .expect("an admitted candidate retains its runtime sibling");
+            let product = candidate
+                .product
+                .as_ref()
+                .expect("an admitted candidate retains its UI sibling");
+            if runtime.id() != product.id
+                || prepared
+                    .reconstruction
+                    .ui
+                    .publications
+                    .contains_key(&product.id)
+                || prepared.reconstruction.candidates[..index]
+                    .iter()
+                    .any(|prior| prior.publication() == product.id)
+            {
+                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+            }
+            runtime_candidate_refs.push(runtime);
+        }
+        prepared
+            .reconstruction
+            .ui
+            .publications
+            .try_reserve(candidate_count)
+            .map_err(|_| AuthoringError::PublicationCapacity)?;
+
+        // SAFETY: the complete paired candidate batch remains owned by `prepared`, and no
+        // candidate operation, user callback, or return path runs while the resulting commit
+        // holds the runtime publication store's exclusive borrow.
+        let commit = unsafe { runtime.reserve_head_commit(app, &runtime_candidate_refs)? };
+        drop(runtime_candidate_refs);
+
+        for candidate in &mut prepared.reconstruction.candidates {
+            runtime_candidates.push(
+                candidate
+                    .runtime
+                    .take()
+                    .expect("an admitted candidate retains its runtime sibling"),
+            );
+        }
+        for candidate in &mut prepared.reconstruction.candidates {
+            let product = candidate
+                .product
+                .take()
+                .expect("an admitted candidate retains its UI sibling");
+            let publication = product.id;
+            let _replaced = prepared
+                .reconstruction
+                .ui
+                .publications
+                .insert(publication, product);
+        }
+        // SAFETY: `runtime_candidate_refs` borrowed this exact ordered set for the immediately
+        // preceding runtime reservation. No candidate operation runs between validation and this
+        // call, every sibling product is now present in the pre-reserved UI map, and the returned
+        // state retains both committed sides until the later activation or retirement path.
+        let runtime = unsafe { commit.publish(runtime_candidates) };
+        prepared.reconstruction.candidates.clear();
+        Ok(PublishedWindowUiEpochBatch {
+            runtime,
+            reconstruction: prepared.reconstruction,
+        })
+    }
+}
+
+impl PublishedWindowUiEpochBatch<'_> {
+    pub(crate) fn publication_ids(&self) -> &[WindowPublicationId] {
+        self.runtime.publication_ids()
+    }
+
+    pub(crate) fn windows(&self) -> &[WindowUiEpochDescriptor] {
+        &self.reconstruction.windows
     }
 }
 
@@ -983,22 +1128,33 @@ mod tests {
     use std::cell::{Cell, RefCell};
     use std::panic::{AssertUnwindSafe, catch_unwind};
     use std::rc::Rc;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::task::Poll;
 
     use fret_core::{Point, Px, Size};
     use fret_runtime::census::CodeCarrierKind;
     use fret_runtime::entity::Entity;
+    use fret_runtime::execution::{
+        DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+        FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+    };
     use fret_runtime::extension::{
         ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy,
         ExtensionScopeTarget, ExtensionVersion,
     };
     use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
+    use fret_runtime::subscription::SubscriptionUnregisterError;
     use fret_runtime::{ExtensionRestartReason, RuntimeRestartReason};
     use slotmap::KeyData;
 
     use crate::authoring::{ParentElement, pressable};
     use crate::declarative::frame::ElementInstance;
     use crate::element::{PressableProps, TextProps};
+    use crate::window_subscription::{
+        SourceActivationError, SourceActivationReceipt, SourceCodec, SourceDecodeError,
+        SourceDriverKind, SourceKindId, WindowSubscriptionActivation, WindowSubscriptionSource,
+    };
     use crate::{IntoElement, View, ViewCx};
 
     use super::*;
@@ -1023,6 +1179,131 @@ mod tests {
     }
 
     struct PlacementFocusResourceView;
+
+    struct ReconstructionSubscriptionView {
+        activations: Rc<Cell<usize>>,
+    }
+
+    const RECONSTRUCTION_ADMISSION_SOURCE: SourceKindId = SourceKindId::from_u128(0x3444_8a04);
+
+    #[derive(Clone)]
+    struct ReconstructionAdmissionSource {
+        activations: Rc<Cell<usize>>,
+    }
+
+    impl SourceCodec for ReconstructionAdmissionSource {
+        type Event = u8;
+        const KIND: SourceKindId = RECONSTRUCTION_ADMISSION_SOURCE;
+        const SCHEMA: u32 = 1;
+
+        fn decode(payload: Arc<[u8]>) -> Result<Self::Event, SourceDecodeError> {
+            payload
+                .first()
+                .copied()
+                .ok_or_else(|| SourceDecodeError::new("expected one reconstruction-admission byte"))
+        }
+    }
+
+    unsafe impl WindowSubscriptionSource for ReconstructionAdmissionSource {
+        fn driver_kind(&self) -> SourceDriverKind {
+            SourceDriverKind::Send
+        }
+
+        fn canonical_config(&self) -> Arc<[u8]> {
+            Arc::from([])
+        }
+
+        fn activate(
+            self,
+            activation: WindowSubscriptionActivation,
+        ) -> Result<SourceActivationReceipt, SourceActivationError> {
+            self.activations.set(self.activations.get() + 1);
+            let activated = activation
+                .into_send()?
+                .submit_unregister(|| async { Ok::<_, SubscriptionUnregisterError>(()) })?;
+            Ok(activated.finish())
+        }
+    }
+
+    impl View for ReconstructionSubscriptionView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let value = cx.read_resource(RESOURCE, |value| *value)?;
+            cx.subscribe(
+                "reconstruction-admission",
+                ReconstructionAdmissionSource {
+                    activations: Rc::clone(&self.activations),
+                },
+                |_view, _event, _cx| {},
+            );
+            Ok(TextProps::new(format!("extension value {value}")))
+        }
+    }
+
+    #[derive(Default)]
+    struct InlineDispatcher;
+
+    unsafe impl Dispatcher for InlineDispatcher {
+        fn dispatch_on_main_thread(&self, task: Runnable) {
+            task();
+        }
+
+        fn dispatch_background(&self, task: Runnable, _priority: DispatchPriority) {
+            task();
+        }
+
+        fn dispatch_after(&self, _delay: std::time::Duration, task: Runnable) {
+            task();
+        }
+
+        fn wake(&self, _window: Option<AppWindowId>) {}
+
+        fn exec_capabilities(&self) -> fret_runtime::ExecCapabilities {
+            fret_runtime::ExecCapabilities::default()
+        }
+    }
+
+    #[derive(Default)]
+    struct AcceptingReservationSpawner {
+        reservations: AtomicUsize,
+    }
+
+    unsafe impl FutureSpawner for AcceptingReservationSpawner {
+        fn spawn_send(&self, _driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            self.reservations.fetch_add(1, Ordering::SeqCst);
+            Ok(unsafe { SendDriverPermit::new(|_driver| {}, || {}) })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    #[derive(Default)]
+    struct RejectSecondReservationSpawner {
+        reservations: AtomicUsize,
+    }
+
+    unsafe impl FutureSpawner for RejectSecondReservationSpawner {
+        fn spawn_send(&self, _driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            let reservation = self.reservations.fetch_add(1, Ordering::SeqCst);
+            if reservation == 1 {
+                return Err(FutureSpawnRejectReason::Unavailable);
+            }
+            Ok(unsafe { SendDriverPermit::new(|_driver| {}, || {}) })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
 
     struct FieldDropProbe {
         label: &'static str,
@@ -1665,6 +1946,253 @@ mod tests {
         assert_eq!(
             app.window_publication_head(disjoint_scope).unwrap(),
             Some(disjoint_publication)
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(roots);
+    }
+
+    #[test]
+    fn admitted_reconstruction_batch_publishes_all_heads_and_ui_products_together() {
+        let spawner = Arc::new(AcceptingReservationSpawner::default());
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            Arc::new(InlineDispatcher),
+            spawner.clone(),
+        );
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let mut roots = Vec::new();
+        let activations = Rc::new(Cell::new(0));
+        for (raw, name) in [
+            (0x3444_8a5c, "atomic candidate first window"),
+            (0x3444_8a5d, "atomic candidate second window"),
+        ] {
+            let (window, scope, _) = bind_window(&mut app, raw, name);
+            let source_root = app.new_entity(ResourceView).unwrap();
+            let source = windows
+                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .unwrap();
+            let candidate_root = app
+                .new_entity(ReconstructionSubscriptionView {
+                    activations: Rc::clone(&activations),
+                })
+                .unwrap();
+            roots.push((scope, source_root, candidate_root, source));
+        }
+        let (disjoint_window, disjoint_scope, _) =
+            bind_window(&mut app, 0x3444_8a5e, "atomic candidate disjoint window");
+        let disjoint_publication = windows
+            .publish_window(
+                &mut app,
+                disjoint_window,
+                bounds(640.0),
+                "atomic candidate disjoint root",
+                TextProps::new("disjoint"),
+            )
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both Resource-backed products must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let mut replacements = Vec::new();
+        for (_, _, candidate_root, _) in &roots {
+            replacements.push(
+                reconstruction
+                    .prepare_next_candidate(&mut app, candidate_root.clone())
+                    .unwrap(),
+            );
+        }
+
+        let admitted = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap();
+        for (scope, _, _, _) in &roots {
+            assert_eq!(app.window_publication_head(*scope).unwrap(), None);
+        }
+        assert_eq!(admitted.prepared.reconstruction.ui.publications.len(), 1);
+        assert!(
+            admitted
+                .prepared
+                .reconstruction
+                .ui
+                .publications
+                .contains_key(&disjoint_publication)
+        );
+
+        let published = admitted.publish(&app).unwrap();
+        assert_eq!(published.publication_ids(), replacements);
+        assert_eq!(published.windows().len(), 3);
+        assert_eq!(published.reconstruction.ui.publications.len(), 3);
+        assert_eq!(spawner.reservations.load(Ordering::SeqCst), 2);
+        assert_eq!(activations.get(), 0);
+        for ((scope, _, _, source), replacement) in roots.iter().zip(&replacements) {
+            assert_ne!(replacement, source);
+            assert_eq!(
+                app.window_publication_head(*scope).unwrap(),
+                Some(*replacement)
+            );
+            assert!(
+                published
+                    .reconstruction
+                    .ui
+                    .publications
+                    .contains_key(replacement)
+            );
+        }
+        assert_eq!(
+            app.window_publication_head(disjoint_scope).unwrap(),
+            Some(disjoint_publication)
+        );
+        assert!(
+            published
+                .reconstruction
+                .ui
+                .publications
+                .contains_key(&disjoint_publication)
+        );
+        assert!(!app.user_dispatch_open());
+        assert_eq!(app.restart_reason(), None);
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+
+        drop(published);
+        assert_eq!(activations.get(), 0);
+        for ((scope, _, _, _), replacement) in roots.iter().zip(&replacements) {
+            assert_eq!(
+                app.window_publication_head(*scope).unwrap(),
+                Some(*replacement)
+            );
+            assert!(windows.publications.contains_key(replacement));
+        }
+        assert_eq!(windows.publications.len(), 3);
+        assert!(windows.publications.contains_key(&disjoint_publication));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 2,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(roots);
+    }
+
+    #[test]
+    fn reconstruction_batch_reserves_every_source_before_any_activation_or_publication() {
+        let spawner = Arc::new(RejectSecondReservationSpawner::default());
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            Arc::new(InlineDispatcher),
+            spawner.clone(),
+        );
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let mut roots = Vec::new();
+        let activations = Rc::new(Cell::new(0));
+        for (raw, name) in [
+            (0x3444_8a5f, "source admission first window"),
+            (0x3444_8a60, "source admission second window"),
+        ] {
+            let (window, scope, _) = bind_window(&mut app, raw, name);
+            let source_root = app.new_entity(ResourceView).unwrap();
+            windows
+                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .unwrap();
+            let candidate_root = app
+                .new_entity(ReconstructionSubscriptionView {
+                    activations: Rc::clone(&activations),
+                })
+                .unwrap();
+            roots.push((scope, source_root, candidate_root));
+        }
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both Resource-backed products must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        for (_, _, candidate_root) in &roots {
+            reconstruction
+                .prepare_next_candidate(&mut app, candidate_root.clone())
+                .unwrap();
+        }
+
+        let error = match reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+        {
+            Ok(_) => panic!("a rejected batch permit must fail before publication"),
+            Err(error) => error,
+        };
+        assert!(matches!(
+            error,
+            WindowUiEpochError::Authoring(AuthoringError::WindowPublication(
+                WindowPublicationError::Subscription(
+                    fret_runtime::subscription::SubscriptionError::ExecutionRejected {
+                        reason: FutureSpawnRejectReason::Unavailable,
+                    }
+                )
+            ))
+        ));
+        assert_eq!(spawner.reservations.load(Ordering::SeqCst), 2);
+        assert_eq!(activations.get(), 0);
+        assert!(windows.publications.is_empty());
+        for (scope, _, _) in &roots {
+            assert_eq!(app.window_publication_head(*scope).unwrap(), None);
+        }
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 2,
+            })
         );
         assert!(matches!(
             app.poll_extension_transaction(&mut transaction),

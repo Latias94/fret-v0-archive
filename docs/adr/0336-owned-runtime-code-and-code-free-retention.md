@@ -252,12 +252,18 @@ missing occurrences, or ambiguous placement ownership fails the interaction targ
 participant now has one consuming precommit transition that requires the complete code-free
 descriptor set and one paired inactive candidate for every exact runtime target. Incomplete
 preparation consumes and aborts the whole batch fail-closed. The resulting move-only typestate
-exposes only abort; it cannot publish a head or source, activate reconstruction, acknowledge an
-item, or create or seal a proof. The participant still exposes no production acknowledgement
-producer and has not implemented the
-complete interaction patch, all-candidate success acknowledgement/sealing, atomic multi-Window
-head/source visibility and reconstruction activation, or host presentation. Exact production
-intersections therefore remain supervised-restart-only.
+may enter only one batch-wide admission. Admission validates the exact reconstruction identity and
+every pending source origin/platform Window, and owns all executor permits before any activator or
+managed Subscription registration can run. The final commit holds the runtime publication store's
+exclusive borrow while every audited sibling UI product enters its pre-reserved map and every
+prepared head swaps without further allocation, callback execution, user-value destruction, or
+owner reaping. The committed typestate retains the exact source permits, attempt pins, and cleanup
+barriers but still exposes no activation, acknowledgement, or proof producer. Abandonment does not
+pretend to roll back visibility: it aborts unstarted sources, retains the committed UI products and
+heads for supervised recovery, and releases the reconstruction targets fail-closed. The complete
+interaction patch, managed Subscription registration and reconstruction activation, all-candidate
+success acknowledgement/sealing, host presentation, and the production proof producer remain
+open. Exact production intersections therefore remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 

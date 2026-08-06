@@ -168,12 +168,17 @@ placements and rebases interaction provenance only through one unique same-`Glob
 same-`EntityId` occurrence; changed or ambiguous identity fails that target closed. A consuming
 precommit transition now requires the complete descriptor set and one paired inactive candidate per
 exact runtime target. Partial preparation consumes and aborts the whole batch, while the complete
-move-only typestate exposes only abort, leaves retired targets without replacement heads or sources,
-preserves disjoint heads and sources unchanged, and produces no acknowledgement or proof.
+move-only set can now enter exact batch admission. Admission revalidates every reconstruction
+capability, source origin, and platform Window, then reserves all executor permits before any
+activator or managed Subscription registration runs. One exclusive runtime-store reservation spans
+pre-reserved UI-map insertion and an allocation-free multi-Window head swap, so the method boundary
+exposes the complete replacement product/head set together while preserving disjoint Windows. The
+post-commit typestate has no activation, acknowledgement, or proof operation; abandonment leaves
+committed products/heads visible, aborts unstarted sources, and fails closed.
 U9a still has
 generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
-all-candidate success acknowledgement/sealing, atomic multi-Window publication/reconstruction source
-activation, the production proof producer, and final old-epoch-zero coordination open. Pending Handler and
+all-candidate success acknowledgement/sealing, managed Subscription registration and reconstruction
+source activation, the production proof producer, and final old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
 fallible rejection returns the original values, and the infallible assertion path defers owner
@@ -371,11 +376,15 @@ into the U14a/U14b owners.
    provenance segment for a unique same-Entity match, and fails closed across Entity changes without
    publishing a head. The complete inactive candidate-set precommit transition now consumes the
    batch only after both descriptor and paired-candidate counts equal the exact runtime target set;
-   partial preparation aborts fail-closed, while the completed typestate exposes only abort and no
-   publication, activation, acknowledgement, or proof authority. Continue with Entity-owner render
-   admission where still missing, complete interaction patches, all-candidate success sealing and
-   acknowledgement, atomic multi-Window
-   head/source visibility, reconstruction source activation, and the production
+   partial preparation aborts fail-closed. Exact batch admission now revalidates all candidate/source
+   coordinates and reserves every executor permit before any activator runs. One exclusive runtime
+   store borrow spans pre-reserved UI-product insertion and all detached head swaps, so the complete
+   replacement product/head set becomes visible at one method boundary and disjoint Windows remain
+   unchanged. The resulting published typestate still exposes no activation, acknowledgement, or
+   proof authority; abandonment retains committed visibility, aborts unstarted sources, and fails
+   closed. Continue with Entity-owner render admission where still missing, complete interaction
+   patches, all-candidate success sealing and acknowledgement, managed Subscription registration,
+   reconstruction source activation, and the production
    acknowledgement/proof producer. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the

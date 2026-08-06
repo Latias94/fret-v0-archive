@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, RefCell, RefMut};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
@@ -15,9 +15,10 @@ use super::authority::{
     WindowUiRetentionRegistration,
 };
 use super::handler_binding::InstalledWindowHandlerBatch;
-use super::store::PreparedPlacementProduct;
+use super::store::{PreparedPlacementProduct, WindowPublicationStore};
 use super::subscription_binding::{
     InstalledWindowSubscriptionBatch, PendingWindowSubscriptionParts,
+    PreparedWindowSubscriptionActivationBatch,
 };
 use super::{
     PendingWindowHandler, PendingWindowSubscription, PreparedWindowHandlerBinding,
@@ -258,6 +259,14 @@ impl WindowPublicationCleanupBarrier {
 
     pub(super) fn is_extension_reconstruction(&self) -> bool {
         self.inner.kind == WindowPublicationCleanupKind::ExtensionReconstruction
+    }
+
+    fn reconstruction_admission(&self) -> Option<ExtensionWindowUiReconstructionAdmission> {
+        self.inner
+            .reconstruction_target
+            .borrow()
+            .as_ref()
+            .map(ExtensionWindowUiReconstructionTarget::admission)
     }
 
     pub(super) fn seal(&self) {
@@ -844,6 +853,52 @@ pub struct PreparedExtensionWindowPublicationWithUiRetention {
     retention: Rc<WindowUiRetentionRegistration>,
 }
 
+struct PreparedExtensionWindowPublicationBatchMember {
+    publication: WindowPublicationId,
+    window: ScopeId,
+    admission: ExtensionWindowUiReconstructionAdmission,
+}
+
+/// Complete reconstruction candidate admission before any UI product or runtime head is visible.
+///
+/// This value owns every source permit for the batch, but it cannot publish a head by itself. The
+/// final reservation consumes it while holding the publication store's exclusive borrow.
+#[doc(hidden)]
+#[must_use = "reserve and publish the exact reconstruction head batch or fail closed"]
+pub struct PreparedExtensionWindowPublicationBatchAdmission {
+    runtime: Rc<RuntimeInner>,
+    members: Vec<PreparedExtensionWindowPublicationBatchMember>,
+    publications: Vec<WindowPublicationId>,
+    subscriptions: PreparedWindowSubscriptionActivationBatch,
+}
+
+/// Exclusive, allocation-free final commit boundary for one reconstruction batch.
+#[doc(hidden)]
+#[must_use = "insert every admitted sibling UI product, then publish the reserved head batch"]
+pub struct ExtensionWindowPublicationHeadBatchCommit<'runtime> {
+    store: RefMut<'runtime, WindowPublicationStore>,
+    admission: PreparedExtensionWindowPublicationBatchAdmission,
+    committed_members: Vec<CommittedExtensionWindowPublicationMember>,
+}
+
+struct CommittedExtensionWindowPublicationMember {
+    attempt_pins: Option<PreparedPinBatch>,
+    cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
+}
+
+/// Already-visible reconstruction heads whose sources have not yet been activated.
+///
+/// Dropping this state aborts every unstarted source and then releases the exact reconstruction
+/// targets. It never rolls back the committed heads and cannot produce a reconstruction proof.
+#[doc(hidden)]
+#[must_use = "the committed reconstruction batch must later activate every source or restart"]
+pub struct CommittedExtensionWindowPublicationBatch {
+    runtime: Rc<RuntimeInner>,
+    subscriptions: Option<PreparedWindowSubscriptionActivationBatch>,
+    members: Vec<CommittedExtensionWindowPublicationMember>,
+    publications: Vec<WindowPublicationId>,
+}
+
 impl PreparedExtensionWindowPublication {
     pub(super) fn from_parts(parts: PreparedWindowPublicationParts) -> Self {
         assert!(
@@ -868,6 +923,13 @@ impl PreparedExtensionWindowPublication {
 
     pub const fn window_scope(&self) -> ScopeId {
         self.window
+    }
+
+    fn reconstruction_admission(&self) -> ExtensionWindowUiReconstructionAdmission {
+        self.cleanup_barrier
+            .as_ref()
+            .and_then(WindowPublicationCleanupBarrier::reconstruction_admission)
+            .expect("a live reconstruction candidate retains its exact admission")
     }
 
     #[doc(hidden)]
@@ -1022,6 +1084,44 @@ impl PreparedExtensionWindowPublicationWithUiRetention {
             .id()
     }
 
+    pub(crate) fn window_scope(&self) -> ScopeId {
+        self.prepared
+            .as_ref()
+            .expect("a live registered reconstruction candidate retains its runtime candidate")
+            .window_scope()
+    }
+
+    pub(crate) fn reconstruction_admission(&self) -> ExtensionWindowUiReconstructionAdmission {
+        self.prepared
+            .as_ref()
+            .expect("a live registered reconstruction candidate retains its runtime candidate")
+            .reconstruction_admission()
+    }
+
+    pub(crate) fn matches_runtime(&self, runtime: &Rc<RuntimeInner>) -> bool {
+        self.prepared
+            .as_ref()
+            .is_some_and(|prepared| Rc::ptr_eq(&prepared.runtime, runtime))
+    }
+
+    pub(crate) fn can_publish_after_batch_admission(&self) -> bool {
+        self.prepared.is_some() && self.retention.can_mark_published()
+    }
+
+    fn into_committed_member(mut self) -> CommittedExtensionWindowPublicationMember {
+        self.retention.mark_published_after_batch_admission();
+        let mut prepared = self
+            .prepared
+            .take()
+            .expect("an admitted reconstruction candidate remains live until commit");
+        prepared.active = false;
+        drop(std::mem::take(&mut prepared.handler_bindings));
+        CommittedExtensionWindowPublicationMember {
+            attempt_pins: prepared.attempt_pins.take(),
+            cleanup_barrier: prepared.cleanup_barrier.take(),
+        }
+    }
+
     /// Takes the exact request required to release the sibling product while it is still
     /// unpublished.
     #[doc(hidden)]
@@ -1050,6 +1150,139 @@ impl PreparedExtensionWindowPublicationWithUiRetention {
             .expect("a live registered reconstruction candidate retains its runtime candidate");
         drop(prepared);
         Ok(())
+    }
+}
+
+impl PreparedExtensionWindowPublicationBatchAdmission {
+    pub(super) fn new(
+        runtime: Rc<RuntimeInner>,
+        members: Vec<(
+            WindowPublicationId,
+            ScopeId,
+            ExtensionWindowUiReconstructionAdmission,
+        )>,
+        publications: Vec<WindowPublicationId>,
+        subscriptions: PreparedWindowSubscriptionActivationBatch,
+    ) -> Self {
+        debug_assert_eq!(members.len(), publications.len());
+        Self {
+            runtime,
+            members: members
+                .into_iter()
+                .map(|(publication, window, admission)| {
+                    PreparedExtensionWindowPublicationBatchMember {
+                        publication,
+                        window,
+                        admission,
+                    }
+                })
+                .collect(),
+            publications,
+            subscriptions,
+        }
+    }
+
+    /// Reserves the exclusive runtime-store boundary for the validated candidate set.
+    ///
+    /// # Safety
+    ///
+    /// Every value in `candidates` must remain live, unchanged, and in the same order until the
+    /// returned commit is either consumed by
+    /// [`ExtensionWindowPublicationHeadBatchCommit::publish`] or dropped. In particular, the
+    /// caller must not issue an unpublished-cleanup request or drop a candidate while the commit
+    /// retains the publication store's exclusive borrow.
+    pub unsafe fn reserve_head_commit<'runtime>(
+        self,
+        app: &'runtime Application,
+        candidates: &[&PreparedExtensionWindowPublicationWithUiRetention],
+    ) -> Result<ExtensionWindowPublicationHeadBatchCommit<'runtime>, WindowPublicationError> {
+        let first = self
+            .publications
+            .first()
+            .copied()
+            .ok_or(WindowPublicationError::ExtensionWindowUiParticipantMismatch)?;
+        if !Rc::ptr_eq(&self.runtime, app.runtime()) {
+            return Err(WindowPublicationError::ForeignPublication { publication: first });
+        }
+        if candidates.len() != self.members.len()
+            || candidates
+                .iter()
+                .zip(&self.members)
+                .any(|(candidate, expected)| {
+                    candidate.id() != expected.publication
+                        || candidate.window_scope() != expected.window
+                        || !candidate.matches_runtime(&self.runtime)
+                        || !candidate.can_publish_after_batch_admission()
+                        || !candidate
+                            .reconstruction_admission()
+                            .matches(&expected.admission)
+                })
+        {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        let mut committed_members = Vec::new();
+        committed_members
+            .try_reserve_exact(self.members.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication: first })?;
+        let mut store = app.runtime().window_publications.borrow_mut();
+        store.reserve_reconstruction_head_batch(&self.publications)?;
+        Ok(ExtensionWindowPublicationHeadBatchCommit {
+            store,
+            admission: self,
+            committed_members,
+        })
+    }
+}
+
+impl ExtensionWindowPublicationHeadBatchCommit<'_> {
+    /// Publishes the exact candidate set validated when this head reservation was created.
+    ///
+    /// # Safety
+    ///
+    /// `candidates` must be the same ordered, otherwise-unmodified values borrowed by
+    /// [`PreparedExtensionWindowPublicationBatchAdmission::reserve_head_commit`]. Every matching
+    /// sibling UI product must already be present in its pre-reserved external publication map,
+    /// and no unpublished-cleanup request may have been issued since validation. The caller must
+    /// retain those products until the committed runtime batch reaches its later retirement path.
+    pub unsafe fn publish(
+        self,
+        candidates: Vec<PreparedExtensionWindowPublicationWithUiRetention>,
+    ) -> CommittedExtensionWindowPublicationBatch {
+        let ExtensionWindowPublicationHeadBatchCommit {
+            mut store,
+            mut admission,
+            mut committed_members,
+        } = self;
+        for candidate in candidates {
+            committed_members.push(candidate.into_committed_member());
+        }
+        store.publish_reconstruction_head_batch(&admission.publications);
+        CommittedExtensionWindowPublicationBatch {
+            runtime: Rc::clone(&admission.runtime),
+            subscriptions: Some(admission.subscriptions),
+            members: committed_members,
+            publications: std::mem::take(&mut admission.publications),
+        }
+    }
+}
+
+impl CommittedExtensionWindowPublicationBatch {
+    pub fn publication_ids(&self) -> &[WindowPublicationId] {
+        &self.publications
+    }
+}
+
+impl Drop for CommittedExtensionWindowPublicationBatch {
+    fn drop(&mut self) {
+        if let Some(subscriptions) = self.subscriptions.take() {
+            subscriptions.abort_prepared_sources(&self.runtime);
+        }
+        for member in &mut self.members {
+            drop(member.attempt_pins.take());
+        }
+        for member in &mut self.members {
+            drop(member.cleanup_barrier.take());
+        }
     }
 }
 

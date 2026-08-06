@@ -1036,6 +1036,11 @@ impl ExtensionWindowUiReconstructionBatch {
         self.request_mut().take_target(coordinate)
     }
 
+    pub(crate) fn admits(&self, admission: &ExtensionWindowUiReconstructionAdmission) -> bool {
+        Rc::ptr_eq(self.request().identity(), &admission.identity)
+            && self.targets().contains(&admission.coordinate)
+    }
+
     pub fn accept(
         &mut self,
         proof: ExtensionWindowUiReconstructionItemProof,
@@ -1760,15 +1765,24 @@ impl WindowUiRetentionRegistration {
     }
 
     pub(super) fn mark_published(&self) -> Result<(), WindowPublicationError> {
-        if self.state.get() == WindowUiRetentionState::Registered
-            && !self.unpublished_cleanup_request_issued.get()
-        {
+        if self.can_mark_published() {
             self.state.set(WindowUiRetentionState::Published);
             return Ok(());
         }
         Err(WindowPublicationError::PublicationRetentionFailed {
             publication: self.publication,
         })
+    }
+
+    pub(super) fn can_mark_published(&self) -> bool {
+        self.state.get() == WindowUiRetentionState::Registered
+            && !self.unpublished_cleanup_request_issued.get()
+    }
+
+    pub(super) fn mark_published_after_batch_admission(&self) {
+        // The batch admission owns the candidate from the final validation boundary through
+        // publication, so no public operation can issue an unpublished-cleanup request here.
+        self.state.set(WindowUiRetentionState::Published);
     }
 
     pub(super) fn unpublished_reconstruction_cleanup_request(
