@@ -323,6 +323,7 @@ pub(crate) struct RuntimeInner {
     owner_reap_state: Cell<OwnerReapState>,
     owner_reap_deferrals: Cell<usize>,
     pub(crate) window_ui_products: RefCell<WindowUiProductIndex>,
+    pending_restart_reason: RefCell<Option<RuntimeRestartReason>>,
     runtime_gate: RefCell<RuntimeGate>,
 }
 
@@ -450,6 +451,7 @@ impl Application {
                 owner_reap_state: Cell::new(OwnerReapState::Idle),
                 owner_reap_deferrals: Cell::new(0),
                 window_ui_products: RefCell::new(WindowUiProductIndex::default()),
+                pending_restart_reason: RefCell::new(None),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
             })),
         }
@@ -500,11 +502,13 @@ impl Application {
 
     /// Returns whether user code and typed-state entry points may still run.
     pub fn user_dispatch_open(&self) -> bool {
+        self.inner.flush_pending_restart_reason();
         matches!(*self.inner.runtime_gate.borrow(), RuntimeGate::Open)
     }
 
     /// Returns the first failure that made supervised restart mandatory.
     pub fn restart_reason(&self) -> Option<RuntimeRestartReason> {
+        self.inner.flush_pending_restart_reason();
         match &*self.inner.runtime_gate.borrow() {
             RuntimeGate::RestartPending(reason) => Some(reason.clone()),
             RuntimeGate::Open | RuntimeGate::ExtensionClosing => None,
@@ -1872,6 +1876,7 @@ impl RuntimeInner {
     }
 
     pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
+        self.flush_pending_restart_reason();
         match &*self.runtime_gate.borrow() {
             RuntimeGate::Open => Ok(()),
             RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
@@ -1882,6 +1887,7 @@ impl RuntimeInner {
     }
 
     pub(crate) fn require_ui_shutdown_cleanup_admission(&self) -> Result<(), RuntimeEntryError> {
+        self.flush_pending_restart_reason();
         match &*self.runtime_gate.borrow() {
             RuntimeGate::Open | RuntimeGate::RestartPending(_) => Ok(()),
             RuntimeGate::ExtensionClosing => Err(RuntimeEntryError::ExtensionClosing),
@@ -1889,6 +1895,7 @@ impl RuntimeInner {
     }
 
     pub(crate) fn begin_extension_close(&self) -> Result<(), RuntimeEntryError> {
+        self.flush_pending_restart_reason();
         let mut gate = self.runtime_gate.borrow_mut();
         match &*gate {
             RuntimeGate::Open => {
@@ -1903,6 +1910,7 @@ impl RuntimeInner {
     }
 
     pub(crate) fn finish_extension_close(&self) {
+        self.flush_pending_restart_reason();
         let mut gate = self.runtime_gate.borrow_mut();
         let reopened = if matches!(*gate, RuntimeGate::ExtensionClosing) {
             *gate = RuntimeGate::Open;
@@ -1948,11 +1956,30 @@ impl RuntimeInner {
         {
             reason = RuntimeRestartReason::UiPlacementWorkFailed;
         }
-        let mut gate = self.runtime_gate.borrow_mut();
+        // Keep the first code-free reason outside the gate so Drop-time gate contention cannot
+        // erase it before the next admission or diagnostic read.
+        {
+            let mut pending = self.pending_restart_reason.borrow_mut();
+            if pending.is_none() {
+                *pending = Some(reason);
+            }
+        }
+        self.flush_pending_restart_reason()
+    }
+
+    fn flush_pending_restart_reason(&self) -> bool {
+        let Some(reason) = self.pending_restart_reason.borrow().clone() else {
+            return false;
+        };
+        let Ok(mut gate) = self.runtime_gate.try_borrow_mut() else {
+            return false;
+        };
         let transitioned = !matches!(*gate, RuntimeGate::RestartPending(_));
         if transitioned {
             *gate = RuntimeGate::RestartPending(reason);
         }
+        drop(gate);
+        self.pending_restart_reason.borrow_mut().take();
         transitioned
     }
 
@@ -3273,6 +3300,7 @@ impl RuntimeInner {
     }
 
     fn record_unattributed_owner_reap_fault(&self, fallback_owner: OwnerId) {
+        self.flush_pending_restart_reason();
         let already_attributed =
             matches!(&*self.runtime_gate.borrow(), RuntimeGate::RestartPending(_));
         if !already_attributed {
@@ -3899,7 +3927,7 @@ mod panic_tests {
     struct CountOnlyDrop(Rc<Cell<usize>>);
 
     #[test]
-    fn extension_close_guard_drop_isolates_internal_borrow_panics() {
+    fn extension_close_guard_drop_persists_restart_across_internal_borrows() {
         let mut app = Application::new();
         let owner = app
             .create_owner_internal(OwnerKind::Extension, Some(app.owner()))
@@ -3915,9 +3943,6 @@ mod panic_tests {
         drop(owners_borrow);
         drop(gate_borrow);
         assert_eq!(app.owner_state(owner), Ok(OwnerState::Open));
-        assert_eq!(app.restart_reason(), None);
-
-        runtime.request_restart(ExtensionRestartReason::CommitPanic);
         assert_eq!(
             app.restart_reason(),
             Some(RuntimeRestartReason::Extension(

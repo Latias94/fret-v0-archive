@@ -9,7 +9,8 @@ use crate::task::dispose_panic_payload;
 
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
 use super::authority::{
-    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionTarget,
+    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionCandidateCleanupProof,
+    ExtensionWindowUiReconstructionCandidateCleanupRequest, ExtensionWindowUiReconstructionTarget,
     WindowUiRetentionRegistration,
 };
 use super::store::PreparedPlacementProduct;
@@ -440,6 +441,21 @@ pub struct PreparedExtensionWindowPublication {
     active: bool,
 }
 
+/// An inactive reconstruction runtime candidate paired with one census-visible sibling UI
+/// product.
+///
+/// This typestate still cannot publish or acknowledge reconstruction. An explicit clean abort
+/// requires the sibling product to consume the exact unpublished-cleanup request and return its
+/// proof. Dropping the wrapper before sibling cleanup preserves the named external-retention
+/// blocker and aborts fail-closed; dropping it after proof creation still aborts the runtime
+/// candidate fail-closed.
+#[doc(hidden)]
+#[must_use = "clean the inactive sibling UI product before aborting its runtime candidate"]
+pub struct PreparedExtensionWindowPublicationWithUiRetention {
+    prepared: Option<PreparedExtensionWindowPublication>,
+    retention: Rc<WindowUiRetentionRegistration>,
+}
+
 impl PreparedExtensionWindowPublication {
     pub(super) fn from_parts(parts: PreparedWindowPublicationParts) -> Self {
         assert!(
@@ -482,6 +498,60 @@ impl PreparedExtensionWindowPublication {
             },
         )
     }
+
+    /// Registers the sibling UI candidate before either candidate becomes externally reachable.
+    #[doc(hidden)]
+    pub fn register_external_ui_retention(
+        mut self,
+    ) -> Result<
+        (
+            PreparedExtensionWindowPublicationWithUiRetention,
+            WindowUiRetention,
+        ),
+        WindowPublicationError,
+    > {
+        let attribution = self.take_external_ui_product_attribution()?;
+        // SAFETY: the runtime-derived inventory is bound to this exact prepared product. It is
+        // deliberately incomplete until the sibling UI owner proves every retained field.
+        unsafe { self.register_external_ui_retention_with_attribution(attribution) }
+    }
+
+    /// Registers a sibling reconstruction candidate with an audited Extension-origin inventory.
+    ///
+    /// # Safety
+    ///
+    /// A complete attribution must describe the exact sibling candidate that will retain the
+    /// returned receipt. The caller must move the receipt into that candidate before making either
+    /// candidate externally reachable.
+    #[doc(hidden)]
+    pub unsafe fn register_external_ui_retention_with_attribution(
+        self,
+        attribution: WindowUiProductAttribution,
+    ) -> Result<
+        (
+            PreparedExtensionWindowPublicationWithUiRetention,
+            WindowUiRetention,
+        ),
+        WindowPublicationError,
+    > {
+        // SAFETY: this method exposes the same proof obligation to its caller and consumes the
+        // attribution for this exact inactive publication.
+        let (registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register(
+                &self.runtime,
+                self.window,
+                self.id,
+                attribution,
+            )
+        }?;
+        Ok((
+            PreparedExtensionWindowPublicationWithUiRetention {
+                prepared: Some(self),
+                retention: registration,
+            },
+            retention,
+        ))
+    }
 }
 
 impl std::fmt::Debug for PreparedExtensionWindowPublication {
@@ -502,6 +572,63 @@ impl Drop for PreparedExtensionWindowPublication {
         }
         drop(self.attempt_pins.take());
         drop(self.cleanup_barrier.take());
+    }
+}
+
+impl PreparedExtensionWindowPublicationWithUiRetention {
+    pub const fn id(&self) -> WindowPublicationId {
+        self.prepared
+            .as_ref()
+            .expect("a live registered reconstruction candidate retains its runtime candidate")
+            .id()
+    }
+
+    /// Takes the exact request required to release the sibling product while it is still
+    /// unpublished.
+    #[doc(hidden)]
+    pub fn take_unpublished_ui_cleanup_request(
+        &mut self,
+    ) -> Result<ExtensionWindowUiReconstructionCandidateCleanupRequest, WindowPublicationError>
+    {
+        WindowUiRetentionRegistration::unpublished_reconstruction_cleanup_request(&self.retention)
+    }
+
+    /// Accepts proof that the sibling product was destroyed, then aborts the inactive runtime
+    /// candidate.
+    #[doc(hidden)]
+    pub fn abort_after_unpublished_ui_cleanup(
+        mut self,
+        proof: ExtensionWindowUiReconstructionCandidateCleanupProof,
+    ) -> Result<(), WindowPublicationError> {
+        let publication = self.id();
+        if !proof.matches_registration(&self.retention) {
+            self.retention.fail_isolated();
+            return Err(WindowPublicationError::PublicationRetentionFailed { publication });
+        }
+        let prepared = self
+            .prepared
+            .take()
+            .expect("a live registered reconstruction candidate retains its runtime candidate");
+        drop(prepared);
+        Ok(())
+    }
+}
+
+impl std::fmt::Debug for PreparedExtensionWindowPublicationWithUiRetention {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("PreparedExtensionWindowPublicationWithUiRetention")
+            .field("id", &self.prepared.as_ref().map(|prepared| prepared.id))
+            .finish_non_exhaustive()
+    }
+}
+
+impl Drop for PreparedExtensionWindowPublicationWithUiRetention {
+    fn drop(&mut self) {
+        if let Some(prepared) = self.prepared.take() {
+            self.retention.fail_isolated();
+            drop(prepared);
+        }
     }
 }
 
@@ -817,8 +944,9 @@ impl std::fmt::Debug for PreparedWindowPublicationWithUiRetention<'_, '_> {
 
 impl Drop for PreparedWindowPublicationWithUiRetention<'_, '_> {
     fn drop(&mut self) {
-        if self.prepared.is_some() {
-            self.retention.fail();
+        if let Some(prepared) = self.prepared.take() {
+            self.retention.fail_isolated();
+            drop(prepared);
         }
     }
 }

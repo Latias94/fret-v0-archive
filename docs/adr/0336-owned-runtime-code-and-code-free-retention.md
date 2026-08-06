@@ -187,7 +187,20 @@ dispatch remains closed. Preparation transfers the runtime publication products 
 inactive candidate without retaining `Application`; several Window candidates can therefore coexist
 without installing a head, activating a source, or acknowledging reconstruction. Candidate failure
 or drop aborts its publication, releases installed products and attempt pins, and only then records
-the generic reconstruction failure so a more precise cleanup fault remains first. Every draft,
+the generic reconstruction failure so a more precise cleanup fault remains first. A reconstruction
+candidate may bind one exact registered-but-unpublished sibling retention. The runtime wrapper
+issues one move-only cleanup request; after all sibling code-bearing fields are destroyed,
+consuming the receipt and request unregisters exact root/Extension carriers and the product-index
+entry and yields an identity-bound proof. The wrapper accepts only that proof for its explicit clean-abort operation;
+wrapper Drop still aborts runtime products fail-closed.
+Published retirement and unpublished abort have distinct registration terminal states, so this
+path cannot clean-abort an ordinary prepared publication. Before cleanup completes, request or
+receipt loss fences the exact retention, wrapper loss leaves it counted, and carrier or index
+failure retains the blocker and poisons accounting. After successful cleanup, proof loss cannot
+recreate released carriers or the removed index row; wrapper Drop instead records
+the generic reconstruction failure. A runtime-owned code-free pending restart reason survives gate-
+borrow contention and flushes before later admission or diagnostic reads, preserving the first exact
+fault ahead of generic reconstruction fallback. Every draft,
 render attempt, pending Handler/Subscription declaration, and prepared runtime candidate carries one
 exact shared cleanup barrier. Draft drop or preparation seals that barrier; fallible declaration
 entry rejects after sealing and does so before registering a carrier, returning the original closure
@@ -210,10 +223,10 @@ retirement request issues one move-only all-Window participant, which must consu
 reconstruction request into a bound batch. Only that batch can seal a production proof, and seal
 consumes the participant so successful reconstruction leaves no stale generic-failure capability.
 The test-only raw-request seal is not a production ownership path. The UI participant still exposes
-no production acknowledgement
-producer and has not built the matching sibling UI candidates, applied the complete interaction
-patch, sealed one all-Window candidate batch, or atomically published new heads and sources. Exact
-production intersections therefore remain supervised-restart-only.
+no production acknowledgement producer and has not built the matching sibling UI candidates,
+implemented their complete failure cleanup, applied the complete interaction patch, sealed one
+all-Window success batch, or atomically published new heads and sources. Exact production
+intersections therefore remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 

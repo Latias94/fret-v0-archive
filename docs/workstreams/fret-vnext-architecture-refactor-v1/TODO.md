@@ -136,9 +136,17 @@ closed under the sticky first fault. The runtime now consumes each exact reconst
 a private transaction-bound publication admission, validates the matching draft/render attempt, and
 can prepare owned inactive candidates for multiple Windows without retaining `Application`,
 publishing a head, activating a source, or acknowledging reconstruction. Candidate cleanup aborts
-runtime products before the generic reconstruction fault. The UI has no sibling candidate batch or
-production acknowledgement producer yet, so exact intersecting production products remain
-restart-only.
+runtime products before the generic reconstruction fault. Each inactive runtime candidate can now
+register one exact census-visible sibling retention and issue one unpublished-cleanup request. Only
+complete receipt cleanup removes the root/Extension carriers and product-index row and returns a
+proof that authorizes clean runtime abort. Before cleanup, request or receipt loss fences the exact
+retention, wrapper loss leaves it counted, and carrier or index failure poisons accounting. After
+cleanup, proof loss cannot recreate the released blocker and wrapper Drop records generic
+reconstruction failure. A runtime-owned pending restart reason survives gate-borrow contention, and
+multi-candidate ordering keeps a later precise retention fault ahead of the generic batch fallback.
+The UI still has no
+sibling candidate owner, field-destruction batch, or production acknowledgement producer, so exact
+intersecting production products remain restart-only.
 Complete inventory proofs are non-cloneable and require explicit unsafe consumption by their exact
 prepared product. Preparation now binds the exact Entity, resolved Resource-provider, Handler, and
 Subscription origins to one runtime/Window/publication inventory. The ordinary production path may
@@ -150,8 +158,8 @@ complete and no longer block an unrelated Extension replacement. Legacy typed st
 observation or model-backed elements, static SVG pointers, diagnostics callsite pointers, and test
 behavior remain explicitly incomplete and continue to force restart before departure. This closes
 the production retained-field/provenance inventory slice; U9a still has generic-state deletion,
-frozen Window runtimes, legacy action hooks, sibling UI candidate reconstruction, complete
-interaction patches, sibling-UI batch success cleanup and sealing, atomic multi-Window
+frozen Window runtimes, legacy action hooks, sibling UI candidate construction and field teardown,
+complete interaction patches, sibling-UI batch success cleanup and sealing, atomic multi-Window
 publication/source activation, and final old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
@@ -332,12 +340,17 @@ into the U14a/U14b owners.
    into a bound batch, and only the bound batch can seal a production proof; successful seal leaves
    no stale participant failure capability, while the raw request seal is test-only. Bound-batch
    abandonment and an earlier clean candidate wait for every checked-out target, so later precise
-   cleanup faults remain first; failed batches cannot accept or seal success. Continue with the
-   sibling UI candidate and safe unpublished external-retention
-   cleanup, Entity-owner render admission, stable replacement placement mapping, complete interaction
-   patches, all-candidate success sealing and acknowledgement, atomic multi-Window head/source
-   visibility, source activation sequencing, and the production acknowledgement producer. A
-   forgotten runtime holder remains bounded-deadline fail-closed rather than type-level impossible.
+   cleanup faults remain first; failed batches cannot accept or seal success. The inactive-retention
+   slice now binds one exact registered sibling receipt to each runtime candidate, permits one
+   request/proof cleanup while unpublished, removes root/Extension carriers and the product index
+   before clean runtime abort, distinguishes post-cleanup proof loss from a pre-cleanup retention
+   blocker, persists the first restart reason across gate-borrow contention, and preserves later
+   precise faults across multiple candidates. Continue with the actual sibling UI candidate owner
+   and field teardown, Entity-owner render admission, stable replacement placement mapping, complete
+   interaction patches, all-candidate success sealing and acknowledgement, atomic multi-Window
+   head/source visibility, source activation sequencing, and the production acknowledgement
+   producer. A forgotten runtime holder remains bounded-deadline fail-closed rather than type-level
+   impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the
    conservative restart-only gate until that full barrier closes.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed

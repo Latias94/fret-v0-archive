@@ -12,15 +12,17 @@ pub use attempt::{SealedViewRenderAttempt, ViewRenderAttempt};
 #[doc(hidden)]
 pub use authority::{
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiParticipantWindow,
-    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionCoordinate,
-    ExtensionWindowUiReconstructionItemProof, ExtensionWindowUiReconstructionProof,
-    ExtensionWindowUiReconstructionRequest, ExtensionWindowUiReconstructionTarget,
-    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementCoordinate,
-    ExtensionWindowUiRetirementFinish, ExtensionWindowUiRetirementItemProof,
-    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
-    ExtensionWindowUiRetirementTarget, WindowUiAuthority, WindowUiExtensionOrigin,
-    WindowUiProductAttribution, WindowUiRetention, WindowUiRetentionFinish,
-    WindowUiRetirementFinish,
+    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionCandidateCleanupFinish,
+    ExtensionWindowUiReconstructionCandidateCleanupProof,
+    ExtensionWindowUiReconstructionCandidateCleanupRequest,
+    ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionItemProof,
+    ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
+    ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
+    ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
+    ExtensionWindowUiRetirementItemProof, ExtensionWindowUiRetirementProof,
+    ExtensionWindowUiRetirementRequest, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
+    WindowUiExtensionOrigin, WindowUiProductAttribution, WindowUiRetention,
+    WindowUiRetentionFinish, WindowUiRetirementFinish,
 };
 pub use contract::{
     InvalidatedViewPlacement, PreparedWindowHandlerBinding, PreparedWindowHandlerInvocation,
@@ -36,10 +38,10 @@ pub use subscription_binding::{
 };
 #[doc(hidden)]
 pub use transaction::{
-    PreparedExtensionWindowPublication, PreparedWindowPublication,
-    PreparedWindowPublicationWithUiRetention, WindowPublicationActivation, WindowPublicationDraft,
-    WindowPublicationPostCommit, WindowPublicationRetirementProof,
-    WindowPublicationRetirementRequest, WindowPublicationSwap,
+    PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationWithUiRetention,
+    PreparedWindowPublication, PreparedWindowPublicationWithUiRetention,
+    WindowPublicationActivation, WindowPublicationDraft, WindowPublicationPostCommit,
+    WindowPublicationRetirementProof, WindowPublicationRetirementRequest, WindowPublicationSwap,
 };
 
 pub(crate) use authority::{
