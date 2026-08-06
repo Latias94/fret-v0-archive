@@ -173,12 +173,20 @@ capability, source origin, and platform Window, then reserves all executor permi
 activator or managed Subscription registration runs. One exclusive runtime-store reservation spans
 pre-reserved UI-map insertion and an allocation-free multi-Window head swap, so the method boundary
 exposes the complete replacement product/head set together while preserving disjoint Windows. The
-post-commit typestate has no activation, acknowledgement, or proof operation; abandonment leaves
-committed products/heads visible, aborts unstarted sources, and fails closed.
+post-commit typestate now consumes the exact admitted source batch without reopening ordinary
+dispatch. Each source revalidates its committed reconstruction coordinate and platform binding,
+then consumes a sealed source-bound registration token carrying its exact identity, original
+activator, and pre-reserved permit. Middle failure makes started sources cancellation-reachable,
+removes the unstarted tail, releases every unused permit before one final reaper, and leaves every
+committed product/head visible under sticky restart. After that reaper, every committed member and
+exact active source is revalidated; a normal gate transition or identity mismatch cancels all
+started sources instead of returning Activated. A source-free batch requires no execution ports or
+platform-source lookup. The resulting activated typestate still has no acknowledgement or proof
+operation, so abandonment remains fail-closed.
 U9a still has
 generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
-all-candidate success acknowledgement/sealing, managed Subscription registration and reconstruction
-source activation, the production proof producer, and final old-epoch-zero coordination open. Pending Handler and
+all-candidate success acknowledgement/sealing, the production proof producer, and final
+old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
 fallible rejection returns the original values, and the infallible assertion path defers owner
@@ -380,12 +388,14 @@ into the U14a/U14b owners.
    coordinates and reserves every executor permit before any activator runs. One exclusive runtime
    store borrow spans pre-reserved UI-product insertion and all detached head swaps, so the complete
    replacement product/head set becomes visible at one method boundary and disjoint Windows remain
-   unchanged. The resulting published typestate still exposes no activation, acknowledgement, or
-   proof authority; abandonment retains committed visibility, aborts unstarted sources, and fails
-   closed. Continue with Entity-owner render admission where still missing, complete interaction
-   patches, all-candidate success sealing and acknowledgement, managed Subscription registration,
-   reconstruction source activation, and the production
-   acknowledgement/proof producer. A forgotten runtime holder remains
+   unchanged. The published typestate now consumes sealed source-bound registration tokens and
+   every pre-reserved permit in stable order. Middle failure cancels started sources, removes the
+   unstarted tail, releases unused permits before one final reaper, and preserves committed
+   visibility. The final reaper is followed by complete member/source revalidation before Activated
+   can be produced; source-free batches need no execution ports. The activated typestate still
+   exposes no acknowledgement or proof authority. Continue with Entity-owner render admission where
+   still missing, complete interaction patches, all-candidate success sealing and acknowledgement,
+   and the production acknowledgement/proof producer. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the
    conservative restart-only gate until that full barrier closes.

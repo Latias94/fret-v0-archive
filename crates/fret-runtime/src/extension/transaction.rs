@@ -3224,14 +3224,21 @@ fn dependent_closure(snapshot: &ExtensionSnapshot, extension: ExtensionId) -> Ve
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
+    use std::pin::Pin;
     use std::rc::Rc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::task::{Context, Waker};
 
     use fret_core::AppWindowId;
     use slotmap::KeyData;
 
     use super::*;
-    use crate::execution::{DispatchPriority, Dispatcher, Runnable};
+    use crate::execution::{
+        DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
+        FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
+    };
     use crate::extension::{
         ContributionId, ExtensionContributionKind, ExtensionManifest, ExtensionRegistrar,
         ExtensionScopeTarget, ExtensionVersion,
@@ -3241,7 +3248,9 @@ mod tests {
         Resource, ResourceCodecError, ResourceId, ResourceRetention, ResourceSchema,
         ResourceScopes, ScopeKey, TypedResourceMigrationCodec,
     };
-    use crate::subscription::source::{SourceDescriptor, SourceDriverKind, SourceKindId};
+    use crate::subscription::source::{
+        SourceDescriptor, SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitErrorKind,
+    };
     use crate::window_publication::{
         ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionProof,
         ExtensionWindowUiReconstructionRequest, ExtensionWindowUiRetirementFinish,
@@ -3817,6 +3826,109 @@ mod tests {
         }
     }
 
+    #[derive(Default)]
+    struct RetainingSourceSpawner {
+        drivers: Arc<Mutex<Vec<SendDriver>>>,
+        reservation_sequence: AtomicUsize,
+        second_abandon_events: Option<Arc<Mutex<Vec<&'static str>>>>,
+    }
+
+    impl RetainingSourceSpawner {
+        fn record_second_abandon(events: Arc<Mutex<Vec<&'static str>>>) -> Self {
+            Self {
+                drivers: Arc::default(),
+                reservation_sequence: AtomicUsize::new(0),
+                second_abandon_events: Some(events),
+            }
+        }
+
+        fn poll_drivers(&self) -> Vec<Poll<()>> {
+            let mut drivers = self
+                .drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut pending = Vec::new();
+            let mut polls = Vec::with_capacity(drivers.len());
+            let waker = Waker::noop();
+            let mut context = Context::from_waker(waker);
+            for mut driver in std::mem::take(&mut *drivers) {
+                let poll = Pin::new(&mut driver).poll(&mut context);
+                if poll.is_pending() {
+                    pending.push(driver);
+                }
+                polls.push(poll);
+            }
+            *drivers = pending;
+            polls
+        }
+    }
+
+    unsafe impl FutureSpawner for RetainingSourceSpawner {
+        fn spawn_send(&self, driver: SendDriver) -> Result<(), FutureSpawnRejected<SendDriver>> {
+            self.drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(driver);
+            Ok(())
+        }
+
+        fn reserve_send(&self) -> Result<SendDriverPermit, FutureSpawnRejectReason> {
+            let reservation = self.reservation_sequence.fetch_add(1, Ordering::SeqCst);
+            let drivers = Arc::clone(&self.drivers);
+            let abandon_events = self.second_abandon_events.clone();
+            // SAFETY: this test executor consumes each reservation exactly once and retains every
+            // submitted driver until the test polls or closes it.
+            Ok(unsafe {
+                SendDriverPermit::new(
+                    move |driver| {
+                        drivers
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .push(driver);
+                    },
+                    move || {
+                        if reservation == 1
+                            && let Some(events) = abandon_events
+                        {
+                            events
+                                .lock()
+                                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                                .push("permit");
+                        }
+                    },
+                )
+            })
+        }
+
+        fn begin_close(&self) -> Result<FutureDrain, FutureDrainClaimed> {
+            self.drivers
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clear();
+            Ok(Box::pin(std::future::ready(Ok(()))))
+        }
+    }
+
+    struct ReapedActivationEntity {
+        events: Arc<Mutex<Vec<&'static str>>>,
+        restart_on_drop: Option<(
+            crate::application::ApplicationLifetimeAnchor,
+            RuntimeRestartReason,
+        )>,
+    }
+
+    impl Drop for ReapedActivationEntity {
+        fn drop(&mut self) {
+            self.events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push("reaper");
+            if let Some((runtime, reason)) = self.restart_on_drop.take() {
+                runtime.request_restart(reason);
+            }
+        }
+    }
+
     fn extension(version: u16) -> Extension {
         extension_for(
             EXTENSION,
@@ -4043,6 +4155,46 @@ mod tests {
             before + 1
         );
         (window, retention)
+    }
+
+    fn begin_single_window_reconstruction(
+        app: &mut Application,
+        key: u128,
+    ) -> (
+        WindowUiAuthority,
+        ScopeId,
+        crate::entity::Entity<()>,
+        ExtensionTransaction,
+        ExtensionWindowUiReconstructionBatch,
+    ) {
+        let entity = app.new_entity(()).unwrap();
+        let attribution = complete_extension_attribution(app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(app, key, attribution);
+        app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(key as u64)), window)
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut retirement = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the complete product requires exact retirement");
+        let participant = authority
+            .prepare_extension_window_ui_participant(app, &mut retirement)
+            .unwrap();
+        retire_external_window_ui_product_for_extension(app, &mut retirement, retention);
+        let retirement_proof = retirement.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, retirement_proof)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("the retired product requires exact reconstruction");
+        let reconstruction = participant.bind_reconstruction(request).unwrap();
+        (authority, window, entity, transaction, reconstruction)
     }
 
     fn complete_extension_attribution(
@@ -4575,6 +4727,278 @@ mod tests {
             .unwrap();
         drop(authority);
         drop(dependency);
+        drop(entity);
+    }
+
+    #[test]
+    fn reconstruction_source_activation_rechecks_the_exact_gate_after_the_final_reaper() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let spawner = Arc::new(RetainingSourceSpawner::default());
+        let mut app =
+            Application::new_with_execution_ports(Arc::new(TestDispatcher), spawner.clone());
+        let _ = app.install_extension(extension(0)).unwrap();
+        let entity = app.new_entity(()).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7138, attribution);
+        let platform_window = AppWindowId::from(KeyData::from_ffi(0x3444_7138));
+        app.bind_platform_window(platform_window, window).unwrap();
+        let reaped = app
+            .new_entity(ReapedActivationEntity {
+                events: Arc::clone(&events),
+                restart_on_drop: Some((
+                    app.lifetime_anchor(),
+                    RuntimeRestartReason::UiWindowShutdownPanicked { window },
+                )),
+            })
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut retirement = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the complete product requires exact retirement");
+        let participant = authority
+            .prepare_extension_window_ui_participant(&app, &mut retirement)
+            .unwrap();
+        retire_external_window_ui_product_for_extension(&mut app, &mut retirement, retention);
+        let retirement_proof = retirement.seal().unwrap();
+        app.accept_extension_window_ui_retirement(&mut transaction, retirement_proof)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("the retired product requires exact reconstruction");
+        let mut reconstruction = participant.bind_reconstruction(request).unwrap();
+        let target = reconstruction
+            .take_target(reconstruction.targets()[0])
+            .unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let publication = draft.id();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let receivers = Rc::new(RefCell::new(Vec::<SourceReceiver>::new()));
+        let activation_receivers = Rc::clone(&receivers);
+        let pending = attempt.window_subscription(
+            WindowSubscriptionKey::new("post-reap-gate"),
+            SourceDescriptor::new(
+                SourceKindId::from_u128(0x3444_7138),
+                1,
+                SourceDriverKind::Send,
+                Arc::<[u8]>::from([]),
+            ),
+            move |activation| {
+                let activated = activation
+                    .into_send()?
+                    .submit_unregister(|| async { Ok(()) })?;
+                activation_receivers.borrow_mut().push(activated.receiver());
+                drop(reaped);
+                Ok(activated.finish())
+            },
+            |_value: &mut (), _payload, _cx| Ok(()),
+        );
+        let mut candidate = app
+            .prepare_extension_window_ui_reconstruction_publication_with_handlers_and_subscriptions(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+                Vec::new(),
+                vec![pending],
+            )
+            .unwrap();
+        let mut candidate_attribution = candidate.take_external_ui_product_attribution().unwrap();
+        // SAFETY: this runtime-only test models a sibling product with no code-bearing fields.
+        unsafe { candidate_attribution.mark_complete() };
+        // SAFETY: the complete attribution belongs to this exact inactive candidate.
+        let (candidate, replacement_retention) = unsafe {
+            candidate.register_external_ui_retention_with_attribution(candidate_attribution)
+        }
+        .unwrap();
+        let committed = {
+            let candidates = [&candidate];
+            let admission = app
+                .admit_extension_window_ui_reconstruction_publications(&reconstruction, &candidates)
+                .unwrap();
+            // SAFETY: the exact candidate remains live and unchanged until the immediate publish.
+            let commit = unsafe { admission.reserve_head_commit(&app, &candidates) }.unwrap();
+            // SAFETY: this runtime-only test models the already-inserted sibling product through
+            // its retained receipt, and publishes the exact candidate reserved above.
+            unsafe { commit.publish(vec![candidate]) }
+        };
+
+        let failed_publication = match committed.activate_sources(&mut app) {
+            Ok(_) => panic!("a post-activation gate failure must not produce Activated"),
+            Err(publication) => publication,
+        };
+
+        assert_eq!(failed_publication, publication);
+        assert_eq!(
+            app.window_publication_head(window).unwrap(),
+            Some(publication)
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiWindowShutdownPanicked { window })
+        );
+        assert_eq!(
+            events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_slice(),
+            ["reaper"]
+        );
+        let receiver = receivers.borrow()[0].clone();
+        let payload = Arc::<[u8]>::from([1_u8]);
+        let error = receiver.submit(payload.clone()).unwrap_err();
+        assert_eq!(error.kind(), SourceSubmitErrorKind::Closed);
+        assert!(Arc::ptr_eq(&error.into_payload(), &payload));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
+        drop(reconstruction);
+        release_external_window_ui_product(&mut app, authority, window, replacement_retention);
+        drop(entity);
+    }
+
+    #[test]
+    fn missing_later_reconstruction_activation_releases_its_permit_before_final_reaping() {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let spawner = Arc::new(RetainingSourceSpawner::record_second_abandon(Arc::clone(
+            &events,
+        )));
+        let mut app =
+            Application::new_with_execution_ports(Arc::new(TestDispatcher), spawner.clone());
+        let _ = app.install_extension(extension(0)).unwrap();
+        let reaped = app
+            .new_entity(ReapedActivationEntity {
+                events: Arc::clone(&events),
+                restart_on_drop: None,
+            })
+            .unwrap();
+        let (authority, window, entity, mut transaction, mut reconstruction) =
+            begin_single_window_reconstruction(&mut app, 0x3444_7139);
+        let target = reconstruction
+            .take_target(reconstruction.targets()[0])
+            .unwrap();
+        let draft = app
+            .begin_extension_window_ui_reconstruction_publication(&authority, target)
+            .unwrap();
+        let publication = draft.id();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let runtime = Rc::downgrade(app.runtime());
+        let receivers = Rc::new(RefCell::new(Vec::<SourceReceiver>::new()));
+        let activation_receivers = Rc::clone(&receivers);
+        let first = attempt.window_subscription(
+            WindowSubscriptionKey::new("first-post-reap-source"),
+            SourceDescriptor::new(
+                SourceKindId::from_u128(0x3444_7139),
+                1,
+                SourceDriverKind::Send,
+                Arc::<[u8]>::from([1_u8]),
+            ),
+            move |activation| {
+                let activated = activation
+                    .into_send()?
+                    .submit_unregister(|| async { Ok(()) })?;
+                activation_receivers.borrow_mut().push(activated.receiver());
+                drop(reaped);
+                assert!(
+                    runtime
+                        .upgrade()
+                        .expect("the reconstruction runtime remains live")
+                        .abort_prepared_window_subscription_source_at_for_test(
+                            window,
+                            publication,
+                            1,
+                        )
+                );
+                Ok(activated.finish())
+            },
+            |_value: &mut (), _payload, _cx| Ok(()),
+        );
+        let second = attempt.window_subscription(
+            WindowSubscriptionKey::new("second-post-reap-source"),
+            SourceDescriptor::new(
+                SourceKindId::from_u128(0x3444_7139),
+                1,
+                SourceDriverKind::Send,
+                Arc::<[u8]>::from([2_u8]),
+            ),
+            |_activation| panic!("the missing second source must not activate"),
+            |_value: &mut (), _payload, _cx| Ok(()),
+        );
+        let mut candidate = app
+            .prepare_extension_window_ui_reconstruction_publication_with_handlers_and_subscriptions(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+                Vec::new(),
+                vec![first, second],
+            )
+            .unwrap();
+        let mut candidate_attribution = candidate.take_external_ui_product_attribution().unwrap();
+        // SAFETY: this runtime-only test models a sibling product with no code-bearing fields.
+        unsafe { candidate_attribution.mark_complete() };
+        // SAFETY: the complete attribution belongs to this exact inactive candidate.
+        let (candidate, replacement_retention) = unsafe {
+            candidate.register_external_ui_retention_with_attribution(candidate_attribution)
+        }
+        .unwrap();
+        let committed = {
+            let candidates = [&candidate];
+            let admission = app
+                .admit_extension_window_ui_reconstruction_publications(&reconstruction, &candidates)
+                .unwrap();
+            // SAFETY: the exact candidate remains live and unchanged until the immediate publish.
+            let commit = unsafe { admission.reserve_head_commit(&app, &candidates) }.unwrap();
+            // SAFETY: the retained receipt models the sibling product already inserted beside the
+            // exact candidate reserved above.
+            unsafe { commit.publish(vec![candidate]) }
+        };
+
+        let failed_publication = match committed.activate_sources(&mut app) {
+            Ok(_) => panic!("the missing later source must fail the complete activation batch"),
+            Err(publication) => publication,
+        };
+
+        assert_eq!(failed_publication, publication);
+        assert_eq!(spawner.reservation_sequence.load(Ordering::SeqCst), 2);
+        assert_eq!(
+            events
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .as_slice(),
+            ["permit", "reaper"]
+        );
+        assert_eq!(
+            app.window_publication_head(window).unwrap(),
+            Some(publication)
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        let receiver = receivers.borrow()[0].clone();
+        let payload = Arc::<[u8]>::from([1_u8]);
+        let error = receiver.submit(payload.clone()).unwrap_err();
+        assert_eq!(error.kind(), SourceSubmitErrorKind::Closed);
+        assert!(Arc::ptr_eq(&error.into_payload(), &payload));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(())]);
+        drop(reconstruction);
+        release_external_window_ui_product(&mut app, authority, window, replacement_retention);
         drop(entity);
     }
 

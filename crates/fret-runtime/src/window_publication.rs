@@ -38,8 +38,9 @@ pub use subscription_binding::{
 };
 #[doc(hidden)]
 pub use transaction::{
-    CommittedExtensionWindowPublicationBatch, ExtensionWindowPublicationHeadBatchCommit,
-    PreparedExtensionWindowPublication, PreparedExtensionWindowPublicationBatchAdmission,
+    ActivatedExtensionWindowPublicationBatch, CommittedExtensionWindowPublicationBatch,
+    ExtensionWindowPublicationHeadBatchCommit, PreparedExtensionWindowPublication,
+    PreparedExtensionWindowPublicationBatchAdmission,
     PreparedExtensionWindowPublicationWithUiRetention, PreparedWindowPublication,
     PreparedWindowPublicationWithUiRetention, WindowPublicationActivation, WindowPublicationDraft,
     WindowPublicationPostCommit, WindowPublicationRetirementProof,
@@ -53,7 +54,10 @@ pub(crate) use authority::{
     PreparedExtensionWindowUiRetirement, WindowUiProductDeparture, WindowUiProductIndex,
 };
 pub(crate) use store::WindowPublicationStore;
-pub(crate) use subscription_binding::WindowSubscriptionRegistry;
+pub(crate) use subscription_binding::{
+    ExactReconstructionWindowSubscriptionRegistration,
+    RegisteredReconstructionWindowSubscriptionSource, WindowSubscriptionRegistry,
+};
 pub(crate) use transaction::WindowPublicationAdmission;
 
 #[cfg(test)]

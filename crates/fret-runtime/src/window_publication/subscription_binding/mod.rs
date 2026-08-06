@@ -11,7 +11,10 @@ pub(in crate::window_publication) use declaration::{
     PendingWindowSubscriptionBinding, PendingWindowSubscriptionParts,
 };
 
-pub(crate) use registry::WindowSubscriptionRegistry;
+pub(crate) use registry::{
+    ExactReconstructionWindowSubscriptionRegistration,
+    RegisteredReconstructionWindowSubscriptionSource, WindowSubscriptionRegistry,
+};
 pub(in crate::window_publication) use registry::{
     InstalledWindowSubscriptionBatch, PreparedWindowSubscriptionActivationBatch,
     PublishedWindowSubscription, WindowSubscriptionIdentity,

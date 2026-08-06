@@ -258,12 +258,12 @@ managed Subscription registration can run. The final commit holds the runtime pu
 exclusive borrow while every audited sibling UI product enters its pre-reserved map and every
 prepared head swaps without further allocation, callback execution, user-value destruction, or
 owner reaping. The committed typestate retains the exact source permits, attempt pins, and cleanup
-barriers but still exposes no activation, acknowledgement, or proof producer. Abandonment does not
-pretend to roll back visibility: it aborts unstarted sources, retains the committed UI products and
-heads for supervised recovery, and releases the reconstruction targets fail-closed. The complete
-interaction patch, managed Subscription registration and reconstruction activation, all-candidate
-success acknowledgement/sealing, host presentation, and the production proof producer remain
-open. Exact production intersections therefore remain supervised-restart-only.
+barriers and can consume the exact source batch through the sealed source-bound protocol described
+below, but it still exposes no acknowledgement or proof producer. Abandonment does not pretend to
+roll back visibility: it aborts unstarted sources, retains the committed UI products and heads for
+supervised recovery, and releases the reconstruction targets fail-closed. The complete interaction
+patch, all-candidate success acknowledgement/sealing, host presentation, and the production proof
+producer remain open. Exact production intersections therefore remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 
@@ -468,6 +468,23 @@ only then starts genuinely new sources. Abandonment, retirement, and publication
 the same bucket. A destructor, accounting, or final-reaper failure keeps the committed head, fences
 activation, and reports restart-required; it cannot turn a pre-commit user-value Drop into apparent
 publication success.
+
+Extension reconstruction applies the same rule across the complete post-head source batch. The
+precommit admission owns every executor permit; after atomic head publication, a private
+single-use token binds the exact runtime, source ID, publication, platform Window, origin, driver
+kind, original activator, and executor permit. Only that sealed token may create the managed
+Subscription while ordinary dispatch remains closed, and successful registration returns the same
+activator and permit still paired with the reverse-index capability. No owner reaper runs between
+activators. On registration, activation, receipt, or cleanup failure, every started source is first
+represented by an active or cancelling managed record and reverse index, every remaining prepared
+source is removed, and every unused permit and activator value is released before the one final
+reaper. On apparent success, that final reaper runs after every activator carrier is gone, then the
+transaction revalidates every committed member and exact active source before accepting the
+Activated typestate. Any normal gate transition or identity mismatch after activation therefore
+cancels all started sources instead of leaking a false success state. Precise carrier, destructor,
+or reaper faults win before the generic placement restart. The committed heads and sibling UI
+products remain visible, ingress stays closed, and no acknowledgement or proof is produced. A
+source-free batch skips execution-port and platform-source work entirely.
 
 Source failure diagnostics are bounded, omit payloads and secret configuration, and remain until
 record retirement. Extension-source decoder and callback panics record distinct phases against the

@@ -1683,6 +1683,33 @@ impl Application {
         ))
     }
 
+    /// Consumes one source-bound registration proof while its exact committed reconstruction head
+    /// remains current. This path deliberately admits `ExtensionClosing`; callers cannot supply a
+    /// raw origin or detach the managed Subscription from its prepared Window source.
+    pub(crate) fn register_exact_reconstruction_window_subscription(
+        &mut self,
+        registration: crate::window_publication::ExactReconstructionWindowSubscriptionRegistration,
+    ) -> Result<
+        crate::window_publication::RegisteredReconstructionWindowSubscriptionSource,
+        crate::window_publication::WindowPublicationError,
+    > {
+        registration.validate(self.runtime())?;
+        let origin = registration.origin();
+        self.validate_origin(origin)?;
+        let carrier = self.inner.register_carrier(
+            origin,
+            CodeCarrierKind::ExternalRegistration,
+            "Extension reconstruction Window Subscription source",
+        );
+        let (subscription, ticket, capability) =
+            self.inner.subscriptions.borrow_mut().register_managed(
+                origin,
+                carrier,
+                "Extension reconstruction Window Subscription source",
+            );
+        Ok(registration.complete(subscription, ticket, capability))
+    }
+
     pub(crate) fn cancel_subscription_from(
         &self,
         subscription: crate::subscription::SubscriptionId,

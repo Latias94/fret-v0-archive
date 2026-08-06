@@ -538,12 +538,22 @@ permit before activation, preflight every replacement UI-map key, and hold one e
 publication-store borrow across insertion of all sibling UI products and the allocation-free
 multi-Window head swap. The public method boundary therefore exposes no mixed replacement set;
 disjoint Window products and heads remain unchanged. The post-commit state intentionally performs
-no managed Subscription registration, source activation, acknowledgement, or proof production.
-Dropping it leaves the new products/heads visible, aborts every unstarted source, and requires
-supervised recovery. Production still lacks the complete interaction patch, managed Subscription
-registration and reconstruction source activation, all-candidate success acknowledgement/sealing,
-host presentation, and the production proof producer. Exact production intersections therefore
-stay supervised-restart-only.
+no acknowledgement or proof production, but it can now consume the exact pre-admitted source batch.
+Each source revalidates the committed reconstruction head and platform binding, then consumes one
+sealed source-bound registration token that carries its exact identity, origin, original activator,
+and already-reserved executor permit. The token creates the managed Subscription and its reverse
+index as one operation; no raw reconstruction registration escape remains. Activation follows
+stable placement/key order. Source-free batches bypass execution-port and platform-source lookup. A
+middle failure leaves all replacement products and heads committed, makes every started source
+cancellation-reachable, removes the unstarted tail, releases unused permits before one final
+owner-reap attempt, and reports the failing publication as restart-required without retry. After
+that reaper, the transaction revalidates every committed Window member and exact active source set;
+a normal restart transition or identity mismatch cancels all started sources rather than producing
+a false Activated state. Complete activation enters a distinct typestate that still cannot
+acknowledge or prove reconstruction. Dropping either post-commit state leaves the new products/heads
+visible and requires supervised recovery. Production still lacks the complete interaction patch,
+all-candidate success acknowledgement/sealing, host presentation, and the production proof
+producer. Exact production intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

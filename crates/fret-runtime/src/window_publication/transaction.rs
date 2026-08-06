@@ -882,6 +882,9 @@ pub struct ExtensionWindowPublicationHeadBatchCommit<'runtime> {
 }
 
 struct CommittedExtensionWindowPublicationMember {
+    publication: WindowPublicationId,
+    window: ScopeId,
+    admission: ExtensionWindowUiReconstructionAdmission,
     attempt_pins: Option<PreparedPinBatch>,
     cleanup_barrier: Option<WindowPublicationCleanupBarrier>,
 }
@@ -895,6 +898,18 @@ struct CommittedExtensionWindowPublicationMember {
 pub struct CommittedExtensionWindowPublicationBatch {
     runtime: Rc<RuntimeInner>,
     subscriptions: Option<PreparedWindowSubscriptionActivationBatch>,
+    members: Vec<CommittedExtensionWindowPublicationMember>,
+    publications: Vec<WindowPublicationId>,
+}
+
+/// Reconstruction heads whose complete source batch activated successfully.
+///
+/// This state still cannot acknowledge the Window products or construct an Extension
+/// reconstruction proof. Dropping it preserves the committed heads and releases only the
+/// attempt pins and reconstruction cleanup barriers.
+#[doc(hidden)]
+#[must_use = "the activated reconstruction batch still requires interaction and acknowledgement"]
+pub struct ActivatedExtensionWindowPublicationBatch {
     members: Vec<CommittedExtensionWindowPublicationMember>,
     publications: Vec<WindowPublicationId>,
 }
@@ -1114,9 +1129,15 @@ impl PreparedExtensionWindowPublicationWithUiRetention {
             .prepared
             .take()
             .expect("an admitted reconstruction candidate remains live until commit");
+        let publication = prepared.id;
+        let window = prepared.window;
+        let admission = prepared.reconstruction_admission();
         prepared.active = false;
         drop(std::mem::take(&mut prepared.handler_bindings));
         CommittedExtensionWindowPublicationMember {
+            publication,
+            window,
+            admission,
             attempt_pins: prepared.attempt_pins.take(),
             cleanup_barrier: prepared.cleanup_barrier.take(),
         }
@@ -1270,6 +1291,74 @@ impl CommittedExtensionWindowPublicationBatch {
     pub fn publication_ids(&self) -> &[WindowPublicationId] {
         &self.publications
     }
+
+    #[doc(hidden)]
+    pub fn activate_sources(
+        mut self,
+        app: &mut Application,
+    ) -> Result<ActivatedExtensionWindowPublicationBatch, WindowPublicationId> {
+        let first_publication = self
+            .publications
+            .first()
+            .copied()
+            .expect("a committed reconstruction batch retains at least one publication");
+        if !Rc::ptr_eq(&self.runtime, app.runtime()) {
+            if let Some(subscriptions) = self.subscriptions.take() {
+                subscriptions.abort_prepared_sources(&self.runtime);
+            }
+            self.runtime
+                .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            return Err(first_publication);
+        }
+        for member in &self.members {
+            if self
+                .runtime
+                .validate_committed_window_publication_reconstruction_admission(
+                    &member.admission,
+                    member.window,
+                    member.publication,
+                )
+                .is_err()
+            {
+                if let Some(subscriptions) = self.subscriptions.take() {
+                    subscriptions.abort_prepared_sources(&self.runtime);
+                }
+                self.runtime
+                    .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+                return Err(member.publication);
+            }
+        }
+        let Some(subscriptions) = self.subscriptions.take() else {
+            return Ok(ActivatedExtensionWindowPublicationBatch {
+                members: std::mem::take(&mut self.members),
+                publications: std::mem::take(&mut self.publications),
+            });
+        };
+        let activated_sources = subscriptions.activate_after_commit(app)?;
+        for member in &self.members {
+            if self
+                .runtime
+                .validate_committed_window_publication_reconstruction_admission(
+                    &member.admission,
+                    member.window,
+                    member.publication,
+                )
+                .is_err()
+            {
+                activated_sources.fail_closed();
+                return Err(member.publication);
+            }
+        }
+        if let Err(publication) = activated_sources.validate_after_final_reap() {
+            activated_sources.fail_closed();
+            return Err(publication);
+        }
+        activated_sources.accept();
+        Ok(ActivatedExtensionWindowPublicationBatch {
+            members: std::mem::take(&mut self.members),
+            publications: std::mem::take(&mut self.publications),
+        })
+    }
 }
 
 impl Drop for CommittedExtensionWindowPublicationBatch {
@@ -1277,6 +1366,24 @@ impl Drop for CommittedExtensionWindowPublicationBatch {
         if let Some(subscriptions) = self.subscriptions.take() {
             subscriptions.abort_prepared_sources(&self.runtime);
         }
+        for member in &mut self.members {
+            drop(member.attempt_pins.take());
+        }
+        for member in &mut self.members {
+            drop(member.cleanup_barrier.take());
+        }
+    }
+}
+
+impl ActivatedExtensionWindowPublicationBatch {
+    #[doc(hidden)]
+    pub fn publication_ids(&self) -> &[WindowPublicationId] {
+        &self.publications
+    }
+}
+
+impl Drop for ActivatedExtensionWindowPublicationBatch {
+    fn drop(&mut self) {
         for member in &mut self.members {
             drop(member.attempt_pins.take());
         }

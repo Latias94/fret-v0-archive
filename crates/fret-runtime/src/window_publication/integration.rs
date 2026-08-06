@@ -17,9 +17,10 @@ use crate::task::dispose_panic_payload;
 
 use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
 use super::authority::{
-    ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionTarget,
-    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
-    WindowUiAuthorityLease, WindowUiProductAttribution,
+    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionBatch,
+    ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
+    ExtensionWindowUiRetirementTarget, WindowUiAuthority, WindowUiAuthorityLease,
+    WindowUiProductAttribution,
 };
 use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
@@ -1109,6 +1110,81 @@ impl RuntimeInner {
             return Ok(());
         }
         reconstruction.request_restart();
+        Err(
+            WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                window: coordinate.window(),
+                source_publication: coordinate.source_publication(),
+            },
+        )
+    }
+
+    pub(crate) fn validate_committed_window_publication_reconstruction_admission(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        let coordinate = admission.coordinate();
+        let gate_is_exact = matches!(
+            self.require_user_dispatch_open(),
+            Err(crate::restart::RuntimeEntryError::ExtensionClosing)
+        );
+        let graph_revision_matches = self.extensions.borrow().revision == admission.revision();
+        let transaction_matches = self
+            .extension_transactions
+            .borrow()
+            .matches_window_ui_reconstruction_admission(admission);
+        let publications = self.window_publications.borrow();
+        let window_matches = coordinate.window() == window;
+        let publication_retired =
+            !publications.contains_publication(coordinate.source_publication());
+        let replacement_is_current = publications.head(window) == Some(publication);
+        let replacement_matches_window = publications.publication_window(publication) == Ok(window);
+        let window_is_managed = publications.is_ui_managed(window);
+        drop(publications);
+        if admission.matches_runtime(self)
+            && gate_is_exact
+            && graph_revision_matches
+            && transaction_matches
+            && window_matches
+            && publication_retired
+            && replacement_is_current
+            && replacement_matches_window
+            && window_is_managed
+        {
+            return Ok(());
+        }
+        admission.request_restart();
+        Err(
+            WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                window: coordinate.window(),
+                source_publication: coordinate.source_publication(),
+            },
+        )
+    }
+
+    pub(crate) fn validate_committed_window_publication_reconstruction_source_admission(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        platform_window: AppWindowId,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate_committed_window_publication_reconstruction_admission(
+            admission,
+            window,
+            publication,
+        )?;
+        if self
+            .window_publications
+            .borrow()
+            .platform_window_for_scope(window)
+            == Ok(platform_window)
+        {
+            return Ok(());
+        }
+        let coordinate = admission.coordinate();
+        admission.request_restart();
         Err(
             WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
                 window: coordinate.window(),

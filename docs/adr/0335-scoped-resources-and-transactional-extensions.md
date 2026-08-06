@@ -503,13 +503,26 @@ Subscription registration runs. After UI-map capacity and key disjointness are p
 exclusive runtime-store reservation spans insertion of every sibling product and an allocation-free
 multi-Window head swap. Safe observers therefore see either no replacement products/heads or the
 complete replacement set; unrelated Window products and heads remain unchanged. The resulting
-published typestate still cannot activate a source, acknowledge an item, or produce or seal a
-proof. Dropping it leaves committed products and heads in place, aborts all unstarted sources, and
-fails reconstruction closed. This closes batch-wide permit admission and atomic UI-product/head
-visibility, not reconstruction success. Managed Subscription registration, reconstruction source
-activation, the complete interaction patch, all-candidate success acknowledgement/sealing, host
-presentation, and the production proof producer remain unavailable. Exact intersections therefore
-remain supervised-restart-only.
+published typestate can now consume the exact admitted source batch while `ExtensionClosing`
+remains active. Every source revalidates its committed head, reconstruction identity, platform
+Window, origin, and prepared metadata before consuming a sealed source-bound registration token.
+The token also owns the exact source ID, original activator, and pre-reserved executor permit, so
+there is no crate-wide raw `ExtensionClosing` registration seam and a managed Subscription cannot
+be detached from its Window reverse-index entry. Activation follows the already-frozen
+placement-rank/key order across the complete Window batch. A middle failure makes the failed and
+earlier started sources cancellation-reachable, removes every unstarted source, releases all unused
+permits before one final owner reaper, preserves a more precise cleanup/reaper fault over the
+generic placement restart, and never rolls back a committed head or UI product. After that final
+reaper, the transaction revalidates every committed Window member plus the exact active source set;
+any gate, transaction, head, platform, or source-state mismatch cancels all started sources and
+returns restart-required instead of producing an activated success state. A source-free batch
+requires neither execution ports nor a platform lookup during this phase. Complete activation
+returns a distinct typestate that still cannot acknowledge an item or produce or seal a proof;
+dropping either post-commit typestate leaves committed visibility in place and fails reconstruction
+closed. This closes batch-wide managed Subscription registration and source activation, not
+reconstruction success. The complete interaction patch, all-candidate success
+acknowledgement/sealing, host presentation, and the production proof producer remain unavailable.
+Exact intersections therefore remain supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an
