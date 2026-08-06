@@ -239,9 +239,10 @@ the audited sealed class and keeps every known legacy/static/diagnostics gap con
 prepare-only participant closes all-Window snapshot/preflight without exposing retirement or proof
 authority. Destructive retirement, inactive reconstruction failure cleanup, and exact same-Entity
 replacement placement rebasing now exist, but this does not close U9a: ordered focus fallback,
-caret/selection/IME, scroll/attachment, all-candidate success acknowledgement/sealing, atomic
-visibility and reconstruction activation, the production proof producer, and final epoch
-coordination remain open.
+caret/selection/IME transfer, scroll/attachment, all-candidate success acknowledgement/sealing, the
+production proof producer, host presentation, and final epoch coordination remain open. Active IME
+preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
+this does not claim host-mediated text-state transfer.
 U8a still owns the typed third-party
 builder, local contribution keys, activation slots, child sessions/factories, observation, and
 per-scope authoring contract.
@@ -398,7 +399,13 @@ into the U14a/U14b owners.
    and the production acknowledgement/proof producer. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the
-   conservative restart-only gate until that full barrier closes.
+   conservative restart-only gate until that full barrier closes. The 2026-08-06 active-IME slice
+   adds a code-free `Idle | Active` disposition to the interaction snapshot and rejects an active
+   preedit on an exact retirement target after structural validation but before target/head/product
+   mutation. A preserved non-retiring Window may remain active. After preparation, the
+   `ExtensionClosing` gate rejects ordinary Window event dispatch, so safe code cannot change the
+   frozen disposition before retirement. Host commit/cancel and coordinated caret/selection/preedit
+   transfer remain future work, and a resolved preedit requires a fresh participant.
 3. After U9a, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, and one hidden Application lifecycle core. Exact

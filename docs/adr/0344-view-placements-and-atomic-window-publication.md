@@ -213,6 +213,18 @@ by stable semantics identity. The platform screen-reader virtual cursor is not r
 re-announcement. A structural rebuild does not cross active IME preedit: it waits for an explicit
 host commit/cancel outcome or takes the bounded restart-only path.
 
+The current reconstruction boundary is deliberately narrower than that eventual transfer contract.
+`InteractionSnapshot` carries only a closed, code-free `Idle | Active` IME-preedit disposition; it
+does not retain preedit text, ranges, or platform callbacks. During destructive Extension Window
+retirement, structural participant validation completes first, then any exact retirement target with
+an `Active` disposition is rejected before the retirement request target is consumed, a runtime head
+is removed, a UI product is removed, or an owner is closed. A preserved non-retiring Window does not
+block an unrelated retirement. Host-mediated commit/cancel and coordinated caret/selection/preedit
+transfer remain open; after the host resolves the preedit, a fresh participant must be prepared.
+Until that host protocol exists, preparing the retirement participant leaves ordinary Window event
+dispatch admission-closed under `ExtensionClosing`, so safe code cannot start, resolve, or otherwise
+change preedit state against the frozen snapshot before retirement preflight.
+
 A staged focus-only implementation may restore an enabled programmatic-focus target while the rest
 of this patch remains open, but it must exclude text input, text area, text-input-region, and
 selectable-text targets until caret, selection, and IME disposition are implemented together.
@@ -551,9 +563,11 @@ that reaper, the transaction revalidates every committed Window member and exact
 a normal restart transition or identity mismatch cancels all started sources rather than producing
 a false Activated state. Complete activation enters a distinct typestate that still cannot
 acknowledge or prove reconstruction. Dropping either post-commit state leaves the new products/heads
-visible and requires supervised recovery. Production still lacks the complete interaction patch,
-all-candidate success acknowledgement/sealing, host presentation, and the production proof
-producer. Exact production intersections therefore stay supervised-restart-only.
+visible and requires supervised recovery. Active IME preedit is now an explicit restart-only
+retirement blocker: the check occurs after complete structural preflight and before any target/head/
+product mutation. Production still lacks the complete interaction patch, host-mediated text-state
+transfer, all-candidate success acknowledgement/sealing, host presentation, and the production
+proof producer. Exact production intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 
@@ -671,7 +685,9 @@ Full alignment requires reproducible evidence that:
 13. Interaction snapshot/patch tests apply the ordered focus fallback without crossing modal/inert
     boundaries; classify text, controlled-item, document, and semantics selection by their owners;
     clamp/reset scroll; distinguish semantics proxy from platform virtual cursor; defer active IME
-    preedit for host commit/cancel or restart-only; reset enumerated transient state; reject stale
-    Window/publication/placement coordinates; and retain no typed or callback-bearing payload.
+    preedit for host commit/cancel or restart-only; prove that exact retirement targets reject active
+    preedit before destructive mutation while preserved Windows do not block; reset enumerated
+    transient state; reject stale Window/publication/placement coordinates; and retain no typed or
+    callback-bearing payload.
 14. Source policy finds no independent UI current/building head, live render-time registration,
     manual notify correctness path, generic retained typed state, or host-owned mutable UI truth.

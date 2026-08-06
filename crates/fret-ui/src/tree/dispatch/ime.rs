@@ -1,6 +1,10 @@
 use super::*;
 
 impl UiTree {
+    pub(crate) const fn ime_preedit_active(&self) -> bool {
+        self.ime_composing
+    }
+
     pub(super) fn update_ime_composing_for_event(
         &mut self,
         focus_is_text_input: bool,

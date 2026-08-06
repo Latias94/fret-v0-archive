@@ -23,7 +23,7 @@ use crate::declarative::frame::{ElementInstance, layout_style_for_instance};
 use crate::declarative::frame::{ScrollHandleBinding, WindowFrame};
 use crate::elements::{ElementContext, WindowElementState, global_root};
 use crate::interaction_snapshot::{
-    InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
+    ImePreeditDisposition, InteractionSnapshot, InteractionTargetCatalog, StableInteractionTarget,
 };
 use crate::{Theme, UiTree};
 
@@ -493,6 +493,7 @@ impl WindowUiPublication {
             source_window,
             source_scope,
             source_publication,
+            ImePreeditDisposition::from_active(self.candidate.tree.ime_preedit_active()),
             focus,
             &self.interaction_targets,
             self.placements

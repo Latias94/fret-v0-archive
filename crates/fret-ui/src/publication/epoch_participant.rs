@@ -46,6 +46,13 @@ pub(crate) enum WindowUiEpochError {
         "committed Extension Window UI publication {publication:?} failed source activation and requires a supervised restart"
     )]
     SourceActivationRestartRequired { publication: WindowPublicationId },
+    #[error(
+        "Extension Window UI publication {publication:?} for platform Window {window:?} has an active IME preedit and requires a supervised restart before destructive retirement"
+    )]
+    ActiveImePreeditRestartRequired {
+        window: AppWindowId,
+        publication: WindowPublicationId,
+    },
 }
 
 impl From<WindowPublicationError> for WindowUiEpochError {
@@ -1165,6 +1172,29 @@ impl WindowUiRuntime {
             .into());
         }
 
+        for window in prepared
+            .windows()
+            .iter()
+            .filter(|window| window.is_retirement_target())
+        {
+            let publication = window.source_publication().ok_or({
+                AuthoringError::WindowPublication(
+                    WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+                )
+            })?;
+            let interaction = window.interaction().ok_or({
+                AuthoringError::WindowPublication(
+                    WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+                )
+            })?;
+            if interaction.ime_preedit_disposition().is_active() {
+                return Err(WindowUiEpochError::ActiveImePreeditRestartRequired {
+                    window: window.platform_window(),
+                    publication,
+                });
+            }
+        }
+
         Ok(targets)
     }
 }
@@ -1193,18 +1223,18 @@ mod tests {
     };
     use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
     use fret_runtime::subscription::SubscriptionUnregisterError;
-    use fret_runtime::{ExtensionRestartReason, RuntimeRestartReason};
+    use fret_runtime::{ExtensionRestartReason, RuntimeEntryError, RuntimeRestartReason};
     use slotmap::KeyData;
 
-    use crate::authoring::{ParentElement, pressable};
+    use crate::authoring::{ElementNode, ParentElement, pressable};
     use crate::declarative::frame::ElementInstance;
-    use crate::element::{PressableProps, TextProps};
+    use crate::element::{ElementKind, PressableProps, TextInputRegionProps, TextProps};
     use crate::window_subscription::{
         SourceActivationError, SourceActivationReceipt, SourceCodec, SourceDecodeError,
         SourceDriverKind, SourceKindId, SourceReceiver, SourceSubmitErrorKind,
         WindowSubscriptionActivation, WindowSubscriptionSource,
     };
-    use crate::{IntoElement, View, ViewCx};
+    use crate::{ElementRuntime, IntoElement, View, ViewCx};
 
     use super::*;
 
@@ -1228,6 +1258,8 @@ mod tests {
     }
 
     struct PlacementFocusResourceView;
+
+    struct ImePreeditResourceView;
 
     struct ReconstructionSubscriptionView {
         activations: Rc<Cell<usize>>,
@@ -1607,6 +1639,79 @@ mod tests {
         }
     }
 
+    impl View for ImePreeditResourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let value = cx.read_resource(RESOURCE, |value| *value)?;
+            Ok(ElementNode::new(ElementKind::TextInputRegion(
+                TextInputRegionProps {
+                    a11y_value: Some(Arc::from(format!("extension value {value}"))),
+                    a11y_text_selection: Some((0, 0)),
+                    ..Default::default()
+                },
+            )))
+        }
+    }
+
+    #[derive(Default)]
+    struct ImeDispatchServices;
+
+    impl fret_core::TextService for ImeDispatchServices {
+        fn prepare(
+            &mut self,
+            _input: &fret_core::TextInput,
+            _constraints: fret_core::TextConstraints,
+        ) -> (fret_core::TextBlobId, fret_core::TextMetrics) {
+            (
+                fret_core::TextBlobId::default(),
+                fret_core::TextMetrics {
+                    size: Size::new(Px(10.0), Px(10.0)),
+                    baseline: Px(8.0),
+                },
+            )
+        }
+
+        fn release(&mut self, _blob: fret_core::TextBlobId) {}
+    }
+
+    impl fret_core::PathService for ImeDispatchServices {
+        fn prepare(
+            &mut self,
+            _commands: &[fret_core::PathCommand],
+            _style: fret_core::PathStyle,
+            _constraints: fret_core::PathConstraints,
+        ) -> (fret_core::PathId, fret_core::PathMetrics) {
+            (
+                fret_core::PathId::default(),
+                fret_core::PathMetrics::default(),
+            )
+        }
+
+        fn release(&mut self, _path: fret_core::PathId) {}
+    }
+
+    impl fret_core::SvgService for ImeDispatchServices {
+        fn register_svg(&mut self, _bytes: &[u8]) -> fret_core::SvgId {
+            fret_core::SvgId::default()
+        }
+
+        fn unregister_svg(&mut self, _svg: fret_core::SvgId) -> bool {
+            false
+        }
+    }
+
+    impl fret_core::MaterialService for ImeDispatchServices {
+        fn register_material(
+            &mut self,
+            _desc: fret_core::MaterialDescriptor,
+        ) -> Result<fret_core::MaterialId, fret_core::MaterialRegistrationError> {
+            Err(fret_core::MaterialRegistrationError::Unsupported)
+        }
+
+        fn unregister_material(&mut self, _id: fret_core::MaterialId) -> bool {
+            false
+        }
+    }
+
     fn extension(version: u16) -> fret_runtime::Extension {
         let mut registrar = ExtensionRegistrar::new(
             ExtensionManifest::new(
@@ -1649,6 +1754,55 @@ mod tests {
         let scope = app.create_window_scope(key, name, None).unwrap();
         app.bind_platform_window(platform, scope).unwrap();
         (platform, scope, key)
+    }
+
+    fn focus_text_input_region(windows: &mut WindowUiRuntime, publication: WindowPublicationId) {
+        let product = windows
+            .publications
+            .get_mut(&publication)
+            .expect("the text-input publication exists");
+        let node = product
+            .candidate
+            .frame
+            .instances
+            .iter()
+            .find_map(|(node, record)| {
+                matches!(&record.instance, ElementInstance::TextInputRegion(_)).then_some(node)
+            })
+            .expect("the publication contains one TextInputRegion");
+        product.candidate.tree.set_focus(Some(node));
+    }
+
+    fn dispatch_ime_event(
+        windows: &mut WindowUiRuntime,
+        app: &mut Application,
+        window: AppWindowId,
+        event: fret_core::ImeEvent,
+    ) {
+        try_dispatch_ime_event(windows, app, window, event).unwrap();
+    }
+
+    fn try_dispatch_ime_event(
+        windows: &mut WindowUiRuntime,
+        app: &mut Application,
+        window: AppWindowId,
+        event: fret_core::ImeEvent,
+    ) -> Result<(), AuthoringError> {
+        let event = fret_core::Event::Ime(event);
+        let mut services = ImeDispatchServices;
+        app.with_global_mut_untracked(ElementRuntime::new, |_legacy, app| {
+            windows.dispatch_window_event(app, window, &mut services, &event)
+        })
+    }
+
+    fn ime_preedit_active(windows: &WindowUiRuntime, publication: WindowPublicationId) -> bool {
+        windows
+            .publications
+            .get(&publication)
+            .expect("the text-input publication exists")
+            .candidate
+            .tree
+            .ime_preedit_active()
     }
 
     fn reconstruction_request_fixture(
@@ -3400,6 +3554,304 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn active_ime_preedit_blocks_retirement_before_any_window_is_consumed() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (affected_window, affected_scope, _) =
+            bind_window(&mut app, 0x3444_8a45, "active IME affected window");
+        let (disjoint_window, disjoint_scope, _) =
+            bind_window(&mut app, 0x3444_8a46, "active IME preserved window");
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let affected = app.new_entity(ImePreeditResourceView).unwrap();
+        let affected_publication = windows
+            .publish_window(
+                &mut app,
+                affected_window,
+                bounds(320.0),
+                "active-ime-affected-root",
+                affected.clone(),
+            )
+            .unwrap();
+        let disjoint_publication = windows
+            .publish_window(
+                &mut app,
+                disjoint_window,
+                bounds(640.0),
+                "active-ime-preserved-root",
+                TextProps::new("preserved"),
+            )
+            .unwrap();
+        focus_text_input_region(&mut windows, affected_publication);
+        dispatch_ime_event(
+            &mut windows,
+            &mut app,
+            affected_window,
+            fret_core::ImeEvent::Preedit {
+                text: "x".to_string(),
+                cursor: Some((0, 1)),
+            },
+        );
+        assert!(ime_preedit_active(&windows, affected_publication));
+        let before_graph = app.extension_graph_fingerprint();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+
+        let error =
+            match windows.retire_extension_window_ui_batch(&mut app, &mut transaction, prepared) {
+                Ok(_) => panic!("active IME preedit must block destructive retirement"),
+                Err(error) => error,
+            };
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::ActiveImePreeditRestartRequired {
+                window,
+                publication,
+            } if window == affected_window && publication == affected_publication
+        ));
+        assert_eq!(windows.publications.len(), 2);
+        assert_eq!(
+            windows
+                .publications
+                .get(&affected_publication)
+                .unwrap()
+                .platform_window,
+            affected_window
+        );
+        assert_eq!(
+            windows
+                .publications
+                .get(&disjoint_publication)
+                .unwrap()
+                .platform_window,
+            disjoint_window
+        );
+        assert_eq!(
+            app.window_publication_head(affected_scope).unwrap(),
+            Some(affected_publication)
+        );
+        assert_eq!(
+            app.window_publication_head(disjoint_scope).unwrap(),
+            Some(disjoint_publication)
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiRetirementIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(app.extension_graph_fingerprint(), before_graph);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn prepared_retirement_fences_late_ime_dispatch() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) = bind_window(&mut app, 0x3444_8a49, "late IME affected window");
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let view = app.new_entity(ImePreeditResourceView).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "late-ime-affected-root",
+                view.clone(),
+            )
+            .unwrap();
+        focus_text_input_region(&mut windows, publication);
+        assert!(!ime_preedit_active(&windows, publication));
+        let before_graph = app.extension_graph_fingerprint();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        assert!(
+            !prepared.windows()[0]
+                .interaction()
+                .unwrap()
+                .ime_preedit_disposition()
+                .is_active()
+        );
+
+        let error = try_dispatch_ime_event(
+            &mut windows,
+            &mut app,
+            window,
+            fret_core::ImeEvent::Preedit {
+                text: "late".to_string(),
+                cursor: Some((0, 4)),
+            },
+        )
+        .unwrap_err();
+
+        assert!(matches!(
+            error,
+            AuthoringError::WindowPublication(WindowPublicationError::Runtime(
+                RuntimeEntryError::ExtensionClosing
+            ))
+        ));
+        assert!(!ime_preedit_active(&windows, publication));
+        let targets = windows
+            .preflight_extension_window_ui_retirement(&app, &prepared)
+            .unwrap();
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].window(), scope);
+        assert_eq!(targets[0].publication(), publication);
+        drop(prepared);
+        assert_eq!(windows.publications.len(), 1);
+        assert!(windows.publications.contains_key(&publication));
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(publication)
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiRetirementIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(app.extension_graph_fingerprint(), before_graph);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn resolved_ime_preedit_allows_fresh_retirement_preflight() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (affected_window, affected_scope, _) =
+            bind_window(&mut app, 0x3444_8a47, "resolved IME affected window");
+        let (preserved_window, preserved_scope, _) =
+            bind_window(&mut app, 0x3444_8a48, "active IME preserved window");
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let affected = app.new_entity(ImePreeditResourceView).unwrap();
+        let affected_publication = windows
+            .publish_window(
+                &mut app,
+                affected_window,
+                bounds(320.0),
+                "resolved-ime-affected-root",
+                affected.clone(),
+            )
+            .unwrap();
+        let preserved_publication = windows
+            .publish_window(
+                &mut app,
+                preserved_window,
+                bounds(640.0),
+                "active-ime-preserved-root",
+                ElementNode::new(ElementKind::TextInputRegion(TextInputRegionProps::default())),
+            )
+            .unwrap();
+        focus_text_input_region(&mut windows, affected_publication);
+        dispatch_ime_event(
+            &mut windows,
+            &mut app,
+            affected_window,
+            fret_core::ImeEvent::Preedit {
+                text: "x".to_string(),
+                cursor: Some((0, 1)),
+            },
+        );
+        dispatch_ime_event(
+            &mut windows,
+            &mut app,
+            affected_window,
+            fret_core::ImeEvent::Commit("x".to_string()),
+        );
+        assert!(!ime_preedit_active(&windows, affected_publication));
+        focus_text_input_region(&mut windows, preserved_publication);
+        dispatch_ime_event(
+            &mut windows,
+            &mut app,
+            preserved_window,
+            fret_core::ImeEvent::Preedit {
+                text: "y".to_string(),
+                cursor: Some((0, 1)),
+            },
+        );
+        assert!(ime_preedit_active(&windows, preserved_publication));
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let affected_descriptor = prepared
+            .windows()
+            .iter()
+            .find(|window| window.source_publication() == Some(affected_publication))
+            .unwrap();
+        let preserved_descriptor = prepared
+            .windows()
+            .iter()
+            .find(|window| window.source_publication() == Some(preserved_publication))
+            .unwrap();
+        assert!(affected_descriptor.is_retirement_target());
+        assert!(
+            !affected_descriptor
+                .interaction()
+                .unwrap()
+                .ime_preedit_disposition()
+                .is_active()
+        );
+        assert!(!preserved_descriptor.is_retirement_target());
+        assert!(
+            preserved_descriptor
+                .interaction()
+                .unwrap()
+                .ime_preedit_disposition()
+                .is_active()
+        );
+
+        let targets = windows
+            .preflight_extension_window_ui_retirement(&app, &prepared)
+            .unwrap();
+
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].window(), affected_scope);
+        assert_eq!(targets[0].publication(), affected_publication);
+        drop(prepared);
+        assert_eq!(
+            app.window_publication_head(affected_scope).unwrap(),
+            Some(affected_publication)
+        );
+        assert_eq!(
+            app.window_publication_head(preserved_scope).unwrap(),
+            Some(preserved_publication)
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
         windows.shutdown(&mut app).unwrap();
     }
 

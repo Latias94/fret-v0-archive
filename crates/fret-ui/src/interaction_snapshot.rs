@@ -246,11 +246,29 @@ impl StableInteractionTarget {
     }
 }
 
+/// Closed, code-free disposition of the platform-owned IME preedit transaction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImePreeditDisposition {
+    Idle,
+    Active,
+}
+
+impl ImePreeditDisposition {
+    pub(crate) const fn from_active(active: bool) -> Self {
+        if active { Self::Active } else { Self::Idle }
+    }
+
+    pub(crate) const fn is_active(self) -> bool {
+        matches!(self, Self::Active)
+    }
+}
+
 /// Immutable, code-free interaction projection for one exact current publication.
 pub(crate) struct InteractionSnapshot {
     source_window: AppWindowId,
     source_scope: ScopeId,
     source_publication: WindowPublicationId,
+    ime_preedit: ImePreeditDisposition,
     view_placements: Arc<[ViewPlacementOccurrence]>,
     focus: Option<StableInteractionTarget>,
 }
@@ -260,6 +278,7 @@ impl InteractionSnapshot {
         source_window: AppWindowId,
         source_scope: ScopeId,
         source_publication: WindowPublicationId,
+        ime_preedit: ImePreeditDisposition,
         focus: Option<(GlobalElementId, KernelElementKind)>,
         targets: &InteractionTargetCatalog,
         view_placements: impl IntoIterator<Item = (GlobalElementId, EntityId, ViewPlacementId)>,
@@ -285,6 +304,7 @@ impl InteractionSnapshot {
             source_window,
             source_scope,
             source_publication,
+            ime_preedit,
             view_placements: Arc::from(view_placements),
             focus,
         }
@@ -292,6 +312,10 @@ impl InteractionSnapshot {
 
     pub(crate) const fn source_publication(&self) -> WindowPublicationId {
         self.source_publication
+    }
+
+    pub(crate) const fn ime_preedit_disposition(&self) -> ImePreeditDisposition {
+        self.ime_preedit
     }
 
     pub(crate) fn focus_for_candidate(
@@ -401,6 +425,20 @@ mod tests {
             crate::element::TextInputRegionProps::default(),
         );
         assert!(!target.allows_focus_only_interaction_patch_target());
+    }
+
+    #[test]
+    fn ime_preedit_disposition_is_closed_and_payload_free() {
+        assert_eq!(
+            ImePreeditDisposition::from_active(false),
+            ImePreeditDisposition::Idle
+        );
+        assert_eq!(
+            ImePreeditDisposition::from_active(true),
+            ImePreeditDisposition::Active
+        );
+        assert!(!ImePreeditDisposition::Idle.is_active());
+        assert!(ImePreeditDisposition::Active.is_active());
     }
 
     #[test]
