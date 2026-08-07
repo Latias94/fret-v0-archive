@@ -2471,6 +2471,31 @@ impl WindowElementState {
             .with_mut(element, crate::scroll::ScrollState::default, f)
     }
 
+    pub(crate) fn scroll_handle(
+        &self,
+        element: GlobalElementId,
+    ) -> Option<&crate::scroll::ScrollHandle> {
+        self.scroll_state
+            .get(element)
+            .map(|state| &state.scroll_handle)
+    }
+
+    pub(crate) fn scroll_offset(&self, element: GlobalElementId) -> Option<fret_core::Point> {
+        self.scroll_handle(element).map(|handle| handle.offset())
+    }
+
+    pub(crate) fn apply_publication_scroll_offset(
+        &mut self,
+        element: GlobalElementId,
+        offset: fret_core::Point,
+    ) -> bool {
+        let Some(state) = self.scroll_state.get_mut(element) else {
+            return false;
+        };
+        state.scroll_handle.set_offset_internal(offset);
+        true
+    }
+
     pub(crate) fn with_scrollbar_state<R>(
         &mut self,
         element: GlobalElementId,

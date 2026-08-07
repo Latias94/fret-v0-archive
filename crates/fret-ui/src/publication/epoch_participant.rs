@@ -919,9 +919,7 @@ impl WindowUiRuntime {
                 descriptor.platform_window(),
                 descriptor.window_scope(),
                 replacement,
-                &mut detached.candidate,
-                &detached.interaction_targets,
-                &detached.placements,
+                detached,
             );
             patch.apply();
         }
@@ -1427,6 +1425,8 @@ mod tests {
 
     struct PlacementFocusResourceView;
 
+    struct PlacementScrollResourceView;
+
     struct ImePreeditResourceView;
 
     struct ReconstructionSubscriptionView {
@@ -1828,6 +1828,16 @@ mod tests {
             let value = cx.read_resource(RESOURCE, |value| *value)?;
             Ok(pressable(PressableProps::default())
                 .child(TextProps::new(format!("extension value {value}"))))
+        }
+    }
+
+    impl View for PlacementScrollResourceView {
+        fn render(&self, cx: &mut ViewCx<Self>) -> impl IntoElement + use<> {
+            let value = cx.read_resource(RESOURCE, |value| *value)?;
+            Ok(
+                ElementNode::new(ElementKind::Scroll(crate::element::ScrollProps::default()))
+                    .child(TextProps::new(format!("extension value {value}"))),
+            )
         }
     }
 
@@ -3875,6 +3885,118 @@ mod tests {
         let record = product.candidate.frame.instances.get(focused).unwrap();
         assert!(matches!(&record.instance, ElementInstance::Pressable(_)));
         assert_eq!(record.element, focused_element);
+        assert!(reconstruction.ui.publications.is_empty());
+        assert_eq!(app.window_publication_head(scope).unwrap(), None);
+
+        reconstruction.abort().unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop(view);
+    }
+
+    #[test]
+    fn reconstruction_rebases_publication_owned_scroll_to_the_fresh_view_placement() {
+        use crate::declarative::frame::ScrollHandleBindingRole;
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let (window, scope, _) =
+            bind_window(&mut app, 0x3444_8a5b, "replacement placement scroll window");
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let view = app.new_entity(PlacementScrollResourceView).unwrap();
+        let source = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "replacement-placement-scroll-root",
+                view.clone(),
+            )
+            .unwrap();
+        let (source_placement, source_handle) = {
+            let product = windows.publications.get(&source).unwrap();
+            let placement = product
+                .placements
+                .values()
+                .next()
+                .expect("the source View owns one placement")
+                .placement;
+            let binding = product
+                .scroll_bindings
+                .iter()
+                .find(|binding| {
+                    matches!(
+                        binding.role,
+                        ScrollHandleBindingRole::PublicationOwnedScroll { .. }
+                    )
+                })
+                .expect("the source View contains one publication-owned Scroll");
+            let handle = product
+                ._element_state
+                .scroll_handle(binding.element)
+                .expect("the source Scroll has one publication-local state slot")
+                .clone();
+            (placement, handle)
+        };
+        source_handle.set_offset(Point::new(Px(0.0), Px(72.0)));
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+
+        reconstruction
+            .prepare_next_candidate(&mut app, view.clone())
+            .unwrap();
+
+        let product = reconstruction.candidates[0].product.as_ref().unwrap();
+        let replacement_placement = product
+            .placements
+            .values()
+            .next()
+            .expect("the replacement View owns one placement")
+            .placement;
+        assert_ne!(replacement_placement, source_placement);
+        let binding = product
+            .scroll_bindings
+            .iter()
+            .find(|binding| {
+                matches!(
+                    binding.role,
+                    ScrollHandleBindingRole::PublicationOwnedScroll { .. }
+                )
+            })
+            .expect("the replacement View contains one publication-owned Scroll");
+        let replacement_handle = product
+            ._element_state
+            .scroll_handle(binding.element)
+            .expect("the replacement Scroll has one publication-local state slot");
+        assert_ne!(
+            replacement_handle.binding_key(),
+            source_handle.binding_key()
+        );
+        assert_eq!(replacement_handle.offset(), Point::new(Px(0.0), Px(72.0)));
         assert!(reconstruction.ui.publications.is_empty());
         assert_eq!(app.window_publication_head(scope).unwrap(), None);
 

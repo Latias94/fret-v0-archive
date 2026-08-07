@@ -42,7 +42,7 @@ struct WindowUiPublication {
     placements: HashMap<crate::GlobalElementId, ViewPlacementBinding>,
     interaction_targets: InteractionTargetCatalog,
     _element_state: WindowElementState,
-    _scroll_bindings: Vec<ScrollHandleBinding>,
+    scroll_bindings: Vec<ScrollHandleBinding>,
     retention: WindowUiRetention,
 }
 
@@ -158,7 +158,7 @@ impl DetachedWindowUiPublication {
             placements,
             interaction_targets,
             _element_state: element_state,
-            _scroll_bindings: scroll_bindings,
+            scroll_bindings,
             retention,
         }
     }
@@ -443,7 +443,7 @@ impl WindowUiPublication {
             placements,
             interaction_targets,
             _element_state: element_state,
-            _scroll_bindings: scroll_bindings,
+            scroll_bindings,
             retention,
         } = self;
         (
@@ -489,6 +489,20 @@ impl WindowUiPublication {
             }
             Some((retained.element(), retained.kind()))
         });
+        let scroll = publication_owned_scroll_targets(
+            &self.candidate,
+            &self.interaction_targets,
+            &self._element_state,
+            &self.scroll_bindings,
+        )
+        .into_iter()
+        .filter_map(|binding| {
+            Some((
+                binding.target?,
+                binding.axis,
+                self._element_state.scroll_offset(binding.element)?,
+            ))
+        });
         InteractionSnapshot::capture(
             source_window,
             source_scope,
@@ -499,8 +513,123 @@ impl WindowUiPublication {
             self.placements
                 .iter()
                 .map(|(element, binding)| (*element, binding.entity, binding.placement)),
+            scroll,
         )
     }
+}
+
+struct PublicationOwnedScrollTarget {
+    element: crate::GlobalElementId,
+    axis: crate::element::ScrollAxis,
+    target: Option<StableInteractionTarget>,
+}
+
+fn publication_owned_scroll_targets(
+    candidate: &DetachedWindowUiCandidate,
+    interaction_targets: &InteractionTargetCatalog,
+    element_state: &WindowElementState,
+    scroll_bindings: &[ScrollHandleBinding],
+) -> Vec<PublicationOwnedScrollTarget> {
+    use crate::declarative::frame::ScrollHandleBindingRole;
+
+    let mut owner_counts = HashMap::<usize, usize>::new();
+    let mut local_by_handle = HashMap::<usize, Vec<&ScrollHandleBinding>>::new();
+    let mut handles_by_element = HashMap::<crate::GlobalElementId, HashMap<usize, ()>>::new();
+    for binding in scroll_bindings {
+        match binding.role {
+            ScrollHandleBindingRole::Accessory => {}
+            ScrollHandleBindingRole::PublicationOwnedScroll { .. } => {
+                *owner_counts.entry(binding.handle_key).or_default() += 1;
+                local_by_handle
+                    .entry(binding.handle_key)
+                    .or_default()
+                    .push(binding);
+                handles_by_element
+                    .entry(binding.element)
+                    .or_default()
+                    .insert(binding.handle_key, ());
+            }
+            ScrollHandleBindingRole::ExternalScroll { .. }
+            | ScrollHandleBindingRole::VirtualList => {
+                *owner_counts.entry(binding.handle_key).or_default() += 1;
+            }
+        }
+    }
+
+    let mut local_by_handle = local_by_handle.into_iter().collect::<Vec<_>>();
+    local_by_handle.sort_unstable_by_key(|(handle_key, _)| *handle_key);
+    local_by_handle
+        .into_iter()
+        .map(|(handle_key, bindings)| {
+            let binding = (bindings.len() == 1 && owner_counts.get(&handle_key) == Some(&1))
+                .then(|| bindings[0]);
+            let (element, axis) = bindings
+                .first()
+                .map(|binding| match binding.role {
+                    ScrollHandleBindingRole::PublicationOwnedScroll { axis } => {
+                        (binding.element, axis)
+                    }
+                    _ => unreachable!("the local owner map contains only local Scroll owners"),
+                })
+                .expect("a local handle group is never empty");
+            let target = binding
+                .filter(|binding| {
+                    binding.handle.binding_key() == binding.handle_key
+                        && element_state
+                            .scroll_handle(binding.element)
+                            .is_some_and(|handle| handle.binding_key() == binding.handle_key)
+                        && handles_by_element
+                            .get(&binding.element)
+                            .is_some_and(|handles| {
+                                handles.len() == 1 && handles.contains_key(&handle_key)
+                            })
+                })
+                .and_then(|binding| {
+                    prepare_exact_publication_scroll_target(
+                        candidate,
+                        interaction_targets,
+                        binding.element,
+                        axis,
+                    )
+                });
+            PublicationOwnedScrollTarget {
+                element,
+                axis,
+                target,
+            }
+        })
+        .collect()
+}
+
+fn prepare_exact_publication_scroll_target(
+    candidate: &DetachedWindowUiCandidate,
+    interaction_targets: &InteractionTargetCatalog,
+    element: crate::GlobalElementId,
+    axis: crate::element::ScrollAxis,
+) -> Option<StableInteractionTarget> {
+    let provenance = interaction_targets.transferable_provenance(element)?;
+    let node = candidate.frame.instances.node_for_element(element)?;
+    if !candidate.tree.node_is_attached_to_layer_tree(node) {
+        return None;
+    }
+    let retained = candidate.tree.node_element_record(node)?;
+    let record = candidate.frame.instances.get(node)?;
+    let crate::declarative::frame::ElementInstance::Scroll(props) = &record.instance else {
+        return None;
+    };
+    if retained.element() != element
+        || retained.kind() != crate::declarative::KernelElementKind::Scroll
+        || record.element != element
+        || props.scroll_handle.is_some()
+        || props.axis != axis
+    {
+        return None;
+    }
+    Some(StableInteractionTarget {
+        provenance,
+        element,
+        kind: crate::declarative::KernelElementKind::Scroll,
+    })
 }
 
 impl DetachedWindowUiCandidate {
@@ -550,48 +679,97 @@ impl DetachedWindowUiCandidate {
 
 /// Move-only patch prepared against one sealed candidate publication.
 #[must_use = "a prepared interaction patch must be consumed before publishing its candidate"]
-struct PreparedInteractionPatch<'candidate> {
+struct PreparedInteractionPatch<'product> {
     _source_publication: WindowPublicationId,
     _target_window: AppWindowId,
     _target_scope: fret_runtime::resource::ScopeId,
     _target_publication: WindowPublicationId,
-    candidate: &'candidate mut DetachedWindowUiCandidate,
+    product: &'product mut DetachedWindowUiPublication,
     focus: Option<NodeId>,
+    scroll: Vec<PreparedScrollWrite>,
 }
 
-impl<'candidate> PreparedInteractionPatch<'candidate> {
+struct PreparedScrollWrite {
+    element: crate::GlobalElementId,
+    offset: fret_core::Point,
+}
+
+impl<'product> PreparedInteractionPatch<'product> {
     fn prepare(
         snapshot: &InteractionSnapshot,
         target_window: AppWindowId,
         target_scope: fret_runtime::resource::ScopeId,
         target_publication: WindowPublicationId,
-        candidate: &'candidate mut DetachedWindowUiCandidate,
-        targets: &InteractionTargetCatalog,
-        placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+        product: &'product mut DetachedWindowUiPublication,
     ) -> Self {
         let focus = snapshot
             .focus_for_candidate(
                 target_window,
                 target_scope,
                 target_publication,
-                placements
+                product
+                    .placements
                     .iter()
                     .map(|(element, binding)| (*element, binding.entity, binding.placement)),
             )
-            .and_then(|target| candidate.prepare_exact_focus_target(targets, target));
+            .and_then(|target| {
+                product
+                    .candidate
+                    .prepare_exact_focus_target(&product.interaction_targets, target)
+            });
+        let source_scroll = snapshot.scroll_for_candidate(
+            target_window,
+            target_scope,
+            target_publication,
+            product
+                .placements
+                .iter()
+                .map(|(element, binding)| (*element, binding.entity, binding.placement)),
+        );
+        let scroll = publication_owned_scroll_targets(
+            &product.candidate,
+            &product.interaction_targets,
+            &product.element_state,
+            &product.scroll_bindings,
+        )
+        .into_iter()
+        .filter_map(|binding| {
+            let target = binding.target?;
+            let mut matches = source_scroll
+                .iter()
+                .filter(|source| source.target == target && source.axis == binding.axis);
+            let source = matches.next()?;
+            matches.next().is_none().then_some(PreparedScrollWrite {
+                element: binding.element,
+                offset: source.offset(),
+            })
+        })
+        .collect();
         Self {
             _source_publication: snapshot.source_publication(),
             _target_window: target_window,
             _target_scope: target_scope,
             _target_publication: target_publication,
-            candidate,
+            product,
             focus,
+            scroll,
         }
     }
 
     /// Apply this already-validated patch exactly once while the candidate is still detached.
     fn apply(self) {
-        self.candidate
+        for write in self.scroll {
+            let applied = self
+                .product
+                .element_state
+                .apply_publication_scroll_offset(write.element, write.offset);
+            debug_assert!(
+                applied,
+                "a prepared publication-local Scroll receiver remains in the exclusively borrowed product"
+            );
+        }
+        self.product
+            .candidate
             .tree
             .set_focus_unchecked(self.focus, "prepared interaction patch");
     }
@@ -887,9 +1065,7 @@ impl WindowUiRuntime {
                 window,
                 window_scope,
                 publication,
-                &mut detached.candidate,
-                &detached.interaction_targets,
-                &detached.placements,
+                detached,
             );
             patch.apply();
         }
@@ -1575,8 +1751,9 @@ mod tests {
     use crate::declarative::{ElementRecord, KernelElementKind};
     use crate::element::{
         CanvasProps, ElementKind, InteractivityGateProps, LayoutStyle, Length, ManagedSurfaceProps,
-        PressableProps, SizeStyle, SpacerProps, StackProps, TextInputProps, TextInputRegionProps,
-        TextProps, VirtualListKeyCacheMode, VirtualListMeasureMode, VirtualListProps,
+        PressableProps, ScrollAxis, ScrollProps, SizeStyle, SpacerProps, StackProps,
+        TextInputProps, TextInputRegionProps, TextProps, VirtualListKeyCacheMode,
+        VirtualListMeasureMode, VirtualListProps,
     };
     use crate::elements::{ElementRuntime, WindowElementState};
     use crate::interaction_snapshot::{
@@ -1584,7 +1761,7 @@ mod tests {
         InteractionTargetCatalog,
     };
     use crate::managed_surface::ManagedSurfaceHooks;
-    use crate::scroll::VirtualListScrollHandle;
+    use crate::scroll::{ScrollHandle, VirtualListScrollHandle};
     use crate::window_subscription::{
         SourceActivationError, SourceCodec, SourceDriverKind, SourceKindId,
         WindowSubscriptionActivation, WindowSubscriptionSource,
@@ -2145,6 +2322,69 @@ mod tests {
         )
     }
 
+    fn structural_internal_scroll_root(axis: ScrollAxis) -> impl IntoElement {
+        let props = ScrollProps {
+            axis,
+            ..Default::default()
+        };
+        Fragment::new().child(
+            ElementNode::new(ElementKind::Scroll(props)).child(ElementNode::new(
+                ElementKind::Spacer(SpacerProps::default()),
+            )),
+        )
+    }
+
+    fn alternate_structural_internal_scroll_root(axis: ScrollAxis) -> impl IntoElement {
+        let props = ScrollProps {
+            axis,
+            ..Default::default()
+        };
+        Fragment::new().child(
+            ElementNode::new(ElementKind::Scroll(props)).child(ElementNode::new(
+                ElementKind::Spacer(SpacerProps::default()),
+            )),
+        )
+    }
+
+    fn structural_external_scroll_root(handle: ScrollHandle) -> impl IntoElement {
+        let props = ScrollProps {
+            scroll_handle: Some(handle),
+            ..Default::default()
+        };
+        Fragment::new().child(
+            ElementNode::new(ElementKind::Scroll(props)).child(ElementNode::new(
+                ElementKind::Spacer(SpacerProps::default()),
+            )),
+        )
+    }
+
+    fn current_publication_owned_scroll(
+        windows: &WindowUiRuntime,
+        app: &Application,
+        window: AppWindowId,
+    ) -> (GlobalElementId, ScrollHandle) {
+        use crate::declarative::frame::ScrollHandleBindingRole;
+
+        let product = windows.current_product(app, window).unwrap().unwrap();
+        let binding = product
+            .scroll_bindings
+            .iter()
+            .find(|binding| {
+                matches!(
+                    binding.role,
+                    ScrollHandleBindingRole::PublicationOwnedScroll { .. }
+                )
+            })
+            .expect("the current publication contains one publication-owned Scroll");
+        let handle = product
+            ._element_state
+            .scroll_handle(binding.element)
+            .expect("the publication-owned Scroll has a mounted state slot")
+            .clone();
+        assert_eq!(handle.binding_key(), binding.handle_key);
+        (binding.element, handle)
+    }
+
     fn focus_current_pressable(
         windows: &mut WindowUiRuntime,
         app: &Application,
@@ -2207,6 +2447,181 @@ mod tests {
             .expect("the exact fixed-structure target should retain focus");
         assert_eq!(restored.element(), focused_element);
         assert_eq!(restored.kind(), KernelElementKind::Pressable);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn ordinary_republication_restores_publication_owned_scroll_and_clamps_to_new_geometry() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_internal_scroll_root(ScrollAxis::Y),
+            )
+            .unwrap();
+        let (source_element, source_handle) =
+            current_publication_owned_scroll(&windows, &app, window);
+        source_handle.set_viewport_size(Size::new(Px(100.0), Px(100.0)));
+        source_handle.set_content_size(Size::new(Px(100.0), Px(400.0)));
+        source_handle.set_offset(Point::new(Px(0.0), Px(80.0)));
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_internal_scroll_root(ScrollAxis::Y),
+            )
+            .unwrap();
+
+        let (target_element, target_handle) =
+            current_publication_owned_scroll(&windows, &app, window);
+        assert_eq!(target_element, source_element);
+        assert_ne!(target_handle.binding_key(), source_handle.binding_key());
+        assert_eq!(target_handle.offset(), Point::new(Px(0.0), Px(80.0)));
+        target_handle.set_viewport_size(Size::new(Px(100.0), Px(100.0)));
+        target_handle.set_content_size(Size::new(Px(100.0), Px(120.0)));
+        assert_eq!(target_handle.offset(), Point::new(Px(0.0), Px(20.0)));
+        assert_eq!(source_handle.offset(), Point::new(Px(0.0), Px(80.0)));
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn incompatible_publication_owned_scroll_keeps_the_candidate_baseline() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_internal_scroll_root(ScrollAxis::Y),
+            )
+            .unwrap();
+        let (_, source_handle) = current_publication_owned_scroll(&windows, &app, window);
+        source_handle.set_offset(Point::new(Px(0.0), Px(60.0)));
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_internal_scroll_root(ScrollAxis::X),
+            )
+            .unwrap();
+
+        let (_, target_handle) = current_publication_owned_scroll(&windows, &app, window);
+        assert_eq!(target_handle.offset(), Point::default());
+        assert_eq!(source_handle.offset(), Point::new(Px(0.0), Px(60.0)));
+        target_handle.set_offset(Point::new(Px(30.0), Px(0.0)));
+
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                alternate_structural_internal_scroll_root(ScrollAxis::X),
+            )
+            .unwrap();
+        let (_, unmatched_handle) = current_publication_owned_scroll(&windows, &app, window);
+        assert_eq!(unmatched_handle.offset(), Point::default());
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn ordinary_republication_preserves_distinct_external_scroll_handle_baselines() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let source_handle = ScrollHandle::default();
+        source_handle.set_offset(Point::new(Px(0.0), Px(55.0)));
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_external_scroll_root(source_handle.clone()),
+            )
+            .unwrap();
+
+        let candidate_handle = ScrollHandle::default();
+        candidate_handle.set_offset(Point::new(Px(0.0), Px(13.0)));
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_external_scroll_root(candidate_handle.clone()),
+            )
+            .unwrap();
+
+        assert_eq!(source_handle.offset(), Point::new(Px(0.0), Px(55.0)));
+        assert_eq!(candidate_handle.offset(), Point::new(Px(0.0), Px(13.0)));
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn publication_owned_scroll_alias_classification_fails_closed() {
+        use crate::declarative::frame::ScrollHandleBindingRole;
+
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "interaction-root",
+                structural_internal_scroll_root(ScrollAxis::Y),
+            )
+            .unwrap();
+
+        let product = windows.current_product(&app, window).unwrap().unwrap();
+        let owner = product
+            .scroll_bindings
+            .iter()
+            .find(|binding| {
+                matches!(
+                    binding.role,
+                    ScrollHandleBindingRole::PublicationOwnedScroll { .. }
+                )
+            })
+            .expect("the current publication contains one publication-owned Scroll")
+            .clone();
+        let eligible_count = |bindings: Vec<super::ScrollHandleBinding>| {
+            super::publication_owned_scroll_targets(
+                &product.candidate,
+                &product.interaction_targets,
+                &product._element_state,
+                &bindings,
+            )
+            .into_iter()
+            .filter(|target| target.target.is_some())
+            .count()
+        };
+
+        assert_eq!(eligible_count(vec![owner.clone()]), 1);
+
+        let mut accessory = owner.clone();
+        accessory.role = ScrollHandleBindingRole::Accessory;
+        assert_eq!(eligible_count(vec![owner.clone(), accessory]), 1);
+
+        let mut external_owner = owner.clone();
+        external_owner.role = ScrollHandleBindingRole::ExternalScroll {
+            axis: ScrollAxis::Y,
+        };
+        assert_eq!(eligible_count(vec![owner.clone(), external_owner]), 0);
+
+        let mut virtual_list_owner = owner.clone();
+        virtual_list_owner.role = ScrollHandleBindingRole::VirtualList;
+        assert_eq!(eligible_count(vec![owner.clone(), virtual_list_owner]), 0);
+
+        assert_eq!(eligible_count(vec![owner.clone(), owner]), 0);
         windows.shutdown(&mut app).unwrap();
     }
 
@@ -4011,7 +4426,7 @@ mod tests {
             placements: HashMap::new(),
             interaction_targets: Default::default(),
             _element_state: element_state,
-            _scroll_bindings: Vec::new(),
+            scroll_bindings: Vec::new(),
             retention,
         };
 

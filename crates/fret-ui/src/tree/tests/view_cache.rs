@@ -1632,6 +1632,7 @@ fn view_cache_scroll_handle_window_update_marks_cache_root_needs_rerender() {
             handle_key,
             element: vlist_element,
             handle: scroll_handle.base_handle().clone(),
+            role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
         }],
     );
 
@@ -1727,6 +1728,7 @@ fn view_cache_scroll_windowed_paint_marks_cache_root_paint_dirty_without_rerende
             handle_key,
             element: scroll_element,
             handle: scroll_handle.clone(),
+            role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
         }],
     );
 
@@ -1832,6 +1834,7 @@ fn view_cache_scroll_windowed_paint_revision_only_bump_after_internal_offset_upd
             handle_key,
             element: scroll_element,
             handle: scroll_handle.clone(),
+            role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
         }],
     );
 
@@ -2005,6 +2008,7 @@ fn view_cache_virtual_list_revision_only_bump_after_internal_offset_update_marks
             handle_key,
             element: vlist_element,
             handle: scroll_handle.base_handle().clone(),
+            role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
         }],
     );
 
@@ -2154,6 +2158,7 @@ fn view_cache_scroll_handle_ignores_detached_same_frame_stale_bindings() {
             handle_key,
             element: stale_element,
             handle: scroll_handle.clone(),
+            role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
         }],
     );
     crate::declarative::frame::register_scroll_handle_bindings_batch(
@@ -2164,6 +2169,7 @@ fn view_cache_scroll_handle_ignores_detached_same_frame_stale_bindings() {
             handle_key,
             element: live_element,
             handle: scroll_handle.clone(),
+            role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
         }],
     );
 

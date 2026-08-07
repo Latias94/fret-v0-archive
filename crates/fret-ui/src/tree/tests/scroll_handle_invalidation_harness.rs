@@ -477,6 +477,7 @@ fn register_scroll_surface(
             handle_key: handle.binding_key(),
             element,
             handle: handle.base_handle(),
+            role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
         }],
     );
 

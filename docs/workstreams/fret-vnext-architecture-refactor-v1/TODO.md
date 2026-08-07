@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-06
+Last updated: 2026-08-07
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -251,7 +251,8 @@ the audited sealed class and keeps every known legacy/static/diagnostics gap con
 prepare-only participant closes all-Window snapshot/preflight without exposing retirement or proof
 authority. Destructive retirement, inactive reconstruction failure cleanup, and exact same-Entity
 replacement placement rebasing now exist, but this does not close U9a: ordered focus fallback,
-caret/selection/IME transfer, scroll/attachment, all-candidate success acknowledgement/sealing, the
+caret/selection/IME transfer, external/shared Scroll mounted-state isolation, VirtualList anchor
+transfer, remaining scroll/attachment work, all-candidate success acknowledgement/sealing, the
 production proof producer, host presentation, and final epoch coordination remain open. Active IME
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
@@ -353,8 +354,15 @@ into the U14a/U14b owners.
    code-free coordinates/provenance/kind, prepare validates an exact detached candidate, and a
    candidate-bound move-only patch applies once before head publication. Fixed structural/name/View
    placement identity may restore eligible Pressable/Semantics focus; arbitrary `Hash`, unkeyed
-   dynamic descendants, text editing targets, and pointer capture fail closed or reset. Continue
-   U9a.4 with ordered focus fallback, caret/selection/IME, scroll/attachment, destructive all-Window
+   dynamic descendants, text editing targets, and pointer capture fail closed or reset. The
+   2026-08-07 publication-owned Scroll sub-slice now classifies owner/accessory bindings, mounts a
+   private state slot for `Scroll(None)`, retains only exact provenance/axis/finite offset, and binds
+   the single-use patch to the complete detached product. Exact matches restore into a fresh handle,
+   incompatible or ambiguous matches preserve the candidate baseline, later geometry clamps the
+   desired offset, and external/shared handles are never written. Reconstruction rebases the same
+   Entity into a fresh placement. VirtualList raw offsets remain excluded in favor of U9c's stable
+   anchor product. Continue U9a.4 with ordered focus fallback, caret/selection/IME, external/shared
+   Scroll mounted-state isolation, remaining scroll/attachment work, destructive all-Window
    retirement, exact Window close/removal, the reconstruction barrier, named blockers, and one
    atomic head publication per Window. Preserve the completed reversible all-Window prepare shell,
    Application/UI lifetime anchor, post-swap proof, and validated single-use product index. The

@@ -249,7 +249,14 @@ production ownership path. Reconstruction snapshots now retain only a code-free 
 map, and a candidate may rebase a retired View placement only through one unique
 `GlobalElementId + EntityId` match. The old placement remains retired; changed Entity identity,
 missing occurrences, or ambiguous placement ownership fails the interaction target closed. The UI
-participant now has one consuming precommit transition that requires the complete code-free
+snapshot's first Scroll subset likewise retains only stable target provenance, exact ordinary-Scroll
+axis, and a finite non-negative offset. The candidate receiver is a publication-owned internal
+`ScrollState` slot inside the exclusively borrowed detached product. `ScrollHandle`, `Rc`, pointer
+identity, node identity, and geometry never cross in the snapshot. Author-supplied/shared handles
+and VirtualList pixel offsets are excluded until mounted-state isolation/all-product alias auditing
+and ADR 0343's stable anchor product exist.
+
+The UI participant now has one consuming precommit transition that requires the complete code-free
 descriptor set and one paired inactive candidate for every exact runtime target. Incomplete
 preparation consumes and aborts the whole batch fail-closed. The resulting move-only typestate
 may enter only one batch-wide admission. Admission validates the exact reconstruction identity and

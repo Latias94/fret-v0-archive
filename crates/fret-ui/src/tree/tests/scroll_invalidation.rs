@@ -128,16 +128,19 @@ fn event_scroll_handle_invalidation_targets_live_bindings_across_layers_only() {
                 handle_key,
                 element: requester_element,
                 handle: scroll_handle.clone(),
+                role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
             },
             crate::declarative::frame::ScrollHandleBinding {
                 handle_key,
                 element: overlay_element,
                 handle: scroll_handle.clone(),
+                role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
             },
             crate::declarative::frame::ScrollHandleBinding {
                 handle_key,
                 element: stale_element,
                 handle: scroll_handle.clone(),
+                role: crate::declarative::frame::ScrollHandleBindingRole::Accessory,
             },
         ],
     );

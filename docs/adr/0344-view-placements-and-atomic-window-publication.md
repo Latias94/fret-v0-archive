@@ -213,9 +213,33 @@ by stable semantics identity. The platform screen-reader virtual cursor is not r
 re-announcement. A structural rebuild does not cross active IME preedit: it waits for an explicit
 host commit/cancel outcome or takes the bounded restart-only path.
 
-The current reconstruction boundary is deliberately narrower than that eventual transfer contract.
-`InteractionSnapshot` carries only a closed, code-free `Idle | Active` IME-preedit disposition; it
-does not retain preedit text, ranges, or platform callbacks. During destructive Extension Window
+The first ordinary-Scroll transfer subset is deliberately publication-local. Lowering classifies
+each binding as one publication-owned ordinary `Scroll` owner, an external ordinary `Scroll` owner,
+a `VirtualList` owner, or an accessory. Exactly one publication-owned owner plus any number of
+accessories is eligible. A `Scroll` without an author-supplied handle creates its private
+`WindowElementState` slot during detached mounting. The snapshot retains only the exact stable
+target, exact `ScrollAxis`, and one finite non-negative offset; it never retains a `ScrollHandle`,
+`Rc`, raw pointer key, `NodeId`, viewport, or content geometry. A pointer-derived binding key may be
+used only as a temporary alias check while one product is live and never as continuity identity.
+
+The prepared patch exclusively borrows the complete `DetachedWindowUiPublication`, not only its
+tree, and addresses the receiver through that product's private state slot. Exact provenance, kind,
+axis, attachment, owner role, and any View-placement rebase must all agree. A missing, unstable,
+ambiguous, or incompatible source leaves the candidate's publication-local baseline unchanged; it
+does not force-write zero. A matching finite desired offset is installed only into the detached
+candidate. Candidate viewport/content installation then clamps it to the available range and an
+empty range becomes zero before a correctly coordinated first presentation. The host
+layout/presentation ordering proof remains open.
+
+Author-supplied/shared `ScrollHandle` state is outside this subset and the patch never writes or
+resets it. Supporting that path requires separating the author control token from mounted
+publication state plus an all-candidate and preserved-Window alias audit. `VirtualList` raw pixel
+offset is also excluded: ADR 0343 requires stable anchor key/index, local offset/correction, and
+data/spec revision. That anchor product belongs to U9c rather than this ordinary-Scroll subset.
+
+The current IME reconstruction boundary is deliberately narrower than the eventual transfer
+contract. For IME, `InteractionSnapshot` carries only a closed, code-free `Idle | Active`
+disposition; it does not retain preedit text, ranges, or platform callbacks. During destructive Extension Window
 retirement, structural participant validation completes first, then any exact retirement target with
 an `Active` disposition is rejected before the retirement request target is consumed, a runtime head
 is removed, a UI product is removed, or an owner is closed. A preserved non-retiring Window does not
@@ -225,12 +249,12 @@ Until that host protocol exists, preparing the retirement participant leaves ord
 dispatch admission-closed under `ExtensionClosing`, so safe code cannot start, resolve, or otherwise
 change preedit state against the frozen snapshot before retirement preflight.
 
-A staged focus-only implementation may restore an enabled programmatic-focus target while the rest
-of this patch remains open, but it must exclude text input, text area, text-input-region, and
-selectable-text targets until caret, selection, and IME disposition are implemented together.
-Traversal-only flags do not block programmatic focus: a roving pressable remains eligible when it is
-enabled, while `InteractivityGate` presence/interactivity and active-layer/modal reachability remain
-hard boundaries.
+The staged focus subset may restore an enabled programmatic-focus target while the rest of this
+patch remains open, but it must exclude text input, text area, text-input-region, and selectable-text
+targets until caret, selection, and IME disposition are implemented together. Traversal-only flags
+do not block programmatic focus: a roving pressable remains eligible when it is enabled, while
+`InteractivityGate` presence/interactivity and active-layer/modal reachability remain hard
+boundaries.
 
 Sealing ends user rendering and ordinary draft mutation. It validates and normalizes topology,
 keys, unique placements, observations, bindings, membership, session-state projections, resource
@@ -577,8 +601,8 @@ valid for a primitive-only publication. A reaper panic, a nested deferral retain
 source-owner closure, lost Entity lease, UI-product drift, or any other mismatch rejects the
 transition. Success retains the armed source guard, every cleanup barrier, every exact
 reconstruction target, and the pending request. It consumes no target, produces no item
-acknowledgement or proof, seals nothing, transfers no interaction state, and grants no
-host-presentation authority. Dropping Activated or `KernelReadyNoProof` retires the new sources,
+acknowledgement or proof, seals nothing, exposes no additional interaction-transfer operation, and
+grants no host-presentation authority. Dropping Activated or `KernelReadyNoProof` retires the new sources,
 releases the barriers, leaves the committed products/heads visible for supervised recovery, and
 cannot complete the transaction. The checkpoint is not durable because `KernelReadyNoProof` does
 not retain the ordinary Entity leases. A future acknowledgement boundary must revalidate the

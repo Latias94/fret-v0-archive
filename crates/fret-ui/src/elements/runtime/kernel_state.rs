@@ -55,11 +55,16 @@ impl<T> TwoFrameKernelStateStore<T> {
         self.next.contains_key(&element) || self.rendered.contains_key(&element)
     }
 
-    #[cfg(any(test, feature = "diagnostics"))]
     pub(super) fn get(&self, element: GlobalElementId) -> Option<&T> {
         self.next
             .get(&element)
             .or_else(|| self.rendered.get(&element))
+    }
+
+    pub(super) fn get_mut(&mut self, element: GlobalElementId) -> Option<&mut T> {
+        self.next
+            .get_mut(&element)
+            .or_else(|| self.rendered.get_mut(&element))
     }
 
     #[cfg(feature = "diagnostics")]

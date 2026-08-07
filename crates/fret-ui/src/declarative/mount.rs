@@ -1887,7 +1887,7 @@ fn mount_element(
         window_state.clear_pressed_pressable_for_node(node);
     }
 
-    collect_scroll_handle_bindings(id, &instance, scroll_bindings);
+    collect_scroll_handle_bindings(id, &instance, window_state, scroll_bindings);
     let interactivity_gate_state = match &instance {
         ElementInstance::InteractivityGate(p) => Some((p.present, p.interactive)),
         _ => None,
@@ -2040,6 +2040,7 @@ fn mount_element(
         );
         collect_scroll_handle_bindings_for_existing_subtree(
             ui,
+            window_state,
             window_frame,
             scroll_bindings,
             node,
@@ -3456,6 +3457,7 @@ fn collect_reachable_nodes_for_gc_in_place(
 
 fn collect_scroll_handle_bindings_for_existing_subtree(
     ui: &UiTree,
+    window_state: &mut crate::elements::WindowElementState,
     window_frame: &WindowFrame,
     out: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
     root: NodeId,
@@ -3463,7 +3465,7 @@ fn collect_scroll_handle_bindings_for_existing_subtree(
     let mut stack: Vec<NodeId> = vec![root];
     while let Some(node) = stack.pop() {
         if let Some(record) = window_frame.instances.get(node) {
-            collect_scroll_handle_bindings(record.element, &record.instance, out);
+            collect_scroll_handle_bindings(record.element, &record.instance, window_state, out);
         }
 
         push_existing_subtree_children(ui, window_frame, node, &mut stack);
@@ -4050,8 +4052,11 @@ fn inherit_retention_boundary_products(
 fn collect_scroll_handle_bindings(
     element: GlobalElementId,
     instance: &ElementInstance,
+    window_state: &mut crate::elements::WindowElementState,
     out: &mut Vec<crate::declarative::frame::ScrollHandleBinding>,
 ) {
+    use crate::declarative::frame::ScrollHandleBindingRole;
+
     match instance {
         ElementInstance::VirtualList(props) => {
             let handle = props.scroll_handle.base_handle();
@@ -4059,22 +4064,33 @@ fn collect_scroll_handle_bindings(
                 handle_key: handle.binding_key(),
                 element,
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::VirtualList,
             });
         }
         ElementInstance::Scroll(props) => {
-            if let Some(handle) = props.scroll_handle.as_ref() {
-                out.push(crate::declarative::frame::ScrollHandleBinding {
-                    handle_key: handle.binding_key(),
-                    element,
-                    handle: handle.clone(),
-                });
-            }
+            let (handle, role) = match props.scroll_handle.as_ref() {
+                Some(handle) => (
+                    handle.clone(),
+                    ScrollHandleBindingRole::ExternalScroll { axis: props.axis },
+                ),
+                None => (
+                    window_state.with_scroll_state(element, |state| state.scroll_handle.clone()),
+                    ScrollHandleBindingRole::PublicationOwnedScroll { axis: props.axis },
+                ),
+            };
+            out.push(crate::declarative::frame::ScrollHandleBinding {
+                handle_key: handle.binding_key(),
+                element,
+                handle,
+                role,
+            });
         }
         ElementInstance::WheelRegion(props) => {
             out.push(crate::declarative::frame::ScrollHandleBinding {
                 handle_key: props.scroll_handle.binding_key(),
                 element,
                 handle: props.scroll_handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             });
         }
         ElementInstance::ScrollContentTransform(props) => {
@@ -4082,6 +4098,7 @@ fn collect_scroll_handle_bindings(
                 handle_key: props.scroll_handle.binding_key(),
                 element,
                 handle: props.scroll_handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             });
         }
         ElementInstance::Scrollbar(props) => {
@@ -4089,6 +4106,7 @@ fn collect_scroll_handle_bindings(
                 handle_key: props.scroll_handle.binding_key(),
                 element,
                 handle: props.scroll_handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             });
         }
         _ => {}

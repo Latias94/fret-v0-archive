@@ -442,6 +442,15 @@ pub(crate) struct ScrollHandleBinding {
     pub handle_key: usize,
     pub element: GlobalElementId,
     pub handle: crate::scroll::ScrollHandle,
+    pub role: ScrollHandleBindingRole,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScrollHandleBindingRole {
+    PublicationOwnedScroll { axis: crate::element::ScrollAxis },
+    ExternalScroll { axis: crate::element::ScrollAxis },
+    VirtualList,
+    Accessory,
 }
 
 #[derive(Default)]
@@ -746,6 +755,7 @@ mod tests {
                 handle_key: handle.binding_key(),
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let _ = take_changed_scroll_handle_keys(&mut app, window);
@@ -759,6 +769,7 @@ mod tests {
                 handle_key: handle.binding_key(),
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let changes = take_changed_scroll_handle_keys(&mut app, window);
@@ -774,6 +785,7 @@ mod tests {
                 handle_key: handle.binding_key(),
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let changes = take_changed_scroll_handle_keys(&mut app, window);
@@ -789,6 +801,7 @@ mod tests {
                 handle_key: handle.binding_key(),
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let changes = take_changed_scroll_handle_keys(&mut app, window);
@@ -804,6 +817,7 @@ mod tests {
                 handle_key: handle.binding_key(),
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let changes = take_changed_scroll_handle_keys(&mut app, window);
@@ -826,6 +840,7 @@ mod tests {
                 handle_key,
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let _ = take_changed_scroll_handle_keys(&mut app, window);
@@ -844,6 +859,7 @@ mod tests {
                 handle_key,
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let _ = take_changed_scroll_handle_keys(&mut app, window);
@@ -858,6 +874,7 @@ mod tests {
                 handle_key,
                 element: GlobalElementId(1),
                 handle: handle.clone(),
+                role: ScrollHandleBindingRole::Accessory,
             }],
         );
         let changes = take_changed_scroll_handle_keys(&mut app, window);
@@ -877,6 +894,7 @@ mod tests {
             handle_key,
             element,
             handle: handle.clone(),
+            role: ScrollHandleBindingRole::Accessory,
         };
 
         register_scroll_handle_bindings_batch(&mut app, window, FrameId(1), [binding.clone()]);

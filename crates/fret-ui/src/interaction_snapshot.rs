@@ -1,13 +1,14 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use fret_core::AppWindowId;
+use fret_core::{AppWindowId, Point};
 use fret_runtime::entity::EntityId;
 use fret_runtime::resource::ScopeId;
 use fret_runtime::window_publication::{ViewPlacementId, WindowPublicationId};
 
 use crate::GlobalElementId;
 use crate::declarative::KernelElementKind;
+use crate::element::ScrollAxis;
 
 /// Code-free ownership coordinate for one interaction target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -226,6 +227,27 @@ pub(crate) struct StableInteractionTarget {
     pub(crate) kind: KernelElementKind,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct StableScrollTarget {
+    pub(crate) target: StableInteractionTarget,
+    pub(crate) axis: ScrollAxis,
+    offset: FiniteScrollOffset,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct FiniteScrollOffset(Point);
+
+impl FiniteScrollOffset {
+    fn new(offset: Point) -> Option<Self> {
+        (offset.x.0.is_finite() && offset.y.0.is_finite() && offset.x.0 >= 0.0 && offset.y.0 >= 0.0)
+            .then_some(Self(offset))
+    }
+
+    const fn get(self) -> Point {
+        self.0
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ViewPlacementOccurrence {
     element: GlobalElementId,
@@ -271,6 +293,7 @@ pub(crate) struct InteractionSnapshot {
     ime_preedit: ImePreeditDisposition,
     view_placements: Arc<[ViewPlacementOccurrence]>,
     focus: Option<StableInteractionTarget>,
+    scroll: Arc<[StableScrollTarget]>,
 }
 
 impl InteractionSnapshot {
@@ -282,6 +305,7 @@ impl InteractionSnapshot {
         focus: Option<(GlobalElementId, KernelElementKind)>,
         targets: &InteractionTargetCatalog,
         view_placements: impl IntoIterator<Item = (GlobalElementId, EntityId, ViewPlacementId)>,
+        scroll: impl IntoIterator<Item = (StableInteractionTarget, ScrollAxis, Point)>,
     ) -> Self {
         let focus = focus.and_then(|(element, kind)| {
             Some(StableInteractionTarget {
@@ -299,6 +323,30 @@ impl InteractionSnapshot {
             })
             .collect::<Vec<_>>();
         view_placements.sort_unstable_by_key(|occurrence| occurrence.element.0);
+        let mut scroll_by_element = HashMap::new();
+        let mut rejected_scroll_elements = HashSet::new();
+        for (target, axis, offset) in scroll {
+            let element = target.element;
+            if rejected_scroll_elements.contains(&element) {
+                continue;
+            }
+            let Some(offset) = FiniteScrollOffset::new(offset) else {
+                scroll_by_element.remove(&element);
+                rejected_scroll_elements.insert(element);
+                continue;
+            };
+            let scroll_target = StableScrollTarget {
+                target,
+                axis,
+                offset,
+            };
+            if scroll_by_element.insert(element, scroll_target).is_some() {
+                scroll_by_element.remove(&element);
+                rejected_scroll_elements.insert(element);
+            }
+        }
+        let mut scroll = scroll_by_element.into_values().collect::<Vec<_>>();
+        scroll.sort_unstable_by_key(|target| target.target.element.0);
 
         Self {
             source_window,
@@ -307,6 +355,7 @@ impl InteractionSnapshot {
             ime_preedit,
             view_placements: Arc::from(view_placements),
             focus,
+            scroll: Arc::from(scroll),
         }
     }
 
@@ -327,9 +376,8 @@ impl InteractionSnapshot {
             Item = (GlobalElementId, EntityId, ViewPlacementId),
         >,
     ) -> Option<StableInteractionTarget> {
-        let target = (self.source_window == target_window
-            && self.source_scope == target_scope
-            && self.source_publication != target_publication)
+        let target = self
+            .candidate_coordinate_matches(target_window, target_scope, target_publication)
             .then(|| self.focus.clone())
             .flatten()?;
         let candidate_view_placements = candidate_view_placements
@@ -343,6 +391,51 @@ impl InteractionSnapshot {
         target.remap_view_placements(&|source| {
             self.replacement_view_placement(source, &candidate_view_placements)
         })
+    }
+
+    pub(crate) fn scroll_for_candidate(
+        &self,
+        target_window: AppWindowId,
+        target_scope: ScopeId,
+        target_publication: WindowPublicationId,
+        candidate_view_placements: impl IntoIterator<
+            Item = (GlobalElementId, EntityId, ViewPlacementId),
+        >,
+    ) -> Vec<StableScrollTarget> {
+        if !self.candidate_coordinate_matches(target_window, target_scope, target_publication) {
+            return Vec::new();
+        }
+        let candidate_view_placements = candidate_view_placements
+            .into_iter()
+            .map(|(element, entity, placement)| ViewPlacementOccurrence {
+                element,
+                entity,
+                placement,
+            })
+            .collect::<Vec<_>>();
+        self.scroll
+            .iter()
+            .filter_map(|scroll| {
+                Some(StableScrollTarget {
+                    target: scroll.target.clone().remap_view_placements(&|source| {
+                        self.replacement_view_placement(source, &candidate_view_placements)
+                    })?,
+                    axis: scroll.axis,
+                    offset: scroll.offset,
+                })
+            })
+            .collect()
+    }
+
+    fn candidate_coordinate_matches(
+        &self,
+        target_window: AppWindowId,
+        target_scope: ScopeId,
+        target_publication: WindowPublicationId,
+    ) -> bool {
+        self.source_window == target_window
+            && self.source_scope == target_scope
+            && self.source_publication != target_publication
     }
 
     fn replacement_view_placement(
@@ -382,6 +475,12 @@ impl InteractionSnapshot {
             return None;
         }
         Some(replacement_occurrence.placement)
+    }
+}
+
+impl StableScrollTarget {
+    pub(crate) const fn offset(&self) -> Point {
+        self.offset.get()
     }
 }
 
@@ -439,6 +538,26 @@ mod tests {
         );
         assert!(!ImePreeditDisposition::Idle.is_active());
         assert!(ImePreeditDisposition::Active.is_active());
+    }
+
+    #[test]
+    fn scroll_snapshot_rejects_non_finite_offsets() {
+        assert_eq!(
+            FiniteScrollOffset::new(Point::default()),
+            Some(FiniteScrollOffset(Point::default()))
+        );
+        assert_eq!(
+            FiniteScrollOffset::new(Point::new(fret_core::Px(f32::INFINITY), fret_core::Px(0.0),)),
+            None
+        );
+        assert_eq!(
+            FiniteScrollOffset::new(Point::new(fret_core::Px(0.0), fret_core::Px(f32::NAN))),
+            None
+        );
+        assert_eq!(
+            FiniteScrollOffset::new(Point::new(fret_core::Px(-1.0), fret_core::Px(0.0))),
+            None
+        );
     }
 
     #[test]
