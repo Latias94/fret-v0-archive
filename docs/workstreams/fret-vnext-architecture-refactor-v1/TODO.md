@@ -252,8 +252,12 @@ prepare-only participant closes all-Window snapshot/preflight without exposing r
 authority. Destructive retirement, inactive reconstruction failure cleanup, and exact same-Entity
 replacement placement rebasing now exist, but this does not close U9a: ordered focus fallback,
 caret/selection/IME transfer, external/shared Scroll mounted-state isolation, VirtualList anchor
-transfer, remaining scroll/attachment work, all-candidate success acknowledgement/sealing, the
-production proof producer, host presentation, and final epoch coordination remain open. Active IME
+transfer, cross-process attachment reconstruction, all-candidate success acknowledgement/sealing,
+the production proof producer, host presentation, and final epoch coordination remain open. The
+in-process participant now freezes exact Window/Workspace attachment coordinates, including the
+resolution stamp, and revalidates the complete target-plus-preserved set before retirement proof
+sealing, across reconstruction, candidate construction, admission, publication, source activation,
+and the final kernel-ready reaper. Attachment ABA fails closed without reattachment. Active IME
 preedit is now an explicit restart-only blocker before an exact retirement target can be consumed;
 this does not claim host-mediated text-state transfer.
 U8a still owns the typed third-party
@@ -361,11 +365,17 @@ into the U14a/U14b owners.
    incompatible or ambiguous matches preserve the candidate baseline, later geometry clamps the
    desired offset, and external/shared handles are never written. Reconstruction rebases the same
    Entity into a fresh placement. VirtualList raw offsets remain excluded in favor of U9c's stable
-   anchor product. Continue U9a.4 with ordered focus fallback, caret/selection/IME, external/shared
-   Scroll mounted-state isolation, remaining scroll/attachment work, destructive all-Window
-   retirement, exact Window close/removal, the reconstruction barrier, named blockers, and one
-   atomic head publication per Window. Preserve the completed reversible all-Window prepare shell,
-   Application/UI lifetime anchor, post-swap proof, and validated single-use product index. The
+   anchor product. The 2026-08-07 attachment sub-slice now carries exact generational Window and
+   optional Workspace scopes, both stable keys, and the Window resolution stamp in a code-free,
+   non-serializable coordinate. Every target and preserved Window is revalidated before retirement,
+   after cleanup before proof sealing, around candidate construction, before
+   admission/publication/source activation, and around the kernel-ready reaper; A -> B -> A ABA
+   fails closed. Continue U9a.4 with ordered focus policy producers, caret/selection/IME,
+   external/shared Scroll mounted-state isolation, cross-process stable-key attachment
+   reconstruction, destructive all-Window retirement, exact Window close/removal, the
+   reconstruction barrier, named blockers, and one atomic head publication per Window. Preserve the
+   completed reversible all-Window prepare shell, Application/UI lifetime anchor, post-swap proof,
+   and validated single-use product index. The
    2026-08-05 runtime slice adds the exact pre-close request/proof typestate and Window-preserving
    current-head retirement for complete synthetic products; its focused proof covers two Windows,
    partial/duplicate/foreign proof rejection, cleanup first-fault arbitration, and platform binding

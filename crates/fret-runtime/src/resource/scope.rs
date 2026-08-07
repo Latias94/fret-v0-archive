@@ -24,6 +24,43 @@ impl ScopeId {
     }
 }
 
+/// Code-free identity of one live Window-to-Workspace Resource resolution edge.
+///
+/// This coordinate is intentionally not serializable. In-process reconstruction must retain the
+/// exact generational scopes and resolution stamp, while process restart uses the separate
+/// [`ResourceSnapshotScope`] stable-key contract.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct WindowAttachmentCoordinate {
+    window: ScopeId,
+    window_key: ScopeKey,
+    workspace: Option<ScopeId>,
+    workspace_key: Option<ScopeKey>,
+    resolution_stamp: u64,
+}
+
+impl WindowAttachmentCoordinate {
+    pub const fn window(self) -> ScopeId {
+        self.window
+    }
+
+    pub const fn window_key(self) -> ScopeKey {
+        self.window_key
+    }
+
+    pub const fn workspace(self) -> Option<ScopeId> {
+        self.workspace
+    }
+
+    pub const fn workspace_key(self) -> Option<ScopeKey> {
+        self.workspace_key
+    }
+
+    pub const fn resolution_stamp(self) -> u64 {
+        self.resolution_stamp
+    }
+}
+
 /// The three lifetime domains supported by scoped Resource resolution.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -79,6 +116,8 @@ pub enum ScopeError {
     InvalidCloseOrder,
     #[error("Window scope {scope:?} resolution stamp overflow requires a supervised restart")]
     ResolutionStampOverflow { scope: ScopeId },
+    #[error("Window scope {window:?} attachment changed during an in-process reconstruction")]
+    WindowAttachmentChanged { window: ScopeId },
 }
 
 /// Stable scope and attachment data captured without retaining a live ScopeId.
@@ -421,6 +460,53 @@ impl ScopeArena {
             .get(slot)
             .expect("a validated Window must remain live")
             .resolution_stamp)
+    }
+
+    pub(crate) fn window_attachment_coordinate(
+        &self,
+        window: ScopeId,
+    ) -> Result<WindowAttachmentCoordinate, ScopeError> {
+        let window_slot = self.open_scope_of_kind(window, ScopeKind::Window)?;
+        let window_record = self
+            .scopes
+            .get(window_slot)
+            .expect("a validated Window must remain live");
+        let workspace = window_record
+            .attached_workspace
+            .map(|workspace_slot| ScopeId::new(self.runtime, workspace_slot));
+        let workspace_key = match workspace {
+            Some(workspace) => {
+                let workspace_slot = self.open_scope_of_kind(workspace, ScopeKind::Workspace)?;
+                Some(
+                    self.scopes
+                        .get(workspace_slot)
+                        .expect("a validated Workspace must remain live")
+                        .key,
+                )
+            }
+            None => None,
+        };
+        Ok(WindowAttachmentCoordinate {
+            window,
+            window_key: window_record.key,
+            workspace,
+            workspace_key,
+            resolution_stamp: window_record.resolution_stamp,
+        })
+    }
+
+    pub(crate) fn validate_window_attachment_coordinate(
+        &self,
+        coordinate: WindowAttachmentCoordinate,
+    ) -> Result<(), ScopeError> {
+        let current = self.window_attachment_coordinate(coordinate.window)?;
+        if current == coordinate {
+            Ok(())
+        } else {
+            Err(ScopeError::WindowAttachmentChanged {
+                window: coordinate.window,
+            })
+        }
     }
 
     pub(crate) fn attached_windows(&self, workspace: ScopeId) -> Result<Vec<ScopeId>, ScopeError> {
@@ -858,6 +944,72 @@ mod tests {
         assert_eq!(scopes.window_workspace(window).unwrap(), Some(second));
         assert!(scopes.attached_windows(first).unwrap().is_empty());
         assert_eq!(scopes.attached_windows(second).unwrap(), vec![window]);
+    }
+
+    #[test]
+    fn window_attachment_coordinate_rejects_reattach_aba() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let first = scopes
+            .create_workspace(ScopeKey::from_u128(4), "first", owner)
+            .unwrap();
+        let second = scopes
+            .create_workspace(ScopeKey::from_u128(5), "second", owner)
+            .unwrap();
+        let window = scopes
+            .create_window(ScopeKey::from_u128(6), "window", owner, Some(first))
+            .unwrap();
+        let coordinate = scopes.window_attachment_coordinate(window).unwrap();
+
+        scopes.reattach_window(window, Some(second)).unwrap();
+        scopes.reattach_window(window, Some(first)).unwrap();
+
+        let current = scopes.window_attachment_coordinate(window).unwrap();
+        assert_eq!(current.window(), coordinate.window());
+        assert_eq!(current.window_key(), coordinate.window_key());
+        assert_eq!(current.workspace(), coordinate.workspace());
+        assert_eq!(current.workspace_key(), coordinate.workspace_key());
+        assert_eq!(
+            current.resolution_stamp(),
+            coordinate.resolution_stamp() + 2
+        );
+        assert!(matches!(
+            scopes.validate_window_attachment_coordinate(coordinate),
+            Err(ScopeError::WindowAttachmentChanged { window: changed }) if changed == window
+        ));
+        scopes
+            .validate_window_attachment_coordinate(current)
+            .unwrap();
+    }
+
+    #[test]
+    fn detached_window_attachment_coordinate_rejects_later_attachment() {
+        let mut scopes = arena();
+        let owner = scopes.owner(scopes.app_scope()).unwrap();
+        let workspace = scopes
+            .create_workspace(ScopeKey::from_u128(7), "workspace", owner)
+            .unwrap();
+        let window = scopes
+            .create_window(ScopeKey::from_u128(8), "window", owner, None)
+            .unwrap();
+        let detached = scopes.window_attachment_coordinate(window).unwrap();
+
+        assert_eq!(detached.workspace(), None);
+        assert_eq!(detached.workspace_key(), None);
+        scopes
+            .validate_window_attachment_coordinate(detached)
+            .unwrap();
+
+        scopes.reattach_window(window, Some(workspace)).unwrap();
+
+        assert!(matches!(
+            scopes.validate_window_attachment_coordinate(detached),
+            Err(ScopeError::WindowAttachmentChanged { window: changed }) if changed == window
+        ));
+        let attached = scopes.window_attachment_coordinate(window).unwrap();
+        assert_eq!(attached.workspace(), Some(workspace));
+        assert_eq!(attached.workspace_key(), Some(ScopeKey::from_u128(7)));
+        assert_eq!(attached.resolution_stamp(), detached.resolution_stamp() + 1);
     }
 
     #[test]

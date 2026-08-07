@@ -9,7 +9,7 @@ use crate::application::{Application, ApplicationLifetimeAnchor, RuntimeInner};
 use crate::census::{CarrierId, CodeCarrierKind};
 use crate::extension::{ExtensionId, ExtensionRestartReason};
 use crate::owner::{CodeOrigin, OwnerId};
-use crate::resource::{ScopeId, ScopeKey};
+use crate::resource::{ScopeId, ScopeKey, WindowAttachmentCoordinate};
 use crate::task::dispose_panic_payload;
 
 use super::transaction::{
@@ -495,6 +495,7 @@ impl ExtensionWindowUiRetirementRequest {
 pub struct ExtensionWindowUiParticipantWindow {
     scope_key: ScopeKey,
     window: ScopeId,
+    attachment: WindowAttachmentCoordinate,
     platform_window: AppWindowId,
     publication: Option<WindowPublicationId>,
     retirement_target: bool,
@@ -507,6 +508,10 @@ impl ExtensionWindowUiParticipantWindow {
 
     pub const fn window_scope(self) -> ScopeId {
         self.window
+    }
+
+    pub const fn attachment(self) -> WindowAttachmentCoordinate {
+        self.attachment
     }
 
     pub const fn platform_window(self) -> AppWindowId {
@@ -1471,9 +1476,11 @@ impl WindowUiAuthority {
         &self,
         app: &Application,
         platform_window: AppWindowId,
-        window: ScopeId,
+        attachment: WindowAttachmentCoordinate,
     ) -> Result<(), WindowPublicationError> {
         self.validate(app)?;
+        app.validate_window_attachment_coordinate(attachment)?;
+        let window = attachment.window();
         let store = app.runtime().window_publications.borrow();
         if !store.managed_window_scopes().contains(&window)
             || store.scope_for_platform_window(platform_window)? != window
@@ -1517,6 +1524,7 @@ impl WindowUiAuthority {
 
             for window in managed_windows {
                 let scope_key = app.scope_key(window)?;
+                let attachment = app.window_attachment_coordinate(window)?;
                 let platform_window = store.platform_window_for_scope(window)?;
                 let publication = store.head(window);
                 let retirement_target = publication.is_some_and(|publication| {
@@ -1530,6 +1538,7 @@ impl WindowUiAuthority {
                 windows.push(ExtensionWindowUiParticipantWindow {
                     scope_key,
                     window,
+                    attachment,
                     platform_window,
                     publication,
                     retirement_target,

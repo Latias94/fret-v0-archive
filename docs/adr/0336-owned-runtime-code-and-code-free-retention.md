@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-06
+Last amended: 2026-08-07
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -325,6 +325,12 @@ It cannot contain callbacks, trait objects, patch-domain generic containers, typ
 raw user pointers, user allocators, or user destructors. Downstream code cannot implement an
 `unsafe CodeFree` marker. The kernel proves the property through sealed types, explicit lowering,
 and exhaustive audited schemas.
+
+An in-process Window attachment coordinate may retain exact generational `ScopeId` values, stable
+scope keys, and a monotonic Resource-resolution stamp because all fields are stable-kernel data. It
+must not be serialized or reused as restart state. Native restart and web reload reconstruct
+attachments through the separate stable-key `ResourceSnapshotScope` contract; converting an exact
+live coordinate into a replayable cross-process capability is forbidden.
 
 ### Registries hold code; retained products hold IDs
 
@@ -666,7 +672,8 @@ Alignment requires reproducible evidence that:
 2. Owner generation, epoch, handler signature, scope, target, and publication validation reject all
    stale ingress before typed payload interpretation.
 3. Retained-zone inspection finds only sealed data and generational IDs; no callbacks, vtables,
-   typed `Any`, futures, user destructors, or hidden factories remain.
+   typed `Any`, futures, user destructors, or hidden factories remain. Exact in-process attachment
+   coordinates are non-serializable and cannot substitute for stable-key restart state.
 4. Frame-carrier panic, candidate abort, cache replay, and normal commit all drain counted leases
    without extending them across frames.
 5. Entity and placement-owned Tasks/Subscriptions prove bounded admission, cancellation,

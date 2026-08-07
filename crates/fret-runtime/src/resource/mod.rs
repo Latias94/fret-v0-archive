@@ -26,7 +26,8 @@ pub use observe::{
     ResourceChange, ResourceDependency, ResourceDependencyError, ResourceObservation, ResourceSlot,
 };
 pub use scope::{
-    ResourceSnapshotScope, ScopeError, ScopeId, ScopeKey, ScopeKind, WorkspaceClosePolicy,
+    ResourceSnapshotScope, ScopeError, ScopeId, ScopeKey, ScopeKind, WindowAttachmentCoordinate,
+    WorkspaceClosePolicy,
 };
 pub(crate) use scope::{ScopeArena, ScopeClosePlan};
 pub use snapshot::{

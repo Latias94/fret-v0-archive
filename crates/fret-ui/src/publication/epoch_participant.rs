@@ -4,7 +4,7 @@ use std::sync::Arc;
 use fret_core::{AppWindowId, Rect};
 use fret_runtime::Application;
 use fret_runtime::extension::{ExtensionError, ExtensionId, ExtensionTransaction};
-use fret_runtime::resource::{ScopeId, ScopeKey};
+use fret_runtime::resource::{ScopeId, ScopeKey, WindowAttachmentCoordinate};
 use fret_runtime::window_publication::{
     ActivatedExtensionWindowPublicationBatch, CommittedExtensionWindowPublicationBatch,
     ExtensionWindowUiParticipantPreparation, ExtensionWindowUiReconstructionBatch,
@@ -123,6 +123,7 @@ pub(crate) struct WindowUiEpochDescriptor {
     platform_window: AppWindowId,
     scope_key: ScopeKey,
     window_scope: ScopeId,
+    attachment: WindowAttachmentCoordinate,
     source_publication: Option<WindowPublicationId>,
     retirement_target: bool,
     bounds: Option<Rect>,
@@ -198,6 +199,10 @@ impl WindowUiEpochDescriptor {
 
     pub(crate) const fn window_scope(&self) -> ScopeId {
         self.window_scope
+    }
+
+    pub(crate) const fn attachment(&self) -> WindowAttachmentCoordinate {
+        self.attachment
     }
 
     pub(crate) const fn source_publication(&self) -> Option<WindowPublicationId> {
@@ -465,15 +470,22 @@ impl<'ui> ReconstructingWindowUiEpochBatch<'ui> {
             candidates,
             ui,
         } = self;
-        let descriptor = windows
+        let descriptor_index = windows
             .iter()
-            .filter(|window| window.is_retirement_target())
+            .enumerate()
+            .filter(|(_, window)| window.is_retirement_target())
             .nth(candidates.len())
+            .map(|(index, _)| index)
             .ok_or(AuthoringError::WindowPublication(
                 WindowPublicationError::ExtensionWindowUiParticipantMismatch,
             ))?;
-        let candidate =
-            ui.prepare_extension_window_ui_candidate(app, reconstruction, descriptor, root)?;
+        let candidate = ui.prepare_extension_window_ui_candidate(
+            app,
+            reconstruction,
+            windows,
+            descriptor_index,
+            root,
+        )?;
         let publication = candidate.publication();
         candidates.push(candidate);
         Ok(publication)
@@ -532,6 +544,9 @@ impl<'ui> PreparedWindowUiEpochCandidateBatch<'ui> {
         self,
         app: &Application,
     ) -> Result<AdmittedWindowUiEpochCandidateBatch<'ui>, WindowUiEpochError> {
+        self.reconstruction
+            .ui
+            .validate_window_attachment_coordinates(app, &self.reconstruction.windows)?;
         let mut candidates = Vec::new();
         candidates
             .try_reserve_exact(self.reconstruction.candidates.len())
@@ -568,6 +583,10 @@ impl<'ui> AdmittedWindowUiEpochCandidateBatch<'ui> {
             mut prepared,
             runtime,
         } = self;
+        prepared
+            .reconstruction
+            .ui
+            .validate_window_attachment_coordinates(app, &prepared.reconstruction.windows)?;
         let candidate_count = prepared.reconstruction.candidates.len();
         let mut runtime_candidate_refs = Vec::new();
         runtime_candidate_refs
@@ -664,6 +683,9 @@ impl<'ui> PublishedWindowUiEpochBatch<'ui> {
             runtime,
             reconstruction,
         } = self;
+        reconstruction
+            .ui
+            .validate_window_attachment_coordinates(app, &reconstruction.windows)?;
         let runtime = match runtime.activate_sources(app) {
             Ok(runtime) => runtime,
             Err(publication) => {
@@ -740,7 +762,7 @@ impl Drop for ReconstructingWindowUiEpochBatch<'_> {
 }
 
 impl WindowUiRuntime {
-    fn validate_retired_extension_window_ui_batch(
+    fn validate_window_attachment_coordinates(
         &self,
         app: &Application,
         windows: &[WindowUiEpochDescriptor],
@@ -750,13 +772,23 @@ impl WindowUiRuntime {
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
         authority.validate(app)?;
-
         for window in windows {
             authority.validate_extension_window_ui_reconstruction_coordinate(
                 app,
                 window.platform_window(),
-                window.window_scope(),
+                window.attachment(),
             )?;
+        }
+        Ok(())
+    }
+
+    fn validate_retired_extension_window_ui_batch(
+        &self,
+        app: &Application,
+        windows: &[WindowUiEpochDescriptor],
+    ) -> Result<(), AuthoringError> {
+        self.validate_window_attachment_coordinates(app, windows)?;
+        for window in windows {
             let head = app.window_publication_head(window.window_scope())?;
             if window.is_retirement_target() {
                 if head.is_some()
@@ -820,12 +852,19 @@ impl WindowUiRuntime {
         &self,
         app: &mut Application,
         reconstruction: &mut ExtensionWindowUiReconstructionBatch,
-        descriptor: &WindowUiEpochDescriptor,
+        windows: &[WindowUiEpochDescriptor],
+        descriptor_index: usize,
         root: R,
     ) -> Result<InactiveWindowUiEpochCandidate, WindowUiEpochError>
     where
         R: IntoElement,
     {
+        self.validate_window_attachment_coordinates(app, windows)?;
+        let descriptor = windows
+            .get(descriptor_index)
+            .ok_or(AuthoringError::WindowPublication(
+                WindowPublicationError::ExtensionWindowUiParticipantMismatch,
+            ))?;
         let authority = self
             .authority
             .as_ref()
@@ -850,7 +889,7 @@ impl WindowUiRuntime {
         authority.validate_extension_window_ui_reconstruction_coordinate(
             app,
             descriptor.platform_window(),
-            descriptor.window_scope(),
+            descriptor.attachment(),
         )?;
         if !descriptor.is_retirement_target()
             || app
@@ -951,6 +990,7 @@ impl WindowUiRuntime {
         let mut prepared =
             super::PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
         prepared.flush_owner_reaping()?;
+        self.validate_window_attachment_coordinates(app, windows)?;
         let product = prepared
             .build_mut()
             .take_product()
@@ -974,6 +1014,7 @@ impl WindowUiRuntime {
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
         authority.validate(app)?;
+        self.validate_window_attachment_coordinates(app, windows)?;
 
         let mut target_index = 0;
         for window in windows {
@@ -1135,6 +1176,7 @@ impl WindowUiRuntime {
                 platform_window: participant.platform_window(),
                 scope_key: participant.scope_key(),
                 window_scope: participant.window_scope(),
+                attachment: participant.attachment(),
                 source_publication,
                 retirement_target: participant.is_retirement_target(),
                 bounds,
@@ -1152,6 +1194,8 @@ impl WindowUiRuntime {
         }) {
             return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
         }
+
+        self.validate_window_attachment_coordinates(app, &windows)?;
 
         Ok((runtime, windows))
     }
@@ -1222,6 +1266,7 @@ impl WindowUiRuntime {
             return Err(error);
         }
 
+        self.validate_window_attachment_coordinates(app, &windows)?;
         let proof = request.seal().map_err(AuthoringError::from)?;
         app.accept_extension_window_ui_retirement(transaction, proof)?;
         Ok(RetiredWindowUiEpochBatch {
@@ -1240,6 +1285,7 @@ impl WindowUiRuntime {
             .as_ref()
             .ok_or(AuthoringError::UiRuntimeShutdown)?;
         authority.validate(app).map_err(AuthoringError::from)?;
+        self.validate_window_attachment_coordinates(app, prepared.windows())?;
         let request = prepared.request();
         let mut targets = Vec::new();
         targets
@@ -1379,7 +1425,7 @@ mod tests {
         ContributionId, ExtensionManifest, ExtensionRegistrar, ExtensionReplacementPolicy,
         ExtensionScopeTarget, ExtensionVersion,
     };
-    use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeKey};
+    use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeError, ScopeKey};
     use fret_runtime::subscription::SubscriptionUnregisterError;
     use fret_runtime::{ExtensionRestartReason, RuntimeEntryError, RuntimeRestartReason};
     use slotmap::KeyData;
@@ -2106,6 +2152,10 @@ mod tests {
             .unwrap();
         assert_eq!(affected.platform_window(), affected_window);
         assert_eq!(affected.window_scope(), affected_scope);
+        assert_eq!(
+            affected.attachment(),
+            app.window_attachment_coordinate(affected_scope).unwrap()
+        );
         assert_eq!(affected.source_publication(), Some(affected_publication));
         assert!(affected.is_retirement_target());
         assert_eq!(affected.bounds(), Some(affected_bounds));
@@ -2124,6 +2174,10 @@ mod tests {
             .unwrap();
         assert_eq!(disjoint.platform_window(), disjoint_window);
         assert_eq!(disjoint.window_scope(), disjoint_scope);
+        assert_eq!(
+            disjoint.attachment(),
+            app.window_attachment_coordinate(disjoint_scope).unwrap()
+        );
         assert_eq!(disjoint.source_publication(), Some(disjoint_publication));
         assert!(!disjoint.is_retirement_target());
         assert_eq!(disjoint.bounds(), Some(disjoint_bounds));
@@ -2831,6 +2885,121 @@ mod tests {
             assert!(Arc::ptr_eq(&error.into_payload(), &payload));
         }
         drop(roots);
+    }
+
+    #[test]
+    fn source_activation_revalidates_window_attachment_before_running_source() {
+        let spawner = Arc::new(RetainingReservationSpawner::default());
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            Arc::new(InlineDispatcher),
+            spawner.clone(),
+        );
+        let _ = app.install_extension(extension(0)).unwrap();
+        let first = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a9b),
+                "activation attachment first workspace",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a9c),
+                "activation attachment second workspace",
+            )
+            .unwrap();
+        let (window, scope, _) = bind_window(&mut app, 0x3444_8a9d, "activation attachment window");
+        app.reattach_window_scope(scope, Some(first)).unwrap();
+        let stale = app.window_attachment_coordinate(scope).unwrap();
+        app.reattach_window_scope(scope, Some(second)).unwrap();
+        app.reattach_window_scope(scope, Some(first)).unwrap();
+
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let source_root = app.new_entity(ResourceView).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "activation-attachment-source-root",
+                source_root.clone(),
+            )
+            .unwrap();
+        let activation_order = Rc::new(RefCell::new(Vec::new()));
+        let receivers = Rc::new(RefCell::new(Vec::new()));
+        let unregisters = Arc::new(AtomicUsize::new(0));
+        let candidate_root = app
+            .new_entity(OrderedReconstructionSubscriptionView {
+                label: "attachment",
+                fail: false,
+                activation_order: Rc::clone(&activation_order),
+                receivers: Rc::clone(&receivers),
+                unregisters: Arc::clone(&unregisters),
+            })
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, candidate_root.clone())
+            .unwrap();
+        let mut published = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap()
+            .publish(&app)
+            .unwrap();
+        published.reconstruction.windows[0].attachment = stale;
+
+        let error = match published.activate(&mut app) {
+            Ok(_) => panic!("attachment drift must reject source activation before author code"),
+            Err(error) => error,
+        };
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::Authoring(AuthoringError::WindowPublication(
+                WindowPublicationError::Scope(ScopeError::WindowAttachmentChanged {
+                    window: changed
+                })
+            )) if changed == scope
+        ));
+        assert!(activation_order.borrow().is_empty());
+        assert!(receivers.borrow().is_empty());
+        assert_eq!(unregisters.load(Ordering::SeqCst), 0);
+        assert_eq!(spawner.reservations(), 0);
+        assert_eq!(spawner.driver_count(), 0);
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(replacement)
+        );
+        assert!(windows.publications.contains_key(&replacement));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+        drop((source_root, candidate_root));
     }
 
     #[test]
@@ -4470,6 +4639,302 @@ mod tests {
             Poll::Ready(Err(_))
         ));
         assert_eq!(app.extension_graph_fingerprint(), before_graph);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn retirement_rejects_target_window_attachment_aba_before_mutation() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let first = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a90),
+                "target attachment first workspace",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a91),
+                "target attachment second workspace",
+            )
+            .unwrap();
+        let (window, scope, _) = bind_window(&mut app, 0x3444_8a92, "target attachment window");
+        app.reattach_window_scope(scope, Some(first)).unwrap();
+        let stale = app.window_attachment_coordinate(scope).unwrap();
+        app.reattach_window_scope(scope, Some(second)).unwrap();
+        app.reattach_window_scope(scope, Some(first)).unwrap();
+        let current = app.window_attachment_coordinate(scope).unwrap();
+        assert_eq!(current.window(), stale.window());
+        assert_eq!(current.window_key(), stale.window_key());
+        assert_eq!(current.workspace(), stale.workspace());
+        assert_eq!(current.workspace_key(), stale.workspace_key());
+        assert_eq!(current.resolution_stamp(), stale.resolution_stamp() + 2);
+
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let view = app.new_entity(ResourceView).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds(320.0),
+                "target-attachment-root",
+                view.clone(),
+            )
+            .unwrap();
+        let before_graph = app.extension_graph_fingerprint();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let mut prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let target = prepared
+            .windows
+            .iter_mut()
+            .find(|descriptor| descriptor.window_scope() == scope)
+            .expect("the target Window is present in the complete participant batch");
+        assert!(target.is_retirement_target());
+        assert_eq!(target.attachment(), current);
+        target.attachment = stale;
+
+        let error =
+            match windows.retire_extension_window_ui_batch(&mut app, &mut transaction, prepared) {
+                Ok(_) => panic!("attachment ABA must fail before destructive retirement"),
+                Err(error) => error,
+            };
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::Authoring(AuthoringError::WindowPublication(
+                WindowPublicationError::Scope(ScopeError::WindowAttachmentChanged {
+                    window: changed
+                })
+            )) if changed == scope
+        ));
+        assert_eq!(app.window_workspace(scope).unwrap(), Some(first));
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(publication)
+        );
+        assert!(windows.publications.contains_key(&publication));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(app.extension_graph_fingerprint(), before_graph);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn retirement_rejects_preserved_window_attachment_aba_before_target_mutation() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let first = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a93),
+                "preserved attachment first workspace",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a94),
+                "preserved attachment second workspace",
+            )
+            .unwrap();
+        let (affected_window, affected_scope, _) =
+            bind_window(&mut app, 0x3444_8a95, "attachment affected window");
+        let (preserved_window, preserved_scope, _) =
+            bind_window(&mut app, 0x3444_8a96, "attachment preserved window");
+        app.reattach_window_scope(preserved_scope, Some(first))
+            .unwrap();
+        let stale = app.window_attachment_coordinate(preserved_scope).unwrap();
+        app.reattach_window_scope(preserved_scope, Some(second))
+            .unwrap();
+        app.reattach_window_scope(preserved_scope, Some(first))
+            .unwrap();
+        let current = app.window_attachment_coordinate(preserved_scope).unwrap();
+
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let affected = app.new_entity(ResourceView).unwrap();
+        let affected_publication = windows
+            .publish_window(
+                &mut app,
+                affected_window,
+                bounds(320.0),
+                "attachment-affected-root",
+                affected.clone(),
+            )
+            .unwrap();
+        let preserved_publication = windows
+            .publish_window(
+                &mut app,
+                preserved_window,
+                bounds(640.0),
+                "attachment-preserved-root",
+                TextProps::new("preserved"),
+            )
+            .unwrap();
+        let before_graph = app.extension_graph_fingerprint();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let mut prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let preserved = prepared
+            .windows
+            .iter_mut()
+            .find(|descriptor| descriptor.window_scope() == preserved_scope)
+            .expect("the preserved Window is present in the complete participant batch");
+        assert!(!preserved.is_retirement_target());
+        assert_eq!(preserved.attachment(), current);
+        preserved.attachment = stale;
+
+        let error =
+            match windows.retire_extension_window_ui_batch(&mut app, &mut transaction, prepared) {
+                Ok(_) => panic!("preserved attachment ABA must fail before target retirement"),
+                Err(error) => error,
+            };
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::Authoring(AuthoringError::WindowPublication(
+                WindowPublicationError::Scope(ScopeError::WindowAttachmentChanged {
+                    window: changed
+                })
+            )) if changed == preserved_scope
+        ));
+        assert_eq!(app.window_workspace(preserved_scope).unwrap(), Some(first));
+        assert_eq!(
+            app.window_publication_head(affected_scope).unwrap(),
+            Some(affected_publication)
+        );
+        assert_eq!(
+            app.window_publication_head(preserved_scope).unwrap(),
+            Some(preserved_publication)
+        );
+        assert!(windows.publications.contains_key(&affected_publication));
+        assert!(windows.publications.contains_key(&preserved_publication));
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        assert_eq!(app.extension_graph_fingerprint(), before_graph);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn candidate_preparation_revalidates_preserved_window_attachment() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let first = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a97),
+                "candidate attachment first workspace",
+            )
+            .unwrap();
+        let second = app
+            .create_workspace_scope(
+                ScopeKey::from_u128(0x3444_8a98),
+                "candidate attachment second workspace",
+            )
+            .unwrap();
+        let (affected_window, affected_scope, _) =
+            bind_window(&mut app, 0x3444_8a99, "candidate attachment target");
+        let (preserved_window, preserved_scope, _) =
+            bind_window(&mut app, 0x3444_8a9a, "candidate attachment preserved");
+        app.reattach_window_scope(preserved_scope, Some(first))
+            .unwrap();
+        let stale = app.window_attachment_coordinate(preserved_scope).unwrap();
+        app.reattach_window_scope(preserved_scope, Some(second))
+            .unwrap();
+        app.reattach_window_scope(preserved_scope, Some(first))
+            .unwrap();
+
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let affected = app.new_entity(ResourceView).unwrap();
+        windows
+            .publish_window(
+                &mut app,
+                affected_window,
+                bounds(320.0),
+                "candidate-attachment-target-root",
+                affected.clone(),
+            )
+            .unwrap();
+        let preserved_publication = windows
+            .publish_window(
+                &mut app,
+                preserved_window,
+                bounds(640.0),
+                "candidate-attachment-preserved-root",
+                TextProps::new("preserved"),
+            )
+            .unwrap();
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("the Resource-backed product must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let preserved = reconstruction
+            .windows
+            .iter_mut()
+            .find(|descriptor| descriptor.window_scope() == preserved_scope)
+            .expect("the preserved Window remains in the reconstruction batch");
+        assert!(!preserved.is_retirement_target());
+        preserved.attachment = stale;
+
+        let error = reconstruction
+            .prepare_next_candidate(&mut app, affected.clone())
+            .expect_err("candidate preparation must revalidate every managed Window");
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::Authoring(AuthoringError::WindowPublication(
+                WindowPublicationError::Scope(ScopeError::WindowAttachmentChanged {
+                    window: changed
+                })
+            )) if changed == preserved_scope
+        ));
+        assert_eq!(reconstruction.candidate_count(), 0);
+        assert_eq!(app.window_publication_head(affected_scope).unwrap(), None);
+        assert_eq!(
+            app.window_publication_head(preserved_scope).unwrap(),
+            Some(preserved_publication)
+        );
+        assert_eq!(reconstruction.ui.publications.len(), 1);
+        assert!(
+            reconstruction
+                .ui
+                .publications
+                .contains_key(&preserved_publication)
+        );
+        reconstruction.abort().unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
         windows.shutdown(&mut app).unwrap();
     }
 

@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-06
+Last amended: 2026-08-07
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, code-free
@@ -182,6 +182,20 @@ overlays reset unless a separate explicit Resource contract owns their durable s
 snapshot nor patch may contain a callback, trait object, `TypeId`, typed View value, raw
 element-state payload, or cross-epoch drop glue.
 
+In-process structural reconstruction freezes every managed Window's Resource-resolution edge in a
+separate code-free `WindowAttachmentCoordinate`. The coordinate retains the exact generational
+Window `ScopeId`, stable Window key, optional exact generational Workspace `ScopeId`, optional
+stable Workspace key, and the Window resolution stamp; an unattached Window is an explicit valid
+state. It is intentionally not serializable. The all-Window participant captures the coordinate
+before destructive retirement and revalidates the complete set before the first retirement
+mutation, after destructive cleanup before the retirement proof seals, again when reconstruction
+binds, before and after each candidate build, before candidate admission, before the atomic head
+publication, immediately before source activation, and on both sides of the final kernel-ready
+owner-reap checkpoint. Any mismatch, including Workspace A -> B -> A ABA with the same stable keys,
+fails closed without reattachment, rollback, or fallback reconstruction. Native restart and web
+reload still use the separate stable-key attachment-reconstruction contract owned by the public
+lifecycle/recovery units; this in-process coordinate is not evidence for that path.
+
 Transfer eligibility uses exact code-free provenance, not `GlobalElementId` or a `Hash` transcript
 alone. Fixed structural callsites, exact framework/name segments, and runtime-issued View placement
 IDs may participate directly. A View placement segment appends to the exact outer occurrence path;
@@ -255,6 +269,16 @@ targets until caret, selection, and IME disposition are implemented together. Tr
 do not block programmatic focus: a roving pressable remains eligible when it is enabled, while
 `InteractivityGate` presence/interactivity and active-layer/modal reachability remain hard
 boundaries.
+
+The remaining ordered focus fallback is a policy-produced, kernel-validated contract rather than a
+tree-search heuristic. In line with ADRs 0067 and 0068, headless/primitive owners must emit a closed
+source snapshot containing the exact focused target, stable overlay-to-trigger contexts, and the
+active focus-scope chain; the sealed candidate must emit the matching eligible targets, scope
+defaults, Window default, and modal/inert reachability catalog. Patch preparation resolves those
+DTOs once into a candidate-bound `PreparedFocusDisposition`. The kernel must not infer an overlay
+trigger from an outside-press branch, select the first DFS focusable node, or invent a default from
+layout order. Until those producers exist, the implemented subset remains exact eligible target or
+clear-focus only; it does not claim the trigger, scope-default, or Window-default fallback branches.
 
 Sealing ends user rendering and ordinary draft mutation. It validates and normalizes topology,
 keys, unique placements, observations, bindings, membership, session-state projections, resource
@@ -734,7 +758,8 @@ Full alignment requires reproducible evidence that:
     clamp/reset scroll; distinguish semantics proxy from platform virtual cursor; defer active IME
     preedit for host commit/cancel or restart-only; prove that exact retirement targets reject active
     preedit before destructive mutation while preserved Windows do not block; reset enumerated
-    transient state; reject stale Window/publication/placement coordinates; and retain no typed or
-    callback-bearing payload.
+    transient state; reject stale Window/publication/placement coordinates; reject target or
+    preserved-Window attachment drift including A -> B -> A ABA before the next irreversible
+    operation; and retain no typed or callback-bearing payload.
 14. Source policy finds no independent UI current/building head, live render-time registration,
     manual notify correctness path, generic retained typed state, or host-owned mutable UI truth.

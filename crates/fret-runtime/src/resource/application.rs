@@ -21,7 +21,7 @@ use super::{
     ResourceObservationState, ResourceRestoreDisposition, ResourceRestoreError, ResourceRetention,
     ResourceSchemaSnapshot, ResourceSlot, ResourceSlotId, ResourceSnapshot, ResourceSnapshotError,
     RestoreResourceError, ScopeClosePlan, ScopeError, ScopeId, ScopeKey, ScopeKind, TakenResource,
-    WorkspaceClosePolicy,
+    WindowAttachmentCoordinate, WorkspaceClosePolicy,
 };
 
 impl Application {
@@ -114,6 +114,30 @@ impl Application {
             .resource_scopes
             .borrow()
             .window_workspace(window)
+    }
+
+    /// Capture the exact in-process Window-to-Workspace resolution coordinate.
+    #[doc(hidden)]
+    pub fn window_attachment_coordinate(
+        &self,
+        window: ScopeId,
+    ) -> Result<WindowAttachmentCoordinate, ScopeError> {
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .window_attachment_coordinate(window)
+    }
+
+    /// Validate that an in-process Window-to-Workspace resolution edge is unchanged.
+    #[doc(hidden)]
+    pub fn validate_window_attachment_coordinate(
+        &self,
+        coordinate: WindowAttachmentCoordinate,
+    ) -> Result<(), ScopeError> {
+        self.runtime()
+            .resource_scopes
+            .borrow()
+            .validate_window_attachment_coordinate(coordinate)
     }
 
     pub fn attached_windows(&self, workspace: ScopeId) -> Result<Vec<ScopeId>, ScopeError> {
