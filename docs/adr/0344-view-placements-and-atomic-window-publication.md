@@ -569,20 +569,28 @@ the complete committed member/source/cleanup-barrier set and the exact replaceme
 product map. It then releases every render-attempt pin under one owned runtime-wide deferral, consumes
 that deferral through exactly one final owner-reaper checkpoint, and repeats the runtime, active-source,
 origin-owner, barrier, and UI-product validations after every resulting user destructor and owner
-close. A reaper panic, a nested deferral retained by user Drop, source-owner closure, UI-product
-drift, or any other mismatch rejects the transition. Success retains the armed source guard, every
-cleanup barrier, every exact reconstruction target, and the pending request. It consumes no target,
-produces no item acknowledgement or proof, seals nothing, transfers no interaction state, and grants
-no host-presentation authority. Dropping Activated or `KernelReadyNoProof` retires the new sources,
+close. At that post-reap checkpoint, every replacement placement must still be a fresh, current,
+non-detached member created by the committed publication, with its exact Entity, Window, and live
+`ViewPlacement` owner. The owner Entity and every recorded Entity dependency must retain an
+independent strong lease at the revision read by the sealed render attempt; an empty set remains
+valid for a primitive-only publication. A reaper panic, a nested deferral retained by user Drop,
+source-owner closure, lost Entity lease, UI-product drift, or any other mismatch rejects the
+transition. Success retains the armed source guard, every cleanup barrier, every exact
+reconstruction target, and the pending request. It consumes no target, produces no item
+acknowledgement or proof, seals nothing, transfers no interaction state, and grants no
+host-presentation authority. Dropping Activated or `KernelReadyNoProof` retires the new sources,
 releases the barriers, leaves the committed products/heads visible for supervised recovery, and
-cannot complete the transaction. Independent replacement Entity/placement liveness remains a later
-proof-stage requirement.
+cannot complete the transaction. The checkpoint is not durable because `KernelReadyNoProof` does
+not retain the ordinary Entity leases. A future acknowledgement boundary must revalidate the
+complete batch immediately before consuming any target, unless a separately proved
+Application/Window lifetime anchor closes that interval.
 
 Active IME preedit is now an explicit restart-only retirement blocker: the check occurs after
 complete structural preflight and before any target/head/product mutation. Production still lacks
-the complete interaction patch, host-mediated text-state transfer, independent Entity/placement
-liveness proof, all-candidate success acknowledgement/sealing, host presentation, and the production
-proof producer. Exact production intersections therefore stay supervised-restart-only.
+the complete interaction patch, host-mediated text-state transfer, durable Entity/placement
+lifetime authority or acknowledgement-time revalidation, all-candidate success
+acknowledgement/sealing, host presentation, and the production proof producer. Exact production
+intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

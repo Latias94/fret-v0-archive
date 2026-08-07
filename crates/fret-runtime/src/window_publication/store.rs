@@ -57,6 +57,7 @@ pub(super) struct UnsatisfiedResourceInterestCandidate {
 pub(super) struct PreparedPlacementProduct {
     pub(super) placement: ViewPlacementId,
     pub(super) owner: EntityId,
+    pub(super) owner_revision: u64,
     pub(super) attempt: RenderAttemptId,
     pub(super) resource_dependencies: Vec<ResourceDependency>,
     pub(super) entity_dependencies: Vec<(EntityId, u64)>,
@@ -65,6 +66,7 @@ pub(super) struct PreparedPlacementProduct {
 pub(super) struct PublishedPlacementProduct {
     pub(super) placement: ViewPlacementId,
     pub(super) owner: EntityId,
+    owner_revision: u64,
     attempt: RenderAttemptId,
     entity_dependencies: Vec<(EntityId, u64)>,
 }
@@ -572,6 +574,7 @@ impl WindowPublicationStore {
                     PublishedPlacementProduct {
                         placement: product.placement,
                         owner: product.owner,
+                        owner_revision: product.owner_revision,
                         attempt: product.attempt,
                         entity_dependencies: product.entity_dependencies,
                     },
@@ -773,6 +776,41 @@ impl WindowPublicationStore {
             && self
                 .placement(placement)
                 .is_ok_and(|record| !record.detached)
+    }
+
+    pub(super) fn reconstruction_members_are_live_at_checkpoint(
+        &self,
+        publication: WindowPublicationId,
+        window: ScopeId,
+        mut entity_is_live_at_revision: impl FnMut(EntityId, u64) -> bool,
+        mut placement_owner_is_live: impl FnMut(OwnerId) -> bool,
+    ) -> bool {
+        let Ok(record) = self.publication(publication) else {
+            return false;
+        };
+        if record.state != PublicationState::Prepared
+            || record.window != window
+            || self.head(window) != Some(publication)
+        {
+            return false;
+        }
+
+        record.placements.iter().all(|(placement_id, product)| {
+            *placement_id == product.placement
+                && product.attempt.placement == product.placement
+                && self.placement(product.placement).is_ok_and(|placement| {
+                    !placement.detached
+                        && placement.entity == product.owner
+                        && placement.window == window
+                        && placement.created_in == publication
+                        && placement_owner_is_live(placement.lifetime_owner)
+                })
+                && entity_is_live_at_revision(product.owner, product.owner_revision)
+                && product
+                    .entity_dependencies
+                    .iter()
+                    .all(|(entity, revision)| entity_is_live_at_revision(*entity, *revision))
+        })
     }
 
     fn is_current_publication_member(

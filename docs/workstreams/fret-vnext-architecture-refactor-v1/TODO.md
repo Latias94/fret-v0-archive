@@ -189,11 +189,15 @@ a nested deferral retained by user Drop, UI drift, or source-owner closure fails
 `KernelReadyNoProof` runtime/UI typestates keep sources, barriers, targets, and the reconstruction
 request armed and expose no acknowledgement, seal, proof, interaction transfer, or presentation
 operation. Abandonment retires sources and fails closed while committed heads/products remain visible
-for supervised recovery.
+for supervised recovery. The post-reap checkpoint also requires fresh attached placements, live
+placement owners, and independent owner/dependency Entity leases at their recorded revisions; a
+primitive-only publication may have no placements. This is a point-in-time liveness check, not a
+durable proof or lifetime anchor, so the future acknowledgement boundary must revalidate the full
+batch immediately before consuming any target.
 U9a still has
 generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
-independent replacement Entity/placement liveness proof, all-candidate success
-acknowledgement/sealing, the production proof producer, and final
+durable replacement lifetime authority or acknowledgement-time liveness revalidation,
+all-candidate success acknowledgement/sealing, the production proof producer, and final
 old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
@@ -407,9 +411,10 @@ into the U14a/U14b owners.
    releases every render-attempt pin under one owned deferral and one consuming final reaper, then
    revalidates after user Drop. Reaper panic, retained nested deferral, UI drift, and source-owner
    closure fail closed. Success retains the source guard, barriers, targets, and pending request and
-   cannot acknowledge, seal, transfer interaction state, present, or produce proof. Continue with
-   Entity-owner render admission and independent replacement Entity/placement liveness proof where
-   still missing, complete interaction patches, all-candidate success sealing and acknowledgement,
+   cannot acknowledge, seal, transfer interaction state, present, or produce proof. The final
+   post-reap checkpoint now checks fresh placements, live placement owners, and exact owner/dependency
+   Entity leases; continue with acknowledgement-time full-batch revalidation or a proved lifetime
+   anchor, complete interaction patches, all-candidate success sealing and acknowledgement,
    and the production acknowledgement/proof producer. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the

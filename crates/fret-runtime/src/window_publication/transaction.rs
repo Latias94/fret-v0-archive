@@ -465,6 +465,7 @@ impl WindowPublicationPreparation {
             products.push(PreparedPlacementProduct {
                 placement: attempt.id.placement,
                 owner: attempt.owner,
+                owner_revision: attempt.owner_revision,
                 attempt: attempt.id,
                 resource_dependencies: attempt.resource_dependencies,
                 entity_dependencies: attempt.entity_dependencies,
@@ -1416,7 +1417,8 @@ impl ActivatedExtensionWindowPublicationBatch {
     }
 
     /// Release every render-attempt pin under one owner-reap deferral, run one final reaper, and
-    /// revalidate the exact committed/source set without consuming any reconstruction target.
+    /// revalidate the exact committed/source set plus point-in-time independent Entity/placement
+    /// liveness without consuming any reconstruction target or producing durable proof.
     #[doc(hidden)]
     pub fn finish_kernel_ready_no_proof(
         mut self,
@@ -1437,7 +1439,7 @@ impl ActivatedExtensionWindowPublicationBatch {
             runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
             return Err(first_publication);
         }
-        self.validate_kernel_ready_no_proof()?;
+        self.validate_kernel_ready_structure()?;
         let reaper_succeeded = {
             let reap_deferral = runtime.defer_owner_reaping_owned(true);
             for member in &mut self.members {
@@ -1448,7 +1450,8 @@ impl ActivatedExtensionWindowPublicationBatch {
         if !reaper_succeeded {
             return Err(first_publication);
         }
-        self.validate_kernel_ready_no_proof()?;
+        self.validate_kernel_ready_structure()?;
+        self.validate_reconstruction_liveness_checkpoint()?;
 
         // A consuming Rust value still runs Drop after its fields move into the next typestate.
         // Disarm first so that success cannot enter a second, unvalidated owner-reap checkpoint.
@@ -1465,7 +1468,7 @@ impl ActivatedExtensionWindowPublicationBatch {
         })
     }
 
-    fn validate_kernel_ready_no_proof(&self) -> Result<(), WindowPublicationId> {
+    fn validate_kernel_ready_structure(&self) -> Result<(), WindowPublicationId> {
         for member in &self.members {
             if self
                 .runtime
@@ -1490,6 +1493,23 @@ impl ActivatedExtensionWindowPublicationBatch {
                 .is_some_and(WindowPublicationCleanupBarrier::ready_for_no_proof)
             {
                 member.admission.request_restart();
+                return Err(member.publication);
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_reconstruction_liveness_checkpoint(&self) -> Result<(), WindowPublicationId> {
+        for member in &self.members {
+            if self
+                .runtime
+                .validate_committed_window_publication_reconstruction_liveness_checkpoint(
+                    &member.admission,
+                    member.window,
+                    member.publication,
+                )
+                .is_err()
+            {
                 return Err(member.publication);
             }
         }

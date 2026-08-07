@@ -1193,6 +1193,46 @@ impl RuntimeInner {
         )
     }
 
+    pub(crate) fn validate_committed_window_publication_reconstruction_liveness_checkpoint(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate_committed_window_publication_reconstruction_admission(
+            admission,
+            window,
+            publication,
+        )?;
+        let members_are_live = self
+            .window_publications
+            .borrow()
+            .reconstruction_members_are_live_at_checkpoint(
+                publication,
+                window,
+                |entity, revision| {
+                    self.entity_is_live(entity) && self.entity_revision(entity) == Ok(revision)
+                },
+                |owner| {
+                    self.owner_kind(owner) == Ok(OwnerKind::ViewPlacement)
+                        && self
+                            .owner_origin(owner)
+                            .is_ok_and(|origin| self.validate_origin(origin).is_ok())
+                },
+            );
+        if members_are_live {
+            return Ok(());
+        }
+        let coordinate = admission.coordinate();
+        admission.request_restart();
+        Err(
+            WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                window: coordinate.window(),
+                source_publication: coordinate.source_publication(),
+            },
+        )
+    }
+
     pub(crate) fn validate_view_render_attempt_admission(
         &self,
         admission: &WindowPublicationAdmission,

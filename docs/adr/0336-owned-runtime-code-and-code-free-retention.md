@@ -491,13 +491,20 @@ the exact active source batch. Before a later proof stage may inspect candidate 
 those pins, the runtime revalidates every committed member, exact source registration and origin,
 and sealed cleanup barrier; releases the complete pin set under one runtime-wide owner-reap
 deferral; consumes that deferral through exactly one final reaper checkpoint; and repeats the same
-validation after user destructors and owner close have run. A nested deferral retained by user Drop,
-an owner-reaper fault, a source owner entering `Closing`, or any runtime/UI/source drift rejects the
+validation after user destructors and owner close have run. After the final reaper, the transition
+also requires every committed replacement placement to remain fresh, current, and attached to its
+exact live `ViewPlacement` owner, and requires each owner Entity and recorded Entity dependency to
+retain an independent strong lease at its rendered revision. Primitive-only publications may have
+an empty placement set. A nested deferral retained by user Drop, an owner-reaper fault, a source
+owner entering `Closing`, a lost Entity lease, or any runtime/UI/source drift rejects the
 transition. The resulting kernel-ready state remains deliberately proof-free: it keeps the active
 source guard, cleanup barriers, and reconstruction targets armed, exposes no acknowledgement,
-sealing, interaction transfer, or presentation operation, and fails closed on Drop. Independent
-replacement Entity/placement liveness still requires an explicit later proof before reconstruction
-can complete.
+sealing, interaction transfer, or presentation operation, and fails closed on Drop. This is a
+post-reap independent-liveness checkpoint, not a durable proof: the typestate neither borrows nor
+owns the ordinary Entity leases. Before any later target consumption or acknowledgement, one
+non-reentrant all-candidate boundary must therefore repeat the complete validation, or a separately
+proved Application/Window lifetime anchor must cover the replacements and still be revalidated at
+that boundary.
 
 Source failure diagnostics are bounded, omit payloads and secret configuration, and remain until
 record retirement. Extension-source decoder and callback panics record distinct phases against the

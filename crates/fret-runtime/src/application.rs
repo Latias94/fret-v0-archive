@@ -2008,6 +2008,10 @@ impl RuntimeInner {
         self.owners.borrow().origin(owner)
     }
 
+    pub(crate) fn owner_kind(&self, owner: OwnerId) -> Result<OwnerKind, OwnerError> {
+        self.owners.borrow().kind(owner)
+    }
+
     pub(crate) fn nearest_extension_ancestor(
         &self,
         owner: OwnerId,
