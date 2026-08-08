@@ -1113,6 +1113,11 @@ pub enum ExtensionRestartReason {
         departing: Vec<ExtensionId>,
         product_count: usize,
     },
+    /// The ordinary V1 path does not enable structural reconstruction for retained Window UI.
+    WindowUiReconstructionUnavailable {
+        departing: Vec<ExtensionId>,
+        product_count: usize,
+    },
     /// Retired Window UI products did not all publish a replacement before admission reopened.
     WindowUiReconstructionIncomplete {
         departing: Vec<ExtensionId>,

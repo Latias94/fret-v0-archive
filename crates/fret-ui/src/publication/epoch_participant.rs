@@ -2162,6 +2162,17 @@ mod tests {
         registrar.finish()
     }
 
+    fn begin_conditional_replace(
+        app: &mut Application,
+        extension: fret_runtime::Extension,
+    ) -> fret_runtime::ExtensionTransaction {
+        // SAFETY: these owner-crate tests never unload machine code, retain the exact sibling UI
+        // and runtime authority, and consume the token immediately on the issuing Application.
+        let authority = unsafe { app.assume_window_ui_reconstruction_test_authority() };
+        app.begin_replace_extension_with_window_ui_reconstruction_for_test(authority, extension)
+            .unwrap()
+    }
+
     fn platform_window(raw: u64) -> AppWindowId {
         AppWindowId::from(KeyData::from_ffi(raw))
     }
@@ -2259,7 +2270,7 @@ mod tests {
             )
             .unwrap();
         let candidate = app.new_entity(ResourceView).unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -2313,7 +2324,7 @@ mod tests {
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
         let revision = app.extension_graph_revision();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -2428,7 +2439,7 @@ mod tests {
             )
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -2543,7 +2554,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(*values.borrow(), [1]);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -2621,7 +2632,7 @@ mod tests {
             roots.push((scope, view));
         }
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -2705,7 +2716,7 @@ mod tests {
             )
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -2815,7 +2826,7 @@ mod tests {
             )
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -2970,7 +2981,7 @@ mod tests {
             roots.push((scope, source_root, candidate_root));
         }
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -3120,7 +3131,7 @@ mod tests {
             })
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -3207,7 +3218,7 @@ mod tests {
             .unwrap();
         let candidate_root = app.new_entity(ResourceView).unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -3321,7 +3332,7 @@ mod tests {
             )
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -3620,7 +3631,7 @@ mod tests {
             .unwrap();
         let candidate_root = app.new_entity(ResourceView).unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -3731,7 +3742,7 @@ mod tests {
         assert_eq!(spawner.driver_count(), 1);
         let candidate_root = app.new_entity(ResourceView).unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -3941,7 +3952,7 @@ mod tests {
             .unwrap();
         let candidate_root = app.new_entity(ResourceView).unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4034,7 +4045,7 @@ mod tests {
             })
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4128,7 +4139,7 @@ mod tests {
             )
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4216,7 +4227,7 @@ mod tests {
             .unwrap();
         let candidate_root = app.new_entity(ResourceView).unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4327,7 +4338,7 @@ mod tests {
             })
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4431,7 +4442,7 @@ mod tests {
             })
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4557,7 +4568,7 @@ mod tests {
             roots.push((scope, source_root, candidate_root));
         }
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4665,7 +4676,7 @@ mod tests {
             roots.push((scope, source_root, candidate_root));
         }
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4761,7 +4772,7 @@ mod tests {
             .unwrap();
         assert_eq!(*values.borrow(), [(41, 1)]);
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4837,7 +4848,7 @@ mod tests {
         };
         assert_eq!(source_entity, view.id());
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4938,7 +4949,7 @@ mod tests {
         };
         source_handle.set_offset(Point::new(Px(0.0), Px(72.0)));
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5046,7 +5057,7 @@ mod tests {
             placement
         };
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5117,7 +5128,7 @@ mod tests {
             roots.push((scope, key, view, publication));
         }
         assert!(roots.windows(2).all(|pair| pair[0].1 < pair[1].1));
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5235,7 +5246,7 @@ mod tests {
             })
             .unwrap();
         let released_origin = app.entity_origin(released.id()).unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5321,7 +5332,7 @@ mod tests {
             )
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5432,7 +5443,7 @@ mod tests {
             )
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5515,7 +5526,7 @@ mod tests {
             )
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5610,7 +5621,7 @@ mod tests {
             )
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5708,7 +5719,7 @@ mod tests {
                 TextProps::new("preserved"),
             )
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5811,7 +5822,7 @@ mod tests {
         );
         assert!(ime_preedit_active(&windows, affected_publication));
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5892,7 +5903,7 @@ mod tests {
         focus_text_input_region(&mut windows, publication);
         assert!(!ime_preedit_active(&windows, publication));
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -6011,7 +6022,7 @@ mod tests {
         );
         assert!(ime_preedit_active(&windows, preserved_publication));
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -6132,7 +6143,7 @@ mod tests {
                 |_| {},
             );
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -6217,7 +6228,7 @@ mod tests {
             )
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -6274,7 +6285,7 @@ mod tests {
             )
             .unwrap();
         let before_graph = app.extension_graph_fingerprint();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()

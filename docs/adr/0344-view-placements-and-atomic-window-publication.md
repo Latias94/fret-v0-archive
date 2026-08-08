@@ -446,7 +446,7 @@ all sources. Replacement/close removes exact ready membership before external re
 At the head swap, removed/changed sources become unreachable before physical cancellation,
 unregister, callback drain, and owner quiescence. Ingress validates current membership before
 payload decode. Activation failure/panic after commit cannot roll back: the binding is fenced,
-partial registration closes, and sticky supervised restart is requested. Ambiguous activation is
+partial registration closes, and sticky mode-neutral recovery is requested. Ambiguous activation is
 never retried. A public activation error names the already-committed publication and does not claim
 publication failure.
 
@@ -471,7 +471,7 @@ section, retirement removes old dependency/handler/source segments, unregisters 
 leases, applies code-free release batches, and destroys carriers under census accounting.
 
 Failure or destructor panic keeps the new head, isolates remaining cleanup, poisons admission,
-retains a named census blocker, and requests supervised restart. It never claims rollback. Window
+retains a named census blocker, and requests mode-neutral recovery. It never claims rollback. Window
 close uses the same entry-gate, closed-head, quiescence, retirement, and Resource-scope ordering.
 
 The composition root owns `Application` and every `WindowUiRuntime` under one strong lifetime anchor
@@ -551,6 +551,16 @@ dispatch, accessibility, text-input, renderer, or presentation observer may see 
 set. Eligible interaction state applies only through a move-only patch bound to the exact source and
 replacement coordinates. Unsupported, ambiguous, shared, or externally owned state resets or takes
 the declared recovery path.
+
+Conditional success requires an exact bijection between the runtime-issued affected, preserved, and
+absent Window classification and the sibling `WindowUiRuntime` product store. Every affected or
+preserved Window has exactly one correctly paired product, every absent Window has none, and extra,
+missing, duplicate, or mispaired products reject the transition. Finalization releases all remaining
+Entity pins under one owner-reap deferral, runs the final reaper, and then revalidates each owner and
+dependency Entity at the exact revision recorded by the sealed render attempt. The sibling UI store's
+exclusive authority remains held across the last complete UI validation and the same non-reentrant
+runtime accept-and-commit operation; control cannot return to author code, ordinary host work, or
+dispatch in between.
 
 Finalization retains exact affected and preserved Entity/source liveness, cleanup authority, and the
 complete managed-Window identity until the replacement set has passed UI validation, renderer/surface
@@ -681,6 +691,10 @@ Baseline alignment requires reproducible evidence that items 1-10, 12-13, and 15
     wait for affected-Window active IME commit/cancel or take the bounded recovery path; prove that
     preserved-Window active IME does not block an unrelated retirement; reject affected or preserved
     attachment drift including A -> B -> A ABA before the next irreversible operation; reprepare
-    after host IME resolution; and expose no mixed managed-Window head or presentation set.
+    after host IME resolution; prove the exact affected/preserved/absent Window-to-UI-product
+    bijection with no extra, missing, duplicate, or mispaired product; release final Entity pins under
+    one reaper deferral and revalidate exact sealed owner/dependency revisions afterward; retain
+    exclusive sibling-UI authority through the last validation and same non-reentrant accept/commit;
+    and expose no mixed managed-Window head or presentation set.
 15. Source policy finds no independent UI current/building head, live render-time registration,
     manual notify correctness path, generic retained typed state, or host-owned mutable UI truth.

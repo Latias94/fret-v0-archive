@@ -303,7 +303,7 @@ when one named scope is intended.
 
 An in-process Extension replacement requires a strictly advancing declared version and follows
 manifest compatibility constraints. A same-version source rebuild enters the U10b code-epoch
-coordinator when eligible or U11a supervised restart; a new Extension owner generation alone is not
+coordinator when eligible or U10a's mode-neutral recovery path; a new Extension owner generation alone is not
 live-code authority. A schema-incompatible Resource or ExtensionPoint change uses a new stable
 declaration ID or an explicit migration; runtime generation advance is not schema compatibility.
 
@@ -537,7 +537,7 @@ owner-bound work.
 | --- | --- |
 | Missing-interest retries form a loop. | Deduplicate by placement, declaration, and resolution stamp; coalesce scheduling. |
 | Scope rebind publishes stale reads. | Capture and validate the monotonic Window resolution stamp during prepare. |
-| Extension close becomes unrecoverable. | Perform complete validation before close and use supervised restart after the destructive boundary. |
+| Extension close becomes unrecoverable. | Perform complete validation before close and use mode-neutral recovery after the destructive boundary. |
 | Migration retains old Rust code. | Permit only sealed data or versioned bytes/DTOs and require old typed values to reach census zero. |
 | Contribution order varies by discovery. | Define a total order independent of insertion and map iteration. |
 | A committed executable declaration is never activated. | Keep required slot state in the runtime ledger, hold admission closed, and enforce a bounded terminal disposition independent of caller RAII. |
@@ -599,7 +599,7 @@ Alignment requires reproducible evidence that:
     is later enabled, additional evidence must prove one sealed all-Window reconstruction and
     presentation outcome through that shared coordinator.
 16. In-process replacement rejects same-version and downgrade transactions. A same-version source
-    rebuild reaches only the code-epoch coordinator or supervised restart.
+    rebuild reaches only the code-epoch coordinator or mode-neutral recovery.
 17. `Reject`, missing migration support, and a clean migration encoder failure return the incoming
     Extension before destructive owner close and preserve the exact graph, revision, Resources,
     work, and owner state. `Reset` transfers no state. `Migrate` seals one transaction-bound batch

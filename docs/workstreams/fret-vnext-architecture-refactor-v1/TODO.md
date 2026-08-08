@@ -83,9 +83,9 @@ The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and o
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
 transfer, renderer/surface presentation, and final epoch advancement are conditional U10b work and
 no longer block U8a, U12, U13, or first-Window product evidence. Existing private reconstruction
-code remains tested production-shaped substrate only. U9a now closes after implementing an explicit
-ordinary-V1 disposition branch, proving that it makes the all-Window path unreachable for that mode,
-and completing a dedicated safety-floor audit plus a behavior gate showing that a retained-UI Extension departure returns runtime
+code remains tested production-shaped substrate only. U9a now has an explicit ordinary-V1 disposition
+branch and a behavior gate proving that safe replace/uninstall cannot enter the all-Window path: a
+retained-UI Extension departure returns runtime
 `RestartRequired` before `Closing`, while fresh, UI-free, and complete disjoint transactions retain their in-process
 paths.
 
@@ -378,12 +378,12 @@ into the U14a/U14b owners.
    completed required-missing retry and operational `Migrate` rules: reversible failures return the
    incoming Extension without changing the installed generation; destructive failures return no
    runtime-owned opening values and never downgrade to `Reset`.
-2. Close the U9a mandatory safety floor. Implement the explicit ordinary-V1 disposition branch so an
-   exact retained-UI intersection cannot receive the private retirement/reconstruction authority,
-   then add one production reachability test proving that an Extension replace/uninstall returns
-   runtime `RestartRequired` before any departing
-   owner enters `Closing`, while fresh, UI-free, and complete disjoint transactions keep their
-   in-process paths. Then run a goal-backward exit audit across code-free retention, transferable
+2. Close the remainder of the U9a mandatory safety floor. The explicit ordinary-V1 disposition now
+   prevents an exact retained-UI intersection from receiving private retirement/reconstruction
+   authority. Production reachability tests prove that Extension replace and uninstall return
+   runtime `RestartRequired` before any departing owner enters `Closing`, while the existing fresh,
+   UI-free, and complete disjoint transactions keep their in-process paths. Next run a goal-backward
+   exit audit across code-free retention, transferable
    declaration carriers, exact current-head/scope authority, ordinary detached prepare plus atomic
    head swap, fail-forward retirement, required-missing retry, Application/UI accounting lifetime,
    complete/incomplete attribution, and explicit legacy blockers. The existing all-Window

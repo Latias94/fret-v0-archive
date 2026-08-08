@@ -278,7 +278,7 @@ sibling UI code cannot substitute another payload or `Application`, or unregiste
 generational slot in another runtime. The carrier deliberately does not strongly retain the whole
 `RuntimeInner`: a public `'static` carrier could otherwise form a retained runtime cycle and move
 full runtime shutdown into an arbitrary carrier drop. While the runtime is live, value destruction,
-carrier unregister, and owner reaping are separate panic-isolated phases with supervised restart.
+carrier unregister, and owner reaping are separate panic-isolated phases with mode-neutral recovery.
 After the runtime has terminated, completion is a terminal fallback: it isolates value destruction
 and unregisters only the original standalone ledger after successful destruction. A
 value-destructor panic keeps that carrier registered rather than claiming false zero.
@@ -304,7 +304,7 @@ erased value with one `TypedState` lease for the exact opening owner and epoch. 
 stays intact across `Poll::Pending`; successful commit transfers the same registration into the
 `ResourceStore` rather than replacing it with a later registration. A reversible pre-close rejection
 unregisters without owner reaping and returns the same still-live value to caller ownership. Any
-accounting uncertainty poisons the exact opening owner and requires supervised restart instead of
+accounting uncertainty poisons the exact opening owner and requires mode-neutral recovery instead of
 claiming a clean return. Diagnostic text retained by the carrier is copied into runtime-owned
 storage; it cannot borrow a static string from unloadable Extension code.
 
@@ -525,7 +525,7 @@ publication coordinates.
 | Risk | Mitigation |
 | --- | --- |
 | The carrier ledger misses a new storage form. | Use a closed taxonomy, fail unknown categories closed, and require retained-zone review. |
-| Cancellation stalls the UI thread. | Poll teardown, use bounded deadlines, and request supervised restart on timeout. |
+| Cancellation stalls the UI thread. | Poll teardown, use bounded deadlines, and request mode-neutral recovery on timeout. |
 | Panic cleanup creates a false zero. | Unregister only after successful destruction and retain poison/blockers after panic. |
 | Code-free wrappers hide user code. | Prove the property recursively with sealed concrete types; prohibit downstream markers and typed `Any`. |
 | Terminal notifications are dropped under load. | Reserve bounded control admission before work starts and persist terminal state independently of wakes. |

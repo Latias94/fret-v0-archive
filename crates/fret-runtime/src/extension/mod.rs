@@ -31,3 +31,5 @@ pub use registrar::{
 pub use scope::ExtensionScopeTarget;
 pub use transaction::ExtensionTransaction;
 pub(crate) use transaction::ExtensionTransactionLedger;
+#[doc(hidden)]
+pub use transaction::UnsafeWindowUiReconstructionTestAuthority;

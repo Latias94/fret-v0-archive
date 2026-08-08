@@ -2,7 +2,7 @@ use std::any::{Any, TypeId};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::task::Poll;
 
@@ -98,6 +98,37 @@ impl ResourceMigrationDecodeFailure {
 struct OpeningResourceCarriers {
     values: Vec<TransferableCodeCarrier<Box<dyn Any>>>,
     codecs: Vec<TransferableCodeCarrier<ErasedResourceMigrationCodec>>,
+}
+
+#[derive(Clone, Copy)]
+enum WindowUiDeparturePolicy {
+    RestartBeforeClosing,
+    ConditionalReconstruction,
+}
+
+/// Runtime-bound authority for owner-crate tests of the conditional Window UI substrate.
+///
+/// Safe application code cannot construct this capability. It exists only so the runtime and UI
+/// owner crates can keep the dormant reconstruction state machine under regression coverage while
+/// ordinary V1 Extension APIs remain restart-only for retained-UI departures.
+#[doc(hidden)]
+#[must_use = "conditional reconstruction test authority must be consumed by its issuing runtime"]
+pub struct UnsafeWindowUiReconstructionTestAuthority {
+    runtime: Weak<RuntimeInner>,
+}
+
+impl UnsafeWindowUiReconstructionTestAuthority {
+    fn new(runtime: &Rc<RuntimeInner>) -> Self {
+        Self {
+            runtime: Rc::downgrade(runtime),
+        }
+    }
+
+    fn matches(&self, runtime: &Rc<RuntimeInner>) -> bool {
+        self.runtime
+            .upgrade()
+            .is_some_and(|issued| Rc::ptr_eq(&issued, runtime))
+    }
 }
 
 slotmap::new_key_type! {
@@ -527,6 +558,53 @@ impl Application {
         extension: Extension,
     ) -> Result<ExtensionTransaction, Box<RejectedExtensions>> {
         let prepared = match self.prepare_replace(extension) {
+            Ok(prepared) => prepared,
+            Err(rejected) => {
+                let (reason, extension) = *rejected;
+                return Err(Box::new(RejectedExtensions::new(reason, vec![extension])));
+            }
+        };
+        self.begin_extension_transaction(prepared)
+            .map_err(|(reason, extensions)| Box::new(RejectedExtensions::new(reason, extensions)))
+    }
+
+    /// Issues a runtime-bound authority for exercising the conditional reconstruction substrate.
+    ///
+    /// The ordinary V1 API deliberately keeps retained-UI departures on the recovery path. Safe
+    /// application code cannot obtain this authority.
+    ///
+    /// # Safety
+    ///
+    /// Callers must be owner-crate tests that do not unload or replace machine code, retain the
+    /// exact sibling UI/runtime authority through finalization, and consume the returned token with
+    /// this same `Application` before any intervening runtime mutation. Enabling this substrate in
+    /// application code without the future U10b presentation and epoch proofs can execute code after
+    /// its owner generation has closed.
+    #[doc(hidden)]
+    pub unsafe fn assume_window_ui_reconstruction_test_authority(
+        &self,
+    ) -> UnsafeWindowUiReconstructionTestAuthority {
+        UnsafeWindowUiReconstructionTestAuthority::new(self.runtime())
+    }
+
+    /// Test-only seam for exercising the private conditional reconstruction substrate.
+    ///
+    /// The ordinary V1 API deliberately keeps retained-UI departures on the recovery path. The
+    /// runtime-bound authority can be constructed only by an explicit unsafe owner-crate test call.
+    #[doc(hidden)]
+    pub fn begin_replace_extension_with_window_ui_reconstruction_for_test(
+        &mut self,
+        authority: UnsafeWindowUiReconstructionTestAuthority,
+        extension: Extension,
+    ) -> Result<ExtensionTransaction, Box<RejectedExtensions>> {
+        assert!(
+            authority.matches(self.runtime()),
+            "conditional reconstruction test authority belongs to a different or dropped runtime"
+        );
+        let prepared = match self.prepare_replace_with_window_ui_policy(
+            extension,
+            WindowUiDeparturePolicy::ConditionalReconstruction,
+        ) {
             Ok(prepared) => prepared,
             Err(rejected) => {
                 let (reason, extension) = *rejected;
@@ -1112,12 +1190,24 @@ impl Application {
             installed,
             Vec::new(),
             Vec::new(),
+            WindowUiDeparturePolicy::RestartBeforeClosing,
         )
     }
 
     fn prepare_replace(
         &self,
         extension: Extension,
+    ) -> Result<PreparedExtensionTransaction, Box<(ExtensionError, Extension)>> {
+        self.prepare_replace_with_window_ui_policy(
+            extension,
+            WindowUiDeparturePolicy::RestartBeforeClosing,
+        )
+    }
+
+    fn prepare_replace_with_window_ui_policy(
+        &self,
+        extension: Extension,
+        window_ui_policy: WindowUiDeparturePolicy,
     ) -> Result<PreparedExtensionTransaction, Box<(ExtensionError, Extension)>> {
         if let Err(reason) = self.require_user_dispatch_open() {
             return Err(Box::new((
@@ -1178,6 +1268,7 @@ impl Application {
                 Vec::new(),
                 vec![id],
                 Vec::new(),
+                window_ui_policy,
             )
             .map_err(|(reason, mut extensions)| {
                 Box::new((
@@ -1241,6 +1332,7 @@ impl Application {
             Vec::new(),
             Vec::new(),
             removed,
+            WindowUiDeparturePolicy::RestartBeforeClosing,
         )
         .map_err(|(reason, _)| reason)
     }
@@ -1255,6 +1347,7 @@ impl Application {
         installed: Vec<ExtensionId>,
         replaced: Vec<ExtensionId>,
         removed: Vec<ExtensionId>,
+        window_ui_policy: WindowUiDeparturePolicy,
     ) -> Result<PreparedExtensionTransaction, (ExtensionError, Vec<Extension>)> {
         let current_owners = self.runtime().extensions.borrow().live.owners.clone();
         let departing_owners: HashSet<_> = departing_ids
@@ -1286,7 +1379,20 @@ impl Application {
                 .departure_plan(&departing_owners)
             {
                 None => None,
-                Some(WindowUiProductDeparture::Exact(plan)) => Some(plan),
+                Some(WindowUiProductDeparture::Exact(plan)) => match window_ui_policy {
+                    WindowUiDeparturePolicy::ConditionalReconstruction => Some(plan),
+                    WindowUiDeparturePolicy::RestartBeforeClosing => {
+                        let mut departing = departing_ids.clone();
+                        departing.sort_unstable();
+                        departing.dedup();
+                        let reason = ExtensionRestartReason::WindowUiReconstructionUnavailable {
+                            departing,
+                            product_count: plan.product_count(),
+                        };
+                        self.runtime().request_restart(reason.clone());
+                        return Err((ExtensionError::RestartRequired { reason }, staged));
+                    }
+                },
                 Some(WindowUiProductDeparture::Incomplete { product_count }) => {
                     let mut departing = departing_ids.clone();
                     departing.sort_unstable();
@@ -3578,6 +3684,17 @@ mod tests {
         app.runtime().extension_transactions.borrow().len()
     }
 
+    fn begin_conditional_replace(
+        app: &mut Application,
+        extension: Extension,
+    ) -> ExtensionTransaction {
+        // SAFETY: these owner-crate tests never unload machine code, retain the exact synthetic
+        // runtime/UI authority, and consume the token immediately on the issuing Application.
+        let authority = unsafe { app.assume_window_ui_reconstruction_test_authority() };
+        app.begin_replace_extension_with_window_ui_reconstruction_for_test(authority, extension)
+            .unwrap()
+    }
+
     #[allow(
         clippy::forget_non_drop,
         reason = "this contract test deliberately exercises caller-side mem::forget on the opaque no-Drop handle"
@@ -4337,7 +4454,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(app, key, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(key as u64)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(app, extension(1));
         let mut retirement = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4568,6 +4685,158 @@ mod tests {
     }
 
     #[test]
+    fn replacement_with_exact_retained_window_ui_is_restart_only_before_close() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7105, attribution);
+        let reason = ExtensionRestartReason::WindowUiReconstructionUnavailable {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+
+        let rejected = app.begin_replace_extension(extension(1)).unwrap_err();
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(rejected.into_extensions().len(), 1);
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        release_external_window_ui_product(&mut app, authority, window, retention);
+    }
+
+    #[test]
+    fn uninstall_with_exact_retained_window_ui_is_restart_only_before_close() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7106, attribution);
+        let reason = ExtensionRestartReason::WindowUiReconstructionUnavailable {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+
+        let rejected = app.begin_uninstall_extension(EXTENSION).unwrap_err();
+
+        assert_eq!(
+            rejected,
+            ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        release_external_window_ui_product(&mut app, authority, window, retention);
+    }
+
+    #[test]
+    fn cascade_with_exact_retained_window_ui_is_restart_only_before_close() {
+        const DEPENDENT: ExtensionId = ExtensionId::from_u128(0xfef1);
+
+        let mut app = Application::new();
+        let dependent = ExtensionRegistrar::new(
+            ExtensionManifest::new(
+                DEPENDENT,
+                "dependent-transaction-test-extension",
+                ExtensionVersion::new(1, 0, 0),
+            )
+            .required_dependency(EXTENSION),
+        )
+        .unwrap()
+        .finish();
+        let _ = app
+            .install_extensions(vec![extension(0), dependent])
+            .unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let extension_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let dependent_owner = app.runtime().extensions.borrow().owner(DEPENDENT).unwrap();
+        let attribution = complete_extension_attribution(&app, [DEPENDENT]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7107, attribution);
+        let reason = ExtensionRestartReason::WindowUiReconstructionUnavailable {
+            departing: vec![EXTENSION, DEPENDENT],
+            product_count: 1,
+        };
+
+        let rejected = app
+            .begin_uninstall_extension_cascade(EXTENSION, Cascade::Dependents)
+            .unwrap_err();
+
+        assert_eq!(
+            rejected,
+            ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(
+            app.owner_state(extension_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.owner_state(dependent_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        release_external_window_ui_product(&mut app, authority, window, retention);
+    }
+
+    #[test]
+    fn retained_window_ui_does_not_block_fresh_install_or_disjoint_uninstall() {
+        const FRESH: ExtensionId = ExtensionId::from_u128(0xfef2);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7108, attribution);
+
+        let install = app
+            .install_extension(extension_for(
+                FRESH,
+                "fresh-transaction-test-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap();
+        assert_eq!(install.installed(), &[FRESH]);
+
+        let mut transaction = app.begin_uninstall_extension(FRESH).unwrap();
+        let uninstall = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Ok(commit)) => commit,
+            other => panic!("disjoint uninstall must complete in-process: {other:?}"),
+        };
+
+        assert_eq!(uninstall.removed(), &[FRESH]);
+        assert_eq!(app.extension_restart_reason(), None);
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        release_external_window_ui_product(&mut app, authority, window, retention);
+    }
+
+    #[test]
     fn disjoint_complete_window_ui_product_does_not_block_replacement() {
         const OTHER: ExtensionId = ExtensionId::from_u128(0xfef0);
         let mut app = Application::new();
@@ -4663,7 +4932,7 @@ mod tests {
         let platform_window = AppWindowId::from(KeyData::from_ffi(0x3444_7104));
         app.bind_platform_window(platform_window, window).unwrap();
         let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
 
         assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
         assert!(matches!(
@@ -4742,7 +5011,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7130, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7130)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -4793,9 +5062,8 @@ mod tests {
         let mut ordinary_attempt = app
             .begin_view_render(&ordinary_draft, ordinary_placement)
             .unwrap();
-        let mut transaction = app
-            .begin_replace_extension(extension_with_resource_version(1, 2))
-            .unwrap();
+        let mut transaction =
+            begin_conditional_replace(&mut app, extension_with_resource_version(1, 2));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -4917,7 +5185,7 @@ mod tests {
             })
             .unwrap();
 
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut retirement = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5176,7 +5444,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7133, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7133)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut reconstruction = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -5284,7 +5552,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7137, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7137)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut reconstruction = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -5368,7 +5636,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7134, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7134)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut reconstruction = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -5458,7 +5726,7 @@ mod tests {
             second_window,
         )
         .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut retirement = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5649,7 +5917,7 @@ mod tests {
             second_window,
         )
         .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut retirement = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -5767,7 +6035,7 @@ mod tests {
                 origin_window,
             )
             .unwrap();
-        let mut transaction = origin.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut origin, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut origin,
             &mut transaction,
@@ -5817,7 +6085,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7124, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7124)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -5886,7 +6154,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7128, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7128)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -5938,7 +6206,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_712a, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_712a)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6002,7 +6270,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_712b, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_712b)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6115,7 +6383,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_712c, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_712c)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6189,7 +6457,7 @@ mod tests {
             second_window,
         )
         .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut retirement = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -6311,7 +6579,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7126, attribution);
         app.bind_platform_window(AppWindowId::from(KeyData::from_ffi(0x3444_7126)), window)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6389,7 +6657,7 @@ mod tests {
         registrar
             .declare_owned_capability(CAPABILITY, ExtensionContributionKind::Handler)
             .unwrap();
-        let mut transaction = app.begin_replace_extension(registrar.finish()).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, registrar.finish());
         let request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6425,7 +6693,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7111, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -6516,7 +6784,7 @@ mod tests {
             0x3444_7106,
             second_attribution,
         );
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
 
         assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
         let mut request = app
@@ -6593,7 +6861,7 @@ mod tests {
             0x3444_7120,
             second_attribution,
         );
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut retirement = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -6652,7 +6920,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7118, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6691,7 +6959,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7139, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6731,7 +6999,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7130, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6768,7 +7036,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7131, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6818,7 +7086,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7119, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6855,7 +7123,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7132, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6890,7 +7158,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_711e, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -6928,7 +7196,7 @@ mod tests {
                 0x3444_711a,
                 first_attribution,
             );
-        let mut first_transaction = first.begin_replace_extension(extension(1)).unwrap();
+        let mut first_transaction = begin_conditional_replace(&mut first, extension(1));
         let first_request = take_synthetic_extension_window_ui_reconstruction(
             &mut first,
             &mut first_transaction,
@@ -6944,7 +7212,7 @@ mod tests {
                 0x3444_711b,
                 second_attribution,
             );
-        let mut second_transaction = second.begin_replace_extension(extension(1)).unwrap();
+        let mut second_transaction = begin_conditional_replace(&mut second, extension(1));
         let second_request = take_synthetic_extension_window_ui_reconstruction(
             &mut second,
             &mut second_transaction,
@@ -6997,7 +7265,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, _window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_711c, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let request = take_synthetic_extension_window_ui_reconstruction(
             &mut app,
             &mut transaction,
@@ -7040,7 +7308,7 @@ mod tests {
             0x3444_7113,
             second_attribution,
         );
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -7092,7 +7360,7 @@ mod tests {
         let attribution = complete_extension_attribution(&app, [EXTENSION]);
         let (authority, window, retention) =
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7114, attribution);
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
@@ -7158,7 +7426,7 @@ mod tests {
                 0x3444_7115,
                 first_attribution,
             );
-        let mut first_transaction = first.begin_replace_extension(extension(1)).unwrap();
+        let mut first_transaction = begin_conditional_replace(&mut first, extension(1));
         let mut first_request = first
             .take_extension_window_ui_retirement_request(&mut first_transaction)
             .unwrap()
@@ -7174,7 +7442,7 @@ mod tests {
                 0x3444_7116,
                 second_attribution,
             );
-        let mut second_transaction = second.begin_replace_extension(extension(1)).unwrap();
+        let mut second_transaction = begin_conditional_replace(&mut second, extension(1));
         let mut second_request = second
             .take_extension_window_ui_retirement_request(&mut second_transaction)
             .unwrap()
@@ -7243,7 +7511,7 @@ mod tests {
             retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7117, attribution);
         let publication = retention.publication_for_test();
         let missing_carrier = retention.extension_carriers_for_test()[0].1;
-        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let mut transaction = begin_conditional_replace(&mut app, extension(1));
         let mut request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
             .unwrap()
