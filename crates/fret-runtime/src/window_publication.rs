@@ -15,7 +15,9 @@ pub use authority::{
     ExtensionWindowUiReconstructionBatch, ExtensionWindowUiReconstructionCandidateCleanupFinish,
     ExtensionWindowUiReconstructionCandidateCleanupProof,
     ExtensionWindowUiReconstructionCandidateCleanupRequest,
-    ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionItemProof,
+    ExtensionWindowUiReconstructionCoordinate, ExtensionWindowUiReconstructionFinalizationProof,
+    ExtensionWindowUiReconstructionFinalizationRequest,
+    ExtensionWindowUiReconstructionFinalizationWindow, ExtensionWindowUiReconstructionItemProof,
     ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
     ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
     ExtensionWindowUiRetirementCoordinate, ExtensionWindowUiRetirementFinish,
@@ -50,15 +52,18 @@ pub use transaction::{
 
 pub(crate) use authority::{
     ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionExpectation,
-    ExtensionWindowUiRetirementExpectation, PreparedExtensionWindowUiReconstruction,
-    PreparedExtensionWindowUiRetirement, WindowUiProductDeparture, WindowUiProductIndex,
+    ExtensionWindowUiReconstructionFinalizationExpectation, ExtensionWindowUiRetirementExpectation,
+    PreparedExtensionWindowUiReconstruction, PreparedExtensionWindowUiRetirement,
+    WindowUiProductDeparture, WindowUiProductIndex,
 };
 pub(crate) use store::WindowPublicationStore;
 pub(crate) use subscription_binding::{
     ExactReconstructionWindowSubscriptionRegistration,
     RegisteredReconstructionWindowSubscriptionSource, WindowSubscriptionRegistry,
 };
-pub(crate) use transaction::WindowPublicationAdmission;
+pub(crate) use transaction::{
+    ExtensionWindowUiReconstructionFinalizationGuard, WindowPublicationAdmission,
+};
 
 #[cfg(test)]
 mod tests;

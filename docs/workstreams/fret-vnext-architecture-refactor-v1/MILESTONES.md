@@ -56,9 +56,9 @@ and official native/web event loops consume it directly. Forgotten, never-polled
 sticky-restart, and runtime-shutdown paths converge without retaining the runtime, leaving a Busy
 slot, or pinning `ExtensionClosing`. Production Extension sessions/subscriptions, complete
 attribution, exact pre-close retirement, atomic all-Window reconstruction/source activation,
-kernel-ready liveness validation, and guarded production proof acceptance now exist. Complete
-interaction transfer, host presentation, durable lifetime authority beyond the immediate
-acknowledgement boundary, and final old-epoch-zero coordination still block U9a closure. U8a then
+kernel-ready liveness validation, and ledger-owned finalization through atomic commit now exist.
+Complete interaction transfer, renderer submission/presentation, and final old-epoch-zero
+coordination still block U9a closure. U8a then
 closes the already-frozen public author contracts before primitives or facade freeze.
 Legacy callback generation remains quarantined U9b debt. Target-host renderer submission and
 presentation belong to M3 rather than the UI publication head.

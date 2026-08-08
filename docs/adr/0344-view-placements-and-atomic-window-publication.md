@@ -540,10 +540,11 @@ owned inactive candidate construction plus complete failure cleanup. Retirement 
 close and graph apply, but the runtime retains `ExtensionClosing`, the close guard, and a code-free
 pending commit in `ReconstructionRequestAvailable` / `AwaitingReconstructionProof`. One exact
 replacement acknowledgement is required for every retired Window. Opening Extension activation
-sessions and deadlines begin only after the sealed reconstruction proof is accepted; the following
-poll returns the commit and reopens admission. Request drop, `mem::forget` plus the runtime deadline,
-foreign proof, panic, and shutdown remain fail-closed under `WindowUiReconstructionIncomplete`, with
-the first fault sticky.
+sessions and deadlines begin only after the sealed all-Window finalization proof is accepted and the
+same runtime call passes its final commit validation. That call returns the commit and reopens
+admission atomically. Request drop, `mem::forget` plus the runtime deadline, foreign proof, panic,
+and shutdown remain fail-closed under `WindowUiReconstructionIncomplete`, with the first fault
+sticky.
 
 Post-apply reconstruction is admitted only through a private target-derived capability that
 revalidates the exact transaction, revision, Window, retired source publication, preserved Window
@@ -631,26 +632,34 @@ sources, releases the barriers, leaves the committed products/heads visible for 
 recovery, and cannot complete the transaction. The checkpoint is not durable because
 `KernelReadyNoProof` does not retain the ordinary Entity leases.
 
-The consuming production completion transition first repeats the complete UI-product and exact
-Window-attachment validation, including every preserved Window. It then revalidates every runtime
-member, active source, cleanup barrier, fresh placement, placement owner, owner Entity, and Entity
-dependency before taking the first target. Only a fully live batch may consume all exact targets,
-acknowledge their committed replacement publications, and seal the originating reconstruction
-request. The resulting proof never escapes without its cleanup authority: one private runtime-owned
-guard retains it together with the armed source witness and every barrier inside the same consuming
-call until the originating Extension transaction accepts it. Dropping the guard or an unaccepted
-proof fails reconstruction closed;
-successful acceptance disarms both and permits the following transaction poll to reopen ordinary
-dispatch. Multi-Window success proves that all affected heads complete together while a disjoint
-Window remains unchanged. No author callback, destructor, interaction transfer, or host
-presentation runs between the final full-batch validation, target consumption, and proof
-acceptance.
+The consuming production acknowledgement transition first repeats the complete UI-product and exact
+Window-attachment validation, including every preserved and absent Window. It then revalidates every
+runtime replacement member, active source, cleanup barrier, fresh placement, placement owner, owner
+Entity, and Entity dependency before taking the first target. Only a fully live batch may consume
+all exact targets and acknowledge their committed replacement publications. Reconstruction proof
+acceptance installs a ledger-owned finalization guard instead of permitting a later poll to commit.
+That guard retains the exact affected source/barrier authority plus fresh Entity pins for affected
+and preserved current publications. Its finalization identity contains the complete managed Window
+vector, including exact scope keys, attachment stamps, platform bindings, source heads, replacement
+heads, and explicit absent heads.
+
+The private UI finalization typestate retains the complete descriptor vector and an exclusive
+`WindowUiRuntime` borrow. After validating an exact bijection between the complete descriptor
+vector and the sibling UI product store, including no product for any absent Window, it performs the unsafe
+owner-crate attestation required to seal the finalization proof, then keeps that borrow until the
+runtime atomically accepts the proof and returns `ExtensionCommit`. Immediately before creating
+opening sessions, the runtime releases all finalization pins under one deferral, runs one reaper,
+re-enumerates the complete managed Window set, and revalidates attachment, head, source, placement,
+owner, and Entity liveness. Any mismatch remains fail-closed; success disarms source and barrier
+cleanup only after commit and ordinary dispatch reopen. Multi-Window success proves that affected
+heads complete together while preserved heads and sources remain exact. No caller, author callback,
+interaction transfer, or host operation can run between the last validation and transaction commit.
 
 Active IME preedit is now an explicit restart-only retirement blocker: the check occurs after
 complete structural preflight and before any target/head/product mutation. Production still lacks
-the complete interaction patch, host-mediated text-state transfer, durable Entity/placement
-lifetime authority beyond the immediate acknowledgement boundary, host presentation, and final
-epoch coordination. Exact production intersections therefore stay supervised-restart-only.
+the complete interaction patch, host-mediated text-state transfer, host presentation, and final
+old-epoch-zero coordination. The fake finalization handoff proves neither renderer submission nor
+surface presentation. Exact production intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

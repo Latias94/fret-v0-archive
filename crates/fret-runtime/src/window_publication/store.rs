@@ -71,6 +71,12 @@ pub(super) struct PublishedPlacementProduct {
     entity_dependencies: Vec<(EntityId, u64)>,
 }
 
+pub(super) struct ReconstructionPlacementEntityDependencies {
+    pub(super) owner: EntityId,
+    pub(super) owner_revision: u64,
+    pub(super) entity_dependencies: Vec<(EntityId, u64)>,
+}
+
 pub(super) struct PublicationRecord {
     window: ScopeId,
     expected_head: Option<WindowPublicationId>,
@@ -811,6 +817,41 @@ impl WindowPublicationStore {
                     .iter()
                     .all(|(entity, revision)| entity_is_live_at_revision(*entity, *revision))
         })
+    }
+
+    pub(super) fn reconstruction_entity_dependencies_at_checkpoint(
+        &self,
+        publication: WindowPublicationId,
+        window: ScopeId,
+    ) -> Option<Vec<ReconstructionPlacementEntityDependencies>> {
+        let record = self.publication(publication).ok()?;
+        if record.state != PublicationState::Prepared
+            || record.window != window
+            || self.head(window) != Some(publication)
+        {
+            return None;
+        }
+
+        let mut placements = record
+            .placements
+            .values()
+            .map(|product| {
+                self.placement(product.placement)
+                    .map(|placement| (placement.rank, product))
+                    .ok()
+            })
+            .collect::<Option<Vec<_>>>()?;
+        placements.sort_unstable_by_key(|(rank, _)| *rank);
+        Some(
+            placements
+                .into_iter()
+                .map(|(_, product)| ReconstructionPlacementEntityDependencies {
+                    owner: product.owner,
+                    owner_revision: product.owner_revision,
+                    entity_dependencies: product.entity_dependencies.clone(),
+                })
+                .collect(),
+        )
     }
 
     fn is_current_publication_member(

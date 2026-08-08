@@ -22,8 +22,10 @@ use crate::subscription::{
 };
 use crate::task::dispose_panic_payload;
 
-use super::super::ExtensionWindowUiReconstructionAdmission;
 use super::super::transaction::{WindowPublicationAdmission, WindowPublicationSiblingPreCleanup};
+use super::super::{
+    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionExpectation,
+};
 use super::super::{
     ViewPlacementId, WindowHandlerBinding, WindowPublicationError, WindowPublicationId,
 };
@@ -809,7 +811,7 @@ pub(in crate::window_publication) struct PreparedWindowSubscriptionActivationBat
 /// cancellation-reachable while preserving the already-committed Window heads.
 #[must_use = "retain the exact active-source witness until reconstruction completes or fails closed"]
 pub(in crate::window_publication) struct ActivatedWindowSubscriptionSourceBatch {
-    runtime: Rc<RuntimeInner>,
+    runtime: Weak<RuntimeInner>,
     activations: Vec<PreparedWindowSubscriptionActivationAdmission>,
     armed: bool,
 }
@@ -826,25 +828,57 @@ impl ActivatedWindowSubscriptionSourceBatch {
     pub(in crate::window_publication) fn validate_exact_active_set(
         &self,
     ) -> Result<(), WindowPublicationId> {
-        validate_activated_window_subscription_sources(&self.runtime, &self.activations)
+        let Some(runtime) = self.runtime.upgrade() else {
+            return self
+                .activations
+                .first()
+                .map_or(Ok(()), |activation| Err(activation.publication));
+        };
+        validate_activated_window_subscription_sources(&runtime, &self.activations, None)
+    }
+
+    pub(in crate::window_publication) fn validate_exact_active_set_against_expectation(
+        &self,
+        expectation: &ExtensionWindowUiReconstructionExpectation,
+    ) -> Result<(), WindowPublicationId> {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return self
+                .activations
+                .first()
+                .map_or(Ok(()), |activation| Err(activation.publication));
+        };
+        validate_activated_window_subscription_sources(
+            &runtime,
+            &self.activations,
+            Some(expectation),
+        )
     }
 
     fn retire_sources(&self) {
-        let mut registry = self.runtime.window_subscriptions.borrow_mut();
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
+        self.retire_sources_in(&runtime);
+    }
+
+    fn retire_sources_in(&self, runtime: &RuntimeInner) {
+        let mut registry = runtime.window_subscriptions.borrow_mut();
         for activation in &self.activations {
             registry.begin_retire(activation.source);
         }
     }
 
     fn finish_failure_cleanup(&self) {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
         if let Some(activation) = self.activations.first() {
-            let _ = self.runtime.reap_window_subscription_activation_owners(
+            let _ = runtime.reap_window_subscription_activation_owners(
                 activation.window,
                 activation.publication,
             );
         }
-        self.runtime
-            .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+        runtime.request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
     }
 
     pub(in crate::window_publication) fn fail_closed(mut self) {
@@ -854,6 +888,11 @@ impl ActivatedWindowSubscriptionSourceBatch {
 
     pub(in crate::window_publication) fn retire_without_reap(&mut self) {
         self.retire_sources();
+        self.armed = false;
+    }
+
+    pub(in crate::window_publication) fn retire_without_reap_in(&mut self, runtime: &RuntimeInner) {
+        self.retire_sources_in(runtime);
         self.armed = false;
     }
 
@@ -869,20 +908,29 @@ impl ActivatedWindowSubscriptionSourceBatch {
 fn validate_activated_window_subscription_sources(
     runtime: &RuntimeInner,
     activations: &[PreparedWindowSubscriptionActivationAdmission],
+    expectation: Option<&ExtensionWindowUiReconstructionExpectation>,
 ) -> Result<(), WindowPublicationId> {
     let mut index = 0;
     while index < activations.len() {
         let first = &activations[index];
         let publication = first.publication;
-        if runtime
-            .validate_committed_window_publication_reconstruction_source_admission(
+        let admission_valid = match expectation {
+            Some(expectation) => runtime
+                .validate_committed_window_publication_reconstruction_source_admission_against_expectation(
+                    &first.admission,
+                    expectation,
+                    first.window,
+                    publication,
+                    first.platform_window,
+                ),
+            None => runtime.validate_committed_window_publication_reconstruction_source_admission(
                 &first.admission,
                 first.window,
                 publication,
                 first.platform_window,
-            )
-            .is_err()
-        {
+            ),
+        };
+        if admission_valid.is_err() {
             return Err(publication);
         }
         let end = activations[index..]
@@ -1070,7 +1118,7 @@ impl PreparedWindowSubscriptionActivationBatch {
         }
         let Some(dispatcher) = self.dispatcher.take() else {
             return Ok(ActivatedWindowSubscriptionSourceBatch {
-                runtime,
+                runtime: Rc::downgrade(&runtime),
                 activations: self.activations,
                 armed: true,
             });
@@ -1204,7 +1252,7 @@ impl PreparedWindowSubscriptionActivationBatch {
             return Err(publication);
         }
         Ok(ActivatedWindowSubscriptionSourceBatch {
-            runtime,
+            runtime: Rc::downgrade(&runtime),
             activations: self.activations,
             armed: true,
         })
@@ -1279,6 +1327,28 @@ impl Drop for InstalledWindowSubscriptionBatch {
 }
 
 impl RuntimeInner {
+    pub(in crate::window_publication) fn validate_active_window_subscription_sources_for_publication(
+        &self,
+        window: crate::resource::ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        let sources = self
+            .window_publications
+            .borrow()
+            .publication_subscription_sources(publication)?;
+        let registry = self.window_subscriptions.borrow();
+        for source in sources {
+            let Some((source_window, origin, _)) = registry.active_registration_metadata(source)
+            else {
+                return Err(WindowPublicationError::StalePublication { publication });
+            };
+            if source_window != window || self.validate_origin(origin).is_err() {
+                return Err(WindowPublicationError::StalePublication { publication });
+            }
+        }
+        Ok(())
+    }
+
     fn release_retained_window_subscription_activators_inner(
         &self,
         publication: WindowPublicationId,

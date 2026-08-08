@@ -115,7 +115,7 @@ impl ViewRenderAttempt {
             .position(|(current, _)| *current == entity.id());
         if existing.is_none() {
             self.entity_dependencies.reserve(1);
-            self.pins.reserve_source();
+            self.pins.reserve_sources(1);
             let pin = runtime.pin_entity_for_render(entity.id())?;
             self.pins.push_source(pin);
         }
@@ -291,11 +291,11 @@ impl RenderPinBatch {
         }
     }
 
-    fn reserve_source(&mut self) {
-        self.sources.reserve(1);
+    pub(super) fn reserve_sources(&mut self, additional: usize) {
+        self.sources.reserve(additional);
     }
 
-    fn push_source(&mut self, source: EntityRenderPin) {
+    pub(super) fn push_source(&mut self, source: EntityRenderPin) {
         self.sources.push(source);
     }
 }

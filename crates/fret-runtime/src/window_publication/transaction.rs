@@ -4,7 +4,7 @@ use std::rc::{Rc, Weak};
 
 use crate::application::{Application, OwnedOwnerReapDeferralGuard, RuntimeInner};
 use crate::execution::{DispatcherHandle, FutureSpawner};
-use crate::extension::{ExtensionError, ExtensionTransaction};
+use crate::extension::ExtensionTransaction;
 use crate::resource::ScopeId;
 use crate::restart::RuntimeRestartReason;
 use crate::task::dispose_panic_payload;
@@ -13,7 +13,9 @@ use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
 use super::authority::{
     ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionBatch,
     ExtensionWindowUiReconstructionCandidateCleanupProof,
-    ExtensionWindowUiReconstructionCandidateCleanupRequest, ExtensionWindowUiReconstructionProof,
+    ExtensionWindowUiReconstructionCandidateCleanupRequest,
+    ExtensionWindowUiReconstructionFinalizationExpectation,
+    ExtensionWindowUiReconstructionFinalizationRequest, ExtensionWindowUiReconstructionProof,
     ExtensionWindowUiReconstructionTarget, WindowUiRetentionRegistration,
 };
 use super::handler_binding::InstalledWindowHandlerBatch;
@@ -294,6 +296,13 @@ impl WindowPublicationCleanupBarrier {
             && self.inner.state.get() == WindowPublicationCleanupState::Sealed
             && Rc::strong_count(&self.inner) == 1
             && self.inner.reconstruction_target.borrow().is_some()
+    }
+
+    fn ready_for_finalization(&self) -> bool {
+        self.inner.kind == WindowPublicationCleanupKind::ExtensionReconstruction
+            && self.inner.state.get() == WindowPublicationCleanupState::Sealed
+            && Rc::strong_count(&self.inner) == 1
+            && self.inner.reconstruction_target.borrow().is_none()
     }
 }
 
@@ -949,39 +958,276 @@ pub struct KernelReadyNoProofExtensionWindowPublicationBatch {
     cleanup_armed: bool,
 }
 
-/// Runtime-owned guard between all-candidate acknowledgement and transaction acceptance.
+/// Ledger-owned authority between reconstruction acknowledgement and transaction commit.
 ///
-/// The guard owns the active-source witness and every cleanup barrier until the originating
-/// transaction accepts the sealed reconstruction proof. Dropping it before acceptance retires
-/// the new sources and requests supervised recovery; no caller can keep a detached proof alive
-/// without the corresponding cleanup authority.
-#[must_use = "accept the reconstruction proof before releasing this runtime guard"]
-struct PendingExtensionWindowUiReconstructionAcceptance {
-    runtime: Rc<RuntimeInner>,
-    proof: Option<ExtensionWindowUiReconstructionProof>,
+/// The guard uses a weak runtime reference so storing it inside the runtime ledger cannot create a
+/// cycle. It keeps the exact active-source witness, cleanup barriers, and finalization Entity pins
+/// armed until a sealed all-Window finalization proof is accepted and the transaction commits.
+#[must_use = "retain the finalization guard until the originating transaction commits or fails closed"]
+pub(crate) struct ExtensionWindowUiReconstructionFinalizationGuard {
+    runtime: Weak<RuntimeInner>,
     sources: Option<ActivatedWindowSubscriptionSourceBatch>,
     members: Vec<CommittedExtensionWindowPublicationMember>,
+    preserved: Vec<(ScopeId, WindowPublicationId)>,
+    finalization_pins: Option<Vec<PreparedPinBatch>>,
+    finalization_validated: bool,
+    commit_validated: bool,
+    all_windows_bound: bool,
     cleanup_armed: bool,
 }
 
-impl PendingExtensionWindowUiReconstructionAcceptance {
-    fn accept(
-        mut self,
-        app: &mut Application,
-        transaction: &mut ExtensionTransaction,
-    ) -> Result<(), ExtensionError> {
-        let proof = self
-            .proof
-            .take()
-            .expect("a pending reconstruction acceptance retains one proof");
-        let accepted = app.accept_extension_window_ui_reconstruction(transaction, proof);
-        if accepted.is_ok() {
-            self.complete_success();
+impl ExtensionWindowUiReconstructionFinalizationGuard {
+    fn new(
+        runtime: &Rc<RuntimeInner>,
+        sources: Option<ActivatedWindowSubscriptionSourceBatch>,
+        members: Vec<CommittedExtensionWindowPublicationMember>,
+        finalization_pins: Vec<PreparedPinBatch>,
+    ) -> Self {
+        Self {
+            runtime: Rc::downgrade(runtime),
+            sources,
+            members,
+            preserved: Vec::new(),
+            finalization_pins: Some(finalization_pins),
+            finalization_validated: false,
+            commit_validated: false,
+            all_windows_bound: false,
+            cleanup_armed: true,
         }
-        accepted
     }
 
-    fn complete_success(&mut self) {
+    fn first_publication(&self) -> WindowPublicationId {
+        self.members
+            .first()
+            .map(|member| member.publication)
+            .expect("a reconstruction finalization guard retains at least one Window member")
+    }
+
+    pub(crate) fn matches_reconstruction_expectation(
+        &self,
+        expectation: &super::authority::ExtensionWindowUiReconstructionExpectation,
+    ) -> bool {
+        !self.members.is_empty()
+            && self
+                .members
+                .iter()
+                .all(|member| expectation.matches_admission(&member.admission))
+    }
+
+    fn prepare_finalization_expectation(
+        &self,
+        proof: &ExtensionWindowUiReconstructionProof,
+    ) -> Result<ExtensionWindowUiReconstructionFinalizationExpectation, WindowPublicationError>
+    {
+        let mut replacements = Vec::new();
+        replacements
+            .try_reserve_exact(self.members.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity {
+                publication: self.first_publication(),
+            })?;
+        replacements.extend(
+            self.members
+                .iter()
+                .map(|member| (member.admission.coordinate(), member.publication)),
+        );
+        proof.prepare_finalization_expectation(&replacements)
+    }
+
+    fn bind_all_window_finalization(
+        &mut self,
+        runtime: &RuntimeInner,
+        finalization: &ExtensionWindowUiReconstructionFinalizationExpectation,
+    ) -> Result<(), WindowPublicationError> {
+        if self.all_windows_bound || !Weak::ptr_eq(&self.runtime, &runtime.weak_self()) {
+            finalization.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        runtime.validate_extension_window_ui_finalization_window_set(finalization)?;
+        let preserved = finalization
+            .windows()
+            .iter()
+            .filter_map(|window| {
+                (!window.is_retirement_target())
+                    .then(|| {
+                        window
+                            .source_publication()
+                            .map(|publication| (window.window_scope(), publication))
+                    })
+                    .flatten()
+            })
+            .collect::<Vec<_>>();
+        self.preserved
+            .try_reserve_exact(preserved.len())
+            .map_err(|_| {
+                finalization.request_restart();
+                WindowPublicationError::PublicationCapacity {
+                    publication: self.first_publication(),
+                }
+            })?;
+        let first_publication = self.first_publication();
+        let pins = self.finalization_pins.as_mut().ok_or_else(|| {
+            finalization.request_restart();
+            WindowPublicationError::ExtensionWindowUiReconstructionFailed
+        })?;
+        pins.try_reserve_exact(preserved.len()).map_err(|_| {
+            finalization.request_restart();
+            WindowPublicationError::PublicationCapacity {
+                publication: first_publication,
+            }
+        })?;
+        let reap_deferral = runtime.defer_owner_reaping_owned(true);
+        for (window, publication) in preserved {
+            let pin = runtime.pin_preserved_window_publication_finalization_entities(
+                finalization,
+                window,
+                publication,
+            )?;
+            pins.push(pin);
+            self.preserved.push((window, publication));
+        }
+        drop(reap_deferral);
+        self.all_windows_bound = true;
+        self.validate_finalization_structure(runtime, finalization)?;
+        Ok(())
+    }
+
+    pub(crate) fn accept_finalization(
+        &mut self,
+        runtime: &RuntimeInner,
+        reconstruction: &super::authority::ExtensionWindowUiReconstructionExpectation,
+        finalization: &ExtensionWindowUiReconstructionFinalizationExpectation,
+    ) -> Result<(), WindowPublicationError> {
+        if !Weak::ptr_eq(&self.runtime, &runtime.weak_self())
+            || self.finalization_validated
+            || !finalization.matches_reconstruction(reconstruction)
+            || !self.matches_reconstruction_expectation(reconstruction)
+            || !self.all_windows_bound
+        {
+            finalization.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        self.validate_finalization_structure(runtime, finalization)?;
+        self.finalization_validated = true;
+        Ok(())
+    }
+
+    pub(crate) fn prepare_commit(
+        &mut self,
+        runtime: &RuntimeInner,
+        reconstruction: &super::authority::ExtensionWindowUiReconstructionExpectation,
+        finalization: &ExtensionWindowUiReconstructionFinalizationExpectation,
+    ) -> Result<(), WindowPublicationError> {
+        if !self.finalization_validated
+            || self.commit_validated
+            || !finalization.matches_reconstruction(reconstruction)
+        {
+            finalization.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        self.validate_finalization_structure(runtime, finalization)?;
+        let Some(finalization_pins) = self.finalization_pins.take() else {
+            finalization.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+        };
+        let reaper_succeeded = {
+            let reap_deferral = runtime.defer_owner_reaping_owned(true);
+            drop(finalization_pins);
+            reap_deferral.flush_once_and_release()
+        };
+        if !reaper_succeeded {
+            finalization.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+        }
+        self.validate_finalization_structure(runtime, finalization)?;
+        self.commit_validated = true;
+        Ok(())
+    }
+
+    fn validate_finalization_structure(
+        &self,
+        runtime: &RuntimeInner,
+        finalization: &ExtensionWindowUiReconstructionFinalizationExpectation,
+    ) -> Result<(), WindowPublicationError> {
+        runtime.validate_extension_window_ui_finalization_window_set(finalization)?;
+        let expected = finalization.windows();
+        let target_count = expected
+            .iter()
+            .filter(|window| window.is_retirement_target())
+            .count();
+        let preserved_count = expected
+            .iter()
+            .filter(|window| {
+                !window.is_retirement_target() && window.source_publication().is_some()
+            })
+            .count();
+        if target_count != self.members.len()
+            || preserved_count != self.preserved.len()
+            || self.members.iter().any(|member| {
+                let coordinate = member.admission.coordinate();
+                !expected.iter().any(|window| {
+                    window.is_retirement_target()
+                        && window.window_scope() == member.window
+                        && window.source_publication() == Some(coordinate.source_publication())
+                        && window.replacement_publication() == Some(member.publication)
+                })
+            })
+            || self.preserved.iter().any(|(window, publication)| {
+                !expected.iter().any(|candidate| {
+                    !candidate.is_retirement_target()
+                        && candidate.window_scope() == *window
+                        && candidate.source_publication() == Some(*publication)
+                        && candidate.replacement_publication().is_none()
+                })
+            })
+        {
+            finalization.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        let Some(sources) = self.sources.as_ref() else {
+            finalization.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+        };
+        let reconstruction = finalization.reconstruction_expectation();
+        if let Err(publication) =
+            sources.validate_exact_active_set_against_expectation(&reconstruction)
+        {
+            finalization.request_restart();
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        for member in &self.members {
+            if !member
+                .cleanup_barrier
+                .as_ref()
+                .is_some_and(WindowPublicationCleanupBarrier::ready_for_finalization)
+            {
+                member.admission.request_restart();
+                return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+            }
+            runtime
+                .validate_committed_window_publication_reconstruction_liveness_against_expectation(
+                    &member.admission,
+                    &reconstruction,
+                    member.window,
+                    member.publication,
+                )?;
+        }
+        for (window, publication) in &self.preserved {
+            runtime.validate_preserved_window_publication_finalization_liveness(
+                finalization,
+                *window,
+                *publication,
+            )?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn complete_success(mut self) {
+        assert!(
+            self.finalization_validated
+                && self.commit_validated
+                && self.finalization_pins.is_none(),
+            "a reconstruction guard can commit only after finalization validation"
+        );
         if let Some(sources) = self.sources.as_mut() {
             sources.complete_success();
         }
@@ -990,18 +1236,114 @@ impl PendingExtensionWindowUiReconstructionAcceptance {
             drop(member.cleanup_barrier.take());
         }
         self.members.clear();
+        self.preserved.clear();
         self.cleanup_armed = false;
+    }
+
+    pub(crate) fn shutdown(&mut self, runtime: &RuntimeInner) {
+        if !self.cleanup_armed {
+            return;
+        }
+        drop(self.finalization_pins.take());
+        if let Some(sources) = self.sources.as_mut() {
+            sources.retire_without_reap_in(runtime);
+        }
+        self.sources.take();
+        for member in &mut self.members {
+            drop(member.cleanup_barrier.take());
+        }
+        self.members.clear();
+        self.preserved.clear();
+        self.cleanup_armed = false;
+    }
+
+    fn fail_closed_with_runtime(&mut self, runtime: &RuntimeInner) {
+        if !self.cleanup_armed {
+            return;
+        }
+        for member in &self.members {
+            member.admission.request_restart();
+        }
+        let reaper_succeeded = {
+            let reap_deferral = runtime.defer_owner_reaping_owned(true);
+            drop(self.finalization_pins.take());
+            if let Some(sources) = self.sources.as_mut() {
+                sources.retire_without_reap();
+            }
+            self.sources.take();
+            for member in &mut self.members {
+                drop(member.cleanup_barrier.take());
+            }
+            self.members.clear();
+            self.preserved.clear();
+            reap_deferral.flush_once_and_release()
+        };
+        self.cleanup_armed = false;
+        if !reaper_succeeded {
+            runtime.request_restart(RuntimeRestartReason::UiPlacementWorkFailed);
+        }
+    }
+}
+
+impl Drop for ExtensionWindowUiReconstructionFinalizationGuard {
+    fn drop(&mut self) {
+        if !self.cleanup_armed {
+            return;
+        }
+        if let Some(runtime) = self.runtime.upgrade() {
+            self.fail_closed_with_runtime(&runtime);
+        }
+    }
+}
+
+#[must_use = "accept the reconstruction proof before releasing its finalization authority"]
+struct PendingExtensionWindowUiReconstructionAcceptance {
+    proof: Option<ExtensionWindowUiReconstructionProof>,
+    guard: Option<ExtensionWindowUiReconstructionFinalizationGuard>,
+}
+
+impl PendingExtensionWindowUiReconstructionAcceptance {
+    fn accept(
+        mut self,
+        app: &mut Application,
+        transaction: &mut ExtensionTransaction,
+    ) -> Result<ExtensionWindowUiReconstructionFinalizationRequest, WindowPublicationError> {
+        let finalization = self
+            .guard
+            .as_ref()
+            .expect("a pending reconstruction acceptance retains its runtime guard")
+            .prepare_finalization_expectation(
+                self.proof
+                    .as_ref()
+                    .expect("a pending reconstruction acceptance retains one proof"),
+            )?;
+        self.guard
+            .as_mut()
+            .expect("a pending reconstruction acceptance retains its runtime guard")
+            .bind_all_window_finalization(app.runtime(), &finalization)?;
+        let proof = self
+            .proof
+            .take()
+            .expect("a pending reconstruction acceptance retains one proof");
+        let guard = self
+            .guard
+            .take()
+            .expect("a pending reconstruction acceptance retains its runtime guard");
+        app.accept_extension_window_ui_reconstruction_with_finalization(
+            transaction,
+            proof,
+            finalization,
+            guard,
+        )
+        .map_err(|_| WindowPublicationError::ExtensionWindowUiReconstructionFailed)
     }
 }
 
 impl Drop for PendingExtensionWindowUiReconstructionAcceptance {
     fn drop(&mut self) {
-        if !self.cleanup_armed {
-            return;
-        }
         // Preserve the exact reconstruction fault before source cleanup can report a generic one.
         drop(self.proof.take());
-        fail_closed_activated_reconstruction(&self.runtime, &mut self.sources, &mut self.members);
+        drop(self.guard.take());
     }
 }
 
@@ -1019,11 +1361,9 @@ impl KernelReadyNoProofExtensionWindowPublicationBatch {
         app: &mut Application,
         reconstruction: &mut ExtensionWindowUiReconstructionBatch,
         transaction: &mut ExtensionTransaction,
-    ) -> Result<(), WindowPublicationError> {
+    ) -> Result<ExtensionWindowUiReconstructionFinalizationRequest, WindowPublicationError> {
         let pending = self.prepare_reconstruction_proof(app, reconstruction)?;
-        pending
-            .accept(app, transaction)
-            .map_err(|_| WindowPublicationError::ExtensionWindowUiReconstructionFailed)
+        pending.accept(app, transaction)
     }
 
     fn prepare_reconstruction_proof(
@@ -1092,7 +1432,74 @@ impl KernelReadyNoProofExtensionWindowPublicationBatch {
                 )?;
         }
 
-        for member in &mut self.members {
+        let finalization_pins = {
+            let reap_deferral = self.runtime.defer_owner_reaping_owned(true);
+            let mut pins = Vec::new();
+            if pins.try_reserve_exact(self.members.len()).is_err() {
+                for member in &self.members {
+                    member.admission.request_restart();
+                }
+                drop(reap_deferral);
+                return Err(WindowPublicationError::PublicationCapacity {
+                    publication: first_publication,
+                });
+            }
+            let pinned = self.members.iter().try_for_each(|member| {
+                self.runtime
+                    .pin_committed_window_publication_reconstruction_entities(
+                        &member.admission,
+                        member.window,
+                        member.publication,
+                    )
+                    .map(|batch| pins.push(batch))
+            });
+            if let Err(error) = pinned {
+                drop(pins);
+                drop(reap_deferral);
+                return Err(error);
+            }
+            drop(reap_deferral);
+            pins
+        };
+
+        let Some(sources) = self.sources.as_ref() else {
+            self.runtime
+                .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        };
+        if let Err(publication) = sources.validate_exact_active_set() {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        for member in &self.members {
+            if !member
+                .cleanup_barrier
+                .as_ref()
+                .is_some_and(WindowPublicationCleanupBarrier::ready_for_no_proof)
+            {
+                member.admission.request_restart();
+                return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+            }
+            self.runtime
+                .validate_committed_window_publication_reconstruction_liveness_checkpoint(
+                    &member.admission,
+                    member.window,
+                    member.publication,
+                )?;
+        }
+
+        self.cleanup_armed = false;
+        let runtime = Rc::clone(&self.runtime);
+        let sources = self.sources.take();
+        let members = std::mem::take(&mut self.members);
+        self.publications.clear();
+        let mut guard = ExtensionWindowUiReconstructionFinalizationGuard::new(
+            &runtime,
+            sources,
+            members,
+            finalization_pins,
+        );
+
+        for member in &mut guard.members {
             let coordinate = member.admission.coordinate();
             let Some(barrier) = member.cleanup_barrier.as_ref() else {
                 member.admission.request_restart();
@@ -1112,19 +1519,9 @@ impl KernelReadyNoProofExtensionWindowPublicationBatch {
         }
 
         let proof = reconstruction.seal_in_place()?;
-        // The private pending guard now owns every fail-closed responsibility. Disarm this
-        // moved-from value before its Drop can run a reaper between validation and acceptance.
-        self.cleanup_armed = false;
-        let runtime = Rc::clone(&self.runtime);
-        let sources = self.sources.take();
-        let members = std::mem::take(&mut self.members);
-        self.publications.clear();
         Ok(PendingExtensionWindowUiReconstructionAcceptance {
-            runtime,
             proof: Some(proof),
-            sources,
-            members,
-            cleanup_armed: true,
+            guard: Some(guard),
         })
     }
 }
@@ -1722,22 +2119,25 @@ fn fail_closed_activated_reconstruction(
     sources: &mut Option<ActivatedWindowSubscriptionSourceBatch>,
     members: &mut [CommittedExtensionWindowPublicationMember],
 ) {
-    {
+    for member in members.iter() {
+        member.admission.request_restart();
+    }
+    let reaper_succeeded = {
         let reap_deferral = runtime.defer_owner_reaping_owned(true);
         for member in members.iter_mut() {
             drop(member.attempt_pins.take());
         }
-        let _ = reap_deferral.flush_once_and_release();
-    }
-    let mut sources = sources.take();
-    if let Some(sources) = sources.as_mut() {
-        sources.retire_without_reap();
-    }
-    for member in members.iter_mut() {
-        drop(member.cleanup_barrier.take());
-    }
-    if let Some(sources) = sources {
-        sources.finish_failure_cleanup_now();
+        if let Some(sources) = sources.as_mut() {
+            sources.retire_without_reap();
+        }
+        sources.take();
+        for member in members.iter_mut() {
+            drop(member.cleanup_barrier.take());
+        }
+        reap_deferral.flush_once_and_release()
+    };
+    if !reaper_succeeded {
+        runtime.request_restart(RuntimeRestartReason::UiPlacementWorkFailed);
     }
 }
 
@@ -2426,11 +2826,8 @@ mod retirement_proof_tests {
             cleanup_armed: false,
         });
         drop(PendingExtensionWindowUiReconstructionAcceptance {
-            runtime: Rc::clone(app.runtime()),
             proof: None,
-            sources: None,
-            members: Vec::new(),
-            cleanup_armed: false,
+            guard: None,
         });
 
         assert_eq!(app.owner_state(owner), Ok(OwnerState::Closing));

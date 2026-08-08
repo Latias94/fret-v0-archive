@@ -4,11 +4,37 @@ use crate::application::RuntimeInner;
 use crate::extension::{ExtensionError, ExtensionId, ExtensionRestartReason};
 use crate::window_publication::{
     ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionExpectation,
-    ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
-    ExtensionWindowUiRetirementExpectation, ExtensionWindowUiRetirementProof,
-    ExtensionWindowUiRetirementRequest, PreparedExtensionWindowUiReconstruction,
-    PreparedExtensionWindowUiRetirement,
+    ExtensionWindowUiReconstructionFinalizationExpectation,
+    ExtensionWindowUiReconstructionFinalizationGuard,
+    ExtensionWindowUiReconstructionFinalizationProof,
+    ExtensionWindowUiReconstructionFinalizationRequest, ExtensionWindowUiReconstructionProof,
+    ExtensionWindowUiReconstructionRequest, ExtensionWindowUiRetirementExpectation,
+    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
+    PreparedExtensionWindowUiReconstruction, PreparedExtensionWindowUiRetirement,
 };
+
+pub(super) struct AwaitingExtensionWindowUiFinalization {
+    reconstruction: ExtensionWindowUiReconstructionExpectation,
+    finalization: ExtensionWindowUiReconstructionFinalizationExpectation,
+    guard: ExtensionWindowUiReconstructionFinalizationGuard,
+}
+
+pub(super) struct AcceptedExtensionWindowUiFinalization {
+    reconstruction: ExtensionWindowUiReconstructionExpectation,
+    finalization: ExtensionWindowUiReconstructionFinalizationExpectation,
+    pub(super) guard: ExtensionWindowUiReconstructionFinalizationGuard,
+}
+
+impl AcceptedExtensionWindowUiFinalization {
+    pub(super) fn prepare_commit(
+        &mut self,
+        runtime: &RuntimeInner,
+    ) -> Result<(), ExtensionRestartReason> {
+        self.guard
+            .prepare_commit(runtime, &self.reconstruction, &self.finalization)
+            .map_err(|_| self.reconstruction.restart_reason())
+    }
+}
 
 pub(super) enum ExtensionWindowUiEpochState {
     NotRequired,
@@ -18,7 +44,10 @@ pub(super) enum ExtensionWindowUiEpochState {
     ClosingAfterRetirement(PreparedExtensionWindowUiReconstruction),
     ReconstructionRequestAvailable(PreparedExtensionWindowUiReconstruction),
     AwaitingReconstructionProof(ExtensionWindowUiReconstructionExpectation),
-    ReconstructionProofAccepted(ExtensionWindowUiReconstructionExpectation),
+    AwaitingFinalization(AwaitingExtensionWindowUiFinalization),
+    FinalizationAccepted(AcceptedExtensionWindowUiFinalization),
+    #[cfg(test)]
+    ReconstructionProofAcceptedForTest(ExtensionWindowUiReconstructionExpectation),
     Complete,
 }
 
@@ -27,11 +56,22 @@ impl ExtensionWindowUiEpochState {
         &self,
         admission: &ExtensionWindowUiReconstructionAdmission,
     ) -> bool {
-        matches!(
-            self,
-            Self::AwaitingReconstructionProof(expectation)
-                if expectation.matches_admission(admission)
-        )
+        match self {
+            Self::AwaitingReconstructionProof(expectation) => {
+                expectation.matches_admission(admission)
+            }
+            Self::AwaitingFinalization(pending) => {
+                pending.reconstruction.matches_admission(admission)
+            }
+            Self::FinalizationAccepted(accepted) => {
+                accepted.reconstruction.matches_admission(admission)
+            }
+            #[cfg(test)]
+            Self::ReconstructionProofAcceptedForTest(expectation) => {
+                expectation.matches_admission(admission)
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn take_retirement_request(
@@ -52,28 +92,8 @@ impl ExtensionWindowUiEpochState {
                 *self = Self::AwaitingRetirementProof(expectation);
                 Err(ExtensionError::WindowUiRetirementRequestAlreadyIssued)
             }
-            Self::RetirementProofAccepted(expectation) => {
-                *self = Self::RetirementProofAccepted(expectation);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::ClosingAfterRetirement(plan) => {
-                *self = Self::ClosingAfterRetirement(plan);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::ReconstructionRequestAvailable(plan) => {
-                *self = Self::ReconstructionRequestAvailable(plan);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::AwaitingReconstructionProof(expectation) => {
-                *self = Self::AwaitingReconstructionProof(expectation);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::ReconstructionProofAccepted(expectation) => {
-                *self = Self::ReconstructionProofAccepted(expectation);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::Complete => {
-                *self = Self::Complete;
+            other => {
+                *self = other;
                 Err(ExtensionError::WindowUiRetirementNotPending)
             }
         }
@@ -95,37 +115,17 @@ impl ExtensionWindowUiEpochState {
                 *self = Self::AwaitingRetirementProof(expectation);
                 Err(ExtensionError::RestartRequired { reason })
             }
-            Self::NotRequired => {
-                *self = Self::NotRequired;
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::RetirementRequestAvailable(plan) => {
-                *self = Self::RetirementRequestAvailable(plan);
-                Err(ExtensionError::WindowUiRetirementNotPending)
-            }
-            Self::RetirementProofAccepted(expectation) => {
-                *self = Self::RetirementProofAccepted(expectation);
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
-            }
-            Self::ClosingAfterRetirement(plan) => {
-                *self = Self::ClosingAfterRetirement(plan);
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
-            }
-            Self::ReconstructionRequestAvailable(plan) => {
-                *self = Self::ReconstructionRequestAvailable(plan);
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
-            }
-            Self::AwaitingReconstructionProof(expectation) => {
-                *self = Self::AwaitingReconstructionProof(expectation);
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
-            }
-            Self::ReconstructionProofAccepted(expectation) => {
-                *self = Self::ReconstructionProofAccepted(expectation);
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
-            }
-            Self::Complete => {
-                *self = Self::Complete;
-                Err(ExtensionError::WindowUiRetirementProofMismatch)
+            other => {
+                let mismatch = !matches!(
+                    &other,
+                    Self::NotRequired | Self::RetirementRequestAvailable(_)
+                );
+                *self = other;
+                Err(if mismatch {
+                    ExtensionError::WindowUiRetirementProofMismatch
+                } else {
+                    ExtensionError::WindowUiRetirementNotPending
+                })
             }
         }
     }
@@ -145,28 +145,8 @@ impl ExtensionWindowUiEpochState {
                 *self = Self::AwaitingReconstructionProof(expectation);
                 Err(ExtensionError::WindowUiReconstructionRequestAlreadyIssued)
             }
-            Self::RetirementRequestAvailable(plan) => {
-                *self = Self::RetirementRequestAvailable(plan);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::AwaitingRetirementProof(expectation) => {
-                *self = Self::AwaitingRetirementProof(expectation);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::RetirementProofAccepted(expectation) => {
-                *self = Self::RetirementProofAccepted(expectation);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::ClosingAfterRetirement(plan) => {
-                *self = Self::ClosingAfterRetirement(plan);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::ReconstructionProofAccepted(expectation) => {
-                *self = Self::ReconstructionProofAccepted(expectation);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::Complete => {
-                *self = Self::Complete;
+            other => {
+                *self = other;
                 Err(ExtensionError::WindowUiReconstructionNotPending)
             }
         }
@@ -174,14 +154,57 @@ impl ExtensionWindowUiEpochState {
 
     pub(super) fn accept_reconstruction_proof(
         &mut self,
-        proof: ExtensionWindowUiReconstructionProof,
+        mut proof: ExtensionWindowUiReconstructionProof,
+        finalization: ExtensionWindowUiReconstructionFinalizationExpectation,
+        guard: ExtensionWindowUiReconstructionFinalizationGuard,
+    ) -> Result<ExtensionWindowUiReconstructionFinalizationRequest, ExtensionError> {
+        let current = std::mem::replace(self, Self::NotRequired);
+        match current {
+            Self::AwaitingReconstructionProof(expectation)
+                if expectation.matches(&proof)
+                    && finalization.matches_reconstruction(&expectation)
+                    && guard.matches_reconstruction_expectation(&expectation) =>
+            {
+                let request = finalization.request();
+                proof.disarm_after_acceptance();
+                *self = Self::AwaitingFinalization(AwaitingExtensionWindowUiFinalization {
+                    reconstruction: expectation,
+                    finalization,
+                    guard,
+                });
+                Ok(request)
+            }
+            Self::AwaitingReconstructionProof(expectation) => {
+                let reason = expectation.restart_reason();
+                expectation.request_restart();
+                *self = Self::AwaitingReconstructionProof(expectation);
+                Err(ExtensionError::RestartRequired { reason })
+            }
+            other => {
+                let mismatch = !matches!(
+                    &other,
+                    Self::NotRequired | Self::ReconstructionRequestAvailable(_)
+                );
+                *self = other;
+                Err(if mismatch {
+                    ExtensionError::WindowUiReconstructionProofMismatch
+                } else {
+                    ExtensionError::WindowUiReconstructionNotPending
+                })
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn accept_reconstruction_proof_for_test(
+        &mut self,
+        mut proof: ExtensionWindowUiReconstructionProof,
     ) -> Result<(), ExtensionError> {
         let current = std::mem::replace(self, Self::NotRequired);
         match current {
             Self::AwaitingReconstructionProof(expectation) if expectation.matches(&proof) => {
-                let mut proof = proof;
                 proof.disarm_after_acceptance();
-                *self = Self::ReconstructionProofAccepted(expectation);
+                *self = Self::ReconstructionProofAcceptedForTest(expectation);
                 Ok(())
             }
             Self::AwaitingReconstructionProof(expectation) => {
@@ -190,36 +213,52 @@ impl ExtensionWindowUiEpochState {
                 *self = Self::AwaitingReconstructionProof(expectation);
                 Err(ExtensionError::RestartRequired { reason })
             }
-            Self::NotRequired => {
-                *self = Self::NotRequired;
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::RetirementRequestAvailable(plan) => {
-                *self = Self::RetirementRequestAvailable(plan);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::AwaitingRetirementProof(expectation) => {
-                *self = Self::AwaitingRetirementProof(expectation);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::RetirementProofAccepted(expectation) => {
-                *self = Self::RetirementProofAccepted(expectation);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::ClosingAfterRetirement(plan) => {
-                *self = Self::ClosingAfterRetirement(plan);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::ReconstructionRequestAvailable(plan) => {
-                *self = Self::ReconstructionRequestAvailable(plan);
-                Err(ExtensionError::WindowUiReconstructionNotPending)
-            }
-            Self::ReconstructionProofAccepted(expectation) => {
-                *self = Self::ReconstructionProofAccepted(expectation);
+            other => {
+                *self = other;
                 Err(ExtensionError::WindowUiReconstructionProofMismatch)
             }
-            Self::Complete => {
-                *self = Self::Complete;
+        }
+    }
+
+    pub(super) fn accept_finalization_proof(
+        &mut self,
+        runtime: &RuntimeInner,
+        mut proof: ExtensionWindowUiReconstructionFinalizationProof,
+    ) -> Result<(), ExtensionError> {
+        let current = std::mem::replace(self, Self::NotRequired);
+        match current {
+            Self::AwaitingFinalization(mut pending) if pending.finalization.matches(&proof) => {
+                let accepted = pending.guard.accept_finalization(
+                    runtime,
+                    &pending.reconstruction,
+                    &pending.finalization,
+                );
+                match accepted {
+                    Ok(()) => {
+                        proof.disarm_after_acceptance();
+                        *self = Self::FinalizationAccepted(AcceptedExtensionWindowUiFinalization {
+                            reconstruction: pending.reconstruction,
+                            finalization: pending.finalization,
+                            guard: pending.guard,
+                        });
+                        Ok(())
+                    }
+                    Err(_) => {
+                        let reason = pending.reconstruction.restart_reason();
+                        pending.finalization.request_restart();
+                        *self = Self::AwaitingFinalization(pending);
+                        Err(ExtensionError::RestartRequired { reason })
+                    }
+                }
+            }
+            Self::AwaitingFinalization(pending) => {
+                let reason = pending.reconstruction.restart_reason();
+                pending.finalization.request_restart();
+                *self = Self::AwaitingFinalization(pending);
+                Err(ExtensionError::RestartRequired { reason })
+            }
+            other => {
+                *self = other;
                 Err(ExtensionError::WindowUiReconstructionProofMismatch)
             }
         }
@@ -235,16 +274,33 @@ impl ExtensionWindowUiEpochState {
     pub(super) fn waits_for_reconstruction_proof(&self) -> bool {
         matches!(
             self,
-            Self::ReconstructionRequestAvailable(_) | Self::AwaitingReconstructionProof(_)
+            Self::ReconstructionRequestAvailable(_)
+                | Self::AwaitingReconstructionProof(_)
+                | Self::AwaitingFinalization(_)
         )
     }
 
     pub(super) fn post_reconstruction_abandonment_reason(&self) -> Option<ExtensionRestartReason> {
         match self {
-            Self::ReconstructionProofAccepted(expectation) => {
+            Self::AwaitingFinalization(pending) => {
+                Some(pending.reconstruction.transaction_deadline_reason())
+            }
+            Self::FinalizationAccepted(accepted) => {
+                Some(accepted.reconstruction.transaction_deadline_reason())
+            }
+            #[cfg(test)]
+            Self::ReconstructionProofAcceptedForTest(expectation) => {
                 Some(expectation.transaction_deadline_reason())
             }
             _ => None,
+        }
+    }
+
+    pub(super) fn shutdown(&mut self, runtime: &RuntimeInner) {
+        match self {
+            Self::AwaitingFinalization(pending) => pending.guard.shutdown(runtime),
+            Self::FinalizationAccepted(accepted) => accepted.guard.shutdown(runtime),
+            _ => {}
         }
     }
 
@@ -268,7 +324,14 @@ impl ExtensionWindowUiEpochState {
                 Some(plan.restart_reason())
             }
             Self::AwaitingReconstructionProof(expectation) => Some(expectation.restart_reason()),
-            Self::ReconstructionProofAccepted(expectation) => {
+            Self::AwaitingFinalization(pending) => {
+                Some(pending.reconstruction.transaction_deadline_reason())
+            }
+            Self::FinalizationAccepted(accepted) => {
+                Some(accepted.reconstruction.transaction_deadline_reason())
+            }
+            #[cfg(test)]
+            Self::ReconstructionProofAcceptedForTest(expectation) => {
                 Some(expectation.transaction_deadline_reason())
             }
             Self::NotRequired | Self::Complete => None,

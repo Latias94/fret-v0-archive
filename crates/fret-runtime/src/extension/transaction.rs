@@ -29,9 +29,13 @@ use crate::resource::{
 use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
 use crate::window_publication::{
-    ExtensionWindowUiReconstructionProof, ExtensionWindowUiReconstructionRequest,
-    ExtensionWindowUiRetirementProof, ExtensionWindowUiRetirementRequest,
-    PreparedExtensionWindowUiRetirement, WindowUiProductDeparture,
+    ExtensionWindowUiReconstructionFinalizationExpectation,
+    ExtensionWindowUiReconstructionFinalizationGuard,
+    ExtensionWindowUiReconstructionFinalizationProof,
+    ExtensionWindowUiReconstructionFinalizationRequest, ExtensionWindowUiReconstructionProof,
+    ExtensionWindowUiReconstructionRequest, ExtensionWindowUiRetirementProof,
+    ExtensionWindowUiRetirementRequest, PreparedExtensionWindowUiRetirement,
+    WindowUiProductDeparture,
 };
 
 use super::ledger::{ExtensionRecord, ExtensionSnapshot, LiveExtensionState};
@@ -288,6 +292,7 @@ impl ExtensionTransactionLedger {
             let Some(mut transaction) = stored.state.take() else {
                 continue;
             };
+            transaction.window_ui_epoch.shutdown(runtime);
             if let Some(close_guard) = transaction.close_guard.take() {
                 close_guard.disarm();
             }
@@ -639,9 +644,129 @@ impl Application {
         state.window_ui_epoch.take_reconstruction_request()
     }
 
-    /// Accepts the sealed all-Window reconstruction proof before ordinary dispatch may reopen.
+    pub(crate) fn accept_extension_window_ui_reconstruction_with_finalization(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        proof: ExtensionWindowUiReconstructionProof,
+        finalization: ExtensionWindowUiReconstructionFinalizationExpectation,
+        guard: ExtensionWindowUiReconstructionFinalizationGuard,
+    ) -> Result<ExtensionWindowUiReconstructionFinalizationRequest, ExtensionError> {
+        assert_eq!(
+            transaction.id.runtime_owner,
+            self.owner(),
+            "an Extension Window UI reconstruction proof belongs to its originating Application"
+        );
+        let (deadline, mut state) = match self
+            .runtime()
+            .extension_transactions
+            .borrow_mut()
+            .take(transaction.id)
+        {
+            Ok(state) => state,
+            Err(ExtensionTransactionTakeError::Busy) => {
+                panic!("an Extension Window UI reconstruction proof cannot be accepted recursively")
+            }
+            Err(ExtensionTransactionTakeError::Missing) => {
+                return Err(ExtensionError::WindowUiReconstructionNotPending);
+            }
+        };
+        let accepted =
+            state
+                .window_ui_epoch
+                .accept_reconstruction_proof(proof, finalization, guard);
+        if accepted.is_ok()
+            && let Some(reason) = state
+                .window_ui_epoch
+                .post_reconstruction_abandonment_reason()
+        {
+            state
+                .close_guard
+                .as_mut()
+                .expect("an active Extension transaction retains its close guard")
+                .set_abandonment_reason(reason);
+        }
+        self.runtime()
+            .extension_transactions
+            .borrow_mut()
+            .restore(transaction.id, deadline, state);
+        accepted.map_err(|error| self.current_restart_error(error))
+    }
+
+    fn accept_extension_window_ui_reconstruction_finalization(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        proof: ExtensionWindowUiReconstructionFinalizationProof,
+    ) -> Result<(), ExtensionError> {
+        assert_eq!(
+            transaction.id.runtime_owner,
+            self.owner(),
+            "an Extension Window UI finalization proof belongs to its originating Application"
+        );
+        let (deadline, mut state) = match self
+            .runtime()
+            .extension_transactions
+            .borrow_mut()
+            .take(transaction.id)
+        {
+            Ok(state) => state,
+            Err(ExtensionTransactionTakeError::Busy) => {
+                panic!("an Extension Window UI finalization proof cannot be accepted recursively")
+            }
+            Err(ExtensionTransactionTakeError::Missing) => {
+                return Err(ExtensionError::WindowUiReconstructionNotPending);
+            }
+        };
+        let accepted = state
+            .window_ui_epoch
+            .accept_finalization_proof(self.runtime(), proof);
+        if accepted.is_ok()
+            && let Some(reason) = state
+                .window_ui_epoch
+                .post_reconstruction_abandonment_reason()
+        {
+            state
+                .close_guard
+                .as_mut()
+                .expect("an active Extension transaction retains its close guard")
+                .set_abandonment_reason(reason);
+        }
+        self.runtime()
+            .extension_transactions
+            .borrow_mut()
+            .restore(transaction.id, deadline, state);
+        accepted.map_err(|error| self.current_restart_error(error))
+    }
+
+    /// Atomically accepts the all-Window finalization proof and commits its transaction.
+    ///
+    /// This is the only production completion seam after reconstruction acknowledgement. The
+    /// caller must retain its exclusive external UI-store authority for the full call so no UI
+    /// mutation can occur between proof validation and graph commit.
     #[doc(hidden)]
-    pub fn accept_extension_window_ui_reconstruction(
+    pub fn complete_extension_window_ui_reconstruction(
+        &mut self,
+        transaction: &mut ExtensionTransaction,
+        proof: ExtensionWindowUiReconstructionFinalizationProof,
+    ) -> Result<ExtensionCommit, Box<RejectedExtensions>> {
+        self.accept_extension_window_ui_reconstruction_finalization(transaction, proof)
+            .map_err(|error| Box::new(RejectedExtensions::new(error, Vec::new())))?;
+        match self.poll_extension_transaction(transaction) {
+            Poll::Ready(result) => result,
+            Poll::Pending => {
+                self.runtime()
+                    .request_restart(ExtensionRestartReason::CommitPanic);
+                match self.poll_extension_transaction(transaction) {
+                    Poll::Ready(result) => result,
+                    Poll::Pending => unreachable!(
+                        "an accepted Window UI finalization must commit or fail closed synchronously"
+                    ),
+                }
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn accept_extension_window_ui_reconstruction_for_test(
         &mut self,
         transaction: &mut ExtensionTransaction,
         proof: ExtensionWindowUiReconstructionProof,
@@ -661,7 +786,9 @@ impl Application {
                 return Err(ExtensionError::WindowUiReconstructionNotPending);
             }
         };
-        let accepted = state.window_ui_epoch.accept_reconstruction_proof(proof);
+        let accepted = state
+            .window_ui_epoch
+            .accept_reconstruction_proof_for_test(proof);
         if accepted.is_ok()
             && let Some(reason) = state
                 .window_ui_epoch
@@ -1952,7 +2079,44 @@ impl Application {
                 ExtensionWindowUiEpochState::Complete,
             );
             match current {
-                ExtensionWindowUiEpochState::ReconstructionProofAccepted(_) => {
+                ExtensionWindowUiEpochState::FinalizationAccepted(mut finalization) => {
+                    if let Err(reason) = finalization.prepare_commit(self.runtime()) {
+                        transaction.window_ui_epoch =
+                            ExtensionWindowUiEpochState::FinalizationAccepted(finalization);
+                        self.runtime().request_restart(reason);
+                        let reason = self.restart_reason().expect(
+                            "failed Window UI finalization must publish a terminal restart",
+                        );
+                        return Poll::Ready(Err(self
+                            .fail_extension_transaction_for_existing_restart(
+                                transaction,
+                                reason,
+                            )));
+                    }
+                    let pending_commit = transaction
+                        .pending_commit
+                        .take()
+                        .expect("a reconstructed Extension transaction retains its pending commit");
+                    let activations = {
+                        let mut ledger = self.runtime().extensions.borrow_mut();
+                        let snapshot = Arc::clone(&ledger.live.snapshot);
+                        ledger.begin_opening_sessions(
+                            &snapshot,
+                            &transaction.opening_origins,
+                            pending_commit.revision,
+                        )
+                    };
+                    let commit = pending_commit.finish(activations);
+                    finalization.guard.complete_success();
+                    transaction
+                        .close_guard
+                        .take()
+                        .expect("an active Extension transaction retains its close guard")
+                        .finish();
+                    return Poll::Ready(Ok(commit));
+                }
+                #[cfg(test)]
+                ExtensionWindowUiEpochState::ReconstructionProofAcceptedForTest(_) => {
                     let pending_commit = transaction
                         .pending_commit
                         .take()
@@ -4540,7 +4704,7 @@ mod tests {
             .expect("graph apply must issue the matching reconstruction request");
         let reconstruction = participant.bind_reconstruction(reconstruction).unwrap();
         let proof = seal_bound_extension_window_ui_reconstruction(reconstruction);
-        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+        app.accept_extension_window_ui_reconstruction_for_test(&mut transaction, proof)
             .unwrap();
         assert!(
             !app.user_dispatch_open(),
@@ -6239,7 +6403,7 @@ mod tests {
         );
         assert_eq!(app.extension_restart_reason(), None);
         let proof = seal_synthetic_extension_window_ui_reconstruction(request);
-        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+        app.accept_extension_window_ui_reconstruction_for_test(&mut transaction, proof)
             .unwrap();
         let mut commit = match app.poll_extension_transaction(&mut transaction) {
             Poll::Ready(Ok(commit)) => commit,
@@ -6388,7 +6552,7 @@ mod tests {
                 .unwrap();
         }
         let proof = reconstruction.seal_for_test().unwrap();
-        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+        app.accept_extension_window_ui_reconstruction_for_test(&mut transaction, proof)
             .unwrap();
         let commit = match app.poll_extension_transaction(&mut transaction) {
             Poll::Ready(Ok(commit)) => commit,
@@ -6733,7 +6897,7 @@ mod tests {
             retention,
         );
         let proof = seal_synthetic_extension_window_ui_reconstruction(request);
-        app.accept_extension_window_ui_reconstruction(&mut transaction, proof)
+        app.accept_extension_window_ui_reconstruction_for_test(&mut transaction, proof)
             .unwrap();
         app.expire_extension_transaction_now_for_test(&transaction);
 
@@ -6792,7 +6956,10 @@ mod tests {
             .runtime()
             .request_restart(ExtensionRestartReason::CommitPanic);
         assert_eq!(
-            first.accept_extension_window_ui_reconstruction(&mut first_transaction, foreign_proof,),
+            first.accept_extension_window_ui_reconstruction_for_test(
+                &mut first_transaction,
+                foreign_proof,
+            ),
             Err(ExtensionError::RestartRequired {
                 reason: ExtensionRestartReason::CommitPanic,
             })

@@ -191,18 +191,17 @@ request armed and expose no detached acknowledgement or proof value. Abandonment
 and fails closed while committed heads/products remain visible for supervised recovery. The
 post-reap checkpoint also requires fresh attached placements, live placement owners, and
 independent owner/dependency Entity leases at their recorded revisions; a primitive-only
-publication may have no placements. Its consuming production completion transition now revalidates
-the complete replacement-plus-preserved UI/attachment set and repeats every runtime member, source,
-barrier, placement, owner, and dependency liveness check before taking the first target. It then
-acknowledges every exact replacement, seals the originating proof, and keeps the proof, source
-witness, and barriers behind one private guard that cannot escape the same runtime call before exact
-transaction acceptance. Guard or proof loss fails closed immediately. This is acknowledgement-time
-full-batch revalidation, not a durable lifetime
-anchor beyond that non-reentrant boundary.
-U9a still has
-generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
-durable replacement lifetime authority beyond the immediate acknowledgement boundary, host
-presentation, and final old-epoch-zero coordination open. Pending Handler and
+publication may have no placements. Its consuming production acknowledgement transition now
+revalidates the complete replacement-plus-preserved UI/attachment set, repeats replacement
+liveness, acquires affected and preserved finalization pins, and moves exact source/barrier
+authority plus the affected/preserved/absent Window identity into the transaction ledger. The
+private UI finalizer keeps its complete descriptor set and exclusive store borrow while an unsafe
+owner-crate attestation seals the proof. The same runtime call accepts it, releases pins under one
+reaper deferral, re-enumerates every managed Window, revalidates replacement and preserved
+Entity/source liveness, then commits and reopens dispatch. Guard or proof loss fails closed and
+source/barrier cleanup remains armed until commit. U9a still has generic-state deletion, frozen
+Window runtimes, legacy action hooks, complete interaction patches, renderer
+submission/presentation, and final old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
 fallible rejection returns the original values, and the infallible assertion path defers owner
@@ -254,11 +253,11 @@ partial, or cleanup-failed acknowledgements. Production attribution now selectiv
 the audited sealed class and keeps every known legacy/static/diagnostics gap conservative. The
 prepare-only participant closes all-Window snapshot/preflight without exposing retirement or proof
 authority. Destructive retirement, inactive reconstruction failure cleanup, exact same-Entity
-replacement placement rebasing, atomic all-Window publication/source activation, and production
-acknowledgement/proof acceptance now exist, but this does not close U9a: ordered focus fallback,
+replacement placement rebasing, atomic all-Window publication/source activation, and ledger-owned
+finalization through atomic commit now exist, but this does not close U9a: ordered focus fallback,
 caret/selection/IME transfer, external/shared Scroll mounted-state isolation, VirtualList anchor
-transfer, cross-process attachment reconstruction, host presentation, durable lifetime authority
-beyond the immediate acknowledgement boundary, and final epoch coordination remain open. The
+transfer, cross-process attachment reconstruction, renderer submission/presentation, and final
+epoch coordination remain open. The
 in-process participant now freezes exact Window/Workspace attachment coordinates, including the
 resolution stamp, and revalidates the complete target-plus-preserved set before retirement proof
 sealing, across reconstruction, candidate construction, admission, publication, source activation,
@@ -434,11 +433,15 @@ into the U14a/U14b owners.
    releases every render-attempt pin under one owned deferral and one consuming final reaper, then
    revalidates after user Drop. Reaper panic, retained nested deferral, UI drift, and source-owner
    closure fail closed. The final post-reap checkpoint checks fresh placements, live placement
-   owners, and exact owner/dependency Entity leases. Its consuming production transition now repeats
-   the complete UI/attachment and runtime liveness checks before taking any target, seals the exact
-   all-candidate proof, and retains source/barrier cleanup authority until transaction acceptance.
-   Continue with complete interaction patches, host presentation, durable lifetime authority beyond
-   that immediate boundary, and final epoch coordination. A forgotten runtime holder remains
+   owners, and exact owner/dependency Entity leases. Its consuming production acknowledgement now
+   transfers exact all-Window identity, affected/preserved pins, sources, and barriers into the
+   transaction ledger. A private UI typestate retains the external store borrow through one atomic
+   finalization-and-commit call; after final pin release and one reaper, runtime Window, attachment,
+   source, placement, owner, and Entity state is checked again before sessions or dispatch reopen.
+   Continue with complete interaction patches, renderer submission/presentation, and final epoch
+   coordination. Before final U9a acceptance, extend the post-ack negative matrix across every
+   managed-Window coordinate drift, direct unsafe finalization-proof misuse, preserved-source
+   failure, and commit-time reaper first-fault arbitration. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the
    conservative restart-only gate until that full barrier closes. The 2026-08-06 active-IME slice

@@ -258,23 +258,36 @@ and ADR 0343's stable anchor product exist.
 
 The UI participant now has one consuming precommit transition that requires the complete code-free
 descriptor set and one paired inactive candidate for every exact runtime target. Incomplete
-preparation consumes and aborts the whole batch fail-closed. The resulting move-only typestate
-may enter only one batch-wide admission. Admission validates the exact reconstruction identity and
-every pending source origin/platform Window, and owns all executor permits before any activator or
-managed Subscription registration can run. The final commit holds the runtime publication store's
-exclusive borrow while every audited sibling UI product enters its pre-reserved map and every
-prepared head swaps without further allocation, callback execution, user-value destruction, or
-owner reaping. The committed typestate retains the exact source permits, attempt pins, and cleanup
-barriers and can consume the exact source batch through the sealed source-bound protocol described
-below. After the kernel-ready liveness checkpoint, one consuming production completion transition
-revalidates the complete UI/runtime batch before taking any target, acknowledges every candidate,
-seals the originating proof, and retains proof/source/barrier cleanup authority until exact
-transaction acceptance. Abandonment does not pretend to roll back visibility: it aborts unstarted
-or active sources as appropriate, retains the committed UI products and heads for supervised
-recovery, and releases the reconstruction targets fail-closed. The complete interaction patch,
-host presentation, durable lifetime authority beyond the immediate acknowledgement boundary, and
-final epoch coordination remain open. Exact production intersections therefore remain
-supervised-restart-only.
+preparation consumes and aborts the whole batch fail-closed. The resulting move-only typestate may
+enter only one batch-wide admission. Admission validates the exact reconstruction identity and every
+pending source origin/platform Window, and owns all executor permits before any activator or managed
+Subscription registration can run. The final commit holds the runtime publication store's exclusive
+borrow while every audited sibling UI product enters its pre-reserved map and every prepared head
+swaps without further allocation, callback execution, user-value destruction, or owner reaping. The
+committed typestate retains the exact source permits, attempt pins, and cleanup barriers and can
+consume the exact source batch through the sealed source-bound protocol described below.
+
+After the kernel-ready checkpoint, reconstruction acknowledgement transfers its proof, exact active
+source witness, cleanup barriers, and a fresh finalization/liveness Entity-pin batch into the
+Extension transaction ledger. The finalization identity covers every managed Window as affected,
+preserved, or absent and binds exact scope keys, attachment coordinates, platform Windows, source
+heads, and replacement heads. Preserved current publications receive the same placement-owner,
+Entity-dependency, and active-source validation as replacements. The sibling UI store remains
+outside the runtime, so producing its finalization proof is an explicit unsafe owner-crate
+attestation wrapped by the private UI typestate; safe downstream code cannot self-seal that proof.
+The attestation must establish an exact bijection: every affected or preserved Window has exactly
+its declared product, every absent Window has no product, and the store contains no extra product
+or mismatched publication identity.
+The UI typestate retains its exclusive `WindowUiRuntime` borrow while one runtime call accepts the
+proof and commits the Extension transaction. Inside that call the ledger guard releases all
+finalization pins under one owner-reap deferral, runs one reaper, re-enumerates the exact all-Window
+set, and revalidates heads, attachments, sources, placements, owners, and Entity revisions before
+opening Extension sessions or dispatch. No caller-observable interval exists between that final
+validation and commit. Abandonment does not pretend to roll back visibility: it retires active
+sources, retains committed UI products and heads for supervised recovery, and releases every
+barrier fail-closed. This boundary is durable through transaction commit, but it is not renderer
+submission, surface acquisition, presentation, or final old-epoch-zero coordination. Exact
+production intersections therefore remain supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 

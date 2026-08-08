@@ -563,10 +563,7 @@ impl ExtensionWindowUiParticipantPreparation {
         self,
         request: ExtensionWindowUiReconstructionRequest,
     ) -> Result<ExtensionWindowUiReconstructionBatch, WindowPublicationError> {
-        let Self {
-            identity,
-            windows: _,
-        } = self;
+        let Self { identity, windows } = self;
         if !Rc::ptr_eq(&identity, &request.identity().retirement) {
             request.fail_reconstruction();
             identity.request_reconstruction_restart();
@@ -575,6 +572,7 @@ impl ExtensionWindowUiParticipantPreparation {
         Ok(ExtensionWindowUiReconstructionBatch {
             request: Some(request),
             participant: Some(identity),
+            windows: Some(windows),
         })
     }
 
@@ -939,6 +937,7 @@ impl ExtensionWindowUiReconstructionRequest {
     fn seal_with_participant(
         mut self,
         participant: Rc<ExtensionWindowUiRetirementBatchIdentity>,
+        windows: Box<[ExtensionWindowUiParticipantWindow]>,
     ) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
         let identity = self
             .identity
@@ -949,7 +948,7 @@ impl ExtensionWindowUiReconstructionRequest {
             participant.request_reconstruction_restart();
             return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
         }
-        self.seal_identity(identity)
+        self.seal_identity(identity, Some(windows))
     }
 
     #[cfg(test)]
@@ -960,12 +959,13 @@ impl ExtensionWindowUiReconstructionRequest {
             .identity
             .take()
             .expect("an unsealed reconstruction request retains its batch identity");
-        self.seal_identity(identity)
+        self.seal_identity(identity, None)
     }
 
     fn seal_identity(
         self,
         identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+        windows: Option<Box<[ExtensionWindowUiParticipantWindow]>>,
     ) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
         if !identity.admission_open() {
             identity.request_restart();
@@ -982,6 +982,7 @@ impl ExtensionWindowUiReconstructionRequest {
         }
         Ok(ExtensionWindowUiReconstructionProof {
             identity: Some(identity),
+            windows,
         })
     }
 }
@@ -1005,6 +1006,7 @@ impl Drop for ExtensionWindowUiReconstructionRequest {
 pub struct ExtensionWindowUiReconstructionBatch {
     request: Option<ExtensionWindowUiReconstructionRequest>,
     participant: Option<Rc<ExtensionWindowUiRetirementBatchIdentity>>,
+    windows: Option<Box<[ExtensionWindowUiParticipantWindow]>>,
 }
 
 impl ExtensionWindowUiReconstructionBatch {
@@ -1077,7 +1079,11 @@ impl ExtensionWindowUiReconstructionBatch {
             .participant
             .take()
             .expect("an unsealed reconstruction batch retains its UI participant");
-        request.seal_with_participant(participant)
+        let windows = self
+            .windows
+            .take()
+            .expect("an unsealed reconstruction batch retains its complete Window set");
+        request.seal_with_participant(participant, windows)
     }
 }
 
@@ -1181,11 +1187,267 @@ pub struct ExtensionWindowUiReconstructionItemProof {
 #[derive(Debug)]
 pub struct ExtensionWindowUiReconstructionProof {
     identity: Option<Rc<ExtensionWindowUiReconstructionBatchIdentity>>,
+    windows: Option<Box<[ExtensionWindowUiParticipantWindow]>>,
+}
+
+/// One exact managed Window in the post-acknowledgement finalization handoff.
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtensionWindowUiReconstructionFinalizationWindow {
+    scope_key: ScopeKey,
+    window: ScopeId,
+    attachment: WindowAttachmentCoordinate,
+    platform_window: AppWindowId,
+    source_publication: Option<WindowPublicationId>,
+    replacement_publication: Option<WindowPublicationId>,
+    retirement_target: bool,
+}
+
+impl ExtensionWindowUiReconstructionFinalizationWindow {
+    pub const fn scope_key(self) -> ScopeKey {
+        self.scope_key
+    }
+
+    pub const fn window_scope(self) -> ScopeId {
+        self.window
+    }
+
+    pub const fn attachment(self) -> WindowAttachmentCoordinate {
+        self.attachment
+    }
+
+    pub const fn platform_window(self) -> AppWindowId {
+        self.platform_window
+    }
+
+    pub const fn source_publication(self) -> Option<WindowPublicationId> {
+        self.source_publication
+    }
+
+    pub const fn replacement_publication(self) -> Option<WindowPublicationId> {
+        self.replacement_publication
+    }
+
+    pub const fn is_retirement_target(self) -> bool {
+        self.retirement_target
+    }
+}
+
+#[derive(Debug)]
+struct ExtensionWindowUiReconstructionFinalizationIdentity {
+    reconstruction: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+    windows: Box<[ExtensionWindowUiReconstructionFinalizationWindow]>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ExtensionWindowUiReconstructionFinalizationExpectation {
+    identity: Rc<ExtensionWindowUiReconstructionFinalizationIdentity>,
+}
+
+impl ExtensionWindowUiReconstructionFinalizationExpectation {
+    fn new(identity: ExtensionWindowUiReconstructionFinalizationIdentity) -> Self {
+        Self {
+            identity: Rc::new(identity),
+        }
+    }
+
+    pub(crate) fn request(&self) -> ExtensionWindowUiReconstructionFinalizationRequest {
+        ExtensionWindowUiReconstructionFinalizationRequest {
+            identity: Some(Rc::clone(&self.identity)),
+        }
+    }
+
+    pub(crate) fn windows(&self) -> &[ExtensionWindowUiReconstructionFinalizationWindow] {
+        &self.identity.windows
+    }
+
+    pub(crate) fn reconstruction_expectation(&self) -> ExtensionWindowUiReconstructionExpectation {
+        ExtensionWindowUiReconstructionExpectation {
+            identity: Rc::clone(&self.identity.reconstruction),
+        }
+    }
+
+    pub(crate) fn matches(&self, proof: &ExtensionWindowUiReconstructionFinalizationProof) -> bool {
+        proof
+            .identity
+            .as_ref()
+            .is_some_and(|identity| Rc::ptr_eq(&self.identity, identity))
+    }
+
+    pub(crate) fn matches_reconstruction(
+        &self,
+        expectation: &ExtensionWindowUiReconstructionExpectation,
+    ) -> bool {
+        Rc::ptr_eq(&self.identity.reconstruction, &expectation.identity)
+    }
+
+    pub(crate) fn request_restart(&self) {
+        self.identity.reconstruction.request_restart();
+    }
+}
+
+/// Single-use runtime request for the post-acknowledgement Window UI finalization boundary.
+///
+/// The Extension transaction ledger retains the active-source witness, cleanup barriers, and
+/// finalization/liveness Entity pins while this request is outstanding. The UI participant may
+/// seal it only after its host-facing handoff completes and the complete Window batch is revalidated.
+#[doc(hidden)]
+#[must_use = "seal and submit the finalization proof before the Extension transaction may reopen ordinary dispatch"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiReconstructionFinalizationRequest {
+    identity: Option<Rc<ExtensionWindowUiReconstructionFinalizationIdentity>>,
+}
+
+impl ExtensionWindowUiReconstructionFinalizationRequest {
+    pub fn windows(&self) -> &[ExtensionWindowUiReconstructionFinalizationWindow] {
+        &self
+            .identity
+            .as_ref()
+            .expect("an unsealed finalization request retains its exact identity")
+            .windows
+    }
+
+    /// Seal the exact all-Window handoff after the external UI participant validates it.
+    ///
+    /// # Safety
+    ///
+    /// The caller must retain exclusive access to the originating UI product store and establish
+    /// an exact bijection between that store and [`Self::windows`]: every affected or preserved
+    /// Window has exactly its declared product, every absent Window has no product, and the store
+    /// has no extra product or mismatched publication identity. The caller must also validate the
+    /// complete scope, attachment, platform, source, replacement, and target coordinates against
+    /// the current runtime, then submit the proof through the originating transaction before
+    /// releasing that access. Runtime validation cannot inspect a sibling crate's retained UI
+    /// products.
+    pub unsafe fn seal(mut self) -> ExtensionWindowUiReconstructionFinalizationProof {
+        ExtensionWindowUiReconstructionFinalizationProof {
+            identity: self.identity.take(),
+        }
+    }
+}
+
+impl Drop for ExtensionWindowUiReconstructionFinalizationRequest {
+    fn drop(&mut self) {
+        if let Some(identity) = self.identity.as_ref() {
+            identity.reconstruction.request_restart();
+        }
+    }
+}
+
+/// Sealed acknowledgement that the exact reconstructed Window set crossed its finalization
+/// handoff and remained valid immediately before transaction completion.
+#[doc(hidden)]
+#[must_use = "submit this proof before the Extension transaction may reopen ordinary dispatch"]
+#[derive(Debug)]
+pub struct ExtensionWindowUiReconstructionFinalizationProof {
+    identity: Option<Rc<ExtensionWindowUiReconstructionFinalizationIdentity>>,
+}
+
+impl ExtensionWindowUiReconstructionFinalizationProof {
+    pub(crate) fn disarm_after_acceptance(&mut self) {
+        self.identity = None;
+    }
+}
+
+impl Drop for ExtensionWindowUiReconstructionFinalizationProof {
+    fn drop(&mut self) {
+        if let Some(identity) = self.identity.as_ref() {
+            identity.reconstruction.request_restart();
+        }
+    }
 }
 
 impl ExtensionWindowUiReconstructionProof {
+    pub(crate) fn prepare_finalization_expectation(
+        &self,
+        replacements: &[(
+            ExtensionWindowUiReconstructionCoordinate,
+            WindowPublicationId,
+        )],
+    ) -> Result<ExtensionWindowUiReconstructionFinalizationExpectation, WindowPublicationError>
+    {
+        let identity = self
+            .identity
+            .as_ref()
+            .expect("an unaccepted reconstruction proof retains its exact identity");
+        let participant_windows = self
+            .windows
+            .as_ref()
+            .ok_or(WindowPublicationError::ExtensionWindowUiParticipantMismatch)?;
+        if replacements.len() != identity.targets.len() {
+            identity.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+
+        let mut windows = Vec::new();
+        windows
+            .try_reserve_exact(participant_windows.len())
+            .map_err(|_| {
+                identity.request_restart();
+                WindowPublicationError::ExtensionWindowUiParticipantCapacity {
+                    window_count: participant_windows.len(),
+                }
+            })?;
+        let mut matched_replacements = 0;
+        for participant in participant_windows.iter().copied() {
+            let replacement_publication = if participant.retirement_target {
+                let Some(source_publication) = participant.publication else {
+                    identity.request_restart();
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                };
+                let coordinate = ExtensionWindowUiReconstructionCoordinate {
+                    window: participant.window,
+                    source_publication,
+                };
+                let mut matches = replacements
+                    .iter()
+                    .filter(|(candidate, _)| *candidate == coordinate);
+                let Some((_, replacement)) = matches.next() else {
+                    identity.request_restart();
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                };
+                if matches.next().is_some() {
+                    identity.request_restart();
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                }
+                matched_replacements += 1;
+                Some(*replacement)
+            } else {
+                if replacements
+                    .iter()
+                    .any(|(candidate, _)| candidate.window == participant.window)
+                {
+                    identity.request_restart();
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                }
+                None
+            };
+            windows.push(ExtensionWindowUiReconstructionFinalizationWindow {
+                scope_key: participant.scope_key,
+                window: participant.window,
+                attachment: participant.attachment,
+                platform_window: participant.platform_window,
+                source_publication: participant.publication,
+                replacement_publication,
+                retirement_target: participant.retirement_target,
+            });
+        }
+        if matched_replacements != replacements.len() {
+            identity.request_restart();
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+
+        Ok(ExtensionWindowUiReconstructionFinalizationExpectation::new(
+            ExtensionWindowUiReconstructionFinalizationIdentity {
+                reconstruction: Rc::clone(identity),
+                windows: windows.into_boxed_slice(),
+            },
+        ))
+    }
+
     pub(crate) fn disarm_after_acceptance(&mut self) {
         self.identity = None;
+        self.windows = None;
     }
 
     pub(crate) fn request_restart(&self) {

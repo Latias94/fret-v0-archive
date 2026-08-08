@@ -15,12 +15,14 @@ use crate::resource::{
 };
 use crate::task::dispose_panic_payload;
 
-use super::attempt::{RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt};
+use super::attempt::{
+    PreparedPinBatch, RenderPinBatch, SealedViewRenderAttempt, ViewRenderAttempt,
+};
 use super::authority::{
     ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionBatch,
-    ExtensionWindowUiReconstructionTarget, ExtensionWindowUiRetiredProduct,
-    ExtensionWindowUiRetirementTarget, WindowUiAuthority, WindowUiAuthorityLease,
-    WindowUiProductAttribution,
+    ExtensionWindowUiReconstructionFinalizationExpectation, ExtensionWindowUiReconstructionTarget,
+    ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementTarget, WindowUiAuthority,
+    WindowUiAuthorityLease, WindowUiProductAttribution,
 };
 use super::handler_binding::PendingWindowHandler;
 use super::subscription_binding::{PendingWindowSubscription, PendingWindowSubscriptionBinding};
@@ -1124,16 +1126,50 @@ impl RuntimeInner {
         window: ScopeId,
         publication: WindowPublicationId,
     ) -> Result<(), WindowPublicationError> {
+        self.validate_committed_window_publication_reconstruction_admission_inner(
+            admission,
+            None,
+            window,
+            publication,
+        )
+    }
+
+    pub(crate) fn validate_committed_window_publication_reconstruction_admission_against_expectation(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        expectation: &super::authority::ExtensionWindowUiReconstructionExpectation,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate_committed_window_publication_reconstruction_admission_inner(
+            admission,
+            Some(expectation),
+            window,
+            publication,
+        )
+    }
+
+    fn validate_committed_window_publication_reconstruction_admission_inner(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        expectation: Option<&super::authority::ExtensionWindowUiReconstructionExpectation>,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
         let coordinate = admission.coordinate();
         let gate_is_exact = matches!(
             self.require_user_dispatch_open(),
             Err(crate::restart::RuntimeEntryError::ExtensionClosing)
         );
         let graph_revision_matches = self.extensions.borrow().revision == admission.revision();
-        let transaction_matches = self
-            .extension_transactions
-            .borrow()
-            .matches_window_ui_reconstruction_admission(admission);
+        let transaction_matches = expectation.map_or_else(
+            || {
+                self.extension_transactions
+                    .borrow()
+                    .matches_window_ui_reconstruction_admission(admission)
+            },
+            |expectation| expectation.matches_admission(admission),
+        );
         let publications = self.window_publications.borrow();
         let window_matches = coordinate.window() == window;
         let publication_retired =
@@ -1175,6 +1211,40 @@ impl RuntimeInner {
             window,
             publication,
         )?;
+        self.validate_committed_window_publication_reconstruction_platform_window(
+            admission,
+            window,
+            platform_window,
+        )
+    }
+
+    pub(crate) fn validate_committed_window_publication_reconstruction_source_admission_against_expectation(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        expectation: &super::authority::ExtensionWindowUiReconstructionExpectation,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        platform_window: AppWindowId,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate_committed_window_publication_reconstruction_admission_against_expectation(
+            admission,
+            expectation,
+            window,
+            publication,
+        )?;
+        self.validate_committed_window_publication_reconstruction_platform_window(
+            admission,
+            window,
+            platform_window,
+        )
+    }
+
+    fn validate_committed_window_publication_reconstruction_platform_window(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        window: ScopeId,
+        platform_window: AppWindowId,
+    ) -> Result<(), WindowPublicationError> {
         if self
             .window_publications
             .borrow()
@@ -1204,6 +1274,200 @@ impl RuntimeInner {
             window,
             publication,
         )?;
+        self.validate_committed_window_publication_reconstruction_members(
+            admission,
+            window,
+            publication,
+        )
+    }
+
+    pub(crate) fn validate_committed_window_publication_reconstruction_liveness_against_expectation(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        expectation: &super::authority::ExtensionWindowUiReconstructionExpectation,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        self.validate_committed_window_publication_reconstruction_admission_against_expectation(
+            admission,
+            expectation,
+            window,
+            publication,
+        )?;
+        self.validate_committed_window_publication_reconstruction_members(
+            admission,
+            window,
+            publication,
+        )
+    }
+
+    pub(crate) fn validate_extension_window_ui_finalization_window_set(
+        &self,
+        expectation: &ExtensionWindowUiReconstructionFinalizationExpectation,
+    ) -> Result<(), WindowPublicationError> {
+        let result = (|| {
+            let expected = expectation.windows();
+            let scopes = self.resource_scopes.borrow();
+            let store = self.window_publications.borrow();
+            let managed = store.managed_window_scopes();
+            if managed.len() != expected.len() {
+                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+            }
+            for (index, window) in expected.iter().copied().enumerate() {
+                if expected[..index].iter().any(|prior| {
+                    prior.window_scope() == window.window_scope()
+                        || prior.scope_key() == window.scope_key()
+                        || prior.platform_window() == window.platform_window()
+                }) || !managed.contains(&window.window_scope())
+                    || !scopes
+                        .key(window.window_scope())
+                        .is_ok_and(|key| key == window.scope_key())
+                    || scopes
+                        .validate_window_attachment_coordinate(window.attachment())
+                        .is_err()
+                    || store.platform_window_for_scope(window.window_scope())
+                        != Ok(window.platform_window())
+                    || store.scope_for_platform_window(window.platform_window())
+                        != Ok(window.window_scope())
+                {
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                }
+                let expected_head = match (
+                    window.is_retirement_target(),
+                    window.source_publication(),
+                    window.replacement_publication(),
+                ) {
+                    (true, Some(_), Some(replacement)) => Some(replacement),
+                    (false, source, None) => source,
+                    _ => {
+                        return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                    }
+                };
+                if store.head(window.window_scope()) != expected_head {
+                    return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+                }
+            }
+            Ok(())
+        })();
+        if result.is_err() {
+            expectation.request_restart();
+        }
+        result
+    }
+
+    pub(crate) fn validate_preserved_window_publication_finalization_liveness(
+        &self,
+        expectation: &ExtensionWindowUiReconstructionFinalizationExpectation,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
+        let admitted = expectation.windows().iter().any(|candidate| {
+            !candidate.is_retirement_target()
+                && candidate.window_scope() == window
+                && candidate.source_publication() == Some(publication)
+                && candidate.replacement_publication().is_none()
+        });
+        let members_are_live = admitted
+            && self
+                .window_publications
+                .borrow()
+                .reconstruction_members_are_live_at_checkpoint(
+                    publication,
+                    window,
+                    |entity, revision| {
+                        self.entity_is_live(entity) && self.entity_revision(entity) == Ok(revision)
+                    },
+                    |owner| {
+                        self.owner_kind(owner) == Ok(OwnerKind::ViewPlacement)
+                            && self
+                                .owner_origin(owner)
+                                .is_ok_and(|origin| self.validate_origin(origin).is_ok())
+                    },
+                );
+        if !members_are_live
+            || self
+                .validate_active_window_subscription_sources_for_publication(window, publication)
+                .is_err()
+        {
+            expectation.request_restart();
+            return Err(
+                WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                    window,
+                    source_publication: publication,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    pub(in crate::window_publication) fn pin_preserved_window_publication_finalization_entities(
+        &self,
+        expectation: &ExtensionWindowUiReconstructionFinalizationExpectation,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<PreparedPinBatch, WindowPublicationError> {
+        struct PinAcquisitionFailure<'a> {
+            expectation: &'a ExtensionWindowUiReconstructionFinalizationExpectation,
+            armed: bool,
+        }
+
+        impl Drop for PinAcquisitionFailure<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.expectation.request_restart();
+                }
+            }
+        }
+
+        let mut pins = Vec::new();
+        // Declared after `pins` so the exact reconstruction fault wins before partial pin cleanup.
+        let mut failure = PinAcquisitionFailure {
+            expectation,
+            armed: true,
+        };
+        self.validate_preserved_window_publication_finalization_liveness(
+            expectation,
+            window,
+            publication,
+        )?;
+        let placements = self
+            .window_publications
+            .borrow()
+            .reconstruction_entity_dependencies_at_checkpoint(publication, window)
+            .ok_or(WindowPublicationError::StalePublication { publication })?;
+        pins.try_reserve_exact(placements.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for placement in placements {
+            if self.entity_revision(placement.owner)? != placement.owner_revision {
+                return Err(WindowPublicationError::StalePublication { publication });
+            }
+            let owner = self.pin_entity_for_render(placement.owner)?;
+            let mut placement_pins =
+                RenderPinBatch::new(self.weak_self(), window, publication, owner);
+            placement_pins.reserve_sources(placement.entity_dependencies.len());
+            for (entity, revision) in placement.entity_dependencies {
+                if self.entity_revision(entity)? != revision {
+                    return Err(WindowPublicationError::StalePublication { publication });
+                }
+                placement_pins.push_source(self.pin_entity_for_render(entity)?);
+            }
+            pins.push(placement_pins);
+        }
+        self.validate_preserved_window_publication_finalization_liveness(
+            expectation,
+            window,
+            publication,
+        )?;
+        failure.armed = false;
+        Ok(PreparedPinBatch::new(pins))
+    }
+
+    fn validate_committed_window_publication_reconstruction_members(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<(), WindowPublicationError> {
         let members_are_live = self
             .window_publications
             .borrow()
@@ -1231,6 +1495,87 @@ impl RuntimeInner {
                 source_publication: coordinate.source_publication(),
             },
         )
+    }
+
+    pub(super) fn pin_committed_window_publication_reconstruction_entities(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<PreparedPinBatch, WindowPublicationError> {
+        self.pin_committed_window_publication_reconstruction_entities_inner(
+            admission,
+            window,
+            publication,
+        )
+    }
+
+    fn pin_committed_window_publication_reconstruction_entities_inner(
+        &self,
+        admission: &ExtensionWindowUiReconstructionAdmission,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> Result<PreparedPinBatch, WindowPublicationError> {
+        struct PinAcquisitionFailure<'a> {
+            admission: &'a ExtensionWindowUiReconstructionAdmission,
+            armed: bool,
+        }
+
+        impl PinAcquisitionFailure<'_> {
+            fn disarm(&mut self) {
+                self.armed = false;
+            }
+        }
+
+        impl Drop for PinAcquisitionFailure<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    self.admission.request_restart();
+                }
+            }
+        }
+
+        let mut pins = Vec::new();
+        // Declared after `pins` so exact reconstruction failure wins before partial pin cleanup.
+        let mut failure = PinAcquisitionFailure {
+            admission,
+            armed: true,
+        };
+        self.validate_committed_window_publication_reconstruction_liveness_checkpoint(
+            admission,
+            window,
+            publication,
+        )?;
+        let placements = self
+            .window_publications
+            .borrow()
+            .reconstruction_entity_dependencies_at_checkpoint(publication, window)
+            .ok_or(WindowPublicationError::StalePublication { publication })?;
+        pins.try_reserve_exact(placements.len())
+            .map_err(|_| WindowPublicationError::PublicationCapacity { publication })?;
+        for placement in placements {
+            if self.entity_revision(placement.owner)? != placement.owner_revision {
+                return Err(WindowPublicationError::StalePublication { publication });
+            }
+            let owner = self.pin_entity_for_render(placement.owner)?;
+            let mut placement_pins =
+                RenderPinBatch::new(self.weak_self(), window, publication, owner);
+            placement_pins.reserve_sources(placement.entity_dependencies.len());
+            for (entity, revision) in placement.entity_dependencies {
+                if self.entity_revision(entity)? != revision {
+                    return Err(WindowPublicationError::StalePublication { publication });
+                }
+                placement_pins.push_source(self.pin_entity_for_render(entity)?);
+            }
+            pins.push(placement_pins);
+        }
+        self.validate_committed_window_publication_reconstruction_liveness_checkpoint(
+            admission,
+            window,
+            publication,
+        )?;
+        failure.disarm();
+        Ok(PreparedPinBatch::new(pins))
     }
 
     pub(crate) fn validate_view_render_attempt_admission(
