@@ -76,9 +76,16 @@ impl<'a> ComponentCx<'a> {
                 let (payload, window, target) = invocation.into_parts();
                 fret_runtime::ui_integration::with_handler_application_and_action_port(
                     handler_cx,
-                    |app, port| {
+                    |app, port, handler_scope| {
                         let mut action_cx = ActionCx::new_with_handler_port(
-                            app, port, window, target, None, None, None,
+                            app,
+                            port,
+                            handler_scope,
+                            window,
+                            target,
+                            None,
+                            None,
+                            None,
                         );
                         listener(payload, &mut action_cx)
                     },

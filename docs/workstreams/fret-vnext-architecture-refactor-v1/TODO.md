@@ -71,6 +71,14 @@ assembles raw Application, scope, and Window UI authority. U8a owns those amendm
 safety prerequisites and before U14a or U15a. U5 and U8 remain complete only for their originally
 accepted graph-mechanism and lowering scopes; no amended authoring clause is marked implemented.
 
+The first U8a correctness prerequisite is now closed without widening the author surface. A
+stateless Window listener carries an opaque runtime-created invocation-scope token into its
+captured-Entity update, so `UpdateCx` resolves Window and Workspace Resources through the admitted
+publication rather than silently falling back to App scope. The token is invocation-lifetime-bound,
+and a foreign Application is rejected before the update callback runs. Regression tests cover a
+Window override and a Workspace fallback. This does not yet remove the broad transitional
+`ActionCx`, add event-time Entity allocation, or implement typed outcomes, so U8a remains open.
+
 U9a has sealed concrete stores for framework kernel state, and the retained virtual-list host no
 longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
 left retained element state: they now exist only for the lexical callback extent as counted

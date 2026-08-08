@@ -243,6 +243,7 @@ impl ActionStatePort<'_> {
 struct ActionRuntime<'a> {
     app: &'a mut Application,
     state: ActionStatePort<'a>,
+    handler_scope: Option<fret_runtime::ui_integration::HandlerInvocationScope<'a>>,
     identity: ActionIdentity,
     source_test_id: Option<Arc<str>>,
     notify: NotifyRequest<'a>,
@@ -280,6 +281,7 @@ impl<'a> ActionRuntime<'a> {
         Self {
             app,
             state: ActionStatePort::Phase(phase),
+            handler_scope: None,
             identity: ActionIdentity { window, target },
             source_test_id,
             notify: NotifyRequest {
@@ -292,6 +294,7 @@ impl<'a> ActionRuntime<'a> {
     fn new_with_handler_port(
         app: &'a mut Application,
         port: fret_runtime::ui_integration::HandlerActionPort<'a>,
+        handler_scope: fret_runtime::ui_integration::HandlerInvocationScope<'a>,
         window: AppWindowId,
         target: crate::GlobalElementId,
         source_test_id: Option<Arc<str>>,
@@ -301,6 +304,7 @@ impl<'a> ActionRuntime<'a> {
         Self {
             app,
             state: ActionStatePort::Handler(port),
+            handler_scope: Some(handler_scope),
             identity: ActionIdentity { window, target },
             source_test_id,
             notify: NotifyRequest {
@@ -362,6 +366,11 @@ impl<'a> ActionRuntime<'a> {
         entity: &Entity<T>,
         update: impl FnOnce(&mut T, &mut UpdateCx<'_, T>) -> R,
     ) -> Result<R, EntityError> {
+        if let Some(scope) = self.handler_scope.as_ref() {
+            return fret_runtime::ui_integration::update_entity_in_handler_scope(
+                self.app, scope, entity, update,
+            );
+        }
         entity.update(self.app, update)
     }
 
@@ -373,6 +382,12 @@ impl<'a> ActionRuntime<'a> {
         let Some(entity) = entity.upgrade() else {
             return Ok(None);
         };
+        if let Some(scope) = self.handler_scope.as_ref() {
+            return fret_runtime::ui_integration::update_entity_in_handler_scope(
+                self.app, scope, &entity, update,
+            )
+            .map(Some);
+        }
         entity.update(self.app, update).map(Some)
     }
 
@@ -860,6 +875,7 @@ impl<'a> ActionCx<'a> {
     pub(crate) fn new_with_handler_port(
         app: &'a mut Application,
         port: fret_runtime::ui_integration::HandlerActionPort<'a>,
+        handler_scope: fret_runtime::ui_integration::HandlerInvocationScope<'a>,
         window: AppWindowId,
         target: crate::GlobalElementId,
         source_test_id: Option<Arc<str>>,
@@ -870,6 +886,7 @@ impl<'a> ActionCx<'a> {
             runtime: ActionRuntime::new_with_handler_port(
                 app,
                 port,
+                handler_scope,
                 window,
                 target,
                 source_test_id,

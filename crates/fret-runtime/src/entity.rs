@@ -74,6 +74,8 @@ pub enum EntityError {
     RevisionOverflow { entity: EntityId },
     #[error("entity {entity:?} render-pin count overflow requires a supervised restart")]
     RenderPinOverflow { entity: EntityId },
+    #[error("handler invocation scope is stale, closing, or belongs to another application")]
+    InvalidInvocationScope,
     #[error(transparent)]
     Owner(#[from] OwnerError),
 }

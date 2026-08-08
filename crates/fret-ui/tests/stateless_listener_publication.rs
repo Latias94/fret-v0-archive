@@ -7,10 +7,10 @@ use fret_core::{
     AppWindowId, Event, KeyCode, Point, Px, Rect, SemanticsAction, SemanticsActionOutcome,
     SemanticsActionRejectReason, SemanticsActionRequest, Size, TimerToken,
 };
-use fret_runtime::Application;
 use fret_runtime::census::CodeCarrierKind;
-use fret_runtime::resource::ScopeKey;
+use fret_runtime::resource::{Resource, ResourceId, ResourceScopes, ScopeId, ScopeKey};
 use fret_runtime::restart::{RuntimeRestartReason, UiWindowExecutionPhase};
+use fret_runtime::{Application, Entity};
 use fret_ui::action::ActivateReason;
 use fret_ui::authoring::{ElementNode, pressable};
 use fret_ui::element::{ElementKind, LayoutStyle, Length, PressableProps, ScrollProps, SizeStyle};
@@ -33,6 +33,15 @@ fn pressable_props() -> PressableProps {
         ..Default::default()
     }
 }
+
+#[derive(Debug)]
+struct ScopedListenerValue(&'static str);
+
+const SCOPED_LISTENER_VALUE: Resource<ScopedListenerValue> = Resource::transient(
+    ResourceId::from_u128(0x3444_60c0),
+    "tests.stateless-listener-scope",
+    ResourceScopes::ALL,
+);
 
 struct StatelessButton {
     calls: Rc<Cell<u32>>,
@@ -75,6 +84,14 @@ struct PointerButton {
 struct ActionStateButton {
     calls: Rc<Cell<u32>>,
     timer: Rc<Cell<Option<TimerToken>>>,
+}
+
+struct ScopedListenerState {
+    seen: Rc<RefCell<Option<&'static str>>>,
+}
+
+struct ScopedEntityButton {
+    state: Entity<ScopedListenerState>,
 }
 
 struct AccessibleButton {
@@ -135,6 +152,23 @@ impl RenderOnce for ActionStateButton {
     }
 }
 
+impl RenderOnce for ScopedEntityButton {
+    fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+        let state = self.state;
+        pressable(pressable_props()).on_activate(cx.listener(move |reason, action_cx| {
+            assert_eq!(reason, ActivateReason::Pointer);
+            action_cx
+                .update_entity(&state, |state, update_cx| {
+                    let value = update_cx
+                        .read_resource(SCOPED_LISTENER_VALUE, |value| value.0)
+                        .expect("the admitted handler scope should resolve its scoped Resource");
+                    *state.seen.borrow_mut() = Some(value);
+                })
+                .expect("the captured Entity should remain live");
+        }))
+    }
+}
+
 impl RenderOnce for AccessibleButton {
     fn render_once(self, cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
         let capture = HandlerCapture {
@@ -169,13 +203,37 @@ impl View for ParentView {
 }
 
 fn setup(index: u128) -> (Application, AppWindowId, WindowUiRuntime, Rect) {
+    let (app, window, _, _, windows, bounds) = setup_scoped(index, false);
+    (app, window, windows, bounds)
+}
+
+fn setup_scoped(
+    index: u128,
+    in_workspace: bool,
+) -> (
+    Application,
+    AppWindowId,
+    Option<ScopeId>,
+    ScopeId,
+    WindowUiRuntime,
+    Rect,
+) {
     let mut app = Application::new();
     let window = AppWindowId::default();
+    let workspace_scope = in_workspace
+        .then(|| {
+            app.create_workspace_scope(
+                ScopeKey::from_u128(0x3444_6100 + index),
+                "stateless listener workspace",
+            )
+        })
+        .transpose()
+        .unwrap();
     let window_scope = app
         .create_window_scope(
             ScopeKey::from_u128(0x3444_6000 + index),
             "stateless listener window",
-            None,
+            workspace_scope,
         )
         .unwrap();
     app.bind_platform_window(window, window_scope).unwrap();
@@ -184,7 +242,7 @@ fn setup(index: u128) -> (Application, AppWindowId, WindowUiRuntime, Rect) {
         Point::new(Px(0.0), Px(0.0)),
         Size::new(Px(320.0), Px(180.0)),
     );
-    (app, window, windows, bounds)
+    (app, window, workspace_scope, window_scope, windows, bounds)
 }
 
 fn current_invoke_request(
@@ -277,6 +335,79 @@ fn render_once_nested_in_a_view_keeps_a_stateless_window_handler() {
     click_window(&mut windows, &mut app, window, bounds, &mut services);
     assert_eq!(calls.get(), 1);
     assert_eq!(*target.borrow(), Some(element));
+}
+
+#[test]
+fn stateless_listener_entity_update_uses_the_admitted_window_scope() {
+    let (mut app, window, _, window_scope, mut windows, bounds) = setup_scoped(11, false);
+    app.provide_resource(
+        app.app_scope(),
+        SCOPED_LISTENER_VALUE,
+        ScopedListenerValue("app"),
+    )
+    .unwrap();
+    app.provide_resource(
+        window_scope,
+        SCOPED_LISTENER_VALUE,
+        ScopedListenerValue("window"),
+    )
+    .unwrap();
+    let seen = Rc::new(RefCell::new(None));
+    let state = app
+        .new_entity(ScopedListenerState { seen: seen.clone() })
+        .unwrap();
+    let mut services = FakeUiServices;
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "stateless-window-scope",
+            ScopedEntityButton { state },
+        )
+        .unwrap();
+    click_window(&mut windows, &mut app, window, bounds, &mut services);
+
+    assert_eq!(*seen.borrow(), Some("window"));
+    windows.close_window(&mut app, window).unwrap();
+}
+
+#[test]
+fn stateless_listener_entity_update_uses_the_admitted_workspace_fallback() {
+    let (mut app, window, workspace_scope, _, mut windows, bounds) = setup_scoped(12, true);
+    let workspace_scope = workspace_scope.expect("workspace-backed fixture");
+    app.provide_resource(
+        app.app_scope(),
+        SCOPED_LISTENER_VALUE,
+        ScopedListenerValue("app"),
+    )
+    .unwrap();
+    app.provide_resource(
+        workspace_scope,
+        SCOPED_LISTENER_VALUE,
+        ScopedListenerValue("workspace"),
+    )
+    .unwrap();
+    let seen = Rc::new(RefCell::new(None));
+    let state = app
+        .new_entity(ScopedListenerState { seen: seen.clone() })
+        .unwrap();
+    let mut services = FakeUiServices;
+
+    windows
+        .publish_window(
+            &mut app,
+            window,
+            bounds,
+            "stateless-workspace-scope",
+            ScopedEntityButton { state },
+        )
+        .unwrap();
+    click_window(&mut windows, &mut app, window, bounds, &mut services);
+
+    assert_eq!(*seen.borrow(), Some("workspace"));
+    windows.close_window(&mut app, window).unwrap();
 }
 
 #[test]

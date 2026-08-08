@@ -26,7 +26,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-04
+Last amended: 2026-08-08
 
 Decision owner: UI handler context authority, owner-bound View listeners, typed UI invocation,
 handler signature validation, and the callback-code/retained-product boundary.
@@ -101,6 +101,11 @@ the visible concrete type is the authority boundary.
 Mutable contexts may expose Window/target identity, closure-scoped typed Entity reads, one checked
 Entity update through `UpdateCx<T>`, scoped Resource reads, redraw/frame scheduling, and semantic
 timer/clipboard/command/action/share/open-URL requests.
+
+An Entity update entered from an admitted UI invocation constructs `UpdateCx<T>` with that
+invocation's exact Window scope for Resource resolution, including its Workspace and App fallback
+chain. The context still exposes no raw scope or placement authority. Entity Task and Subscription
+callbacks have no unique Window and therefore continue to resolve through the App scope.
 
 Every invocation owns one frame-local pending request batch; handlers do not manufacture raw
 effects. Action-context request methods append to that batch, while a returned typed outcome is
@@ -182,9 +187,10 @@ to runtime recovery. Invocation distinguishes three failure classes:
    outcome acceptance it leaves requests unapplied; during accumulator drain it preserves the first
    fault and never claims to roll back requests already applied.
 
-`UpdateCx` remains placement-agnostic because Entity Task and Subscription callbacks have no unique
-Window. Only a placement-owned UI invocation can return a Window-semantic outcome. Stateless
-handlers use the same receiving protocol without gaining persistent component state.
+`UpdateCx` remains placement-agnostic in capability: even when its Resource resolution is seeded by
+an admitted Window invocation, it exposes no placement identity or Window-semantic requests. Only a
+placement-owned UI invocation can return a Window-semantic outcome. Stateless handlers use the same
+receiving protocol without gaining persistent component state.
 
 `RenderOnce` has no independent owner and gains no hidden listener identity. It may receive an
 explicit Entity or use a specialized stateless handler that grants no persistent component state.
@@ -340,8 +346,10 @@ Alignment requires reproducible evidence that:
    prefix and first fault without rollback; no runtime recovery failure can be observed as an author
    error.
 8. Direct Entity allocation is absent from action contexts, while an exact checked Entity update can
-   allocate through `UpdateCx::try_new_entity`. Task and Subscription callbacks have no implicit
-   Window request path.
+   allocate through `UpdateCx::try_new_entity`. A stateless listener updating an explicitly captured
+   Entity resolves Resources from the admitted Window -> Workspace -> App chain without exposing raw
+   scope authority; Task and Subscription callbacks use App resolution and have no implicit Window
+   request path.
 9. Availability and text-query paths prove zero mutation, notification, invalidation, request,
    focus, pointer, drag, and queue effects.
 10. Pointer, drag, external drag, accessibility, command, and text/IME conformance share the same

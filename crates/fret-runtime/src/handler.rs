@@ -161,6 +161,10 @@ impl<'a> HandlerCx<'a> {
         }
     }
 
+    pub(crate) fn invocation_scope(&self) -> ScopeId {
+        self.scope
+    }
+
     pub fn read<T: 'static, R>(
         &self,
         entity: &Entity<T>,
