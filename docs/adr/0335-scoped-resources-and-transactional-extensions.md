@@ -36,7 +36,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-06
+Last amended: 2026-08-08
 
 Decision owner: scoped ambient/shared state, Resource observation and migration, Extension manifests,
 ExtensionPoints, contribution ownership, and install/replace/uninstall visibility.
@@ -249,7 +249,7 @@ parallel task executor, subscription registry, or raw platform escape.
 
 An Extension Subscription carries only code-free source payloads across turns. Its decoder and
 callback remain in one exact owner/epoch-counted route. A decoder or callback panic records the
-exact `(ExtensionId, ContributionId, SubscriptionId)` target and distinct bounded phase before the
+exact `(ExtensionId, LocalContributionKey, SubscriptionId)` target and distinct bounded phase before the
 original panic resumes. Diagnostics retain neither payload bytes nor author panic text, and the
 failed route plus active execution remain census blockers for supervised recovery.
 
@@ -517,12 +517,16 @@ reaper, the transaction revalidates every committed Window member plus the exact
 any gate, transaction, head, platform, or source-state mismatch cancels all started sources and
 returns restart-required instead of producing an activated success state. A source-free batch
 requires neither execution ports nor a platform lookup during this phase. Complete activation
-returns a distinct typestate that still cannot acknowledge an item or produce or seal a proof;
-dropping either post-commit typestate leaves committed visibility in place and fails reconstruction
-closed. This closes batch-wide managed Subscription registration and source activation, not
-reconstruction success. The complete interaction patch, all-candidate success
-acknowledgement/sealing, host presentation, and the production proof producer remain unavailable.
-Exact intersections therefore remain supervised-restart-only.
+returns a distinct kernel-ready typestate whose consuming production transition repeats complete
+UI/runtime liveness validation before taking any target, acknowledges every candidate, seals the
+originating proof, and keeps proof/source/barrier cleanup authority armed inside the same consuming
+runtime call until the exact Extension transaction accepts it. Dropping any post-commit typestate
+before that acceptance leaves committed visibility in place and fails reconstruction closed. This
+closes batch-wide managed Subscription
+registration, source activation, and guarded reconstruction proof acceptance, not the complete
+interaction patch, host presentation, durable lifetime authority beyond the immediate
+acknowledgement boundary, or final epoch coordination. Exact intersections therefore remain
+supervised-restart-only.
 
 Every Resource, handler, Task, Subscription, command, keymap, menu, panel, factory, and registry
 entry identifies its Extension owner and epoch. Removal rejects active dependents unless an

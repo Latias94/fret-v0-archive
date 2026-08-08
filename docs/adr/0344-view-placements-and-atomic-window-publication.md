@@ -23,7 +23,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-15
 
-Last amended: 2026-08-07
+Last amended: 2026-08-08
 
 Decision owner: View placement identity, render-attempt isolation, Window publication coordinates,
 single-head UI visibility, publication-scoped handler and dependency reachability, code-free
@@ -626,19 +626,31 @@ source-owner closure, lost Entity lease, UI-product drift, or any other mismatch
 transition. Success retains the armed source guard, every cleanup barrier, every exact
 reconstruction target, and the pending request. It consumes no target, produces no item
 acknowledgement or proof, seals nothing, exposes no additional interaction-transfer operation, and
-grants no host-presentation authority. Dropping Activated or `KernelReadyNoProof` retires the new sources,
-releases the barriers, leaves the committed products/heads visible for supervised recovery, and
-cannot complete the transaction. The checkpoint is not durable because `KernelReadyNoProof` does
-not retain the ordinary Entity leases. A future acknowledgement boundary must revalidate the
-complete batch immediately before consuming any target, unless a separately proved
-Application/Window lifetime anchor closes that interval.
+grants no host-presentation authority. Dropping Activated or `KernelReadyNoProof` retires the new
+sources, releases the barriers, leaves the committed products/heads visible for supervised
+recovery, and cannot complete the transaction. The checkpoint is not durable because
+`KernelReadyNoProof` does not retain the ordinary Entity leases.
+
+The consuming production completion transition first repeats the complete UI-product and exact
+Window-attachment validation, including every preserved Window. It then revalidates every runtime
+member, active source, cleanup barrier, fresh placement, placement owner, owner Entity, and Entity
+dependency before taking the first target. Only a fully live batch may consume all exact targets,
+acknowledge their committed replacement publications, and seal the originating reconstruction
+request. The resulting proof never escapes without its cleanup authority: one private runtime-owned
+guard retains it together with the armed source witness and every barrier inside the same consuming
+call until the originating Extension transaction accepts it. Dropping the guard or an unaccepted
+proof fails reconstruction closed;
+successful acceptance disarms both and permits the following transaction poll to reopen ordinary
+dispatch. Multi-Window success proves that all affected heads complete together while a disjoint
+Window remains unchanged. No author callback, destructor, interaction transfer, or host
+presentation runs between the final full-batch validation, target consumption, and proof
+acceptance.
 
 Active IME preedit is now an explicit restart-only retirement blocker: the check occurs after
 complete structural preflight and before any target/head/product mutation. Production still lacks
 the complete interaction patch, host-mediated text-state transfer, durable Entity/placement
-lifetime authority or acknowledgement-time revalidation, all-candidate success
-acknowledgement/sealing, host presentation, and the production proof producer. Exact production
-intersections therefore stay supervised-restart-only.
+lifetime authority beyond the immediate acknowledgement boundary, host presentation, and final
+epoch coordination. Exact production intersections therefore stay supervised-restart-only.
 
 ### Multi-Window epoch rebuild is coordinated
 

@@ -6521,6 +6521,46 @@ mod tests {
     }
 
     #[test]
+    fn dropped_reconstruction_proof_fails_closed_without_reopening_dispatch() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7139, attribution);
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = take_synthetic_extension_window_ui_reconstruction(
+            &mut app,
+            &mut transaction,
+            retention,
+        );
+        let proof = seal_synthetic_extension_window_ui_reconstruction(request);
+
+        assert!(!app.user_dispatch_open());
+        assert_eq!(app.extension_restart_reason(), None);
+        drop(proof);
+
+        let reason = ExtensionRestartReason::WindowUiReconstructionIncomplete {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+        assert_eq!(app.extension_restart_reason(), Some(reason.clone()));
+        let rejected = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Err(rejected)) => rejected,
+            other => panic!("dropped reconstruction proof must terminate with restart: {other:?}"),
+        };
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RuntimeUnavailable(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::Extension(reason),
+            })
+        );
+        assert!(!app.user_dispatch_open());
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
     fn raw_reconstruction_target_drop_isolates_restart_bookkeeping_panic() {
         let mut app = Application::new();
         let _ = app.install_extension(extension(0)).unwrap();

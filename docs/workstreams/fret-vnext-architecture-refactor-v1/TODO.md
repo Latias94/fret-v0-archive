@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-07
+Last updated: 2026-08-08
 
 Plan: `docs/plans/2026-07-12-002-refactor-fret-vnext-architecture-plan.md`
 
@@ -187,18 +187,22 @@ releases every render-attempt pin under one owned deferral and one consuming fin
 checkpoint, then repeats the validation after resulting destructors and owner close. Reaper panic,
 a nested deferral retained by user Drop, UI drift, or source-owner closure fails closed. The resulting
 `KernelReadyNoProof` runtime/UI typestates keep sources, barriers, targets, and the reconstruction
-request armed and expose no acknowledgement, seal, proof, interaction transfer, or presentation
-operation. Abandonment retires sources and fails closed while committed heads/products remain visible
-for supervised recovery. The post-reap checkpoint also requires fresh attached placements, live
-placement owners, and independent owner/dependency Entity leases at their recorded revisions; a
-primitive-only publication may have no placements. This is a point-in-time liveness check, not a
-durable proof or lifetime anchor, so the future acknowledgement boundary must revalidate the full
-batch immediately before consuming any target.
+request armed and expose no detached acknowledgement or proof value. Abandonment retires sources
+and fails closed while committed heads/products remain visible for supervised recovery. The
+post-reap checkpoint also requires fresh attached placements, live placement owners, and
+independent owner/dependency Entity leases at their recorded revisions; a primitive-only
+publication may have no placements. Its consuming production completion transition now revalidates
+the complete replacement-plus-preserved UI/attachment set and repeats every runtime member, source,
+barrier, placement, owner, and dependency liveness check before taking the first target. It then
+acknowledges every exact replacement, seals the originating proof, and keeps the proof, source
+witness, and barriers behind one private guard that cannot escape the same runtime call before exact
+transaction acceptance. Guard or proof loss fails closed immediately. This is acknowledgement-time
+full-batch revalidation, not a durable lifetime
+anchor beyond that non-reentrant boundary.
 U9a still has
 generic-state deletion, frozen Window runtimes, legacy action hooks, complete interaction patches,
-durable replacement lifetime authority or acknowledgement-time liveness revalidation,
-all-candidate success acknowledgement/sealing, the production proof producer, and final
-old-epoch-zero coordination open. Pending Handler and
+durable replacement lifetime authority beyond the immediate acknowledgement boundary, host
+presentation, and final old-epoch-zero coordination open. Pending Handler and
 Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
 fallible rejection returns the original values, and the infallible assertion path defers owner
@@ -249,11 +253,12 @@ the synthetic complete-product ordering and preserves the first fault on duplica
 partial, or cleanup-failed acknowledgements. Production attribution now selectively completes only
 the audited sealed class and keeps every known legacy/static/diagnostics gap conservative. The
 prepare-only participant closes all-Window snapshot/preflight without exposing retirement or proof
-authority. Destructive retirement, inactive reconstruction failure cleanup, and exact same-Entity
-replacement placement rebasing now exist, but this does not close U9a: ordered focus fallback,
+authority. Destructive retirement, inactive reconstruction failure cleanup, exact same-Entity
+replacement placement rebasing, atomic all-Window publication/source activation, and production
+acknowledgement/proof acceptance now exist, but this does not close U9a: ordered focus fallback,
 caret/selection/IME transfer, external/shared Scroll mounted-state isolation, VirtualList anchor
-transfer, cross-process attachment reconstruction, all-candidate success acknowledgement/sealing,
-the production proof producer, host presentation, and final epoch coordination remain open. The
+transfer, cross-process attachment reconstruction, host presentation, durable lifetime authority
+beyond the immediate acknowledgement boundary, and final epoch coordination remain open. The
 in-process participant now freezes exact Window/Workspace attachment coordinates, including the
 resolution stamp, and revalidates the complete target-plus-preserved set before retirement proof
 sealing, across reconstruction, candidate construction, admission, publication, source activation,
@@ -428,12 +433,12 @@ into the U14a/U14b owners.
    kernel-ready/no-proof slice now preflights the complete runtime/source/barrier and UI-product sets,
    releases every render-attempt pin under one owned deferral and one consuming final reaper, then
    revalidates after user Drop. Reaper panic, retained nested deferral, UI drift, and source-owner
-   closure fail closed. Success retains the source guard, barriers, targets, and pending request and
-   cannot acknowledge, seal, transfer interaction state, present, or produce proof. The final
-   post-reap checkpoint now checks fresh placements, live placement owners, and exact owner/dependency
-   Entity leases; continue with acknowledgement-time full-batch revalidation or a proved lifetime
-   anchor, complete interaction patches, all-candidate success sealing and acknowledgement,
-   and the production acknowledgement/proof producer. A forgotten runtime holder remains
+   closure fail closed. The final post-reap checkpoint checks fresh placements, live placement
+   owners, and exact owner/dependency Entity leases. Its consuming production transition now repeats
+   the complete UI/attachment and runtime liveness checks before taking any target, seals the exact
+   all-candidate proof, and retains source/barrier cleanup authority until transaction acceptance.
+   Continue with complete interaction patches, host presentation, durable lifetime authority beyond
+   that immediate boundary, and final epoch coordination. A forgotten runtime holder remains
    bounded-deadline fail-closed rather than type-level impossible.
    Incomplete legacy/static/diagnostics products and every exact intersection must keep the
    conservative restart-only gate until that full barrier closes. The 2026-08-06 active-IME slice

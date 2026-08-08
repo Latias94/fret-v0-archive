@@ -2,7 +2,7 @@
 
 Status: Active
 
-Last updated: 2026-08-03
+Last updated: 2026-08-08
 
 The authoritative unit contract is the vNext plan. This file is only a compact phase view; current
 work belongs in `TODO.md` and observed results belong in `EVIDENCE_AND_GATES.md`.
@@ -25,7 +25,7 @@ enforced.
 
 ## M2 - Authoring and retained execution (active)
 
-Units: U7, U8, U9a, U9c.
+Units: U7, U8, U9a, U8a, U9c.
 
 U7 and U8 are complete. U9a is partial. Exit when Fret has one production authoring/lowering path,
 the vNext publication path retains only code-free products or counted carriers, every remaining
@@ -54,9 +54,12 @@ a host-visible bounded deadline now live in the runtime ledger behind an opaque 
 identity. The transaction timeout is independently finite even when owner quiescence is unbounded,
 and official native/web event loops consume it directly. Forgotten, never-polled, late-polled,
 sticky-restart, and runtime-shutdown paths converge without retaining the runtime, leaving a Busy
-slot, or pinning `ExtensionClosing`. Production Extension subscription/session, complete attribution
-with pre-close retirement, interaction state, and final old-epoch-zero coordination still block
-U9a closure.
+slot, or pinning `ExtensionClosing`. Production Extension sessions/subscriptions, complete
+attribution, exact pre-close retirement, atomic all-Window reconstruction/source activation,
+kernel-ready liveness validation, and guarded production proof acceptance now exist. Complete
+interaction transfer, host presentation, durable lifetime authority beyond the immediate
+acknowledgement boundary, and final old-epoch-zero coordination still block U9a closure. U8a then
+closes the already-frozen public author contracts before primitives or facade freeze.
 Legacy callback generation remains quarantined U9b debt. Target-host renderer submission and
 presentation belong to M3 rather than the UI publication head.
 Production in-process patching remains disabled until U9b.

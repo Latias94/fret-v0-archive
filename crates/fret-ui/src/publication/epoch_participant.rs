@@ -361,7 +361,7 @@ impl Drop for InactiveWindowUiEpochCandidate {
 /// Candidate products remain outside the active publication map. Dropping the batch destroys every
 /// sibling before releasing its runtime product, then uses the request's fail-closed path. This
 /// slice still exposes no publication, source activation, acknowledgement, or proof producer.
-#[must_use = "the reconstruction epoch cannot yet complete in production"]
+#[must_use = "the reconstruction epoch must continue through production proof acceptance"]
 pub(crate) struct ReconstructingWindowUiEpochBatch<'ui> {
     reconstruction: ExtensionWindowUiReconstructionBatch,
     windows: Vec<WindowUiEpochDescriptor>,
@@ -410,12 +410,14 @@ pub(crate) struct ActivatedWindowUiEpochBatch<'ui> {
     reconstruction: ReconstructingWindowUiEpochBatch<'ui>,
 }
 
-/// Kernel-ready reconstruction state that deliberately carries no reconstruction proof.
+/// Kernel-ready reconstruction state that does not yet carry a reconstruction proof.
 ///
 /// The replacement products and active sources have passed the final runtime/UI consistency gate,
-/// but the exact reconstruction targets remain pending. Dropping this state retires the new
-/// sources, releases the cleanup barriers, and fails the transaction closed.
-#[must_use = "kernel-ready reconstruction still requires a later proof transition"]
+/// but the exact reconstruction targets remain pending. Its consuming completion transition
+/// revalidates the complete batch immediately before acknowledging those targets and retains the
+/// proof behind runtime cleanup authority until the Extension transaction accepts it. Dropping this
+/// state retires the new sources, releases the cleanup barriers, and fails the transaction closed.
+#[must_use = "kernel-ready reconstruction still requires proof acceptance"]
 pub(crate) struct KernelReadyNoProofWindowUiEpochBatch<'ui> {
     runtime: KernelReadyNoProofExtensionWindowPublicationBatch,
     reconstruction: ReconstructingWindowUiEpochBatch<'ui>,
@@ -428,6 +430,36 @@ impl KernelReadyNoProofWindowUiEpochBatch<'_> {
 
     pub(crate) fn windows(&self) -> &[WindowUiEpochDescriptor] {
         &self.reconstruction.windows
+    }
+
+    pub(crate) fn complete_reconstruction(
+        self,
+        app: &mut Application,
+        transaction: &mut ExtensionTransaction,
+    ) -> Result<(), WindowUiEpochError> {
+        let Self {
+            runtime,
+            mut reconstruction,
+        } = self;
+        let publication = runtime
+            .publication_ids()
+            .first()
+            .copied()
+            .expect("a kernel-ready reconstruction batch retains one publication");
+        reconstruction
+            .ui
+            .validate_kernel_ready_extension_window_ui_batch(
+                app,
+                &reconstruction.windows,
+                runtime.publication_ids(),
+            )
+            .map_err(|_| WindowUiEpochError::KernelReadyRestartRequired { publication })?;
+        if !reconstruction.candidates.is_empty() {
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch.into());
+        }
+        runtime
+            .complete_reconstruction(app, &mut reconstruction.reconstruction, transaction)
+            .map_err(|_| WindowUiEpochError::KernelReadyRestartRequired { publication })
     }
 }
 
@@ -2061,6 +2093,7 @@ mod tests {
         ExtensionTransaction,
         RetiredWindowUiEpochBatch,
         ExtensionWindowUiReconstructionRequest,
+        Entity<ResourceView>,
     ) {
         let mut app = Application::new();
         let _ = app.install_extension(extension(0)).unwrap();
@@ -2076,6 +2109,7 @@ mod tests {
                 view.clone(),
             )
             .unwrap();
+        let candidate = app.new_entity(ResourceView).unwrap();
         let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
         let request = app
             .take_extension_window_ui_retirement_request(&mut transaction)
@@ -2095,7 +2129,7 @@ mod tests {
             .take_extension_window_ui_reconstruction_request(&mut transaction)
             .unwrap()
             .expect("graph apply must issue one matching reconstruction request");
-        (app, windows, transaction, retired, request)
+        (app, windows, transaction, retired, request, candidate)
     }
 
     #[test]
@@ -3091,6 +3125,253 @@ mod tests {
         windows.shutdown(&mut app).unwrap();
         drop(source_root);
         drop(candidate_root);
+    }
+
+    #[test]
+    fn multi_window_reconstruction_proof_completes_through_production_path() {
+        let spawner = Arc::new(RetainingReservationSpawner::default());
+        let mut app = fret_runtime::execution::integration::new_application_with_execution_ports(
+            Arc::new(InlineDispatcher),
+            spawner.clone(),
+        );
+        let _ = app.install_extension(extension(0)).unwrap();
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let activation_order = Rc::new(RefCell::new(Vec::new()));
+        let receivers = Rc::new(RefCell::new(Vec::new()));
+        let unregisters = Arc::new(AtomicUsize::new(0));
+        let mut roots = Vec::new();
+        for (raw, name, label) in [
+            (0x3444_8a69, "proof completion first window", "first"),
+            (0x3444_8a6f, "proof completion second window", "second"),
+        ] {
+            let (window, scope, _) = bind_window(&mut app, raw, name);
+            let source_root = app.new_entity(ResourceView).unwrap();
+            windows
+                .publish_window(&mut app, window, bounds(320.0), name, source_root.clone())
+                .unwrap();
+            let candidate_root = app
+                .new_entity(OrderedReconstructionSubscriptionView {
+                    label,
+                    fail: false,
+                    activation_order: Rc::clone(&activation_order),
+                    receivers: Rc::clone(&receivers),
+                    unregisters: Arc::clone(&unregisters),
+                })
+                .unwrap();
+            roots.push((scope, source_root, candidate_root));
+        }
+        let (disjoint_window, disjoint_scope, _) =
+            bind_window(&mut app, 0x3444_8a70, "proof completion disjoint window");
+        let disjoint_publication = windows
+            .publish_window(
+                &mut app,
+                disjoint_window,
+                bounds(640.0),
+                "proof completion disjoint root",
+                TextProps::new("disjoint"),
+            )
+            .unwrap();
+
+        let mut transaction = app.begin_replace_extension(extension(1)).unwrap();
+        let request = app
+            .take_extension_window_ui_retirement_request(&mut transaction)
+            .unwrap()
+            .expect("both Resource-backed products must require exact retirement");
+        let prepared = windows
+            .prepare_extension_window_ui_batch(&app, request)
+            .unwrap();
+        let retired = windows
+            .retire_extension_window_ui_batch(&mut app, &mut transaction, prepared)
+            .unwrap();
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Pending
+        ));
+        let request = app
+            .take_extension_window_ui_reconstruction_request(&mut transaction)
+            .unwrap()
+            .expect("graph apply must issue one matching reconstruction request");
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let mut replacements = Vec::new();
+        for (_, _, candidate_root) in &roots {
+            replacements.push(
+                reconstruction
+                    .prepare_next_candidate(&mut app, candidate_root.clone())
+                    .unwrap(),
+            );
+        }
+        let kernel_ready = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap()
+            .publish(&app)
+            .unwrap()
+            .activate(&mut app)
+            .unwrap()
+            .finish_kernel_ready_no_proof(&app)
+            .unwrap();
+
+        kernel_ready
+            .complete_reconstruction(&mut app, &mut transaction)
+            .unwrap();
+
+        let commit = match app.poll_extension_transaction(&mut transaction) {
+            Poll::Ready(Ok(commit)) => commit,
+            other => panic!("production reconstruction proof must commit: {other:?}"),
+        };
+        assert_eq!(commit.replaced(), &[EXTENSION]);
+        for ((scope, _, _), replacement) in roots.iter().zip(&replacements) {
+            assert_eq!(
+                app.window_publication_head(*scope).unwrap(),
+                Some(*replacement)
+            );
+            assert!(windows.publications.contains_key(replacement));
+        }
+        assert_eq!(
+            app.window_publication_head(disjoint_scope).unwrap(),
+            Some(disjoint_publication)
+        );
+        assert!(windows.publications.contains_key(&disjoint_publication));
+        assert!(app.user_dispatch_open());
+        assert_eq!(app.extension_restart_reason(), None);
+        assert_eq!(activation_order.borrow().as_slice(), ["first", "second"]);
+        assert_eq!(spawner.driver_count(), 2);
+        assert_eq!(unregisters.load(Ordering::SeqCst), 0);
+        assert!(matches!(
+            windows.shutdown(&mut app),
+            Err(AuthoringError::WindowPublication(
+                WindowPublicationError::UiWindowRetirementPending { .. }
+            ))
+        ));
+        assert_eq!(spawner.poll_drivers(), vec![Poll::Ready(()); 2]);
+        assert_eq!(unregisters.load(Ordering::SeqCst), 2);
+        windows.shutdown(&mut app).unwrap();
+        assert_eq!(unregisters.load(Ordering::SeqCst), 2);
+        drop(roots);
+    }
+
+    #[test]
+    fn acknowledgement_time_ui_drift_uses_kernel_ready_recovery_classification() {
+        let (mut app, mut windows, mut transaction, retired, request, candidate_root) =
+            reconstruction_request_fixture(0x3444_8a72);
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let scope = reconstruction.windows()[0].window_scope();
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, candidate_root.clone())
+            .unwrap();
+        let kernel_ready = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap()
+            .publish(&app)
+            .unwrap()
+            .activate(&mut app)
+            .unwrap()
+            .finish_kernel_ready_no_proof(&app)
+            .unwrap();
+        let original_window = kernel_ready
+            .reconstruction
+            .ui
+            .publications
+            .get(&replacement)
+            .expect("the committed replacement UI product remains installed")
+            .platform_window;
+        kernel_ready
+            .reconstruction
+            .ui
+            .publications
+            .get_mut(&replacement)
+            .expect("the committed replacement UI product remains installed")
+            .platform_window = platform_window(0x3444_8afe);
+
+        let error = kernel_ready
+            .complete_reconstruction(&mut app, &mut transaction)
+            .unwrap_err();
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::KernelReadyRestartRequired { publication }
+                if publication == replacement
+        ));
+        windows
+            .publications
+            .get_mut(&replacement)
+            .expect("the committed replacement UI product remains installed")
+            .platform_window = original_window;
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(replacement)
+        );
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn reconstruction_proof_revalidates_entity_liveness_before_acknowledgement() {
+        let (mut app, mut windows, mut transaction, retired, request, candidate_root) =
+            reconstruction_request_fixture(0x3444_8a6e);
+        let mut reconstruction = retired
+            .begin_reconstruction(&mut windows, &app, request)
+            .unwrap();
+        let scope = reconstruction.windows()[0].window_scope();
+        let replacement = reconstruction
+            .prepare_next_candidate(&mut app, candidate_root.clone())
+            .unwrap();
+        let kernel_ready = reconstruction
+            .finish_candidate_preparation()
+            .unwrap()
+            .admit(&app)
+            .unwrap()
+            .publish(&app)
+            .unwrap()
+            .activate(&mut app)
+            .unwrap()
+            .finish_kernel_ready_no_proof(&app)
+            .unwrap();
+        drop(candidate_root);
+
+        let error = kernel_ready
+            .complete_reconstruction(&mut app, &mut transaction)
+            .unwrap_err();
+
+        assert!(matches!(
+            error,
+            WindowUiEpochError::KernelReadyRestartRequired { publication }
+                if publication == replacement
+        ));
+        assert_eq!(
+            app.window_publication_head(scope).unwrap(),
+            Some(replacement)
+        );
+        assert!(windows.publications.contains_key(&replacement));
+        assert_eq!(
+            app.extension_restart_reason(),
+            Some(ExtensionRestartReason::WindowUiReconstructionIncomplete {
+                departing: vec![EXTENSION],
+                product_count: 1,
+            })
+        );
+        assert!(matches!(
+            app.poll_extension_transaction(&mut transaction),
+            Poll::Ready(Err(_))
+        ));
+        windows.shutdown(&mut app).unwrap();
     }
 
     #[test]
@@ -4528,14 +4809,21 @@ mod tests {
 
     #[test]
     fn reconstruction_batch_rejects_a_foreign_runtime_request() {
-        let (mut first, mut first_windows, mut first_transaction, first_retired, first_request) =
-            reconstruction_request_fixture(0x3444_8a4a);
+        let (
+            mut first,
+            mut first_windows,
+            mut first_transaction,
+            first_retired,
+            first_request,
+            _first_candidate,
+        ) = reconstruction_request_fixture(0x3444_8a4a);
         let (
             mut second,
             mut second_windows,
             mut second_transaction,
             second_retired,
             second_request,
+            _second_candidate,
         ) = reconstruction_request_fixture(0x3444_8a4b);
 
         let error =

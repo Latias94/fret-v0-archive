@@ -179,6 +179,8 @@ impl ExtensionWindowUiEpochState {
         let current = std::mem::replace(self, Self::NotRequired);
         match current {
             Self::AwaitingReconstructionProof(expectation) if expectation.matches(&proof) => {
+                let mut proof = proof;
+                proof.disarm_after_acceptance();
                 *self = Self::ReconstructionProofAccepted(expectation);
                 Ok(())
             }

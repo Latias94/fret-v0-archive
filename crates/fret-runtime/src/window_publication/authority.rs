@@ -808,7 +808,11 @@ pub(crate) struct ExtensionWindowUiReconstructionExpectation {
 
 impl ExtensionWindowUiReconstructionExpectation {
     pub(crate) fn matches(&self, proof: &ExtensionWindowUiReconstructionProof) -> bool {
-        Rc::ptr_eq(&self.identity, &proof.identity) && self.identity.admission_open()
+        proof
+            .identity
+            .as_ref()
+            .is_some_and(|identity| Rc::ptr_eq(&self.identity, identity))
+            && self.identity.admission_open()
     }
 
     pub(crate) fn matches_admission(
@@ -976,7 +980,9 @@ impl ExtensionWindowUiReconstructionRequest {
                 },
             );
         }
-        Ok(ExtensionWindowUiReconstructionProof { identity })
+        Ok(ExtensionWindowUiReconstructionProof {
+            identity: Some(identity),
+        })
     }
 }
 
@@ -1053,7 +1059,16 @@ impl ExtensionWindowUiReconstructionBatch {
         self.request_mut().accept(proof)
     }
 
-    pub fn seal(mut self) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
+    #[cfg(test)]
+    pub(crate) fn seal(
+        mut self,
+    ) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
+        self.seal_in_place()
+    }
+
+    pub(crate) fn seal_in_place(
+        &mut self,
+    ) -> Result<ExtensionWindowUiReconstructionProof, WindowPublicationError> {
         let request = self
             .request
             .take()
@@ -1109,14 +1124,7 @@ impl ExtensionWindowUiReconstructionTarget {
         identity.finish_checked_out_target(true);
     }
 
-    #[cfg(test)]
-    pub(crate) fn acknowledge_for_test(self) -> ExtensionWindowUiReconstructionItemProof {
-        let replacement_publication = self.coordinate.source_publication;
-        self.acknowledge_replacement_for_test(replacement_publication)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn acknowledge_replacement_for_test(
+    pub(crate) fn acknowledge_replacement(
         mut self,
         replacement_publication: WindowPublicationId,
     ) -> ExtensionWindowUiReconstructionItemProof {
@@ -1130,6 +1138,20 @@ impl ExtensionWindowUiReconstructionTarget {
             coordinate: self.coordinate,
             replacement_publication,
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn acknowledge_for_test(self) -> ExtensionWindowUiReconstructionItemProof {
+        let replacement_publication = self.coordinate.source_publication;
+        self.acknowledge_replacement(replacement_publication)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn acknowledge_replacement_for_test(
+        self,
+        replacement_publication: WindowPublicationId,
+    ) -> ExtensionWindowUiReconstructionItemProof {
+        self.acknowledge_replacement(replacement_publication)
     }
 }
 
@@ -1158,7 +1180,25 @@ pub struct ExtensionWindowUiReconstructionItemProof {
 #[must_use = "submit this proof before the Extension transaction may reopen ordinary dispatch"]
 #[derive(Debug)]
 pub struct ExtensionWindowUiReconstructionProof {
-    identity: Rc<ExtensionWindowUiReconstructionBatchIdentity>,
+    identity: Option<Rc<ExtensionWindowUiReconstructionBatchIdentity>>,
+}
+
+impl ExtensionWindowUiReconstructionProof {
+    pub(crate) fn disarm_after_acceptance(&mut self) {
+        self.identity = None;
+    }
+
+    pub(crate) fn request_restart(&self) {
+        if let Some(identity) = &self.identity {
+            identity.request_restart();
+        }
+    }
+}
+
+impl Drop for ExtensionWindowUiReconstructionProof {
+    fn drop(&mut self) {
+        self.request_restart();
+    }
 }
 
 /// Outcome of consuming one product retention receipt for Extension pre-close retirement.

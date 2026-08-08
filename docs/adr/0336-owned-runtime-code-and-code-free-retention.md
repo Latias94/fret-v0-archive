@@ -46,7 +46,7 @@ Alignment: Partially aligned
 
 Date: 2026-07-12
 
-Last amended: 2026-08-07
+Last amended: 2026-08-08
 
 Decision owner: runtime code ownership, owner/epoch carrier accounting, code-free retained zones,
 origin rejection, safe points, quiescence, reverse teardown, and old-epoch census proof.
@@ -266,11 +266,15 @@ exclusive borrow while every audited sibling UI product enters its pre-reserved 
 prepared head swaps without further allocation, callback execution, user-value destruction, or
 owner reaping. The committed typestate retains the exact source permits, attempt pins, and cleanup
 barriers and can consume the exact source batch through the sealed source-bound protocol described
-below, but it still exposes no acknowledgement or proof producer. Abandonment does not pretend to
-roll back visibility: it aborts unstarted sources, retains the committed UI products and heads for
-supervised recovery, and releases the reconstruction targets fail-closed. The complete interaction
-patch, all-candidate success acknowledgement/sealing, host presentation, and the production proof
-producer remain open. Exact production intersections therefore remain supervised-restart-only.
+below. After the kernel-ready liveness checkpoint, one consuming production completion transition
+revalidates the complete UI/runtime batch before taking any target, acknowledges every candidate,
+seals the originating proof, and retains proof/source/barrier cleanup authority until exact
+transaction acceptance. Abandonment does not pretend to roll back visibility: it aborts unstarted
+or active sources as appropriate, retains the committed UI products and heads for supervised
+recovery, and releases the reconstruction targets fail-closed. The complete interaction patch,
+host presentation, durable lifetime authority beyond the immediate acknowledgement boundary, and
+final epoch coordination remain open. Exact production intersections therefore remain
+supervised-restart-only.
 
 ### Owner, placement owner, epoch, and origin
 
@@ -510,14 +514,23 @@ exact live `ViewPlacement` owner, and requires each owner Entity and recorded En
 retain an independent strong lease at its rendered revision. Primitive-only publications may have
 an empty placement set. A nested deferral retained by user Drop, an owner-reaper fault, a source
 owner entering `Closing`, a lost Entity lease, or any runtime/UI/source drift rejects the
-transition. The resulting kernel-ready state remains deliberately proof-free: it keeps the active
-source guard, cleanup barriers, and reconstruction targets armed, exposes no acknowledgement,
-sealing, interaction transfer, or presentation operation, and fails closed on Drop. This is a
-post-reap independent-liveness checkpoint, not a durable proof: the typestate neither borrows nor
-owns the ordinary Entity leases. Before any later target consumption or acknowledgement, one
-non-reentrant all-candidate boundary must therefore repeat the complete validation, or a separately
-proved Application/Window lifetime anchor must cover the replacements and still be revalidated at
-that boundary.
+transition. The resulting `KernelReadyNoProof` state remains proof-free: it keeps the active source
+guard, cleanup barriers, and reconstruction targets armed, exposes no detached acknowledgement or
+proof value, and fails closed on Drop. This remains a point-in-time checkpoint because the typestate
+neither borrows nor owns ordinary Entity leases.
+
+Its production completion transition closes that interval without running author code. The UI side
+first revalidates the complete replacement-plus-preserved product and attachment set. The runtime
+then repeats the exact transaction, committed-member, active-source, cleanup-barrier, placement,
+owner-Entity, and dependency-Entity liveness checks for every candidate before consuming the first
+target. Only after the full batch passes does it acknowledge each exact replacement, seal the
+originating reconstruction request, and move the proof together with the armed source witness and
+every cleanup barrier into one private runtime-owned acceptance guard. That guard never escapes the
+same consuming runtime call and disarms only after the originating Extension transaction accepts
+the proof. Guard or proof loss requests supervised
+reconstruction recovery, and a proof accepted by the wrong or stale transaction cannot reopen
+dispatch. This is acknowledgement-time full-batch revalidation, not a durable lifetime authority
+beyond that non-reentrant boundary and not host-presentation or final-epoch authority.
 
 Source failure diagnostics are bounded, omit payloads and secret configuration, and remain until
 record retirement. Extension-source decoder and callback panics record distinct phases against the

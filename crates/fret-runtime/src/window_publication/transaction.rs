@@ -4,15 +4,17 @@ use std::rc::{Rc, Weak};
 
 use crate::application::{Application, OwnedOwnerReapDeferralGuard, RuntimeInner};
 use crate::execution::{DispatcherHandle, FutureSpawner};
+use crate::extension::{ExtensionError, ExtensionTransaction};
 use crate::resource::ScopeId;
 use crate::restart::RuntimeRestartReason;
 use crate::task::dispose_panic_payload;
 
 use super::attempt::{PreparedPinBatch, SealedViewRenderAttempt};
 use super::authority::{
-    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionCandidateCleanupProof,
-    ExtensionWindowUiReconstructionCandidateCleanupRequest, ExtensionWindowUiReconstructionTarget,
-    WindowUiRetentionRegistration,
+    ExtensionWindowUiReconstructionAdmission, ExtensionWindowUiReconstructionBatch,
+    ExtensionWindowUiReconstructionCandidateCleanupProof,
+    ExtensionWindowUiReconstructionCandidateCleanupRequest, ExtensionWindowUiReconstructionProof,
+    ExtensionWindowUiReconstructionTarget, WindowUiRetentionRegistration,
 };
 use super::handler_binding::InstalledWindowHandlerBatch;
 use super::store::{PreparedPlacementProduct, WindowPublicationStore};
@@ -267,6 +269,10 @@ impl WindowPublicationCleanupBarrier {
             .borrow()
             .as_ref()
             .map(ExtensionWindowUiReconstructionTarget::admission)
+    }
+
+    fn take_reconstruction_target(&self) -> Option<ExtensionWindowUiReconstructionTarget> {
+        self.inner.reconstruction_target.borrow_mut().take()
     }
 
     pub(super) fn seal(&self) {
@@ -928,10 +934,11 @@ pub struct ActivatedExtensionWindowPublicationBatch {
 /// Committed reconstruction products whose render pins were released and whose runtime/UI/source
 /// coordinates were revalidated, but whose reconstruction request remains unsealed.
 ///
-/// This typestate is deliberately not a reconstruction acknowledgement or proof. It retains the
+/// This typestate does not itself carry a reconstruction acknowledgement or proof. It retains the
 /// armed source guard and every cleanup barrier, so dropping it still retires the new sources and
-/// fails the pending transaction closed. Host presentation, interaction transfer, target
-/// acknowledgement, and proof sealing remain unavailable.
+/// fails the pending transaction closed. A consuming transition may revalidate the complete batch,
+/// acknowledge every target, and retain the resulting proof until transaction acceptance. Host
+/// presentation and further interaction transfer remain unavailable.
 #[doc(hidden)]
 #[must_use = "kernel-ready reconstruction state still requires a later proof transition"]
 pub struct KernelReadyNoProofExtensionWindowPublicationBatch {
@@ -939,12 +946,186 @@ pub struct KernelReadyNoProofExtensionWindowPublicationBatch {
     sources: Option<ActivatedWindowSubscriptionSourceBatch>,
     members: Vec<CommittedExtensionWindowPublicationMember>,
     publications: Vec<WindowPublicationId>,
+    cleanup_armed: bool,
+}
+
+/// Runtime-owned guard between all-candidate acknowledgement and transaction acceptance.
+///
+/// The guard owns the active-source witness and every cleanup barrier until the originating
+/// transaction accepts the sealed reconstruction proof. Dropping it before acceptance retires
+/// the new sources and requests supervised recovery; no caller can keep a detached proof alive
+/// without the corresponding cleanup authority.
+#[must_use = "accept the reconstruction proof before releasing this runtime guard"]
+struct PendingExtensionWindowUiReconstructionAcceptance {
+    runtime: Rc<RuntimeInner>,
+    proof: Option<ExtensionWindowUiReconstructionProof>,
+    sources: Option<ActivatedWindowSubscriptionSourceBatch>,
+    members: Vec<CommittedExtensionWindowPublicationMember>,
+    cleanup_armed: bool,
+}
+
+impl PendingExtensionWindowUiReconstructionAcceptance {
+    fn accept(
+        mut self,
+        app: &mut Application,
+        transaction: &mut ExtensionTransaction,
+    ) -> Result<(), ExtensionError> {
+        let proof = self
+            .proof
+            .take()
+            .expect("a pending reconstruction acceptance retains one proof");
+        let accepted = app.accept_extension_window_ui_reconstruction(transaction, proof);
+        if accepted.is_ok() {
+            self.complete_success();
+        }
+        accepted
+    }
+
+    fn complete_success(&mut self) {
+        if let Some(sources) = self.sources.as_mut() {
+            sources.complete_success();
+        }
+        self.sources.take();
+        for member in &mut self.members {
+            drop(member.cleanup_barrier.take());
+        }
+        self.members.clear();
+        self.cleanup_armed = false;
+    }
+}
+
+impl Drop for PendingExtensionWindowUiReconstructionAcceptance {
+    fn drop(&mut self) {
+        if !self.cleanup_armed {
+            return;
+        }
+        // Preserve the exact reconstruction fault before source cleanup can report a generic one.
+        drop(self.proof.take());
+        fail_closed_activated_reconstruction(&self.runtime, &mut self.sources, &mut self.members);
+    }
 }
 
 impl KernelReadyNoProofExtensionWindowPublicationBatch {
     #[doc(hidden)]
     pub fn publication_ids(&self) -> &[WindowPublicationId] {
         &self.publications
+    }
+
+    /// Revalidate and acknowledge every replacement, then atomically accept the sealed proof in
+    /// the originating transaction while the exact source/cleanup guard remains armed.
+    #[doc(hidden)]
+    pub fn complete_reconstruction(
+        self,
+        app: &mut Application,
+        reconstruction: &mut ExtensionWindowUiReconstructionBatch,
+        transaction: &mut ExtensionTransaction,
+    ) -> Result<(), WindowPublicationError> {
+        let pending = self.prepare_reconstruction_proof(app, reconstruction)?;
+        pending
+            .accept(app, transaction)
+            .map_err(|_| WindowPublicationError::ExtensionWindowUiReconstructionFailed)
+    }
+
+    fn prepare_reconstruction_proof(
+        mut self,
+        app: &Application,
+        reconstruction: &mut ExtensionWindowUiReconstructionBatch,
+    ) -> Result<PendingExtensionWindowUiReconstructionAcceptance, WindowPublicationError> {
+        let first_publication = self
+            .publications
+            .first()
+            .copied()
+            .expect("a kernel-ready reconstruction batch retains at least one publication");
+        if !Rc::ptr_eq(&self.runtime, app.runtime())
+            || !matches!(
+                self.runtime.require_user_dispatch_open(),
+                Err(crate::restart::RuntimeEntryError::ExtensionClosing)
+            )
+        {
+            self.runtime
+                .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            return Err(WindowPublicationError::ForeignPublication {
+                publication: first_publication,
+            });
+        }
+        if reconstruction.targets().len() != self.members.len()
+            || self
+                .members
+                .iter()
+                .any(|member| !reconstruction.admits(&member.admission))
+        {
+            for member in &self.members {
+                member.admission.request_restart();
+            }
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        }
+        for member in &self.members {
+            self.runtime
+                .validate_committed_window_publication_reconstruction_admission(
+                    &member.admission,
+                    member.window,
+                    member.publication,
+                )?;
+        }
+        let Some(sources) = self.sources.as_ref() else {
+            self.runtime
+                .request_restart(crate::restart::RuntimeRestartReason::UiPlacementWorkFailed);
+            return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+        };
+        if let Err(publication) = sources.validate_exact_active_set() {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        for member in &self.members {
+            if !member
+                .cleanup_barrier
+                .as_ref()
+                .is_some_and(WindowPublicationCleanupBarrier::ready_for_no_proof)
+            {
+                member.admission.request_restart();
+                return Err(WindowPublicationError::ExtensionWindowUiReconstructionFailed);
+            }
+            self.runtime
+                .validate_committed_window_publication_reconstruction_liveness_checkpoint(
+                    &member.admission,
+                    member.window,
+                    member.publication,
+                )?;
+        }
+
+        for member in &mut self.members {
+            let coordinate = member.admission.coordinate();
+            let Some(barrier) = member.cleanup_barrier.as_ref() else {
+                member.admission.request_restart();
+                return Err(WindowPublicationError::ExtensionWindowUiParticipantMismatch);
+            };
+            let Some(target) = barrier.take_reconstruction_target() else {
+                member.admission.request_restart();
+                return Err(
+                    WindowPublicationError::ExtensionWindowUiReconstructionTargetUnavailable {
+                        window: coordinate.window(),
+                        source_publication: coordinate.source_publication(),
+                    },
+                );
+            };
+            let item = target.acknowledge_replacement(member.publication);
+            reconstruction.accept(item)?;
+        }
+
+        let proof = reconstruction.seal_in_place()?;
+        // The private pending guard now owns every fail-closed responsibility. Disarm this
+        // moved-from value before its Drop can run a reaper between validation and acceptance.
+        self.cleanup_armed = false;
+        let runtime = Rc::clone(&self.runtime);
+        let sources = self.sources.take();
+        let members = std::mem::take(&mut self.members);
+        self.publications.clear();
+        Ok(PendingExtensionWindowUiReconstructionAcceptance {
+            runtime,
+            proof: Some(proof),
+            sources,
+            members,
+            cleanup_armed: true,
+        })
     }
 }
 
@@ -1465,6 +1646,7 @@ impl ActivatedExtensionWindowPublicationBatch {
             sources,
             members,
             publications,
+            cleanup_armed: true,
         })
     }
 
@@ -1528,6 +1710,9 @@ impl Drop for ActivatedExtensionWindowPublicationBatch {
 
 impl Drop for KernelReadyNoProofExtensionWindowPublicationBatch {
     fn drop(&mut self) {
+        if !self.cleanup_armed {
+            return;
+        }
         fail_closed_activated_reconstruction(&self.runtime, &mut self.sources, &mut self.members);
     }
 }
@@ -2218,7 +2403,7 @@ mod retirement_proof_tests {
     }
 
     #[test]
-    fn disarmed_activated_transfer_does_not_enter_a_second_owner_reaper() {
+    fn disarmed_reconstruction_transfers_do_not_enter_a_second_owner_reaper() {
         let mut app = Application::new();
         let owner = app
             .create_owner_internal(OwnerKind::Entity, Some(app.owner()))
@@ -2231,6 +2416,20 @@ mod retirement_proof_tests {
             sources: None,
             members: Vec::new(),
             publications: Vec::new(),
+            cleanup_armed: false,
+        });
+        drop(KernelReadyNoProofExtensionWindowPublicationBatch {
+            runtime: Rc::clone(app.runtime()),
+            sources: None,
+            members: Vec::new(),
+            publications: Vec::new(),
+            cleanup_armed: false,
+        });
+        drop(PendingExtensionWindowUiReconstructionAcceptance {
+            runtime: Rc::clone(app.runtime()),
+            proof: None,
+            sources: None,
+            members: Vec::new(),
             cleanup_armed: false,
         });
 

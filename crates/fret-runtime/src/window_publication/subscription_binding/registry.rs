@@ -857,6 +857,10 @@ impl ActivatedWindowSubscriptionSourceBatch {
         self.armed = false;
     }
 
+    pub(in crate::window_publication) fn complete_success(&mut self) {
+        self.armed = false;
+    }
+
     pub(in crate::window_publication) fn finish_failure_cleanup_now(&self) {
         self.finish_failure_cleanup();
     }
