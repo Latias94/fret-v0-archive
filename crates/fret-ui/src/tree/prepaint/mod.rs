@@ -86,6 +86,29 @@ pub(crate) struct VirtualListPrepaintWindowOutput {
     pub(crate) window_shift_kind: crate::tree::UiDebugVirtualListWindowShiftKind,
 }
 
+impl VirtualListPrepaintWindowOutput {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            element: _,
+            axis: _,
+            len: _,
+            items_revision: _,
+            measure_mode,
+            overscan: _,
+            estimate_row_height: _,
+            gap: _,
+            scroll_margin: _,
+            visible_range: _,
+            window_range: _,
+            viewport: _,
+            offset: _,
+            #[cfg(test)]
+                window_shift_kind: _,
+        } = self;
+        measure_mode.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct InteractionCacheEntry {
     pub(super) generation: u64,
@@ -93,6 +116,19 @@ pub(super) struct InteractionCacheEntry {
     pub(super) origin: Point,
     pub(super) start: u32,
     pub(super) end: u32,
+}
+
+impl InteractionCacheEntry {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            key,
+            origin: _,
+            start: _,
+            end: _,
+        } = self;
+        key.retained_product_is_code_free()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -110,6 +146,24 @@ pub(super) struct InteractionRecord {
     pub(super) can_scroll_descendant_into_view: bool,
 }
 
+impl InteractionRecord {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node: _,
+            parent: _,
+            bounds: _,
+            render_transform_inv: _,
+            children_render_transform_inv: _,
+            clips_hit_test: _,
+            clip_hit_test_corner_radii: _,
+            is_focusable: _,
+            focus_traversal_children: _,
+            can_scroll_descendant_into_view: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct InteractionCacheState {
     generation: u64,
@@ -121,6 +175,31 @@ pub(super) struct InteractionCacheState {
     pub(super) hits: u32,
     pub(super) misses: u32,
     pub(super) replayed_records: u32,
+}
+
+impl InteractionCacheState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            prev_records,
+            records,
+            replay_scratch,
+            source_generation: _,
+            target_generation: _,
+            hits: _,
+            misses: _,
+            replayed_records: _,
+        } = self;
+        prev_records
+            .iter()
+            .all(InteractionRecord::retained_product_is_code_free)
+            && records
+                .iter()
+                .all(InteractionRecord::retained_product_is_code_free)
+            && replay_scratch
+                .iter()
+                .all(InteractionRecord::retained_product_is_code_free)
+    }
 }
 
 impl InteractionCacheState {
@@ -153,3 +232,32 @@ mod virtual_list;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod retained_product_tests {
+    use super::*;
+
+    #[test]
+    fn populated_interaction_cache_is_code_free() {
+        let record = InteractionRecord {
+            node: NodeId::default(),
+            parent: None,
+            bounds: Rect::default(),
+            render_transform_inv: None,
+            children_render_transform_inv: None,
+            clips_hit_test: true,
+            clip_hit_test_corner_radii: None,
+            is_focusable: true,
+            focus_traversal_children: true,
+            can_scroll_descendant_into_view: false,
+        };
+        let mut state = InteractionCacheState::default();
+        state.prev_records.push(record);
+        state.records.push(record);
+        state.replay_scratch.push(record);
+        state.hits = 1;
+        state.replayed_records = 1;
+
+        assert!(state.retained_product_is_code_free());
+    }
+}

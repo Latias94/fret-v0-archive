@@ -133,6 +133,21 @@ impl<K> Default for TypedObservationIndex<K> {
     }
 }
 
+impl<K> TypedObservationIndex<K> {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            by_node,
+            by_subscriber_counts,
+            by_subscriber,
+            by_id,
+        } = self;
+        by_node.is_empty()
+            && by_subscriber_counts.is_empty()
+            && by_subscriber.is_empty()
+            && by_id.is_empty()
+    }
+}
+
 pub(super) type ObservationIndex = TypedObservationIndex<ModelId>;
 pub(super) type GlobalObservationIndex = TypedObservationIndex<fret_runtime::LegacyGlobalId>;
 

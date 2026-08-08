@@ -20,7 +20,7 @@ scenario and Verification Contract gate in the plan has an observed result in
 - [x] **U6 - Make Task and Subscription quiescent**
 - [x] **U7 - Remove UiHost propagation and merge UI integration**
 - [x] **U8 - Land the sole View/RenderOnce/IntoElement path**
-- [ ] **U9a - Close the mandatory retained-code and Window-publication safety floor** (partial)
+- [x] **U9a - Close the mandatory retained-code and Window-publication safety floor**
 - [ ] **U8a - Close public authoring contracts before facade freeze**
 - [ ] **U9c - Land placement-owned virtual windowing and close retained scan debt**
 - [ ] **U10a - Establish mode-neutral runtime recovery coordination**
@@ -82,9 +82,10 @@ Window override and a Workspace fallback. This does not yet remove the broad tra
 The 2026-08-08 dependency audit narrows U9a to the mandatory retained-code and ordinary
 Window-publication safety floor. Complete all-Window reconstruction, cross-epoch interaction
 transfer, renderer/surface presentation, and final epoch advancement are conditional U10b work and
-no longer block U8a, U12, U13, or first-Window product evidence. Existing private reconstruction
-code remains tested production-shaped substrate only. U9a now has an explicit ordinary-V1 disposition
-branch and a behavior gate proving that safe replace/uninstall cannot enter the all-Window path: a
+no longer block U8a, U12, U13, or first-Window product evidence. Existing reconstruction code remains
+tested production-shaped conditional substrate behind the explicit unsupported unsafe regression
+seam. U9a now has an explicit ordinary-V1 disposition branch and a behavior gate proving that safe
+replace/uninstall/cascade cannot enter the all-Window path: a
 retained-UI Extension departure returns runtime
 `RestartRequired` before `Closing`, while fresh, UI-free, and complete disjoint transactions retain their in-process
 paths.
@@ -93,13 +94,13 @@ U9a has sealed concrete stores for framework kernel state, and the retained virt
 longer uses generic `Any` or `TypeId` dispatch. Legacy `ElementContext` provider values have also
 left retained element state: they now exist only for the lexical callback extent as counted
 `FrameLocal` carriers, unregister after successful destruction, and leave a poisoned census
-blocker plus supervised-restart request if destruction panics. Framework erasure in that active
+blocker plus a runtime recovery request if destruction panics. Framework erasure in that active
 frame is permitted by ADR 0336; it is not another retained state store. One
 `FrameCodeCarrier<T>` owns the provider value and lease, so sibling UI code cannot substitute a
 payload or finish through an unrelated `Application`. It intentionally avoids strongly retaining
 the full runtime, which would permit retained cycles and relocate shutdown into carrier drop.
 Live-runtime destructor, unregister, and owner-reaper failures are isolated and preserve first-fault
-restart arbitration; terminal completion after runtime teardown stays bound to the original ledger.
+runtime recovery arbitration; terminal completion after runtime teardown stays bound to the original ledger.
 Live-runtime direct carrier teardown now has an explicit `Deferred | AfterSuccessfulRelease` reaper
 policy and a closed outcome for clean release, value panic, accounting fault, or reaper panic. It
 unregisters the temporary `ActiveExecution` without reaping, keeps the main carrier on value or
@@ -112,12 +113,12 @@ activation boundary, and use the original ledger after `Application` teardown. A
 panic remains isolated and counted. Staged Extension Resource values remain caller-owned through
 inert validation, then move into an opening-owner `TypedState` carrier before the close guard can span
 a driver turn. Pre-close rejection uses no-reap unregister before returning the original value;
-commit transfers the same carrier into `ResourceStore`, and accounting uncertainty requests restart.
+commit transfers the same carrier into `ResourceStore`, and accounting uncertainty requests runtime recovery.
 Compound Entity, Resource, Task, and Entity-Task callbacks hold a
 runtime-wide reaper deferral through callback cleanup, explicitly no-reap unregister the outer
 `ActiveExecution`, and run one final reaper only after every required cleanup releases. Callback
 panic remains primary over cleanup, accounting, and unrelated owner-reaper failures; incomplete Task
-records stay fenced for supervised restart.
+records stay fenced for a mode-neutral recovery request.
 Equal-identity/equal-descriptor Window Subscription reuse now keeps the newly declared but unused
 activator as publication-bound counted code through commit. Post-commit activation releases the
 complete reuse set with no reaping, runs one final reaper, and only then starts new sources;
@@ -219,9 +220,11 @@ reaper deferral, re-enumerates every managed Window, revalidates replacement and
 Entity/source liveness, then commits and reopens dispatch. Guard or proof loss fails closed and
 source/barrier cleanup remains armed until commit. Generic-state deletion belongs to U9b; complete
 ordinary interaction policy belongs to U14b and U9c; renderer/surface presentation and final epoch
-coordination belong to U10b and the target hosts. Those gaps no longer block U9a. U9a remains open
-only for the explicit ordinary-V1 disposition branch, the mandatory-floor exit audit, and the
-retained-UI recovery-before-`Closing` reachability gate.
+coordination belong to U10b and the target hosts. Those gaps no longer block U9a. The
+mandatory-floor exit audit and final evidence gates now pass,
+including the recursive retained-product owner inventory, exact current-head phase matrix,
+ordinary-publication recovery behavior, and retained-UI recovery-before-`Closing` reachability
+gate. U9a is complete without enabling the conditional all-Window path.
 Pending Handler and Subscription values already move atomically with their original carrier leases. They now also share
 the exact draft cleanup barrier: close seals late declaration admission before carrier registration,
 fallible rejection returns the original values, and the infallible assertion path defers owner
@@ -378,18 +381,17 @@ into the U14a/U14b owners.
    completed required-missing retry and operational `Migrate` rules: reversible failures return the
    incoming Extension without changing the installed generation; destructive failures return no
    runtime-owned opening values and never downgrade to `Reset`.
-2. Close the remainder of the U9a mandatory safety floor. The explicit ordinary-V1 disposition now
-   prevents an exact retained-UI intersection from receiving private retirement/reconstruction
-   authority. Production reachability tests prove that Extension replace and uninstall return
-   runtime `RestartRequired` before any departing owner enters `Closing`, while the existing fresh,
-   UI-free, and complete disjoint transactions keep their in-process paths. Next run a goal-backward
-   exit audit across code-free retention, transferable
-   declaration carriers, exact current-head/scope authority, ordinary detached prepare plus atomic
-   head swap, fail-forward retirement, required-missing retry, Application/UI accounting lifetime,
-   complete/incomplete attribution, and explicit legacy blockers. The existing all-Window
-   retirement/reconstruction/finalization code remains private U10b substrate; do not continue
+2. U9a closed on 2026-08-08. The goal-backward exit audit and final gates cover code-free retention,
+   transferable declaration carriers, exact current-head/scope authority, ordinary detached prepare
+   plus atomic head swap, fail-forward retirement, required-missing retry, Application/UI accounting
+   lifetime, complete/incomplete attribution, and explicit legacy blockers. Production reachability
+   tests prove that Extension replace, uninstall, and dependent cascade return runtime
+   `RestartRequired` before any departing owner enters `Closing`, while fresh, UI-free, and complete
+   disjoint transactions keep their in-process paths. The all-Window
+   retirement/reconstruction/finalization code remains conditional U10b substrate behind an explicit
+   unsafe runtime-bound owner-crate test seam; do not continue
    focus/caret/IME/shared-Scroll/VirtualList, presentation, or final-epoch work under U9a.
-3. After the U9a safety floor, land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
+3. Land U8a before U14a or U15a: add owner-bound dynamic Entity allocation, typed
    stateful outcomes, fixed-versus-keyed child contracts, explicit conditional composition,
    managed third-party Extension sessions, exact Resource provider authority, and one hidden
    Application lifecycle core. U8a must teach the two-mode Extension outcome honestly: UI-free and

@@ -15,6 +15,14 @@ pub(crate) struct DebugMeasureChildRecord {
 }
 
 impl MeasureReentrancyDiagnostics {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            last_log_frame: _,
+            suppressed_since_last_log: _,
+        } = self;
+        true
+    }
+
     const MIN_FRAMES_BETWEEN_LOGS: u64 = 120;
 
     pub(super) fn record(&mut self, frame_id: FrameId) -> Option<u64> {
@@ -43,4 +51,20 @@ pub(super) struct MeasureStackKey {
     pub(super) scale_bits: u32,
     pub(super) text_style_present: bool,
     pub(super) text_style_fingerprint: u64,
+}
+
+impl MeasureStackKey {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node: _,
+            known_w_bits: _,
+            known_h_bits: _,
+            avail_w: _,
+            avail_h: _,
+            scale_bits: _,
+            text_style_present: _,
+            text_style_fingerprint: _,
+        } = self;
+        true
+    }
 }

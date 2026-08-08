@@ -260,6 +260,7 @@ const WINDOW_RESOURCE_DROP_PROBE: Resource<WindowResourceDropProbe> = Resource::
 #[test]
 fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
     let (mut app, window, mut windows, bounds) = setup();
+    let scope = app.window_scope_for_platform_window(window).unwrap();
     let first = app.new_entity(Label("first")).unwrap();
     windows
         .publish_window(&mut app, window, bounds, "root", first.clone())
@@ -279,10 +280,33 @@ fn render_panic_keeps_the_published_snapshot_and_head_unchanged() {
     assert!(panic.is_err());
     assert!(entered.get());
     assert_eq!(
-        windows.current_snapshot(&app, window).unwrap(),
-        Some(before)
+        app.window_publication_head(scope).unwrap(),
+        Some(before.publication_id())
     );
-    windows.shutdown(&mut app).unwrap();
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::UiPlacementWorkFailed)
+    );
+    assert!(matches!(
+        windows.current_snapshot(&app, window),
+        Err(AuthoringError::WindowPublication(
+            WindowPublicationError::Runtime(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::UiPlacementWorkFailed,
+            })
+        ))
+    ));
+    let status = windows.shutdown(&mut app).unwrap();
+
+    assert_eq!(status.closed_windows(), 1);
+    assert_eq!(status.retired_publications(), 1);
+    assert!(matches!(
+        app.scope_kind(scope),
+        Err(ScopeError::Stale { .. })
+    ));
+    assert_eq!(
+        app.restart_reason(),
+        Some(RuntimeRestartReason::UiPlacementWorkFailed)
+    );
 }
 
 #[test]

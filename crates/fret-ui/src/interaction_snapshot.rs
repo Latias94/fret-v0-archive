@@ -18,6 +18,13 @@ pub(crate) enum InteractionPlacement {
 }
 
 impl InteractionPlacement {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::WindowRoot => true,
+            Self::View(_) => true,
+        }
+    }
+
     fn remap_view_placements<F>(self, remap: &F) -> Option<Self>
     where
         F: Fn(ViewPlacementId) -> Option<ViewPlacementId>,
@@ -50,10 +57,48 @@ pub(crate) enum InteractionIdentitySegment {
     },
 }
 
+impl InteractionIdentitySegment {
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::WindowRoot(root) | Self::Framework(root) | Self::NamedRoot(root) => {
+                let _: &Arc<str> = root;
+                true
+            }
+            Self::ViewPlacement(_) => true,
+            Self::PositionalCallsite {
+                file,
+                line: _,
+                column: _,
+                slot: _,
+            } => {
+                let _: &Arc<str> = file;
+                true
+            }
+            Self::NamedCallsite {
+                file,
+                line: _,
+                column: _,
+                name,
+            } => {
+                let _: &Arc<str> = file;
+                let _: &Arc<str> = name;
+                true
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct InteractionIdentityPath(Arc<[InteractionIdentitySegment]>);
 
 impl InteractionIdentityPath {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self(segments) = self;
+        segments
+            .iter()
+            .all(InteractionIdentitySegment::retained_product_is_code_free)
+    }
+
     fn root(segment: InteractionIdentitySegment) -> Self {
         Self(Arc::from([segment]))
     }
@@ -88,6 +133,14 @@ pub(crate) enum InteractionIdentityStability {
     WindowRoot,
     ViewPlacement,
     StableName,
+}
+
+impl InteractionIdentityStability {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::WindowRoot | Self::ViewPlacement | Self::StableName => true,
+        }
+    }
 }
 
 /// Identity state carried while lowering one authoring path.
@@ -168,6 +221,17 @@ pub(crate) struct InteractionTargetProvenance {
 }
 
 impl InteractionTargetProvenance {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            placement,
+            stability,
+            path,
+        } = self;
+        placement.retained_product_is_code_free()
+            && stability.retained_product_is_code_free()
+            && path.retained_product_is_code_free()
+    }
+
     fn remap_view_placements<F>(self, remap: &F) -> Option<Self>
     where
         F: Fn(ViewPlacementId) -> Option<ViewPlacementId>,
@@ -191,6 +255,16 @@ pub(crate) struct InteractionTargetCatalog {
 }
 
 impl InteractionTargetCatalog {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            transferable,
+            rejected: _,
+        } = self;
+        transferable
+            .values()
+            .all(InteractionTargetProvenance::retained_product_is_code_free)
+    }
+
     pub(crate) fn record(
         &mut self,
         element: GlobalElementId,
@@ -246,6 +320,11 @@ impl FiniteScrollOffset {
     const fn get(self) -> Point {
         self.0
     }
+
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self(_offset) = self;
+        true
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -255,7 +334,27 @@ struct ViewPlacementOccurrence {
     placement: ViewPlacementId,
 }
 
+impl ViewPlacementOccurrence {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            element: _,
+            entity: _,
+            placement: _,
+        } = self;
+        true
+    }
+}
+
 impl StableInteractionTarget {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            provenance,
+            element: _,
+            kind,
+        } = self;
+        provenance.retained_product_is_code_free() && kind.retained_product_is_code_free()
+    }
+
     fn remap_view_placements<F>(self, remap: &F) -> Option<Self>
     where
         F: Fn(ViewPlacementId) -> Option<ViewPlacementId>,
@@ -276,6 +375,12 @@ pub(crate) enum ImePreeditDisposition {
 }
 
 impl ImePreeditDisposition {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Idle | Self::Active => true,
+        }
+    }
+
     pub(crate) const fn from_active(active: bool) -> Self {
         if active { Self::Active } else { Self::Idle }
     }
@@ -297,6 +402,28 @@ pub(crate) struct InteractionSnapshot {
 }
 
 impl InteractionSnapshot {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            source_window: _,
+            source_scope: _,
+            source_publication: _,
+            ime_preedit,
+            view_placements,
+            focus,
+            scroll,
+        } = self;
+        ime_preedit.retained_product_is_code_free()
+            && view_placements
+                .iter()
+                .all(ViewPlacementOccurrence::retained_product_is_code_free)
+            && focus
+                .as_ref()
+                .is_none_or(StableInteractionTarget::retained_product_is_code_free)
+            && scroll
+                .iter()
+                .all(StableScrollTarget::retained_product_is_code_free)
+    }
+
     pub(crate) fn capture(
         source_window: AppWindowId,
         source_scope: ScopeId,
@@ -359,8 +486,28 @@ impl InteractionSnapshot {
         }
     }
 
+    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) const fn source_publication(&self) -> WindowPublicationId {
         self.source_publication
+    }
+
+    pub(crate) fn source_coordinate_matches(
+        &self,
+        source_window: AppWindowId,
+        source_scope: ScopeId,
+        source_publication: WindowPublicationId,
+    ) -> bool {
+        self.source_window == source_window
+            && self.source_scope == source_scope
+            && self.source_publication == source_publication
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replace_source_publication_for_test(
+        &mut self,
+        source_publication: WindowPublicationId,
+    ) {
+        self.source_publication = source_publication;
     }
 
     pub(crate) const fn ime_preedit_disposition(&self) -> ImePreeditDisposition {
@@ -479,6 +626,17 @@ impl InteractionSnapshot {
 }
 
 impl StableScrollTarget {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            target,
+            axis,
+            offset,
+        } = self;
+        target.retained_product_is_code_free()
+            && axis.retained_product_is_code_free()
+            && offset.retained_product_is_code_free()
+    }
+
     pub(crate) const fn offset(&self) -> Point {
         self.offset.get()
     }
@@ -538,6 +696,46 @@ mod tests {
         );
         assert!(!ImePreeditDisposition::Idle.is_active());
         assert!(ImePreeditDisposition::Active.is_active());
+    }
+
+    #[test]
+    fn snapshot_inventory_and_source_coordinate_are_exact() {
+        let mut app = fret_runtime::Application::new();
+        let scope = app
+            .create_window_scope(
+                fret_runtime::resource::ScopeKey::from_u128(0x3444_4f10),
+                "interaction snapshot source",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let source = app
+            .begin_window_publication(&authority, scope)
+            .unwrap()
+            .id();
+        let stale = app
+            .begin_window_publication(&authority, scope)
+            .unwrap()
+            .id();
+        let window = AppWindowId::default();
+        let snapshot = InteractionSnapshot::capture(
+            window,
+            scope,
+            source,
+            ImePreeditDisposition::Idle,
+            None,
+            &InteractionTargetCatalog::default(),
+            [],
+            [],
+        );
+
+        assert!(snapshot.retained_product_is_code_free());
+        assert!(snapshot.source_coordinate_matches(window, scope, source));
+        assert!(!snapshot.source_coordinate_matches(window, scope, stale));
+
+        app.shutdown_ui_managed_window_scopes(&authority, &[scope])
+            .unwrap();
+        drop(authority);
     }
 
     #[test]

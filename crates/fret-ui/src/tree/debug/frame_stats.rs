@@ -524,3 +524,14 @@ pub struct UiDebugFrameStats {
     pub focus: Option<NodeId>,
     pub captured: Option<NodeId>,
 }
+
+impl UiDebugFrameStats {
+    pub(in crate::tree) fn clear_non_owned_static_fields(&mut self) {
+        // Keep numeric frame history intact, but do not retain any static provenance labels after
+        // debug telemetry is disabled.
+        self.layout_clean_geometry_apply_fallback_layouts_top_kind = None;
+        self.layout_clean_geometry_solve_skip_first_rejection = None;
+        self.layout_clean_geometry_solve_skip_first_detail = None;
+        self.layout_clean_geometry_solve_skip_first_element_kind = None;
+    }
+}

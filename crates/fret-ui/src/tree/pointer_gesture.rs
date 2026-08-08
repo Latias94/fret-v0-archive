@@ -20,6 +20,19 @@ pub(crate) struct PointerDownSnapshot {
     pub(crate) hit_pressable_target_in_descendant_subtree: bool,
 }
 
+impl PointerDownSnapshot {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            position: _,
+            hit_is_text_input: _,
+            hit_is_pressable: _,
+            hit_pressable_target: _,
+            hit_pressable_target_in_descendant_subtree: _,
+        } = self;
+        true
+    }
+}
+
 impl From<crate::action::PointerDownCx> for PointerDownSnapshot {
     fn from(down: crate::action::PointerDownCx) -> Self {
         Self {
@@ -40,6 +53,14 @@ struct PointerGestureKey {
 }
 
 impl PointerGestureKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            pointer_id: _,
+            button: _,
+        } = self;
+        true
+    }
+
     fn new(pointer_id: PointerId, button: MouseButton) -> Self {
         Self { pointer_id, button }
     }
@@ -51,6 +72,13 @@ struct PointerGestureOwner {
     state: PointerGestureState,
 }
 
+impl PointerGestureOwner {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { node: _, state } = self;
+        state.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum PointerGestureState {
     PointerDown(PointerDownSnapshot),
@@ -60,6 +88,20 @@ enum PointerGestureState {
         panning: bool,
         captured_for_pan: bool,
     },
+}
+
+impl PointerGestureState {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::PointerDown(snapshot) => snapshot.retained_product_is_code_free(),
+            Self::TouchPan {
+                start: _,
+                last: _,
+                panning: _,
+                captured_for_pan: _,
+            } => true,
+        }
+    }
 }
 
 /// Short-lived pointer transactions owned by the window interaction runtime.
@@ -74,6 +116,16 @@ pub(crate) struct PointerGestureLedger {
 }
 
 impl PointerGestureLedger {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self { active } = self;
+        active.iter().all(|(key, owners)| {
+            key.retained_product_is_code_free()
+                && owners
+                    .iter()
+                    .all(PointerGestureOwner::retained_product_is_code_free)
+        })
+    }
+
     pub(crate) fn is_empty(&self) -> bool {
         self.active.is_empty()
     }

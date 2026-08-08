@@ -86,6 +86,60 @@ impl KernelStaticRoutes {
 }
 
 impl KernelElementKind {
+    pub(crate) const fn retained_product_is_code_free(self) -> bool {
+        match self {
+            Self::Container
+            | Self::Semantics
+            | Self::SemanticFlex
+            | Self::FocusScope
+            | Self::LayoutQueryRegion
+            | Self::InteractivityGate
+            | Self::HitTestGate
+            | Self::FocusTraversalGate
+            | Self::ForegroundScope
+            | Self::Opacity
+            | Self::EffectLayer
+            | Self::BackdropSourceGroup
+            | Self::MaskLayer
+            | Self::CompositeGroup
+            | Self::ViewCache
+            | Self::VisualTransform
+            | Self::RenderTransform
+            | Self::FractionalRenderTransform
+            | Self::Anchored
+            | Self::Pressable
+            | Self::PointerRegion
+            | Self::TextInputRegion
+            | Self::InternalDragRegion
+            | Self::ExternalDragRegion
+            | Self::LayerInteractionRoot
+            | Self::RovingFlex
+            | Self::Stack
+            | Self::Spacer
+            | Self::Text
+            | Self::StyledText
+            | Self::SelectableText
+            | Self::TextInput
+            | Self::TextArea
+            | Self::ResizablePanelGroup
+            | Self::VirtualList
+            | Self::Flex
+            | Self::Grid
+            | Self::Image
+            | Self::Canvas
+            | Self::ManagedSurface
+            | Self::ViewportSurface
+            | Self::SvgIcon
+            | Self::SvgImage
+            | Self::Spinner
+            | Self::HoverRegion
+            | Self::WheelRegion
+            | Self::ScrollContentTransform
+            | Self::Scroll
+            | Self::Scrollbar => true,
+        }
+    }
+
     pub(crate) const fn name(self) -> &'static str {
         match self {
             Self::Container => "Container",
@@ -236,5 +290,13 @@ impl ElementRecord {
 
     pub(crate) const fn kind(self) -> KernelElementKind {
         self.kind
+    }
+
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            element: _,
+            kind: _,
+        } = self;
+        true
     }
 }

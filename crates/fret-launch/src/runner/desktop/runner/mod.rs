@@ -282,8 +282,8 @@ use window_platform::bring_window_to_front;
 
 pub struct WinitRunner<D: WinitAppDriver> {
     pub config: WinitRunnerConfig,
-    pub app: Application,
-    pub driver: D,
+    app: Application,
+    driver: D,
     asset_reload: Option<asset_reload::AssetReloadController>,
     dispatcher: DesktopDispatcher,
     async_work_turn: crate::runner::common::async_work::AsyncWorkTurn,

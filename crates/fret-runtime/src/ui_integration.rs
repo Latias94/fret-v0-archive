@@ -85,6 +85,21 @@ pub fn finish_frame_carrier<T>(carrier: FrameCodeCarrier<T>) {
     let _ = carrier.finish();
 }
 
+/// Destroys a sibling-UI frame carrier without entering the owner reaper.
+///
+/// A caller uses this only after recording a caught primary panic. The next explicit safe
+/// boundary, outer frame scope, or runtime shutdown owns the deferred reaper checkpoint.
+#[doc(hidden)]
+pub fn finish_frame_carrier_without_reap<T>(carrier: FrameCodeCarrier<T>) {
+    let _ = carrier.finish_without_reap();
+}
+
+/// Records the primary fault for a caught placement-local UI panic before cleanup begins.
+#[doc(hidden)]
+pub fn request_ui_placement_work_restart(app: &Application) {
+    app.request_ui_placement_work_restart();
+}
+
 /// Updates an Entity using the exact scope admitted for a stateless Window handler.
 #[doc(hidden)]
 pub fn update_entity_in_handler_scope<T: Any, R>(

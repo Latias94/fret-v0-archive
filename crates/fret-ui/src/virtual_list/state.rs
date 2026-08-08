@@ -29,3 +29,36 @@ pub(crate) struct VirtualListLayoutScratch {
     pub(crate) barrier_roots: Vec<(NodeId, Rect)>,
     pub(crate) roots_needing_layout: Vec<(NodeId, Rect)>,
 }
+
+impl VirtualListLayoutScratch {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            measured_updates: _,
+            barrier_roots: _,
+            roots_needing_layout: _,
+        } = self;
+        true
+    }
+}
+
+impl VirtualListState {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            offset_x: _,
+            offset_y: _,
+            viewport_w: _,
+            viewport_h: _,
+            window_range: _,
+            render_window_range: _,
+            last_scroll_direction_forward: _,
+            has_final_viewport: _,
+            initial_viewport_overscan_catchup: _,
+            deferred_scroll_offset_hint: _,
+            metrics,
+            items_revision: _,
+            key_cache: _,
+            layout_scratch,
+        } = self;
+        metrics.retained_product_is_code_free() && layout_scratch.retained_product_is_code_free()
+    }
+}

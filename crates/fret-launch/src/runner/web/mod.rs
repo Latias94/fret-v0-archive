@@ -66,8 +66,8 @@ struct DiagWindowPreferenceOverride {
 
 pub struct WinitRunner<D: WinitAppDriver> {
     pub config: WinitRunnerConfig,
-    pub app: Application,
-    pub driver: D,
+    app: Application,
+    driver: D,
 
     exit_requested: Rc<Cell<bool>>,
     exiting: bool,
@@ -135,6 +135,7 @@ pub fn run_app<D: WinitAppDriver + 'static>(
     app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
+    app.register_legacy_host_epoch_blocker("legacy web Winit host stack");
     run_app_with_event_loop(EventLoop::new()?, config, app, driver)
 }
 
@@ -143,6 +144,7 @@ pub fn run_app_with_handle<D: WinitAppDriver + 'static>(
     app: Application,
     driver: D,
 ) -> Result<WebRunnerHandle, RunnerError> {
+    app.register_legacy_host_epoch_blocker("legacy web Winit host stack");
     run_app_with_event_loop_and_handle(EventLoop::new()?, config, app, driver)
 }
 
@@ -152,6 +154,7 @@ pub fn run_app_with_event_loop<D: WinitAppDriver + 'static>(
     mut app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
+    app.register_legacy_host_epoch_blocker("legacy web Winit host stack");
     crate::assets::ensure_default_url_passthrough_resolver(&mut app)?;
     crate::runner::font_catalog::prepare_bundled_font_assets(&mut app)?;
     let mut runner = WinitRunner::new_app(config, app, driver);
@@ -166,6 +169,7 @@ pub fn run_app_with_event_loop_and_handle<D: WinitAppDriver + 'static>(
     mut app: Application,
     driver: D,
 ) -> Result<WebRunnerHandle, RunnerError> {
+    app.register_legacy_host_epoch_blocker("legacy web Winit host stack");
     crate::assets::ensure_default_url_passthrough_resolver(&mut app)?;
     crate::runner::font_catalog::prepare_bundled_font_assets(&mut app)?;
     let mut runner = WinitRunner::new_app(config, app, driver);
@@ -179,6 +183,7 @@ pub fn run_app_with_event_loop_and_handle<D: WinitAppDriver + 'static>(
 impl<D: WinitAppDriver> WinitRunner<D> {
     pub fn new_app(config: WinitRunnerConfig, app: Application, driver: D) -> Self {
         let mut app = app;
+        app.register_legacy_host_epoch_blocker("legacy web Winit host stack");
         let requested = app
             .global::<PlatformCapabilities>()
             .cloned()

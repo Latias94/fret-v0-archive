@@ -15,6 +15,31 @@ fn boundary(raw: u64) -> BoundaryId {
 }
 
 #[test]
+fn legacy_observation_edges_keep_retained_inventory_incomplete() {
+    let node = node(1);
+    let model = model(2);
+    let mut models = ObservationIndex::default();
+    assert!(models.retained_product_is_code_free());
+
+    models.record_with_stats(node, &[(model, Invalidation::Paint)]);
+    assert!(!models.retained_product_is_code_free());
+
+    models.record_with_stats(node, &[]);
+    assert!(models.retained_product_is_code_free());
+
+    let mut app = fret_runtime::Application::new();
+    let global = app.legacy_global_id::<usize>();
+    let mut globals = GlobalObservationIndex::default();
+    assert!(globals.retained_product_is_code_free());
+
+    globals.record_with_stats(node, &[(global, Invalidation::Layout)]);
+    assert!(!globals.retained_product_is_code_free());
+
+    globals.record_with_stats(node, &[]);
+    assert!(globals.retained_product_is_code_free());
+}
+
+#[test]
 fn empty_model_observation_record_removes_previous_node_entry() {
     let node = node(1);
     let model = model(2);

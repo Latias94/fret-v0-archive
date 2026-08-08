@@ -15,7 +15,9 @@ use fret_core::{
     AppWindowId, Color, Edges, EffectChain, EffectMode, EffectQuality, NodeId, Px, Rect,
 };
 use fret_runtime::census::FrameCodeCarrier;
-use fret_runtime::ui_integration::finish_frame_carrier;
+use fret_runtime::ui_integration::{
+    finish_frame_carrier, finish_frame_carrier_without_reap, request_ui_placement_work_restart,
+};
 use fret_runtime::window_publication::ViewPlacementId;
 use fret_runtime::{
     Application, CommandId, Effect, FrameId, Model, ModelId, ModelUpdateError, TimerToken,
@@ -152,6 +154,10 @@ struct FrameProvider {
 impl FrameProvider {
     fn finish(self) {
         finish_frame_carrier(self.carrier);
+    }
+
+    fn finish_without_reap(self) {
+        finish_frame_carrier_without_reap(self.carrier);
     }
 }
 
@@ -1223,10 +1229,18 @@ impl<'a> ElementContext<'a> {
             .frame_providers
             .pop()
             .expect("a provider scope retains its frame carrier until exit");
-        provider.finish();
         match result {
-            Ok(output) => output,
-            Err(panic) => resume_unwind(panic),
+            Ok(output) => {
+                provider.finish();
+                output
+            }
+            Err(panic) => {
+                if !self.app.commit_innermost_captured_unwind_first_fault() {
+                    request_ui_placement_work_restart(self.app);
+                }
+                provider.finish_without_reap();
+                resume_unwind(panic)
+            }
         }
     }
 
@@ -5580,6 +5594,10 @@ mod tests {
             cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
             0
         );
+        assert_eq!(
+            cx.app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
         drop(cx);
         assert_eq!(
             runtime
@@ -5670,9 +5688,7 @@ mod tests {
         );
         assert_eq!(
             cx.app.restart_reason(),
-            Some(RuntimeRestartReason::UiFrameCarrierDropPanicked {
-                owner: origin.owner(),
-            })
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
         );
     }
 
@@ -5684,10 +5700,6 @@ mod tests {
         let child = app
             .new_entity(PanickingReaperEntity(Rc::clone(&reaper_drops)))
             .expect("child Entity");
-        let child_owner = app
-            .entity_origin(child.id())
-            .expect("child Entity origin")
-            .owner();
         let parent = app
             .new_entity(ReaperCascade { _child: child })
             .expect("parent Entity");
@@ -5715,15 +5727,29 @@ mod tests {
             panic.downcast_ref::<&str>(),
             Some(&"intentional provider callback panic")
         );
-        assert_eq!(reaper_drops.get(), 1);
+        assert_eq!(reaper_drops.get(), 0);
         assert_eq!(
             cx.app.census().count(origin, CodeCarrierKind::FrameLocal),
             0,
-            "the provider carrier must release before the unrelated owner reaper runs",
+            "the provider carrier must unregister without running the unrelated owner reaper",
         );
         assert_eq!(
             cx.app.restart_reason(),
-            Some(RuntimeRestartReason::AsyncWorkAccounting { owner: child_owner })
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        drop(cx);
+
+        let reaper_panic = catch_unwind(AssertUnwindSafe(|| app.poll_async_work()))
+            .expect_err("the deferred provider owner-reap panic must reach the safe boundary");
+        assert_eq!(
+            reaper_panic.downcast_ref::<&str>(),
+            Some(&"intentional provider reaper panic")
+        );
+        assert_eq!(reaper_drops.get(), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed),
+            "the deferred owner-reap panic cannot replace the callback's primary reason"
         );
     }
 

@@ -26,3 +26,13 @@ pub(crate) struct RetainedVirtualListHostState {
     pub by_key: HashMap<ItemKey, NodeId>,
     pub order: VecDeque<ItemKey>,
 }
+
+impl RetainedVirtualListHostState {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            by_key: _,
+            order: _,
+        } = self;
+        true
+    }
+}

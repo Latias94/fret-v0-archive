@@ -74,6 +74,19 @@ struct CachedPreparedTextByWidth {
     ink_pad_bottom: Px,
 }
 
+impl CachedPreparedTextByWidth {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            width: _,
+            blob: _,
+            metrics: _,
+            ink_pad_top: _,
+            ink_pad_bottom: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 struct TextCache {
     blob: Option<fret_core::TextBlobId>,
@@ -96,6 +109,32 @@ struct TextCache {
 }
 
 impl TextCache {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            blob: _,
+            metrics: _,
+            ink_pad_top: _,
+            ink_pad_bottom: _,
+            prepared_scale_factor_bits: _,
+            measured_scale_factor_bits: _,
+            prepared_by_width,
+            last_text: _,
+            last_rich: _,
+            last_style: _,
+            last_wrap: _,
+            last_overflow: _,
+            last_align: _,
+            last_ink_overflow: _,
+            last_width: _,
+            last_measure_width: _,
+            last_font_stack_key: _,
+        } = self;
+
+        prepared_by_width
+            .iter()
+            .all(CachedPreparedTextByWidth::retained_product_is_code_free)
+    }
+
     fn release_prepared_by_width(&mut self, services: &mut dyn fret_core::UiServices) {
         for cached in self.prepared_by_width.drain(..) {
             services.text().release(cached.blob);
@@ -149,11 +188,39 @@ enum SvgCacheKey {
     Bytes { ptr: usize, len: usize },
 }
 
+impl SvgCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Static { ptr: _, len: _ } | Self::Bytes { ptr: _, len: _ } => true,
+        }
+    }
+}
+
+impl SvgCache {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { key, svg: _ } = self;
+        key.as_ref()
+            .is_none_or(SvgCacheKey::retained_product_is_code_free)
+    }
+}
+
 #[derive(Default)]
 struct KernelLocalState {
     text_input: Option<BoundTextInput>,
     text_area: Option<crate::text_area::BoundTextArea>,
     resizable_panel_group: Option<crate::resizable_panel_group::BoundResizablePanelGroup>,
+}
+
+impl KernelLocalState {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            text_input,
+            text_area,
+            resizable_panel_group,
+        } = self;
+
+        text_input.is_none() && text_area.is_none() && resizable_panel_group.is_none()
+    }
 }
 
 struct KernelPhaseProducts {
@@ -176,6 +243,41 @@ struct KernelPhaseProducts {
     clip_hit_test_corner_radii: Option<fret_core::Corners>,
 }
 
+impl KernelPhaseProducts {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            text_cache,
+            deferred_paint_text_blobs: _,
+            svg_cache,
+            canvas_cache,
+            render_transform: _,
+            scroll_child_transform,
+            managed_surface_hit_test_mask,
+            hit_testable: _,
+            hit_test_children: _,
+            focus_traversal_children: _,
+            semantics_present: _,
+            semantics_children: _,
+            semantics_hook,
+            is_focusable: _,
+            can_scroll_descendant: _,
+            clips_hit_test: _,
+            clip_hit_test_corner_radii: _,
+        } = self;
+
+        text_cache.retained_product_is_code_free()
+            && svg_cache.retained_product_is_code_free()
+            && canvas_cache.retained_product_is_code_free()
+            && scroll_child_transform
+                .as_ref()
+                .is_none_or(ScrollChildTransform::retained_product_is_code_free)
+            && managed_surface_hit_test_mask.as_ref().is_none_or(
+                crate::managed_surface::ManagedSurfaceHitTestMask::retained_product_is_code_free,
+            )
+            && semantics_hook.retained_product_is_code_free()
+    }
+}
+
 pub(crate) struct ElementKernelState {
     record: ElementRecord,
     local: KernelLocalState,
@@ -189,13 +291,45 @@ enum SemanticsHookKind {
     None,
 }
 
+impl SemanticsHookKind {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Full | Self::RootGeneric | Self::None => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 struct ScrollChildTransform {
     handle: crate::scroll::ScrollHandle,
     axis: crate::element::ScrollAxis,
 }
 
+impl ScrollChildTransform {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { handle, axis: _ } = self;
+        handle.retained_product_is_code_free()
+    }
+}
+
 impl ElementKernelState {
+    /// Exhaustively classifies the concrete state retained by a mounted production node.
+    ///
+    /// Each nested owner continues the audit for its own private fields. Adding a retained field
+    /// therefore fails compilation until its code and drop provenance is classified here or by the
+    /// owning nested type.
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            record,
+            local,
+            products,
+        } = self;
+
+        record.retained_product_is_code_free()
+            && local.retained_product_is_code_free()
+            && products.retained_product_is_code_free()
+    }
+
     pub(crate) fn new(record: ElementRecord) -> Self {
         Self {
             record,
@@ -998,6 +1132,33 @@ mod tests {
         assert!(
             !state.is_text_input(),
             "the retained record must revoke platform text input without waiting for another phase"
+        );
+    }
+
+    #[test]
+    fn retained_kernel_inventory_is_recursive_and_rejects_model_bindings() {
+        let element = GlobalElementId(0xE003);
+        let mut state = ElementKernelState::new(ElementRecord::new(
+            element,
+            crate::declarative::KernelElementKind::Spacer,
+        ));
+        state.products.scroll_child_transform = Some(ScrollChildTransform {
+            handle: crate::scroll::ScrollHandle::default(),
+            axis: crate::element::ScrollAxis::Y,
+        });
+        state.products.managed_surface_hit_test_mask = Some(
+            crate::managed_surface::ManagedSurfaceHitTestMask::new(vec![Rect::default()]),
+        );
+
+        assert!(state.retained_product_is_code_free());
+
+        let mut app = Application::new();
+        let model = app.models_mut().insert(String::new());
+        state.local.text_input = Some(BoundTextInput::from_model_id(model.id()));
+
+        assert!(
+            !state.retained_product_is_code_free(),
+            "a model-backed local binding must keep the enclosing product incomplete"
         );
     }
 }

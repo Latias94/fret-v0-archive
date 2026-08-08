@@ -23,6 +23,18 @@ pub(super) struct HitTestBoundsTrees {
 }
 
 impl HitTestBoundsTrees {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            frame_id: _,
+            clip_stack: _,
+            leaves,
+            search_stack: _,
+            level: _,
+            next_level: _,
+        } = self;
+        leaves.iter().all(Leaf::retained_product_is_code_free)
+    }
+
     pub(super) fn clear(&mut self) {
         self.frame_id = None;
         self.clip_stack.clear();
@@ -323,6 +335,16 @@ pub(in crate::tree) struct BoundaryHitTestBoundsState {
 }
 
 impl BoundaryHitTestBoundsState {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            frame_id: _,
+            product_initialized: _,
+            enabled: _,
+            tree,
+        } = self;
+        tree.retained_product_is_code_free()
+    }
+
     pub(in crate::tree) fn clear(&mut self) {
         self.frame_id = None;
         self.product_initialized = false;
@@ -379,6 +401,15 @@ struct BoundsTree {
 }
 
 impl BoundsTree {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            nodes,
+            root: _,
+            max_leaf: _,
+        } = self;
+        nodes.iter().all(TreeNode::retained_product_is_code_free)
+    }
+
     fn clear_keep_alloc(&mut self) {
         self.nodes.clear();
         self.root = None;
@@ -535,6 +566,19 @@ struct Leaf {
     node: NodeId,
 }
 
+impl Leaf {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            bounds: _,
+            center_x: _,
+            center_y: _,
+            order: _,
+            node: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone)]
 struct TreeNode {
     bounds: Rect,
@@ -542,10 +586,30 @@ struct TreeNode {
     kind: TreeNodeKind,
 }
 
+impl TreeNode {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            bounds: _,
+            max_order: _,
+            kind,
+        } = self;
+        kind.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone)]
 enum TreeNodeKind {
     Leaf { order: u32, node: NodeId },
     Internal { children: NodeChildren },
+}
+
+impl TreeNodeKind {
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Leaf { order: _, node: _ } => true,
+            Self::Internal { children } => children.retained_product_is_code_free(),
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -555,6 +619,11 @@ struct NodeChildren {
 }
 
 impl NodeChildren {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { indices: _, len: _ } = self;
+        true
+    }
+
     fn new() -> Self {
         Self {
             indices: [0; MAX_CHILDREN],

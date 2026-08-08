@@ -13,7 +13,7 @@ use fret_core::{PathCommand, PathConstraints, PathMetrics, PathStyle};
 use fret_runtime::ModelId;
 
 use crate::Theme;
-use crate::element::CanvasCachePolicy;
+use crate::element::{CanvasCachePolicy, CanvasCacheTuning};
 use crate::widget::Invalidation;
 use crate::{SvgSource, widget::PaintCx};
 
@@ -1129,6 +1129,17 @@ pub struct CanvasTextConstraints {
     pub overflow: TextOverflow,
 }
 
+impl CanvasTextConstraints {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            max_width: _,
+            wrap: _,
+            overflow: _,
+        } = self;
+        true
+    }
+}
+
 impl Default for CanvasTextConstraints {
     fn default() -> Self {
         Self {
@@ -1153,7 +1164,74 @@ pub(crate) struct CanvasCache {
     svg_key_by_id: HashMap<fret_core::SvgId, CanvasSvgCacheKey>,
 }
 
+fn canvas_cache_tuning_is_code_free(tuning: &CanvasCacheTuning) -> bool {
+    let CanvasCacheTuning {
+        keep_frames: _,
+        max_entries: _,
+    } = tuning;
+    true
+}
+
+fn canvas_cache_policy_is_code_free(policy: &CanvasCachePolicy) -> bool {
+    let CanvasCachePolicy {
+        text,
+        shared_text,
+        path,
+        svg,
+    } = policy;
+
+    canvas_cache_tuning_is_code_free(text)
+        && canvas_cache_tuning_is_code_free(shared_text)
+        && canvas_cache_tuning_is_code_free(path)
+        && canvas_cache_tuning_is_code_free(svg)
+}
+
 impl CanvasCache {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            frame: _,
+            policy,
+            text_by_key,
+            text_key_by_blob,
+            shared_text_by_fingerprint,
+            shared_text_key_by_blob,
+            path_by_key,
+            path_key_by_id,
+            svg_by_key,
+            svg_key_by_id,
+        } = self;
+
+        canvas_cache_policy_is_code_free(policy)
+            && text_by_key.iter().all(|(key, entry)| {
+                key.retained_product_is_code_free() && entry.retained_product_is_code_free()
+            })
+            && text_key_by_blob.iter().all(|(blob, key)| {
+                let _ = blob;
+                key.retained_product_is_code_free()
+            })
+            && shared_text_by_fingerprint.iter().all(|(key, entry)| {
+                key.retained_product_is_code_free() && entry.retained_product_is_code_free()
+            })
+            && shared_text_key_by_blob.iter().all(|(blob, key)| {
+                let _ = blob;
+                key.retained_product_is_code_free()
+            })
+            && path_by_key.iter().all(|(key, entry)| {
+                key.retained_product_is_code_free() && entry.retained_product_is_code_free()
+            })
+            && path_key_by_id.iter().all(|(path, key)| {
+                let _ = path;
+                key.retained_product_is_code_free()
+            })
+            && svg_by_key.iter().all(|(key, entry)| {
+                key.retained_product_is_code_free() && entry.retained_product_is_code_free()
+            })
+            && svg_key_by_id.iter().all(|(svg, key)| {
+                let _ = svg;
+                key.retained_product_is_code_free()
+            })
+    }
+
     pub(crate) fn begin_paint(&mut self, frame: u64, policy: CanvasCachePolicy) {
         self.frame = frame;
         self.policy = policy;
@@ -1881,6 +1959,16 @@ struct CanvasTextCacheKey {
     scale_bits: u32,
 }
 
+impl CanvasTextCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key: _,
+            scale_bits: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct TextStyleCacheKey {
     font: FontId,
@@ -1892,6 +1980,18 @@ struct TextStyleCacheKey {
 }
 
 impl TextStyleCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            font: _,
+            size_bits: _,
+            weight: _,
+            slant: _,
+            line_height_bits: _,
+            letter_spacing_em_bits: _,
+        } = self;
+        true
+    }
+
     fn from_style(style: &TextStyle) -> Self {
         Self {
             font: style.font.clone(),
@@ -1912,6 +2012,15 @@ struct CanvasTextConstraintsKey {
 }
 
 impl CanvasTextConstraintsKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            max_width_bits: _,
+            wrap: _,
+            overflow: _,
+        } = self;
+        true
+    }
+
     fn from_constraints(constraints: CanvasTextConstraints) -> Self {
         let max_width_bits = match constraints.wrap {
             // `TextWrap::None` does not change shaping results based on width unless we need to
@@ -1932,6 +2041,17 @@ enum SharedTextContentKey {
     Plain(Arc<str>),
 }
 
+impl SharedTextContentKey {
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Plain(text) => {
+                let _: &Arc<str> = text;
+                true
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct SharedTextFingerprintKey {
     content: SharedTextContentKey,
@@ -1941,11 +2061,38 @@ struct SharedTextFingerprintKey {
     scale_bits: u32,
 }
 
+impl SharedTextFingerprintKey {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            content,
+            style,
+            constraints,
+            font_stack_key: _,
+            scale_bits: _,
+        } = self;
+
+        content.retained_product_is_code_free()
+            && style.retained_product_is_code_free()
+            && constraints.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct SharedTextEntry {
     blob: fret_core::TextBlobId,
     metrics: TextMetrics,
     last_used_frame: u64,
+}
+
+impl SharedTextEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            blob: _,
+            metrics: _,
+            last_used_frame: _,
+        } = self;
+        true
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1958,6 +2105,21 @@ struct TextDraw {
 enum HostedTextContent {
     Plain(Arc<str>),
     Rich(AttributedText),
+}
+
+impl HostedTextContent {
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Plain(text) => {
+                let _: &Arc<str> = text;
+                true
+            }
+            Self::Rich(text) => {
+                let _: &AttributedText = text;
+                true
+            }
+        }
+    }
 }
 
 impl PartialEq for HostedTextContent {
@@ -1981,12 +2143,41 @@ struct HostedTextFingerprint {
     scale_bits: u32,
 }
 
+impl HostedTextFingerprint {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            content,
+            style: _,
+            constraints,
+            font_stack_key: _,
+            scale_bits: _,
+        } = self;
+
+        content.retained_product_is_code_free() && constraints.retained_product_is_code_free()
+    }
+}
+
 #[derive(Default)]
 struct HostedTextEntry {
     blob: Option<fret_core::TextBlobId>,
     metrics: Option<TextMetrics>,
     fingerprint: Option<HostedTextFingerprint>,
     last_used_frame: u64,
+}
+
+impl HostedTextEntry {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            blob: _,
+            metrics: _,
+            fingerprint,
+            last_used_frame: _,
+        } = self;
+
+        fingerprint
+            .as_ref()
+            .is_none_or(HostedTextFingerprint::retained_product_is_code_free)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1997,12 +2188,39 @@ struct HostedPathFingerprint {
     scale_bits: u32,
 }
 
+impl HostedPathFingerprint {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            commands_hash: _,
+            commands_len: _,
+            style: _,
+            scale_bits: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Default)]
 struct HostedPathEntry {
     path: Option<fret_core::PathId>,
     metrics: Option<PathMetrics>,
     fingerprint: Option<HostedPathFingerprint>,
     last_used_frame: u64,
+}
+
+impl HostedPathEntry {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            path: _,
+            metrics: _,
+            fingerprint,
+            last_used_frame: _,
+        } = self;
+
+        fingerprint
+            .as_ref()
+            .is_none_or(HostedPathFingerprint::retained_product_is_code_free)
+    }
 }
 
 #[derive(Default)]
@@ -2012,9 +2230,30 @@ struct HostedSvgEntry {
     last_used_frame: u64,
 }
 
+impl HostedSvgEntry {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            svg: _,
+            fingerprint,
+            last_used_frame: _,
+        } = self;
+
+        fingerprint
+            .as_ref()
+            .is_none_or(SvgFingerprint::retained_product_is_code_free)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct SvgFingerprint {
     bytes: SvgBytesFingerprint,
+}
+
+impl SvgFingerprint {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { bytes } = self;
+        bytes.retained_product_is_code_free()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -2022,10 +2261,27 @@ struct CanvasSvgCacheKey {
     key: u64,
 }
 
+impl CanvasSvgCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { key: _ } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct CanvasPathCacheKey {
     key: u64,
     scale_bits: u32,
+}
+
+impl CanvasPathCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key: _,
+            scale_bits: _,
+        } = self;
+        true
+    }
 }
 
 fn normalize_scale_factor(scale_factor: f32) -> f32 {
@@ -2101,6 +2357,14 @@ enum SvgBytesFingerprint {
     Bytes { ptr: usize, len: usize },
 }
 
+impl SvgBytesFingerprint {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Static { ptr: _, len: _ } | Self::Bytes { ptr: _, len: _ } => true,
+        }
+    }
+}
+
 impl SvgBytesKey {
     fn fingerprint(&self) -> SvgBytesFingerprint {
         match self {
@@ -2153,6 +2417,30 @@ mod tests {
 
     fn svg_id(raw: u64) -> fret_core::SvgId {
         fret_core::SvgId::from(KeyData::from_ffi(raw))
+    }
+
+    #[test]
+    fn canvas_cache_retained_inventory_covers_concrete_entries() {
+        let mut cache = CanvasCache::default();
+        cache.text_by_key.insert(
+            CanvasTextCacheKey {
+                key: 1,
+                scale_bits: 2,
+            },
+            HostedTextEntry::default(),
+        );
+        cache.path_by_key.insert(
+            CanvasPathCacheKey {
+                key: 3,
+                scale_bits: 4,
+            },
+            HostedPathEntry::default(),
+        );
+        cache
+            .svg_by_key
+            .insert(CanvasSvgCacheKey { key: 5 }, HostedSvgEntry::default());
+
+        assert!(cache.retained_product_is_code_free());
     }
 
     #[test]

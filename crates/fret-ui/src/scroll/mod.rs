@@ -17,12 +17,32 @@ pub enum ScrollStrategy {
     Nearest,
 }
 
+impl ScrollStrategy {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Start | Self::Center | Self::End | Self::Nearest => true,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 struct ScrollHandleState {
     offset: Point,
     viewport: Size,
     content: Size,
     revision: u64,
+}
+
+impl ScrollHandleState {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            offset: _,
+            viewport: _,
+            content: _,
+            revision: _,
+        } = self;
+        true
+    }
 }
 
 /// A lightweight imperative handle for driving scroll state.
@@ -35,6 +55,13 @@ pub struct ScrollHandle {
 }
 
 impl ScrollHandle {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self { state } = self;
+        state
+            .try_borrow()
+            .is_ok_and(|state| state.retained_product_is_code_free())
+    }
+
     pub(crate) fn binding_key(&self) -> usize {
         Rc::as_ptr(&self.state) as usize
     }
@@ -287,6 +314,13 @@ struct DeferredScrollToItem {
     strategy: ScrollStrategy,
 }
 
+impl DeferredScrollToItem {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { index: _, strategy } = self;
+        strategy.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Default)]
 struct VirtualListScrollHandleState {
     items_count: usize,
@@ -294,6 +328,24 @@ struct VirtualListScrollHandleState {
     last_consumed: Option<DeferredScrollToItem>,
     last_consumed_revision: u64,
     last_consumed_frame_id: FrameId,
+}
+
+impl VirtualListScrollHandleState {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            items_count: _,
+            deferred,
+            last_consumed,
+            last_consumed_revision: _,
+            last_consumed_frame_id: _,
+        } = self;
+        deferred
+            .as_ref()
+            .is_none_or(DeferredScrollToItem::retained_product_is_code_free)
+            && last_consumed
+                .as_ref()
+                .is_none_or(DeferredScrollToItem::retained_product_is_code_free)
+    }
 }
 
 /// A scroll handle with VirtualList-specific helpers (scroll-to-item).
@@ -312,6 +364,14 @@ impl Deref for VirtualListScrollHandle {
 }
 
 impl VirtualListScrollHandle {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self { state, base_handle } = self;
+        state
+            .try_borrow()
+            .is_ok_and(|state| state.retained_product_is_code_free())
+            && base_handle.retained_product_is_code_free()
+    }
+
     pub fn new() -> Self {
         Self::default()
     }
@@ -422,6 +482,15 @@ mod tests {
     }
 
     #[test]
+    fn retained_inventory_fails_closed_while_scroll_state_is_borrowed() {
+        let handle = ScrollHandle::default();
+        assert!(handle.retained_product_is_code_free());
+
+        let _borrow = handle.state.borrow_mut();
+        assert!(!handle.retained_product_is_code_free());
+    }
+
+    #[test]
     fn scroll_handle_revision_bumps_on_user_visible_clamps() {
         let handle = ScrollHandle::default();
         let rev0 = handle.revision();
@@ -452,6 +521,16 @@ mod tests {
             handle.deferred_scroll_to_item(),
             Some((usize::MAX, ScrollStrategy::End))
         );
+    }
+
+    #[test]
+    fn virtual_list_scroll_handle_inventory_recurses_and_fails_closed_while_borrowed() {
+        let handle = VirtualListScrollHandle::new();
+        handle.scroll_to_item(7, ScrollStrategy::Center);
+        assert!(handle.retained_product_is_code_free());
+
+        let _borrow = handle.state.borrow_mut();
+        assert!(!handle.retained_product_is_code_free());
     }
 
     #[test]

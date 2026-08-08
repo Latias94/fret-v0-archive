@@ -21,6 +21,15 @@ pub(super) struct CapturedKeystroke {
     pub(super) text: Option<String>,
 }
 
+impl CapturedKeystroke {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { chord, text } = self;
+        let _: &KeyChord = chord;
+        let _: &Option<String> = text;
+        true
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub(super) struct PendingShortcut {
     pub(super) keystrokes: Vec<CapturedKeystroke>,
@@ -30,6 +39,26 @@ pub(super) struct PendingShortcut {
     pub(super) timer: Option<fret_runtime::TimerToken>,
     pub(super) capture_next_text_input_key: Option<KeyCode>,
     pub(super) key_contexts: Vec<Arc<str>>,
+}
+
+impl PendingShortcut {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            keystrokes,
+            focus: _,
+            barrier_root: _,
+            fallback,
+            timer,
+            capture_next_text_input_key: _,
+            key_contexts,
+        } = self;
+        let _: &Option<CommandId> = fallback;
+        let _: &Option<fret_runtime::TimerToken> = timer;
+        let _: &[Arc<str>] = key_contexts;
+        keystrokes
+            .iter()
+            .all(CapturedKeystroke::retained_product_is_code_free)
+    }
 }
 
 pub(super) struct PointerDownOutsideParams<'a> {

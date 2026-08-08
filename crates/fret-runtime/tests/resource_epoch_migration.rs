@@ -160,6 +160,90 @@ fn code_free_snapshot_reconstructs_a_distinct_rust_type_in_another_kernel() {
 }
 
 #[test]
+fn duplicate_snapshot_restore_rejects_before_decode_and_preserves_existing_target() {
+    let drops = Rc::new(Cell::new(0));
+    let mut old_app = Application::new();
+    let old_scope = old_app.app_scope();
+    let old_slot = old_app
+        .provide_resource(
+            old_scope,
+            OLD_SETTINGS,
+            OldSettings {
+                draft: "first".to_owned(),
+                drops,
+            },
+        )
+        .unwrap();
+    let snapshot = old_app
+        .take_resource_snapshot(&old_slot, |settings| Ok(settings.draft.as_bytes().to_vec()))
+        .unwrap();
+
+    let mut app = Application::new();
+    let scope = app.app_scope();
+    let mut migrations = ResourceMigrationRegistry::new();
+    migrations
+        .register(OLD_SETTINGS.schema(), NEW_SETTINGS)
+        .unwrap();
+    let decode_calls = Rc::new(Cell::new(0));
+    let counted_decode = Rc::clone(&decode_calls);
+    let slot = app
+        .restore_resource(
+            scope,
+            NEW_SETTINGS,
+            &snapshot,
+            &migrations,
+            move |_, payload| {
+                counted_decode.set(counted_decode.get() + 1);
+                Ok(NewSettings {
+                    draft: String::from_utf8(payload.to_vec())
+                        .map_err(|error| ResourceCodecError::new(error.to_string()))?,
+                    migrated: true,
+                })
+            },
+        )
+        .unwrap();
+    let slot_id = slot.id();
+    let revision = slot.revision(&app).unwrap();
+    assert_eq!(decode_calls.get(), 1);
+    assert_eq!(app.take_resource_changes().len(), 1);
+    assert!(app.take_changed_entities().is_empty());
+
+    let duplicate_decode_calls = Rc::clone(&decode_calls);
+    let duplicate =
+        app.restore_resource(scope, NEW_SETTINGS, &snapshot, &migrations, move |_, _| {
+            duplicate_decode_calls.set(duplicate_decode_calls.get() + 1);
+            Ok(NewSettings {
+                draft: "duplicate".to_owned(),
+                migrated: true,
+            })
+        });
+
+    assert!(matches!(
+        duplicate,
+        Err(ResourceRestoreError::Resource(
+            ResourceError::DuplicateProvider {
+                resource,
+                scope: duplicate_scope,
+            }
+        )) if resource == SETTINGS_ID && duplicate_scope == scope
+    ));
+    assert_eq!(decode_calls.get(), 1);
+    assert!(slot.is_live(&app));
+    assert_eq!(slot.id(), slot_id);
+    assert_eq!(slot.revision(&app).unwrap(), revision);
+    assert_eq!(
+        app.read_resource(scope, NEW_SETTINGS, |settings| (
+            settings.draft.clone(),
+            settings.migrated,
+        ))
+        .unwrap(),
+        ("first".to_owned(), true)
+    );
+    assert!(app.take_resource_changes().is_empty());
+    assert!(app.take_changed_entities().is_empty());
+}
+
+#[test]
 fn snapshot_failure_leaves_the_typed_slot_live_and_unchanged() {
     let drops = Rc::new(Cell::new(0));
     let mut app = Application::new();

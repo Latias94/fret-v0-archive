@@ -14,6 +14,15 @@ pub(super) struct ViewCacheFlags {
 }
 
 impl ViewCacheFlags {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            enabled: _,
+            parent_layout_dependency,
+            layout_definite: _,
+        } = self;
+        parent_layout_dependency.retained_product_is_code_free()
+    }
+
     pub(super) fn from_contain_layout_when_bounds_known(
         enabled: bool,
         contain_layout_when_bounds_known: bool,
@@ -48,6 +57,12 @@ pub(super) enum ViewCacheParentLayoutDependency {
 }
 
 impl ViewCacheParentLayoutDependency {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::ParentDependent | Self::ContainedWhenBoundsKnown => true,
+        }
+    }
+
     fn from_contain_layout_when_bounds_known(value: bool) -> Self {
         if value {
             Self::ContainedWhenBoundsKnown
@@ -71,6 +86,14 @@ pub(super) enum ChildrenWritePolicy {
     Barrier,
 }
 
+impl ChildrenWritePolicy {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Standard | Self::Barrier => true,
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(super) struct NodeMeasureCacheKey {
     pub(super) known_w_bits: Option<u32>,
@@ -82,10 +105,32 @@ pub(super) struct NodeMeasureCacheKey {
     pub(super) text_style_fingerprint: u64,
 }
 
+impl NodeMeasureCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            known_w_bits: _,
+            known_h_bits: _,
+            avail_w: _,
+            avail_h: _,
+            scale_bits: _,
+            text_style_present: _,
+            text_style_fingerprint: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct NodeMeasureCache {
     pub(super) key: NodeMeasureCacheKey,
     pub(super) size: Size,
+}
+
+impl NodeMeasureCache {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { key, size: _ } = self;
+        key.retained_product_is_code_free()
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -94,12 +139,34 @@ pub(super) struct TextWrapNoneMeasureCache {
     pub(super) size: Size,
 }
 
+impl TextWrapNoneMeasureCache {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            fingerprint: _,
+            size: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct TextWrappedMeasureCache {
     pub(super) fingerprint: u64,
     pub(super) constraints_max_width: Option<Px>,
     pub(super) measured_size: Size,
     pub(super) clamped_size: Size,
+}
+
+impl TextWrappedMeasureCache {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            fingerprint: _,
+            constraints_max_width: _,
+            measured_size: _,
+            clamped_size: _,
+        } = self;
+        true
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -148,6 +215,43 @@ impl TextWrappedMeasureCaches {
         }
         self.entries.push(entry);
     }
+
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { entries } = self;
+        entries
+            .iter()
+            .all(TextWrappedMeasureCache::retained_product_is_code_free)
+    }
+}
+
+impl NodePaintPassthrough {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            paint_children: _,
+            clip: _,
+            clip_corner_radii: _,
+            foreground: _,
+        } = self;
+        true
+    }
+}
+
+impl InvalidationFlags {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            layout: _,
+            paint: _,
+            hit_test: _,
+        } = self;
+        true
+    }
+}
+
+const fn text_boundary_mode_is_code_free(mode: &fret_runtime::TextBoundaryMode) -> bool {
+    match mode {
+        fret_runtime::TextBoundaryMode::UnicodeWord
+        | fret_runtime::TextBoundaryMode::Identifier => true,
+    }
 }
 
 /// Production node lifecycle enters through this sealed kernel. The test-only branch preserves
@@ -159,9 +263,9 @@ pub(super) enum NodeKernel {
 }
 
 impl NodeKernel {
-    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
         match self {
-            Self::Element(_) => true,
+            Self::Element(element) => element.retained_product_is_code_free(),
             #[cfg(test)]
             Self::TestBehavior(_) => false,
         }
@@ -661,31 +765,52 @@ impl Node {
             element_binding_generation: _,
             parent: _,
             children: _,
-            children_write_policy: _,
+            children_write_policy,
             bounds: _,
             bounds_written_paint_pass: _,
             measured_size: _,
             paint_geometry_fingerprint: _,
             inherited_text_style_fingerprint: _,
-            paint_passthrough: _,
-            measure_cache: _,
-            text_wrap_none_measure_cache: _,
-            text_wrapped_measure_cache: _,
-            invalidation: _,
+            paint_passthrough,
+            measure_cache,
+            text_wrap_none_measure_cache,
+            text_wrapped_measure_cache,
+            invalidation,
             semantics_dirty: _,
             subtree_semantics_dirty_count: _,
             subtree_layout_dirty_count: _,
             layout_dirty_children_suppressed: _,
             paint_invalidated_by_hit_test_only: _,
-            prepaint_hit_test: _,
+            prepaint_hit_test,
             widget_prepaint_enabled: _,
-            view_cache: _,
+            view_cache,
             view_cache_needs_rerender: _,
-            text_boundary_mode_override: _,
+            text_boundary_mode_override,
         } = self;
         kernel
             .as_ref()
             .is_none_or(NodeKernel::retained_product_is_code_free)
+            && children_write_policy.retained_product_is_code_free()
+            && paint_passthrough
+                .as_ref()
+                .is_none_or(NodePaintPassthrough::retained_product_is_code_free)
+            && measure_cache
+                .as_ref()
+                .is_none_or(NodeMeasureCache::retained_product_is_code_free)
+            && text_wrap_none_measure_cache
+                .as_ref()
+                .is_none_or(TextWrapNoneMeasureCache::retained_product_is_code_free)
+            && text_wrapped_measure_cache
+                .as_ref()
+                .is_none_or(TextWrappedMeasureCaches::retained_product_is_code_free)
+            && invalidation.retained_product_is_code_free()
+            && prepaint_hit_test
+                .as_ref()
+                .is_none_or(PrepaintHitTestCache::retained_product_is_code_free)
+            && view_cache.retained_product_is_code_free()
+            && text_boundary_mode_override
+                .as_ref()
+                .is_none_or(text_boundary_mode_is_code_free)
     }
 }
 
@@ -775,6 +900,73 @@ mod tests {
         assert_eq!(node.element, Some(element));
         assert_eq!(node.element_binding_generation, 1);
     }
+
+    #[test]
+    fn node_retained_product_inventory_recurses_through_populated_local_state() {
+        let element = crate::elements::GlobalElementId(43);
+        let record = crate::declarative::ElementRecord::new(
+            element,
+            crate::declarative::KernelElementKind::Spacer,
+        );
+        let mut node = Node::new_element(record);
+        let measure_key = NodeMeasureCacheKey {
+            known_w_bits: Some(100.0_f32.to_bits()),
+            known_h_bits: Some(40.0_f32.to_bits()),
+            avail_w: (1, 200.0_f32.to_bits()),
+            avail_h: (2, 300.0_f32.to_bits()),
+            scale_bits: 1.0_f32.to_bits(),
+            text_style_present: true,
+            text_style_fingerprint: 17,
+        };
+        let mut wrapped = TextWrappedMeasureCaches::default();
+        wrapped.insert(wrapped_cache_entry(17, 200.0, 40.0));
+
+        node.children_write_policy = ChildrenWritePolicy::Barrier;
+        node.paint_passthrough = Some(NodePaintPassthrough {
+            paint_children: true,
+            clip: true,
+            clip_corner_radii: Some(Corners::all(Px(4.0))),
+            foreground: Some(Color::TRANSPARENT),
+        });
+        node.measure_cache = Some(NodeMeasureCache {
+            key: measure_key,
+            size: Size::new(Px(100.0), Px(40.0)),
+        });
+        node.text_wrap_none_measure_cache = Some(TextWrapNoneMeasureCache {
+            fingerprint: 17,
+            size: Size::new(Px(100.0), Px(20.0)),
+        });
+        node.text_wrapped_measure_cache = Some(wrapped);
+        node.invalidation = InvalidationFlags {
+            layout: false,
+            paint: true,
+            hit_test: false,
+        };
+        node.prepaint_hit_test = Some(PrepaintHitTestCache {
+            render_transform_inv: Some(Transform2D::IDENTITY),
+            children_render_transform_inv: Some(Transform2D::IDENTITY),
+            clips_hit_test: true,
+            clip_hit_test_corner_radii: Some(Corners::all(Px(4.0))),
+            is_focusable: true,
+            focus_traversal_children: true,
+            can_scroll_descendant_into_view: true,
+        });
+        node.view_cache = ViewCacheFlags::from_contain_layout_when_bounds_known(true, true, true);
+        node.text_boundary_mode_override = Some(fret_runtime::TextBoundaryMode::Identifier);
+
+        assert!(node.retained_product_is_code_free());
+    }
+
+    #[test]
+    fn node_retained_product_inventory_rejects_test_behavior() {
+        struct NoopBehavior;
+
+        impl TestNodeBehavior for NoopBehavior {}
+
+        let node = Node::new_test_behavior(NoopBehavior);
+
+        assert!(!node.retained_product_is_code_free());
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -786,6 +978,21 @@ pub(super) struct PrepaintHitTestCache {
     pub(super) is_focusable: bool,
     pub(super) focus_traversal_children: bool,
     pub(super) can_scroll_descendant_into_view: bool,
+}
+
+impl PrepaintHitTestCache {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            render_transform_inv: _,
+            children_render_transform_inv: _,
+            clips_hit_test: _,
+            clip_hit_test_corner_radii: _,
+            is_focusable: _,
+            focus_traversal_children: _,
+            can_scroll_descendant_into_view: _,
+        } = self;
+        true
+    }
 }
 
 impl Node {

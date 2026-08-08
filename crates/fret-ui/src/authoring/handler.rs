@@ -105,6 +105,26 @@ pub(crate) enum UiHandlerKind {
     Activate,
 }
 
+const fn window_handler_binding_retained_product_is_code_free(
+    binding: &WindowHandlerBinding,
+) -> bool {
+    // Runtime-issued handler bindings are sealed coordinates. The UI layer cannot inspect or
+    // construct their private fields; keeping the concrete type as an explicit leaf documents
+    // that this owner stores an opaque runtime identity, not a callback or vtable.
+    let _: &WindowHandlerBinding = binding;
+    true
+}
+
+const fn prepared_window_handler_invocation_retained_product_is_code_free(
+    invocation: &PreparedWindowHandlerInvocation,
+) -> bool {
+    match invocation {
+        PreparedWindowHandlerInvocation::Entity | PreparedWindowHandlerInvocation::WindowRoot => {
+            true
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct UiHandlerBinding {
     runtime: WindowHandlerBinding,
@@ -112,6 +132,16 @@ pub(crate) struct UiHandlerBinding {
 }
 
 impl UiHandlerBinding {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            runtime,
+            invocation,
+        } = self;
+
+        window_handler_binding_retained_product_is_code_free(runtime)
+            && prepared_window_handler_invocation_retained_product_is_code_free(invocation)
+    }
+
     pub(crate) const fn from_prepared(prepared: PreparedWindowHandlerBinding) -> Self {
         Self {
             runtime: prepared.binding(),
@@ -202,4 +232,42 @@ pub(crate) struct UiHandlerAdvertisement {
     pub(crate) element: GlobalElementId,
     pub(crate) kind: UiHandlerKind,
     pub(crate) site: WindowHandlerSiteId,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fret_runtime::resource::ScopeKey;
+
+    #[derive(Default)]
+    struct HandlerTarget;
+
+    #[test]
+    fn populated_runtime_handler_binding_is_code_free() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(ScopeKey::from_u128(0xf4e7_1001), "handler inventory", None)
+            .unwrap();
+        let entity = app.new_entity(HandlerTarget::default()).unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let placement = app.create_view_placement(&draft, entity.id()).unwrap();
+        let attempt = app.begin_view_render(&draft, placement).unwrap();
+        let listener = Listener::new(
+            attempt.listener(|_target: &mut HandlerTarget, _reason: ActivateReason, _cx| {}),
+        );
+        let prepared = app
+            .prepare_window_publication_with_handlers(
+                &authority,
+                draft,
+                vec![attempt.seal()],
+                vec![listener.bind_activate()],
+            )
+            .unwrap();
+        let binding = UiHandlerBinding::from_prepared(prepared.handler_bindings()[0]);
+
+        assert!(binding.retained_product_is_code_free());
+        drop(prepared);
+        drop(entity);
+    }
 }

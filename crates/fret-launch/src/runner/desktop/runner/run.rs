@@ -20,6 +20,7 @@ pub fn run_app<D: super::WinitAppDriver + 'static>(
     app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
+    app.register_legacy_host_epoch_blocker("legacy desktop Winit host stack");
     run_app_with_event_loop(EventLoop::new()?, config, app, driver)
 }
 
@@ -29,6 +30,7 @@ pub fn run_app_with_event_loop<D: super::WinitAppDriver + 'static>(
     app: Application,
     driver: D,
 ) -> Result<(), RunnerError> {
+    app.register_legacy_host_epoch_blocker("legacy desktop Winit host stack");
     run_app_with_event_loop_and_asset_reload(event_loop, config, app, driver, None)
 }
 
@@ -39,6 +41,7 @@ fn run_app_with_event_loop_and_asset_reload<D: super::WinitAppDriver + 'static>(
     driver: D,
     asset_reload: Option<super::asset_reload::AssetReloadController>,
 ) -> Result<(), RunnerError> {
+    app.register_legacy_host_epoch_blocker("legacy desktop Winit host stack");
     crate::stacksafe_config::configure_stacksafe_from_env();
     crate::assets::ensure_default_url_passthrough_resolver(&mut app)?;
     crate::runner::font_catalog::prepare_bundled_font_assets(&mut app)?;
@@ -56,6 +59,7 @@ fn run_app_with_event_loop_and_asset_reload<D: super::WinitAppDriver + 'static>(
 impl<D: WinitAppDriver> WinitRunner<D> {
     pub fn new(config: WinitRunnerConfig, app: Application, driver: D) -> Self {
         let mut app = app;
+        app.register_legacy_host_epoch_blocker("legacy desktop Winit host stack");
         let now = Instant::now();
         let startup_incoming_open_paths = read_startup_incoming_open_paths_from_args();
         let requested = match app.global::<PlatformCapabilities>().cloned() {
@@ -206,6 +210,7 @@ pub struct WinitAppBuilder<D> {
 
 impl<D: super::WinitAppDriver + 'static> WinitAppBuilder<D> {
     pub fn new(app: Application, driver: D) -> Self {
+        app.register_legacy_host_epoch_blocker("legacy desktop Winit host stack");
         Self {
             config: super::WinitRunnerConfig::default(),
             app,
@@ -446,6 +451,7 @@ mod tests {
     use fret_core::AppWindowId;
     use fret_runtime::Application;
     use fret_runtime::SystemFontRescanState;
+    use fret_runtime::census::{CodeCarrierKind, EpochCensusError};
 
     use super::super::{WinitRunner, WinitRunnerConfig};
     use super::WinitAppBuilder;
@@ -475,6 +481,101 @@ mod tests {
         }
 
         fn render(&mut self, _context: crate::WinitRenderContext<'_, Self::WindowState>) {}
+    }
+
+    #[test]
+    fn legacy_runner_keeps_process_code_blocked_after_runner_and_driver_escape() {
+        let mut runner =
+            WinitRunner::new(WinitRunnerConfig::default(), Application::new(), TestDriver);
+        let old_app = std::mem::replace(&mut runner.app, Application::new());
+        let _escaped_driver = std::mem::replace(&mut runner.driver, TestDriver);
+        let origin = old_app.origin();
+
+        assert_eq!(
+            old_app
+                .census()
+                .count(origin, CodeCarrierKind::ExternalRegistration),
+            1
+        );
+        let error = old_app.check_epoch_empty(origin.epoch()).unwrap_err();
+        assert!(error.blockers().iter().any(|blocker| {
+            blocker.kind() == CodeCarrierKind::ExternalRegistration
+                && blocker.label() == "legacy desktop Winit host stack"
+        }));
+
+        drop(runner);
+        assert_eq!(
+            old_app
+                .census()
+                .count(origin, CodeCarrierKind::ExternalRegistration),
+            1,
+            "runner destruction cannot authenticate process-global legacy cleanup"
+        );
+
+        let later_app = Application::new();
+        assert!(matches!(
+            later_app.check_epoch_empty(later_app.code_epoch()),
+            Err(EpochCensusError::LegacyProcessHostCodeLive { .. })
+        ));
+    }
+
+    #[test]
+    fn legacy_builder_blocks_epoch_before_init_or_run() {
+        let builder = WinitAppBuilder::new(Application::new(), TestDriver).init_app(|app| {
+            let origin = app.origin();
+            assert_eq!(
+                app.census()
+                    .count(origin, CodeCarrierKind::ExternalRegistration),
+                1
+            );
+            let error = app.check_epoch_empty(origin.epoch()).unwrap_err();
+            assert!(error.blockers().iter().any(|blocker| {
+                blocker.kind() == CodeCarrierKind::ExternalRegistration
+                    && blocker.label() == "legacy desktop Winit host stack"
+            }));
+        });
+
+        let origin = builder.app.origin();
+        assert_eq!(
+            builder
+                .app
+                .census()
+                .count(origin, CodeCarrierKind::ExternalRegistration),
+            1
+        );
+        drop(builder);
+
+        let later_app = Application::new();
+        assert!(matches!(
+            later_app.check_epoch_empty(later_app.code_epoch()),
+            Err(EpochCensusError::LegacyProcessHostCodeLive { .. })
+        ));
+    }
+
+    #[test]
+    fn legacy_builder_to_runner_handoff_registers_one_local_blocker() {
+        let WinitAppBuilder {
+            config,
+            app,
+            driver,
+            ..
+        } = WinitAppBuilder::new(Application::new(), TestDriver);
+        let origin = app.origin();
+        assert_eq!(
+            app.census()
+                .count(origin, CodeCarrierKind::ExternalRegistration),
+            1
+        );
+
+        let runner = WinitRunner::new(config, app, driver);
+        assert_eq!(
+            runner
+                .app
+                .census()
+                .count(origin, CodeCarrierKind::ExternalRegistration),
+            1,
+            "builder-to-runner handoff must not duplicate the sticky runtime blocker"
+        );
     }
 
     fn make_temp_dir(tag: &str) -> PathBuf {

@@ -3,6 +3,9 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 
 use crate::application::{Application, OwnedOwnerReapDeferralGuard, RuntimeInner};
+use crate::census::{
+    FrameCodeScope, FrameCodeScopeCleanupFaultReporter, FrameCodeScopeCleanupTransfer,
+};
 use crate::execution::{DispatcherHandle, FutureSpawner};
 use crate::extension::ExtensionTransaction;
 use crate::resource::ScopeId;
@@ -128,6 +131,7 @@ pub struct WindowPublicationSiblingCleanupGuard {
     reporter: WindowPublicationSiblingCleanupReporter,
     _owner_reap_deferral: OwnedOwnerReapDeferralGuard,
     _barrier: WindowPublicationCleanupBarrier,
+    _frame_scope_transfer: Option<FrameCodeScopeCleanupTransfer>,
 }
 
 impl WindowPublicationSiblingCleanupGuard {
@@ -206,11 +210,32 @@ pub struct WindowPublicationSiblingCleanupReporter {
     runtime: Weak<RuntimeInner>,
     window: ScopeId,
     publication: WindowPublicationId,
+    frame_scope_fault: Option<FrameCodeScopeCleanupFaultReporter>,
 }
 
 impl WindowPublicationSiblingCleanupReporter {
     #[doc(hidden)]
     pub fn request_cleanup_restart(&self) {
+        self.request_cleanup_restart_inner();
+    }
+
+    /// Records that destroying the sibling UI value itself failed before requesting recovery.
+    ///
+    /// Owner-reap checkpoint failures already have their own exact accounting carrier and must not
+    /// poison an otherwise clean outer frame scope. Only the UI sibling destructor path uses this
+    /// stronger signal.
+    #[doc(hidden)]
+    pub fn request_sibling_cleanup_restart(&self) {
+        if let Some(frame_scope_fault) = self.frame_scope_fault.as_ref() {
+            frame_scope_fault.mark_failed();
+        }
+        self.request_cleanup_restart_inner();
+    }
+
+    fn request_cleanup_restart_inner(&self) {
+        if std::thread::panicking() {
+            return;
+        }
         let Some(runtime) = self.runtime.upgrade() else {
             return;
         };
@@ -356,9 +381,51 @@ impl WindowPublicationDraft {
                 runtime: Rc::downgrade(&runtime),
                 window: self.window,
                 publication: self.id,
+                frame_scope_fault: None,
             },
             _owner_reap_deferral: runtime.defer_owner_reaping_owned(allow_extension_closing),
             _barrier: cleanup_barrier,
+            _frame_scope_transfer: None,
+        })
+    }
+
+    /// Transfers an entry-level owner-reap deferral into this exact sibling cleanup lifetime.
+    ///
+    /// Validation completes before the scope relinquishes its deferral, so an early error leaves
+    /// the caller's root/drop ordering protected by the original frame scope.
+    #[doc(hidden)]
+    pub fn sibling_cleanup_guard_from_frame_scope(
+        &self,
+        frame_scope: &mut FrameCodeScope,
+    ) -> Result<WindowPublicationSiblingCleanupGuard, WindowPublicationError> {
+        let runtime = self
+            .runtime
+            .upgrade()
+            .ok_or(WindowPublicationError::StalePublication {
+                publication: self.id,
+            })?;
+        self.cleanup_barrier().require_open(self.id)?;
+        runtime.validate_window_publication_admission(&self.admission, self.window)?;
+        let cleanup_barrier = self.cleanup_barrier().clone();
+        let Some((owner_reap_deferral, frame_scope_transfer)) =
+            frame_scope.transfer_owner_reap_deferral_to(&runtime)
+        else {
+            return Err(WindowPublicationError::PublicationFrameCodeScopeMismatch {
+                publication: self.id,
+            });
+        };
+        let frame_scope_fault = frame_scope_transfer.fault_reporter();
+        debug_assert!(!owner_reap_deferral.allows_extension_closing());
+        Ok(WindowPublicationSiblingCleanupGuard {
+            reporter: WindowPublicationSiblingCleanupReporter {
+                runtime: Rc::downgrade(&runtime),
+                window: self.window,
+                publication: self.id,
+                frame_scope_fault: Some(frame_scope_fault),
+            },
+            _owner_reap_deferral: owner_reap_deferral,
+            _barrier: cleanup_barrier,
+            _frame_scope_transfer: Some(frame_scope_transfer),
         })
     }
 
@@ -2754,8 +2821,10 @@ impl WindowPublicationActivation<'_> {
 
 #[cfg(test)]
 mod retirement_proof_tests {
+    use crate::census::CodeCarrierKind;
     use crate::owner::{OwnerError, OwnerKind, OwnerState};
     use crate::resource::ScopeKey;
+    use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 
     use super::*;
 
@@ -2800,6 +2869,191 @@ mod retirement_proof_tests {
 
         let other_app = Application::new();
         assert!(!proof.matches(other_app.runtime(), window, retired, publication));
+    }
+
+    #[test]
+    fn sibling_cleanup_guard_rejects_a_foreign_frame_scope_without_consuming_it() {
+        let app_a = Application::new();
+        let origin_a = app_a.origin();
+        let mut frame_scope = app_a.begin_frame_code_scope(
+            "foreign frame-code scope",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        assert_eq!(
+            app_a.census().count(origin_a, CodeCarrierKind::FrameLocal),
+            1
+        );
+
+        let mut app_b = Application::new();
+        let authority = app_b.acquire_window_ui_authority().unwrap();
+        let window = app_b
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7003),
+                "foreign frame-code cleanup scope",
+                None,
+            )
+            .unwrap();
+        let draft = app_b.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+
+        assert!(matches!(
+            draft.sibling_cleanup_guard_from_frame_scope(&mut frame_scope),
+            Err(WindowPublicationError::PublicationFrameCodeScopeMismatch {
+                publication: mismatch,
+            }) if mismatch == publication
+        ));
+        assert_eq!(
+            app_a.census().count(origin_a, CodeCarrierKind::FrameLocal),
+            1,
+            "foreign rejection must leave the original frame scope usable"
+        );
+        frame_scope.finish().unwrap();
+        assert_eq!(
+            app_a.census().count(origin_a, CodeCarrierKind::FrameLocal),
+            0
+        );
+
+        drop(draft);
+        app_b
+            .shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
+    }
+
+    #[test]
+    fn frame_scope_finish_while_cleanup_transfer_is_live_fails_closed() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7004),
+                "live frame cleanup transfer",
+                None,
+            )
+            .unwrap();
+        let mut frame_scope = app.begin_frame_code_scope(
+            "live frame cleanup transfer",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let cleanup_guard = draft
+            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .unwrap();
+
+        let error = frame_scope
+            .finish()
+            .expect_err("a live cleanup transfer must prevent frame carrier release");
+        assert!(matches!(
+            error,
+            RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::UiPlacementWorkFailed,
+            }
+        ));
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 1);
+
+        drop(cleanup_guard);
+        drop(draft);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::FrameLocal),
+            1,
+            "releasing the late cleanup guard cannot recover discarded unregister authority"
+        );
+    }
+
+    #[test]
+    fn released_cleanup_transfer_allows_frame_scope_to_return_to_zero() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7005),
+                "released frame cleanup transfer",
+                None,
+            )
+            .unwrap();
+        let mut frame_scope = app.begin_frame_code_scope(
+            "released frame cleanup transfer",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let cleanup_guard = draft
+            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .unwrap();
+
+        drop(cleanup_guard);
+        frame_scope.finish().unwrap();
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
+        drop(draft);
+    }
+
+    #[test]
+    fn second_cleanup_transfer_is_rejected_without_disturbing_the_first() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7006),
+                "single frame cleanup transfer",
+                None,
+            )
+            .unwrap();
+        let mut frame_scope = app.begin_frame_code_scope(
+            "single frame cleanup transfer",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let first = app.begin_window_publication(&authority, window).unwrap();
+        let first_guard = first
+            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .unwrap();
+        let second = app.begin_window_publication(&authority, window).unwrap();
+        let second_publication = second.id();
+
+        assert!(matches!(
+            second.sibling_cleanup_guard_from_frame_scope(&mut frame_scope),
+            Err(WindowPublicationError::PublicationFrameCodeScopeMismatch {
+                publication,
+            }) if publication == second_publication
+        ));
+        drop(first_guard);
+        frame_scope.finish().unwrap();
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
+        drop(first);
+        drop(second);
+    }
+
+    #[test]
+    fn forgotten_cleanup_transfer_keeps_the_frame_scope_counted() {
+        let mut app = Application::new();
+        let origin = app.origin();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_7007),
+                "forgotten frame cleanup transfer",
+                None,
+            )
+            .unwrap();
+        let mut frame_scope = app.begin_frame_code_scope(
+            "forgotten frame cleanup transfer",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let cleanup_guard = draft
+            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .unwrap();
+        std::mem::forget(cleanup_guard);
+
+        assert!(matches!(
+            frame_scope.finish(),
+            Err(RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::UiPlacementWorkFailed,
+            })
+        ));
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 1);
+        drop(draft);
     }
 
     #[test]

@@ -67,6 +67,30 @@ impl PaintCacheKey {
             child_ty_bits: child_transform.ty.to_bits(),
         }
     }
+
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            width_bits: _,
+            height_bits: _,
+            geometry_fingerprint: _,
+            scale_factor_bits: _,
+            theme_revision: _,
+            fg_present: _,
+            fg_r_bits: _,
+            fg_g_bits: _,
+            fg_b_bits: _,
+            fg_a_bits: _,
+            text_style_present: _,
+            text_style_fingerprint: _,
+            child_a_bits: _,
+            child_b_bits: _,
+            child_c_bits: _,
+            child_d_bits: _,
+            child_tx_bits: _,
+            child_ty_bits: _,
+        } = self;
+        true
+    }
 }
 
 fn mix_geometry_hash(hash: &mut u64, value: u64) {
@@ -144,6 +168,21 @@ pub(super) struct PaintCacheEntry {
     pub(super) text_blob_end: u32,
 }
 
+impl PaintCacheEntry {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            key,
+            origin: _,
+            start: _,
+            end: _,
+            text_blob_start: _,
+            text_blob_end: _,
+        } = self;
+        key.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PaintCachePolicy {
     /// Enable caching unless the UI is in an inspection/probe mode (e.g. picking, semantics).
@@ -155,6 +194,14 @@ pub enum PaintCachePolicy {
     Disabled,
 }
 
+impl PaintCachePolicy {
+    pub(super) const fn retained_product_is_code_free(self) -> bool {
+        match self {
+            Self::Auto | Self::Enabled | Self::Disabled => true,
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct WindowPaintReplayState {
     generation: u64,
@@ -164,6 +211,21 @@ pub(super) struct WindowPaintReplayState {
     hits: u32,
     misses: u32,
     replayed_ops: u32,
+}
+
+impl WindowPaintReplayState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            previous_frame,
+            source_generation: _,
+            target_generation: _,
+            hits: _,
+            misses: _,
+            replayed_ops: _,
+        } = self;
+        previous_frame.retained_product_is_code_free()
+    }
 }
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -178,6 +240,23 @@ pub(super) struct PreviousFramePaintRecording {
     ops: Vec<SceneOp>,
     text_blob_ids: Vec<TextBlobId>,
     fingerprint: u64,
+}
+
+impl PreviousFramePaintRecording {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            ops,
+            text_blob_ids,
+            fingerprint: _,
+        } = self;
+
+        // SceneOp and TextBlobId are renderer-neutral, data-only products owned by fret-core. The
+        // slice types are pinned here so a future replacement with an executable payload fails at
+        // this owner boundary instead of silently becoming part of the retained replay product.
+        let _: &[SceneOp] = ops;
+        let _: &[TextBlobId] = text_blob_ids;
+        true
+    }
 }
 
 impl PreviousFramePaintRecording {
@@ -352,5 +431,20 @@ impl WindowPaintReplayState {
     #[cfg(test)]
     pub(super) fn retained_recording_ops_len(&self) -> usize {
         self.previous_frame.ops_len()
+    }
+}
+
+#[cfg(test)]
+mod retained_product_tests {
+    use super::*;
+
+    #[test]
+    fn populated_paint_replay_state_is_code_free() {
+        let mut state = WindowPaintReplayState::default();
+        state.begin_frame();
+        state.record_hit(3);
+        state.record_miss();
+
+        assert!(state.retained_product_is_code_free());
     }
 }

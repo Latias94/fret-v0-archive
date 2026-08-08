@@ -6,6 +6,16 @@ pub(super) struct PropagationDepthCacheEntry {
     pub(super) depth: u32,
 }
 
+impl PropagationDepthCacheEntry {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            depth: _,
+        } = self;
+        true
+    }
+}
+
 pub(super) fn propagation_depth_for(tree: &mut UiTree, start: NodeId) -> u32 {
     let generation = tree.propagation_depth_generation;
     if let Some(entry) = tree.propagation_depth_cache.get(start)

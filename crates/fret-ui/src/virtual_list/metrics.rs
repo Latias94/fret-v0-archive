@@ -20,6 +20,20 @@ pub(super) struct IndexedMeasurements {
 }
 
 impl IndexedMeasurements {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            estimate: _,
+            gap: _,
+            padding_start: _,
+            keys: _,
+            sizes: _,
+            measured: _,
+            sums,
+            measured_by_key: _,
+        } = self;
+        sums.retained_product_is_code_free()
+    }
+
     pub(super) fn count(&self) -> usize {
         self.sizes.len()
     }
@@ -235,6 +249,17 @@ struct Fenwick {
     tree: Vec<u64>,
     total: u64,
     max_bit: usize,
+}
+
+impl Fenwick {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            tree: _,
+            total: _,
+            max_bit: _,
+        } = self;
+        true
+    }
 }
 
 impl Fenwick {

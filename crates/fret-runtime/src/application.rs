@@ -3,13 +3,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::rc::{Rc, Weak};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use fret_core::AppWindowId;
 use fret_core::time::{Duration, Instant};
 
 use crate::census::{
     CarrierId, CarrierLedger, Census, CodeCarrierKind, CodeLease, EpochCensusError,
-    FrameCarrierFinish, FrameCodeCarrier,
+    FrameCarrierFinish, FrameCodeCarrier, FrameCodeScope,
 };
 use crate::code_epoch::{CodeEpoch, CodeEpochError};
 use crate::code_registry::{CodeEntry, TakeCodeError};
@@ -69,6 +70,11 @@ pub use legacy_global_id::LegacyGlobalId;
 
 const DEFAULT_QUIESCENCE_TIMEOUT: Duration = Duration::from_secs(1);
 
+// The frozen launch stack can install process-global callbacks and detached listeners that outlive
+// any one `Application`. Once observed, every later runtime in this process must reject old-epoch
+// zero until U20 deletes the legacy host generation.
+static LEGACY_PROCESS_HOST_CODE_LIVE: AtomicBool = AtomicBool::new(false);
+
 #[derive(Default)]
 struct ChangedEntities {
     ordered: Vec<EntityId>,
@@ -85,6 +91,51 @@ struct RemovedOwnerEntries {
 struct PendingOwnerClose {
     owner: OwnerId,
     entities: Vec<RemovedEntity>,
+}
+
+struct UnwindFirstFaultReservationEntry {
+    token: u64,
+    reason: RuntimeRestartReason,
+}
+
+/// Code-free reservation for the structured reason owned by one active unwind boundary.
+///
+/// Cleanup that requests restart while the thread is unwinding is attributed to the innermost
+/// active reservation. This keeps a secondary destructor or accounting fault from replacing the
+/// primary Window/publication phase that initiated the unwind.
+#[doc(hidden)]
+#[must_use = "an unwind first-fault reservation must cover its complete cleanup boundary"]
+pub struct UnwindFirstFaultReservation {
+    runtime: Weak<RuntimeInner>,
+    token: u64,
+    active: bool,
+}
+
+impl Drop for UnwindFirstFaultReservation {
+    fn drop(&mut self) {
+        if !self.active {
+            return;
+        }
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
+        runtime.release_unwind_first_fault_reservation(self.token);
+        self.active = false;
+    }
+}
+
+impl UnwindFirstFaultReservation {
+    /// Commits the exact reserved reason after an inner boundary has caught its primary panic.
+    ///
+    /// This operation does not accept caller-provided coordinates. The runtime-issued reservation
+    /// remains the sole authority for the Window, publication, and execution phase being fenced.
+    #[doc(hidden)]
+    pub fn commit_captured_primary(&self) -> bool {
+        let Some(runtime) = self.runtime.upgrade() else {
+            return false;
+        };
+        runtime.commit_unwind_first_fault_reservation(self.token)
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -136,7 +187,7 @@ pub(crate) enum OwnerReapPolicy {
 }
 
 #[derive(Clone, Copy)]
-enum CarrierDropFaultPolicy {
+pub(crate) enum CarrierDropFaultPolicy {
     RequestRestart,
     DeferToBoundary,
 }
@@ -266,6 +317,20 @@ impl OwnedOwnerReapDeferralGuard {
         self.active = false;
         succeeded && depth == 0
     }
+
+    /// Releases this deferral without running an owner-reap checkpoint.
+    ///
+    /// Fail-closed cleanup uses this after preserving a named carrier or after another exact guard
+    /// already completed the only allowed checkpoint.
+    pub(crate) fn release_without_flush(mut self) {
+        let depth = self
+            .depth
+            .get()
+            .checked_sub(1)
+            .expect("an owned owner-reap deferral guard must remain active while releasing");
+        self.depth.set(depth);
+        self.active = false;
+    }
 }
 
 impl Drop for OwnedOwnerReapDeferralGuard {
@@ -280,6 +345,9 @@ impl Drop for OwnedOwnerReapDeferralGuard {
             .expect("an owned owner-reap deferral guard must be balanced");
         self.depth.set(depth);
         if depth != 0 {
+            return;
+        }
+        if std::thread::panicking() {
             return;
         }
         let Some(runtime) = self.runtime.upgrade() else {
@@ -435,9 +503,12 @@ pub(crate) struct RuntimeInner {
     pending_owner_reaps: RefCell<Vec<PendingOwnerClose>>,
     owner_reap_state: Cell<OwnerReapState>,
     owner_reap_deferrals: Rc<Cell<usize>>,
+    legacy_host_epoch_blocker_registered: Cell<bool>,
     pub(crate) window_ui_products: RefCell<WindowUiProductIndex>,
     pending_restart_reason: RefCell<Option<RuntimeRestartReason>>,
     runtime_gate: RefCell<RuntimeGate>,
+    next_unwind_first_fault_token: Cell<u64>,
+    unwind_first_fault_reservations: RefCell<Vec<UnwindFirstFaultReservationEntry>>,
 }
 
 pub(crate) struct ExtensionCloseGuard {
@@ -563,9 +634,12 @@ impl Application {
                 pending_owner_reaps: RefCell::new(Vec::new()),
                 owner_reap_state: Cell::new(OwnerReapState::Idle),
                 owner_reap_deferrals: Rc::new(Cell::new(0)),
+                legacy_host_epoch_blocker_registered: Cell::new(false),
                 window_ui_products: RefCell::new(WindowUiProductIndex::default()),
                 pending_restart_reason: RefCell::new(None),
                 runtime_gate: RefCell::new(RuntimeGate::Open),
+                next_unwind_first_fault_token: Cell::new(1),
+                unwind_first_fault_reservations: RefCell::new(Vec::new()),
             })),
         }
     }
@@ -626,6 +700,28 @@ impl Application {
             RuntimeGate::RestartPending(reason) => Some(reason.clone()),
             RuntimeGate::Open | RuntimeGate::ExtensionClosing => None,
         }
+    }
+
+    pub(crate) fn request_ui_placement_work_restart(&self) {
+        self.inner
+            .request_restart(RuntimeRestartReason::UiPlacementWorkFailed);
+    }
+
+    /// Reserves the structured reason for cleanup that occurs during one caught unwind boundary.
+    pub(crate) fn begin_unwind_first_fault_reservation(
+        &self,
+        reason: RuntimeRestartReason,
+    ) -> UnwindFirstFaultReservation {
+        self.inner.reserve_unwind_first_fault(reason)
+    }
+
+    /// Commits the innermost runtime-issued unwind reservation before captured-panic cleanup.
+    ///
+    /// Owner crates use this only after a callback has returned a panic payload from
+    /// `catch_unwind`. Ordinary callers cannot provide or alter the structured restart reason.
+    #[doc(hidden)]
+    pub fn commit_innermost_captured_unwind_first_fault(&self) -> bool {
+        self.inner.commit_innermost_unwind_first_fault_reservation()
     }
 
     pub(crate) fn require_user_dispatch_open(&self) -> Result<(), RuntimeEntryError> {
@@ -704,6 +800,13 @@ impl Application {
 
     pub(crate) fn begin_owner_close_internal(&mut self, owner: OwnerId) -> Result<(), OwnerError> {
         self.inner.begin_owner_close(owner)
+    }
+
+    pub(crate) fn begin_owner_recovery_close_internal(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<(), OwnerError> {
+        self.inner.begin_owner_recovery_close(owner)
     }
 
     pub(crate) fn poll_owner_quiescence_internal(
@@ -829,6 +932,51 @@ impl Application {
             .map(|lease| FrameCodeCarrier::new(lease, value))
     }
 
+    /// Registers one process-hosted legacy driver blocker before that driver becomes reachable.
+    ///
+    /// The frozen runner generation can leak generic driver state, process-global callbacks,
+    /// detached listener threads, and browser callbacks beyond the Rust runner object. No runner
+    /// destructor can therefore authenticate complete cleanup. This registration deliberately
+    /// discards local unregister authority, leaving one named blocker until that runtime is dropped;
+    /// a process-wide gate also rejects every later runtime for the rest of the process lifetime.
+    /// Target hosts delete this seam together with the old runner stack in U20.
+    #[doc(hidden)]
+    pub fn register_legacy_host_epoch_blocker(&self, label: &'static str) {
+        LEGACY_PROCESS_HOST_CODE_LIVE.store(true, Ordering::Release);
+        if self
+            .inner
+            .legacy_host_epoch_blocker_registered
+            .replace(true)
+        {
+            return;
+        }
+        let lease = self.inner.register_static_code(
+            self.origin(),
+            CodeCarrierKind::ExternalRegistration,
+            label,
+        );
+        lease.retain_until_runtime_drop();
+    }
+
+    /// Starts one root-owned lexical frame scope before any fallible UI preparation.
+    ///
+    /// The caller must keep the returned scope outside a `catch_unwind` boundary that consumes all
+    /// protected inputs and temporaries. A caught panic must call `FrameCodeScope::fail_closed`
+    /// before resuming the original payload.
+    #[doc(hidden)]
+    pub fn begin_frame_code_scope(
+        &self,
+        label: &'static str,
+        panic_reason: RuntimeRestartReason,
+    ) -> FrameCodeScope {
+        let lease =
+            self.inner
+                .register_static_code(self.origin(), CodeCarrierKind::FrameLocal, label);
+        let owner_reap_deferral = self.inner.defer_owner_reaping_owned(false);
+        let first_fault = self.inner.reserve_unwind_first_fault(panic_reason.clone());
+        FrameCodeScope::new(lease, owner_reap_deferral, first_fault, panic_reason)
+    }
+
     pub(crate) fn enter_user_code(
         &self,
         origin: CodeOrigin,
@@ -850,6 +998,9 @@ impl Application {
     pub fn check_epoch_empty(&self, epoch: CodeEpoch) -> Result<(), EpochCensusError> {
         if let Some(error) = EpochCensusError::from_ledger(epoch, &self.inner.census.borrow()) {
             return Err(error);
+        }
+        if LEGACY_PROCESS_HOST_CODE_LIVE.load(Ordering::Acquire) {
+            return Err(EpochCensusError::legacy_process_host_code_live(epoch));
         }
         let blockers = self.ui_epoch_blocker_census();
         if !blockers.is_empty() {
@@ -1343,6 +1494,9 @@ impl Application {
             let mut cx = HandlerCx::new(self, route, scope, action_port);
             (entry.value)(&mut cx, &mut invocation)
         }));
+        if result.is_err() {
+            runtime.commit_innermost_unwind_first_fault_reservation();
+        }
         let restored = catch_unwind(AssertUnwindSafe(|| runtime.restore_handler(handler, entry)));
         let (response, primary_panic) = match (result, restored) {
             (Ok(result), Ok(restored)) => (
@@ -1363,18 +1517,14 @@ impl Application {
         };
         drop(reap_deferral);
 
+        if let Some(primary_panic) = primary_panic {
+            resume_unwind(primary_panic);
+        }
         let reap = if runtime.require_user_dispatch_open().is_ok() {
             catch_unwind(AssertUnwindSafe(|| runtime.reap_pending_owner_closures()))
         } else {
             Ok(false)
         };
-        if let Some(primary_panic) = primary_panic {
-            if let Err(reaper_panic) = reap {
-                runtime.record_unattributed_owner_reap_fault(origin.owner());
-                let _ = dispose_panic_payload(reaper_panic);
-            }
-            resume_unwind(primary_panic);
-        }
         let response = response.expect("a non-panicking handler invocation must return a response");
         match (response, reap) {
             (Ok(response), Ok(_)) => Ok(response),
@@ -2107,8 +2257,67 @@ impl RuntimeInner {
         self.request_restart_if_new(reason);
     }
 
+    fn reserve_unwind_first_fault(
+        self: &Rc<Self>,
+        reason: RuntimeRestartReason,
+    ) -> UnwindFirstFaultReservation {
+        let token = self.next_unwind_first_fault_token.get();
+        self.next_unwind_first_fault_token.set(
+            token
+                .checked_add(1)
+                .expect("unwind first-fault reservation token overflow"),
+        );
+        self.unwind_first_fault_reservations
+            .borrow_mut()
+            .push(UnwindFirstFaultReservationEntry { token, reason });
+        UnwindFirstFaultReservation {
+            runtime: Rc::downgrade(self),
+            token,
+            active: true,
+        }
+    }
+
+    fn release_unwind_first_fault_reservation(&self, token: u64) {
+        let mut reservations = self.unwind_first_fault_reservations.borrow_mut();
+        let Some(index) = reservations
+            .iter()
+            .rposition(|reservation| reservation.token == token)
+        else {
+            return;
+        };
+        reservations.remove(index);
+    }
+
+    fn commit_unwind_first_fault_reservation(&self, token: u64) -> bool {
+        let reason = {
+            let reservations = self.unwind_first_fault_reservations.borrow();
+            let Some(reservation) = reservations
+                .iter()
+                .rfind(|reservation| reservation.token == token)
+            else {
+                return false;
+            };
+            reservation.reason.clone()
+        };
+        self.request_restart_if_new(reason)
+    }
+
+    pub(crate) fn commit_innermost_unwind_first_fault_reservation(&self) -> bool {
+        let reason = self
+            .unwind_first_fault_reservations
+            .borrow()
+            .last()
+            .map(|reservation| reservation.reason.clone());
+        reason.is_some_and(|reason| self.request_restart_if_new(reason))
+    }
+
     fn request_restart_if_new(&self, reason: impl Into<RuntimeRestartReason>) -> bool {
         let mut reason = reason.into();
+        if std::thread::panicking()
+            && let Some(reserved) = self.unwind_first_fault_reservations.borrow().last()
+        {
+            reason = reserved.reason.clone();
+        }
         if reason
             .owner()
             .is_some_and(|owner| self.owners.borrow().kind(owner) == Ok(OwnerKind::ViewPlacement))
@@ -2207,6 +2416,15 @@ impl RuntimeInner {
 
     fn begin_owner_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
         let owners = self.owners.borrow_mut().begin_close_subtree(owner)?;
+        self.begin_async_owner_close(&owners);
+        Ok(())
+    }
+
+    fn begin_owner_recovery_close(&self, owner: OwnerId) -> Result<(), OwnerError> {
+        let owners = self
+            .owners
+            .borrow_mut()
+            .begin_recovery_close_subtree(owner)?;
         self.begin_async_owner_close(&owners);
         Ok(())
     }
@@ -3494,8 +3712,21 @@ impl RuntimeInner {
     }
 
     pub(crate) fn record_carrier_accounting_fault(&self, owner: OwnerId) {
+        self.record_carrier_accounting_fault_with_policy(
+            owner,
+            CarrierDropFaultPolicy::RequestRestart,
+        );
+    }
+
+    fn record_carrier_accounting_fault_with_policy(
+        &self,
+        owner: OwnerId,
+        fault_policy: CarrierDropFaultPolicy,
+    ) {
         self.poison_owner(owner);
-        self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
+        if matches!(fault_policy, CarrierDropFaultPolicy::RequestRestart) {
+            self.request_restart(RuntimeRestartReason::AsyncWorkAccounting { owner });
+        }
     }
 
     fn record_unattributed_owner_reap_fault(&self, fallback_owner: OwnerId) {
@@ -3518,6 +3749,10 @@ impl RuntimeInner {
         cleanup_released: bool,
         mut first_panic: Option<PanicPayload>,
     ) {
+        let primary_caught = first_panic.is_some();
+        if primary_caught {
+            self.commit_innermost_unwind_first_fault_reservation();
+        }
         debug_assert!(
             active.belongs_to(self),
             "an execution lease must finish through its registering runtime"
@@ -3537,7 +3772,8 @@ impl RuntimeInner {
             }
         };
 
-        if cleanup_released
+        if !primary_caught
+            && cleanup_released
             && active_released
             && self.require_user_dispatch_open().is_ok()
             && let Err(reaper_panic) =
@@ -3572,6 +3808,8 @@ impl RuntimeInner {
         origin: CodeOrigin,
         carrier: CarrierId,
         value: T,
+        reap: OwnerReapPolicy,
+        fault_policy: CarrierDropFaultPolicy,
     ) -> FrameCarrierFinish {
         let reap_deferral = self.defer_owner_reaping();
         let active = match catch_unwind(AssertUnwindSafe(|| {
@@ -3583,7 +3821,7 @@ impl RuntimeInner {
         })) {
             Ok(active) => active,
             Err(panic) => {
-                self.record_carrier_accounting_fault(origin.owner());
+                self.record_carrier_accounting_fault_with_policy(origin.owner(), fault_policy);
                 let _ = dispose_panic_payload(panic);
                 if let Err(panic) = catch_unwind(AssertUnwindSafe(|| drop(value))) {
                     let _ = dispose_panic_payload(panic);
@@ -3596,16 +3834,18 @@ impl RuntimeInner {
         let active_unregister = catch_unwind(AssertUnwindSafe(|| active.unregister_without_reap()));
         if let Err(panic) = value_drop {
             self.poison_owner(origin.owner());
-            self.request_restart(RuntimeRestartReason::UiFrameCarrierDropPanicked {
-                owner: origin.owner(),
-            });
+            if matches!(fault_policy, CarrierDropFaultPolicy::RequestRestart) {
+                self.request_restart(RuntimeRestartReason::UiFrameCarrierDropPanicked {
+                    owner: origin.owner(),
+                });
+            }
             match active_unregister {
                 Ok(Ok(())) => {}
                 Ok(Err(_)) => {
-                    self.record_carrier_accounting_fault(origin.owner());
+                    self.record_carrier_accounting_fault_with_policy(origin.owner(), fault_policy);
                 }
                 Err(accounting_panic) => {
-                    self.record_carrier_accounting_fault(origin.owner());
+                    self.record_carrier_accounting_fault_with_policy(origin.owner(), fault_policy);
                     let _ = dispose_panic_payload(accounting_panic);
                 }
             }
@@ -3616,11 +3856,11 @@ impl RuntimeInner {
         match active_unregister {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
-                self.record_carrier_accounting_fault(origin.owner());
+                self.record_carrier_accounting_fault_with_policy(origin.owner(), fault_policy);
                 return FrameCarrierFinish::AccountingFault;
             }
             Err(panic) => {
-                self.record_carrier_accounting_fault(origin.owner());
+                self.record_carrier_accounting_fault_with_policy(origin.owner(), fault_policy);
                 let _ = dispose_panic_payload(panic);
                 return FrameCarrierFinish::AccountingFault;
             }
@@ -3629,23 +3869,30 @@ impl RuntimeInner {
         match catch_unwind(AssertUnwindSafe(|| self.unregister_carrier(carrier))) {
             Ok(Ok(())) => {}
             Ok(Err(_)) => {
-                self.record_carrier_accounting_fault(origin.owner());
+                self.record_carrier_accounting_fault_with_policy(origin.owner(), fault_policy);
                 return FrameCarrierFinish::AccountingFault;
             }
             Err(panic) => {
-                self.record_carrier_accounting_fault(origin.owner());
+                self.record_carrier_accounting_fault_with_policy(origin.owner(), fault_policy);
                 let _ = dispose_panic_payload(panic);
                 return FrameCarrierFinish::AccountingFault;
             }
         }
 
         drop(reap_deferral);
-        match catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
-            Ok(_) => FrameCarrierFinish::Dropped,
-            Err(panic) => {
-                self.record_unattributed_owner_reap_fault(origin.owner());
-                let _ = dispose_panic_payload(panic);
-                FrameCarrierFinish::AccountingFault
+        match reap {
+            OwnerReapPolicy::Deferred => FrameCarrierFinish::Dropped,
+            OwnerReapPolicy::AfterSuccessfulRelease => {
+                match catch_unwind(AssertUnwindSafe(|| self.reap_pending_owner_closures())) {
+                    Ok(_) => FrameCarrierFinish::Dropped,
+                    Err(panic) => {
+                        if matches!(fault_policy, CarrierDropFaultPolicy::RequestRestart) {
+                            self.record_unattributed_owner_reap_fault(origin.owner());
+                        }
+                        let _ = dispose_panic_payload(panic);
+                        FrameCarrierFinish::AccountingFault
+                    }
+                }
             }
         }
     }
@@ -4129,6 +4376,17 @@ mod panic_tests {
         }
     }
 
+    struct RestartOnDrop {
+        runtime: Rc<RuntimeInner>,
+        reason: RuntimeRestartReason,
+    }
+
+    impl Drop for RestartOnDrop {
+        fn drop(&mut self) {
+            self.runtime.request_restart(self.reason.clone());
+        }
+    }
+
     struct CountDrop<'a> {
         drops: Rc<Cell<usize>>,
         census: crate::census::Census<'a>,
@@ -4396,6 +4654,92 @@ mod panic_tests {
     }
 
     #[test]
+    fn owned_owner_reap_deferral_unwind_balances_without_running_user_drop() {
+        let mut app = Application::new();
+        let drops = Rc::new(Cell::new(0));
+        let origin = prepare_pending_owner(&mut app, CountOnlyDrop(Rc::clone(&drops)));
+        let guard = app.runtime().defer_owner_reaping_owned(false);
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _guard = guard;
+            panic_any(PrimaryLeaseUnwindPanic);
+        }))
+        .expect_err("the primary unwind marker must remain observable");
+
+        assert!(panic.is::<PrimaryLeaseUnwindPanic>());
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 0);
+        assert_eq!(drops.get(), 0);
+        assert_eq!(app.owner_state(origin.owner()), Ok(OwnerState::Closing));
+
+        assert!(app.inner.reap_pending_owner_closures());
+        assert_eq!(drops.get(), 1);
+        assert!(matches!(
+            app.owner_state(origin.owner()),
+            Err(OwnerError::Stale { owner }) if owner == origin.owner()
+        ));
+    }
+
+    #[test]
+    fn frame_carrier_unwind_unregisters_without_running_pending_owner_reaper() {
+        let mut app = Application::new();
+        let drops = Rc::new(Cell::new(0));
+        let origin = prepare_pending_owner(&mut app, CountOnlyDrop(Rc::clone(&drops)));
+        let frame = app
+            .bind_frame_carrier(app.origin(), "frame carrier during primary unwind", ())
+            .unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _frame = frame;
+            panic_any(PrimaryLeaseUnwindPanic);
+        }))
+        .expect_err("the primary unwind marker must remain observable");
+
+        assert!(panic.is::<PrimaryLeaseUnwindPanic>());
+        assert_eq!(drops.get(), 0);
+        assert_eq!(
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            0
+        );
+        assert_eq!(app.owner_state(origin.owner()), Ok(OwnerState::Closing));
+
+        assert!(app.inner.reap_pending_owner_closures());
+        assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
+    fn caught_frame_scope_panic_preserves_blocker_without_reaping_pending_owner() {
+        let mut app = Application::new();
+        let drops = Rc::new(Cell::new(0));
+        let origin = prepare_pending_owner(&mut app, CountOnlyDrop(Rc::clone(&drops)));
+        let frame_scope = app.begin_frame_code_scope(
+            "caught frame scope panic",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let panic = catch_unwind(AssertUnwindSafe(|| panic_any(PrimaryLeaseUnwindPanic)))
+            .expect_err("the primary panic must be captured before scope cleanup");
+
+        frame_scope.fail_closed();
+
+        assert!(panic.is::<PrimaryLeaseUnwindPanic>());
+        assert_eq!(drops.get(), 0);
+        assert_eq!(app.runtime().owner_reap_deferrals.get(), 0);
+        assert_eq!(
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert_eq!(app.owner_state(origin.owner()), Ok(OwnerState::Closing));
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+
+        drop(app);
+        assert_eq!(drops.get(), 1);
+    }
+
+    #[test]
     fn general_value_drop_defers_entity_triggered_reaping_until_primary_is_captured() {
         let mut app = Application::new();
         let pending_drops = Rc::new(Cell::new(0));
@@ -4619,6 +4963,88 @@ mod panic_tests {
                 owner: pending_origin.owner(),
             })
         );
+    }
+
+    #[test]
+    fn unwind_first_fault_reservation_wins_over_cleanup_restart() {
+        struct PrimaryUnwind;
+
+        let app = Application::new();
+        let _reservation =
+            app.begin_unwind_first_fault_reservation(RuntimeRestartReason::UiPlacementWorkFailed);
+        let cleanup = RestartOnDrop {
+            runtime: Rc::clone(app.inner.runtime()),
+            reason: RuntimeRestartReason::UiRuntimeAbandoned,
+        };
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _cleanup = cleanup;
+            panic_any(PrimaryUnwind);
+        }))
+        .expect_err("the primary unwind marker must escape");
+
+        assert!(panic.is::<PrimaryUnwind>());
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+    }
+
+    #[test]
+    fn captured_unwind_first_fault_commits_before_non_unwinding_cleanup() {
+        let app = Application::new();
+        let reservation =
+            app.begin_unwind_first_fault_reservation(RuntimeRestartReason::UiPlacementWorkFailed);
+        let primary = catch_unwind(AssertUnwindSafe(|| panic_any(PrimaryLeaseUnwindPanic)))
+            .expect_err("the primary marker must be captured");
+
+        assert!(reservation.commit_captured_primary());
+        app.inner
+            .request_restart(RuntimeRestartReason::UiRuntimeAbandoned);
+
+        assert!(primary.is::<PrimaryLeaseUnwindPanic>());
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+    }
+
+    #[test]
+    fn innermost_unwind_first_fault_reservation_owns_nested_cleanup() {
+        struct NestedPrimaryUnwind;
+
+        let mut app = Application::new();
+        let _outer =
+            app.begin_unwind_first_fault_reservation(RuntimeRestartReason::UiPlacementWorkFailed);
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                crate::resource::ScopeKey::from_u128(0x3444_7020),
+                "nested first-fault reservation",
+                None,
+            )
+            .unwrap();
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let expected = RuntimeRestartReason::UiWindowExecutionPanicked {
+            window,
+            publication: draft.id(),
+            phase: crate::restart::UiWindowExecutionPhase::Paint,
+        };
+        let _inner = app.begin_unwind_first_fault_reservation(expected.clone());
+        let cleanup = RestartOnDrop {
+            runtime: Rc::clone(app.inner.runtime()),
+            reason: RuntimeRestartReason::UiRuntimeAbandoned,
+        };
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _cleanup = cleanup;
+            panic_any(NestedPrimaryUnwind);
+        }))
+        .expect_err("the nested primary unwind marker must escape");
+
+        assert!(panic.is::<NestedPrimaryUnwind>());
+        assert_eq!(app.restart_reason(), Some(expected));
+        drop(draft);
     }
 
     #[test]

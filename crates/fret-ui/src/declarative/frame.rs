@@ -34,14 +34,31 @@ impl Default for WindowFrame {
 impl WindowFrame {
     /// Exhaustive production retained-field audit for the detached frame product.
     ///
-    /// Every `ElementInstance` variant owns only concrete mechanism values. Executable hooks and
-    /// arbitrary typed state live in `WindowElementState` and are audited separately. Keeping this
-    /// match exhaustive makes a new retained instance family fail compilation until it is
-    /// classified here.
+    /// Every retained field is named here and nested retained products continue their own
+    /// exhaustive audit. Adding a field to this product therefore fails compilation until its
+    /// retention provenance is classified.
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
-        self.retained_instances()
-            .iter()
-            .all(|(_, record)| record.instance.retained_product_is_code_free())
+        let Self {
+            frame_id,
+            revision,
+            instances,
+            children,
+            accessibility_hook_stamps,
+        } = self;
+        let _ = (frame_id, revision);
+
+        instances.retained_product_is_code_free()
+            && children.iter().all(|(parent, children)| {
+                let _ = parent;
+                children.iter().all(|child| {
+                    let _ = child;
+                    true
+                })
+            })
+            && accessibility_hook_stamps.iter().all(|(node, stamp)| {
+                let _ = node;
+                stamp.retained_product_is_code_free()
+            })
     }
 
     pub(crate) fn contains_legacy_model_binding(&self) -> bool {
@@ -75,6 +92,26 @@ pub(crate) struct AccessibilityHookStamp {
     pub(crate) increment: bool,
     pub(crate) decrement: bool,
     pub(crate) set_text_selection: bool,
+}
+
+impl AccessibilityHookStamp {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            invoke,
+            set_numeric_value,
+            increment,
+            decrement,
+            set_text_selection,
+        } = self;
+        let _ = (
+            invoke,
+            set_numeric_value,
+            increment,
+            decrement,
+            set_text_selection,
+        );
+        true
+    }
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -133,22 +170,61 @@ pub(crate) enum ElementInstance {
 
 impl ElementInstance {
     const fn contains_legacy_model_binding(&self) -> bool {
-        matches!(
-            self,
-            Self::TextInput(_) | Self::TextArea(_) | Self::ResizablePanelGroup(_)
-        )
+        match self {
+            Self::Anchored(props) => props.layout_out.is_some(),
+            Self::TextInput(_) | Self::TextArea(_) | Self::ResizablePanelGroup(_) => true,
+            Self::Container(_)
+            | Self::Semantics(_)
+            | Self::SemanticFlex(_)
+            | Self::FocusScope(_)
+            | Self::LayoutQueryRegion(_)
+            | Self::InteractivityGate(_)
+            | Self::HitTestGate(_)
+            | Self::FocusTraversalGate(_)
+            | Self::ForegroundScope(_)
+            | Self::Opacity(_)
+            | Self::EffectLayer(_)
+            | Self::BackdropSourceGroup(_)
+            | Self::MaskLayer(_)
+            | Self::CompositeGroup(_)
+            | Self::ViewCache(_)
+            | Self::VisualTransform(_)
+            | Self::RenderTransform(_)
+            | Self::FractionalRenderTransform(_)
+            | Self::Pressable(_)
+            | Self::PointerRegion(_)
+            | Self::TextInputRegion(_)
+            | Self::InternalDragRegion(_)
+            | Self::ExternalDragRegion(_)
+            | Self::LayerInteractionRoot(_)
+            | Self::RovingFlex(_)
+            | Self::Stack(_)
+            | Self::Spacer(_)
+            | Self::Text(_)
+            | Self::StyledText(_)
+            | Self::SelectableText(_)
+            | Self::VirtualList(_)
+            | Self::Flex(_)
+            | Self::Grid(_)
+            | Self::Image(_)
+            | Self::Canvas(_)
+            | Self::ManagedSurface(_)
+            | Self::ViewportSurface(_)
+            | Self::SvgIcon(_)
+            | Self::SvgImage(_)
+            | Self::Spinner(_)
+            | Self::HoverRegion(_)
+            | Self::WheelRegion(_)
+            | Self::ScrollContentTransform(_)
+            | Self::Scroll(_)
+            | Self::Scrollbar(_) => false,
+        }
     }
 
     const fn contains_unattributed_static_pointer(&self) -> bool {
         match self {
             Self::SvgIcon(props) => matches!(props.svg, crate::SvgSource::Static(_)),
             Self::SvgImage(props) => matches!(props.svg, crate::SvgSource::Static(_)),
-            _ => false,
-        }
-    }
-
-    const fn retained_product_is_code_free(&self) -> bool {
-        match self {
             Self::Container(_)
             | Self::Semantics(_)
             | Self::SemanticFlex(_)
@@ -180,6 +256,9 @@ impl ElementInstance {
             | Self::Text(_)
             | Self::StyledText(_)
             | Self::SelectableText(_)
+            | Self::TextInput(_)
+            | Self::TextArea(_)
+            | Self::ResizablePanelGroup(_)
             | Self::VirtualList(_)
             | Self::Flex(_)
             | Self::Grid(_)
@@ -187,17 +266,66 @@ impl ElementInstance {
             | Self::Canvas(_)
             | Self::ManagedSurface(_)
             | Self::ViewportSurface(_)
-            | Self::SvgIcon(_)
-            | Self::SvgImage(_)
             | Self::Spinner(_)
             | Self::HoverRegion(_)
             | Self::WheelRegion(_)
             | Self::ScrollContentTransform(_)
             | Self::Scroll(_)
-            | Self::Scrollbar(_) => true,
-            // These concrete props retain legacy `ModelId` bindings. Their owner/provenance
-            // inventory is still part of U9b and therefore keeps the publication conservative.
-            Self::TextInput(_) | Self::TextArea(_) | Self::ResizablePanelGroup(_) => false,
+            | Self::Scrollbar(_) => false,
+        }
+    }
+
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Container(props) => props.retained_product_is_code_free(),
+            Self::Semantics(props) => props.retained_product_is_code_free(),
+            Self::SemanticFlex(props) => props.retained_product_is_code_free(),
+            Self::FocusScope(props) => props.retained_product_is_code_free(),
+            Self::LayoutQueryRegion(props) => props.retained_product_is_code_free(),
+            Self::InteractivityGate(props) => props.retained_product_is_code_free(),
+            Self::HitTestGate(props) => props.retained_product_is_code_free(),
+            Self::FocusTraversalGate(props) => props.retained_product_is_code_free(),
+            Self::ForegroundScope(props) => props.retained_product_is_code_free(),
+            Self::Opacity(props) => props.retained_product_is_code_free(),
+            Self::EffectLayer(props) => props.retained_product_is_code_free(),
+            Self::BackdropSourceGroup(props) => props.retained_product_is_code_free(),
+            Self::MaskLayer(props) => props.retained_product_is_code_free(),
+            Self::CompositeGroup(props) => props.retained_product_is_code_free(),
+            Self::ViewCache(props) => props.retained_product_is_code_free(),
+            Self::VisualTransform(props) => props.retained_product_is_code_free(),
+            Self::RenderTransform(props) => props.retained_product_is_code_free(),
+            Self::FractionalRenderTransform(props) => props.retained_product_is_code_free(),
+            Self::Anchored(props) => props.retained_product_is_code_free(),
+            Self::Pressable(props) => props.retained_product_is_code_free(),
+            Self::PointerRegion(props) => props.retained_product_is_code_free(),
+            Self::TextInputRegion(props) => props.retained_product_is_code_free(),
+            Self::InternalDragRegion(props) => props.retained_product_is_code_free(),
+            Self::ExternalDragRegion(props) => props.retained_product_is_code_free(),
+            Self::LayerInteractionRoot(props) => props.retained_product_is_code_free(),
+            Self::RovingFlex(props) => props.retained_product_is_code_free(),
+            Self::Stack(props) => props.retained_product_is_code_free(),
+            Self::Spacer(props) => props.retained_product_is_code_free(),
+            Self::Text(props) => props.retained_product_is_code_free(),
+            Self::StyledText(props) => props.retained_product_is_code_free(),
+            Self::SelectableText(props) => props.retained_product_is_code_free(),
+            Self::TextInput(props) => props.retained_product_is_code_free(),
+            Self::TextArea(props) => props.retained_product_is_code_free(),
+            Self::ResizablePanelGroup(props) => props.retained_product_is_code_free(),
+            Self::VirtualList(props) => props.retained_product_is_code_free(),
+            Self::Flex(props) => props.retained_product_is_code_free(),
+            Self::Grid(props) => props.retained_product_is_code_free(),
+            Self::Image(props) => props.retained_product_is_code_free(),
+            Self::Canvas(props) => props.retained_product_is_code_free(),
+            Self::ManagedSurface(props) => props.retained_product_is_code_free(),
+            Self::ViewportSurface(props) => props.retained_product_is_code_free(),
+            Self::SvgIcon(props) => props.retained_product_is_code_free(),
+            Self::SvgImage(props) => props.retained_product_is_code_free(),
+            Self::Spinner(props) => props.retained_product_is_code_free(),
+            Self::HoverRegion(props) => props.retained_product_is_code_free(),
+            Self::WheelRegion(props) => props.retained_product_is_code_free(),
+            Self::ScrollContentTransform(props) => props.retained_product_is_code_free(),
+            Self::Scroll(props) => props.retained_product_is_code_free(),
+            Self::Scrollbar(props) => props.retained_product_is_code_free(),
         }
     }
 
@@ -298,10 +426,41 @@ pub(crate) struct FrameElementRecord {
     pub layout_direction: fret_core::LayoutDirection,
 }
 
+impl FrameElementRecord {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            element,
+            instance,
+            inherited_foreground,
+            inherited_text_style,
+            semantics_decoration,
+            key_context,
+            layout_direction,
+        } = self;
+        let _ = (
+            element,
+            inherited_foreground,
+            inherited_text_style,
+            semantics_decoration,
+            key_context,
+            layout_direction,
+        );
+        instance.retained_product_is_code_free()
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct LayerInteractionRootProps {
     pub layout: LayoutStyle,
     pub enabled: bool,
+}
+
+impl LayerInteractionRootProps {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { layout, enabled } = self;
+        let _ = (layout, enabled);
+        true
+    }
 }
 
 impl std::fmt::Debug for LayerInteractionRootProps {
@@ -445,12 +604,35 @@ pub(crate) struct ScrollHandleBinding {
     pub role: ScrollHandleBindingRole,
 }
 
+impl ScrollHandleBinding {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            handle_key: _,
+            element: _,
+            handle,
+            role,
+        } = self;
+        handle.retained_product_is_code_free() && role.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ScrollHandleBindingRole {
     PublicationOwnedScroll { axis: crate::element::ScrollAxis },
     ExternalScroll { axis: crate::element::ScrollAxis },
     VirtualList,
     Accessory,
+}
+
+impl ScrollHandleBindingRole {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::PublicationOwnedScroll { axis: _ }
+            | Self::ExternalScroll { axis: _ }
+            | Self::VirtualList
+            | Self::Accessory => true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -740,6 +922,30 @@ pub(crate) fn layout_style_for_instance(instance: &ElementInstance) -> LayoutSty
 #[allow(clippy::items_after_test_module)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anchored_layout_output_is_classified_as_a_legacy_model_binding() {
+        let without_output = ElementInstance::Anchored(crate::element::AnchoredProps::default());
+        assert!(!without_output.contains_legacy_model_binding());
+        assert!(without_output.retained_product_is_code_free());
+
+        let mut app = crate::test_host::TestHost::new();
+        let layout_out = app
+            .models_mut()
+            .insert(crate::overlay_placement::AnchoredPanelLayout {
+                rect: Rect::default(),
+                side: crate::overlay_placement::Side::Bottom,
+                align: crate::overlay_placement::Align::Start,
+                arrow: None,
+            });
+        let with_output = ElementInstance::Anchored(crate::element::AnchoredProps {
+            layout_out: Some(layout_out),
+            ..crate::element::AnchoredProps::default()
+        });
+
+        assert!(with_output.contains_legacy_model_binding());
+        assert!(!with_output.retained_product_is_code_free());
+    }
 
     #[test]
     fn scroll_handle_changes_classify_value_changes_as_hit_test_only() {

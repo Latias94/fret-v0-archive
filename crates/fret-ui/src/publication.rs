@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use fret_core::{AppWindowId, Event, FrameId, NodeId, Rect, UiServices};
 use fret_runtime::Application;
-use fret_runtime::restart::UiWindowExecutionPhase;
+use fret_runtime::restart::{RuntimeRestartReason, UiWindowExecutionPhase};
 use fret_runtime::window_publication::{
     ExtensionWindowUiRetiredProduct, ExtensionWindowUiRetirementFinish, PendingWindowHandler,
     PendingWindowSubscription, SealedViewRenderAttempt, WindowPublicationDraft,
@@ -86,6 +86,7 @@ enum WindowUiProductInventory {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum WindowUiProductInventoryGap {
+    PublicationField,
     TreeField,
     FrameField,
     LegacyModelBinding,
@@ -93,44 +94,70 @@ enum WindowUiProductInventoryGap {
     LegacyTypedState,
 }
 
+fn retained_product_inventory(
+    tree: &UiTree,
+    frame: &WindowFrame,
+    placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
+    interaction_targets: &InteractionTargetCatalog,
+    element_state: &WindowElementState,
+    scroll_bindings: &[ScrollHandleBinding],
+) -> WindowUiProductInventory {
+    if !tree.retained_product_is_code_free() {
+        return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
+    }
+    if frame.contains_legacy_model_binding() {
+        return WindowUiProductInventory::Incomplete(
+            WindowUiProductInventoryGap::LegacyModelBinding,
+        );
+    }
+    if frame.contains_unattributed_static_pointer() {
+        return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::StaticPointer);
+    }
+    if !frame.retained_product_is_code_free() {
+        return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::FrameField);
+    }
+    if !element_state.retained_product_is_code_free() {
+        return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::LegacyTypedState);
+    }
+    if !placements
+        .values()
+        .all(ViewPlacementBinding::retained_product_is_code_free)
+        || !interaction_targets.retained_product_is_code_free()
+        || !scroll_bindings
+            .iter()
+            .all(ScrollHandleBinding::retained_product_is_code_free)
+    {
+        return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::PublicationField);
+    }
+    WindowUiProductInventory::Complete
+}
+
 impl DetachedWindowUiPublication {
     fn retained_field_inventory(&self) -> WindowUiProductInventory {
         let Self {
-            id: _,
-            platform_window: _,
-            window_scope: _,
-            bounds: _,
-            root_name: _,
+            id,
+            platform_window,
+            window_scope,
+            bounds,
+            root_name,
             candidate,
-            root: _,
-            placements: _,
-            interaction_targets: _,
+            root,
+            placements,
+            interaction_targets,
             element_state,
-            scroll_bindings: _,
+            scroll_bindings,
         } = self;
         let DetachedWindowUiCandidate { tree, frame } = candidate;
-        if !tree.retained_product_is_code_free() {
-            return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField);
-        }
-        if frame.contains_legacy_model_binding() {
-            return WindowUiProductInventory::Incomplete(
-                WindowUiProductInventoryGap::LegacyModelBinding,
-            );
-        }
-        if frame.contains_unattributed_static_pointer() {
-            return WindowUiProductInventory::Incomplete(
-                WindowUiProductInventoryGap::StaticPointer,
-            );
-        }
-        if !frame.retained_product_is_code_free() {
-            return WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::FrameField);
-        }
-        if !element_state.retained_product_is_code_free() {
-            return WindowUiProductInventory::Incomplete(
-                WindowUiProductInventoryGap::LegacyTypedState,
-            );
-        }
-        WindowUiProductInventory::Complete
+        let _ = (id, platform_window, window_scope, bounds, root);
+        let _: &Arc<str> = root_name;
+        retained_product_inventory(
+            tree,
+            frame,
+            placements,
+            interaction_targets,
+            element_state,
+            scroll_bindings,
+        )
     }
 
     fn with_retention(self, retention: WindowUiRetention) -> WindowUiPublication {
@@ -327,7 +354,7 @@ impl DetachedWindowUiBuild {
 impl Drop for DetachedWindowUiBuild {
     fn drop(&mut self) {
         if self.cleanup_in_place() {
-            self.cleanup_reporter.request_cleanup_restart();
+            self.cleanup_reporter.request_sibling_cleanup_restart();
         }
     }
 }
@@ -416,7 +443,7 @@ impl<R> Drop for PreparedDetachedWindowUiBuild<R> {
             .as_mut()
             .is_some_and(DetachedWindowUiBuild::cleanup_in_place);
         if cleanup_panicked && let Some(build) = self.build.as_ref() {
-            build.cleanup_reporter.request_cleanup_restart();
+            build.cleanup_reporter.request_sibling_cleanup_restart();
         }
         drop(self.build.take());
         drop(self.runtime.take());
@@ -431,6 +458,35 @@ struct DetachedWindowUiCandidate {
 }
 
 impl WindowUiPublication {
+    fn retained_field_inventory(&self) -> WindowUiProductInventory {
+        let Self {
+            id,
+            platform_window,
+            window_scope,
+            bounds,
+            root_name,
+            candidate,
+            root,
+            placements,
+            interaction_targets,
+            _element_state: element_state,
+            scroll_bindings,
+            retention,
+        } = self;
+        let DetachedWindowUiCandidate { tree, frame } = candidate;
+        let _ = (id, platform_window, window_scope, bounds, root);
+        let _: &Arc<str> = root_name;
+        let _: &WindowUiRetention = retention;
+        retained_product_inventory(
+            tree,
+            frame,
+            placements,
+            interaction_targets,
+            element_state,
+            scroll_bindings,
+        )
+    }
+
     fn into_detached_with_retention(self) -> (DetachedWindowUiPublication, WindowUiRetention) {
         let Self {
             id,
@@ -697,11 +753,17 @@ struct PreparedScrollWrite {
 impl<'product> PreparedInteractionPatch<'product> {
     fn prepare(
         snapshot: &InteractionSnapshot,
+        source_publication: WindowPublicationId,
         target_window: AppWindowId,
         target_scope: fret_runtime::resource::ScopeId,
         target_publication: WindowPublicationId,
         product: &'product mut DetachedWindowUiPublication,
-    ) -> Self {
+    ) -> Option<Self> {
+        if source_publication == target_publication
+            || !snapshot.source_coordinate_matches(target_window, target_scope, source_publication)
+        {
+            return None;
+        }
         let focus = snapshot
             .focus_for_candidate(
                 target_window,
@@ -745,15 +807,15 @@ impl<'product> PreparedInteractionPatch<'product> {
             })
         })
         .collect();
-        Self {
-            _source_publication: snapshot.source_publication(),
+        Some(Self {
+            _source_publication: source_publication,
             _target_window: target_window,
             _target_scope: target_scope,
             _target_publication: target_publication,
             product,
             focus,
             scroll,
-        }
+        })
     }
 
     /// Apply this already-validated patch exactly once while the candidate is still detached.
@@ -906,6 +968,7 @@ fn build_detached_window_ui<R>(
     window_scope: fret_runtime::resource::ScopeId,
     bounds: Rect,
     root_name: &str,
+    cleanup_guard: WindowPublicationSiblingCleanupGuard,
     root: R,
     current_placements: &HashMap<crate::GlobalElementId, ViewPlacementBinding>,
 ) -> Result<DetachedWindowUiBuild, AuthoringError>
@@ -916,7 +979,6 @@ where
     let frame_id = app.frame_id();
     let theme = Theme::global(app).snapshot();
     let root_id = global_root(window, root_name);
-    let cleanup_guard = draft.sibling_cleanup_guard()?;
     let mut build = DetachedWindowUiBuild::new(cleanup_guard, frame_id);
     let lowered = {
         let mut elements = ElementContext::new_for_window_publication(
@@ -998,150 +1060,195 @@ impl WindowUiRuntime {
     where
         R: IntoElement,
     {
-        let authority = self
-            .authority
-            .as_ref()
-            .ok_or(AuthoringError::UiRuntimeShutdown)?;
-        authority.validate(app)?;
-        let window_scope = app.window_scope_for_platform_window(window)?;
-        let empty_placements = HashMap::new();
-        let current_publication = app.window_publication_head(window_scope)?;
-        let (current_placements, interaction_snapshot) = match current_publication {
-            Some(current) => {
-                let product = self.publications.get(&current).ok_or(
-                    AuthoringError::MissingWindowPublication {
-                        publication: current,
-                    },
-                )?;
-                (
-                    &product.placements,
-                    Some(product.capture_interaction_snapshot(window, window_scope, current)),
-                )
-            }
-            None => (&empty_placements, None),
-        };
+        let mut frame_scope = app.begin_frame_code_scope(
+            "detached Window UI lowering attempt",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            let authority = self
+                .authority
+                .as_ref()
+                .ok_or(AuthoringError::UiRuntimeShutdown)?;
+            authority.validate(app)?;
+            let window_scope = app.window_scope_for_platform_window(window)?;
+            let empty_placements = HashMap::new();
+            let current_publication = app.window_publication_head(window_scope)?;
+            let (current_placements, interaction_snapshot) = match current_publication {
+                Some(current) => {
+                    let product = self.publications.get(&current).ok_or(
+                        AuthoringError::MissingWindowPublication {
+                            publication: current,
+                        },
+                    )?;
+                    (
+                        &product.placements,
+                        Some(product.capture_interaction_snapshot(window, window_scope, current)),
+                    )
+                }
+                None => (&empty_placements, None),
+            };
 
-        let draft = app.begin_window_publication(authority, window_scope)?;
-        let publication = draft.id();
-        let mut build = build_detached_window_ui(
-            app,
-            &draft,
-            window,
-            window_scope,
-            bounds,
-            root_name,
-            root,
-            current_placements,
-        )?;
-        self.publications
-            .try_reserve(1)
-            .map_err(|_| AuthoringError::PublicationCapacity)?;
-        let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
-            build.take_runtime_parts();
-        let cleanup_guard = build.take_cleanup_guard();
-        let (runtime, build, cleanup_guard) = app.prepare_window_publication_with_sibling_cleanup(
-            authority,
-            draft,
-            attempts,
-            pending_handlers,
-            pending_subscriptions,
-            build,
-            cleanup_guard,
-        )?;
-        let mut prepared = PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
-        prepared.flush_owner_reaping()?;
-        {
-            let (build, runtime) = prepared.split_mut();
-            build
-                .product_mut()
-                .candidate
-                .tree
-                .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
-        }
-        if let Some(snapshot) = interaction_snapshot.as_ref() {
-            let detached = prepared.build_mut().product_mut();
-            let patch = PreparedInteractionPatch::prepare(
-                snapshot,
+            let draft = app.begin_window_publication(authority, window_scope)?;
+            let cleanup_guard = draft.sibling_cleanup_guard_from_frame_scope(&mut frame_scope)?;
+            let publication = draft.id();
+            let mut build = build_detached_window_ui(
+                app,
+                &draft,
                 window,
                 window_scope,
-                publication,
-                detached,
-            );
-            patch.apply();
-        }
-        let mut attribution = prepared
-            .split_mut()
-            .1
-            .take_external_ui_product_attribution()?;
-        if prepared
-            .build_mut()
-            .product_mut()
-            .retained_field_inventory()
-            == WindowUiProductInventory::Complete
-        {
-            // SAFETY: `retained_field_inventory` exhaustively classifies every field in the exact
-            // detached product. Runtime-owned Entity, Resource, Handler, and Subscription origins
-            // were already recorded in this publication-bound attribution.
-            unsafe { attribution.mark_complete() };
-        }
-        // SAFETY: the attribution was issued by this exact prepared publication and the returned
-        // receipt is moved into the audited detached product before either becomes reachable.
-        let (build, runtime, cleanup_guard) = prepared.into_parts();
-        let (runtime, retention, build, cleanup_guard) = unsafe {
-            runtime.register_external_ui_retention_with_sibling_cleanup(
-                attribution,
-                build,
+                bounds,
+                root_name,
                 cleanup_guard,
-            )
-        }?;
-        let mut prepared = PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
-        prepared.flush_owner_reaping()?;
-        let product = prepared
-            .build_mut()
-            .take_product()
-            .with_retention(retention);
-        let replaced = self.publications.insert(publication, product);
-        debug_assert!(
-            replaced.is_none(),
-            "a runtime publication ID must address exactly one UI product"
-        );
-        let runtime = prepared.take_runtime();
-        drop(prepared);
-        let post_commit = runtime.publish()?;
-        let activation = match post_commit {
-            WindowPublicationPostCommit::Ready(activation) => activation,
-            WindowPublicationPostCommit::RetirementRequired(mut runtime) => {
-                let retired_id = runtime.retired_publication_id();
-                let request = runtime.take_retirement_request();
-                let Some(retired) = self.publications.remove(&retired_id) else {
-                    runtime.fail_missing_external_ui_retirement();
-                    return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
-                        publication,
-                        retired: retired_id,
-                    });
-                };
-                match retire_ui_publication(retired, request) {
-                    WindowUiRetirementFinish::Retired(proof) => runtime.accept_retirement(proof)?,
-                    WindowUiRetirementFinish::RestartRequired => {
-                        drop(runtime);
+                root,
+                current_placements,
+            )?;
+            self.publications
+                .try_reserve(1)
+                .map_err(|_| AuthoringError::PublicationCapacity)?;
+            let (attempts, pending_handlers, pending_subscriptions, handler_advertisements) =
+                build.take_runtime_parts();
+            let cleanup_guard = build.take_cleanup_guard();
+            let (runtime, build, cleanup_guard) = app
+                .prepare_window_publication_with_sibling_cleanup(
+                    authority,
+                    draft,
+                    attempts,
+                    pending_handlers,
+                    pending_subscriptions,
+                    build,
+                    cleanup_guard,
+                )?;
+            let mut prepared =
+                PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+            prepared.flush_owner_reaping()?;
+            {
+                let (build, runtime) = prepared.split_mut();
+                build
+                    .product_mut()
+                    .candidate
+                    .tree
+                    .seal_handler_bindings(handler_advertisements, runtime.handler_bindings())?;
+            }
+            if let Some(snapshot) = interaction_snapshot.as_ref() {
+                let detached = prepared.build_mut().product_mut();
+                let patch = PreparedInteractionPatch::prepare(
+                    snapshot,
+                    current_publication
+                        .expect("an interaction snapshot comes from one current publication"),
+                    window,
+                    window_scope,
+                    publication,
+                    detached,
+                );
+                if let Some(patch) = patch {
+                    patch.apply();
+                }
+            }
+            let mut attribution = prepared
+                .split_mut()
+                .1
+                .take_external_ui_product_attribution()?;
+            if prepared
+                .build_mut()
+                .product_mut()
+                .retained_field_inventory()
+                == WindowUiProductInventory::Complete
+            {
+                // SAFETY: `retained_field_inventory` exhaustively classifies every field in the exact
+                // detached product. Runtime-owned Entity, Resource, Handler, and Subscription origins
+                // were already recorded in this publication-bound attribution.
+                unsafe { attribution.mark_complete() };
+            }
+            // SAFETY: the attribution was issued by this exact prepared publication and the returned
+            // receipt is moved into the audited detached product before either becomes reachable.
+            let (build, runtime, cleanup_guard) = prepared.into_parts();
+            let (runtime, retention, build, cleanup_guard) = unsafe {
+                runtime.register_external_ui_retention_with_sibling_cleanup(
+                    attribution,
+                    build,
+                    cleanup_guard,
+                )
+            }?;
+            let mut prepared =
+                PreparedDetachedWindowUiBuild::from_parts(build, runtime, cleanup_guard);
+            prepared.flush_owner_reaping()?;
+            let product = prepared
+                .build_mut()
+                .take_product()
+                .with_retention(retention);
+            let replaced = self.publications.insert(publication, product);
+            debug_assert!(
+                replaced.is_none(),
+                "a runtime publication ID must address exactly one UI product"
+            );
+            let runtime = prepared.take_runtime();
+            drop(prepared);
+            let post_commit = runtime.publish()?;
+            let activation = match post_commit {
+                WindowPublicationPostCommit::Ready(activation) => activation,
+                WindowPublicationPostCommit::RetirementRequired(mut runtime) => {
+                    let retired_id = runtime.retired_publication_id();
+                    let request = runtime.take_retirement_request();
+                    let Some(retired) = self.publications.remove(&retired_id) else {
+                        runtime.fail_missing_external_ui_retirement();
                         return Err(AuthoringError::WindowPublicationRetirementRestartRequired {
                             publication,
                             retired: retired_id,
                         });
+                    };
+                    match retire_ui_publication(retired, request) {
+                        WindowUiRetirementFinish::Retired(proof) => {
+                            match runtime.accept_retirement(proof) {
+                                Ok(activation) => activation,
+                                Err(error) => {
+                                    return Err(post_commit_retirement_restart_required(
+                                        publication,
+                                        retired_id,
+                                        &error,
+                                    ));
+                                }
+                            }
+                        }
+                        WindowUiRetirementFinish::RestartRequired => {
+                            drop(runtime);
+                            return Err(
+                                AuthoringError::WindowPublicationRetirementRestartRequired {
+                                    publication,
+                                    retired: retired_id,
+                                },
+                            );
+                        }
                     }
                 }
+            };
+            let activation = activation.complete();
+            if matches!(
+                activation,
+                WindowSubscriptionActivationOutcome::RestartRequired
+            ) {
+                return Err(
+                    AuthoringError::WindowSubscriptionActivationRestartRequired { publication },
+                );
             }
-        };
-        let activation = activation.complete();
-        if matches!(
-            activation,
-            WindowSubscriptionActivationOutcome::RestartRequired
-        ) {
-            return Err(
-                AuthoringError::WindowSubscriptionActivationRestartRequired { publication },
-            );
+            Ok(publication)
+        }));
+        match result {
+            Ok(result) => {
+                let preserves_committed_restart_outcome = result
+                    .as_ref()
+                    .err()
+                    .is_some_and(AuthoringError::preserves_committed_restart_outcome);
+                match frame_scope.finish() {
+                    Ok(()) => result,
+                    Err(_) if preserves_committed_restart_outcome => result,
+                    Err(error) => Err(WindowPublicationError::Runtime(error).into()),
+                }
+            }
+            Err(panic) => {
+                frame_scope.fail_closed();
+                resume_unwind(panic);
+            }
         }
-        Ok(publication)
     }
 
     /// Drain every active placement-local source for the current Window publication.
@@ -1476,20 +1583,35 @@ impl WindowUiRuntime {
             &mut crate::window_phase::WindowUiPhase<'_>,
         ) -> R,
     ) -> Result<Option<R>, AuthoringError> {
-        let (window_scope, publication, result, dispatch_error) = {
-            let Some(product) = self.current_product_mut(app, window)? else {
-                return Ok(None);
-            };
+        let authority = self
+            .authority
+            .as_ref()
+            .ok_or(AuthoringError::UiRuntimeShutdown)?;
+        let window_scope = app.window_scope_for_platform_window(window)?;
+        let Some(publication) = app.window_publication_head(window_scope)? else {
+            return Ok(None);
+        };
+        let first_fault = authority.begin_current_head_execution_first_fault(
+            app,
+            window_scope,
+            publication,
+            execution_phase,
+        )?;
+        let (result, dispatch_error, first_fault) = {
+            let product = self
+                .publications
+                .get_mut(&publication)
+                .ok_or(AuthoringError::MissingWindowPublication { publication })?;
             let WindowUiPublication {
                 id,
-                window_scope,
+                window_scope: product_window_scope,
                 candidate,
                 _element_state: elements,
                 ..
             } = product;
             let DetachedWindowUiCandidate { tree, frame } = candidate;
-            let publication = *id;
-            let window_scope = *window_scope;
+            debug_assert_eq!(*id, publication);
+            debug_assert_eq!(*product_window_scope, window_scope);
             let mut dispatch_error = None;
             let result = {
                 let mut phase = crate::window_phase::WindowUiPhase::published(
@@ -1504,36 +1626,32 @@ impl WindowUiRuntime {
                     run(tree, app, &mut phase)
                 }))
             };
-            (window_scope, publication, result, dispatch_error)
-        };
-        match result {
-            Ok(value) => match dispatch_error {
-                Some(error) => Err(error.into()),
-                None => Ok(Some(value)),
-            },
-            Err(primary) => {
-                let restart = catch_unwind(AssertUnwindSafe(|| {
-                    self.authority
-                        .as_ref()
-                        .ok_or(AuthoringError::UiRuntimeShutdown)?
-                        .request_execution_restart(app, window_scope, publication, execution_phase)
-                        .map_err(AuthoringError::from)
-                }));
-                match restart {
-                    Ok(Ok(())) => {}
-                    Ok(Err(error)) => {
-                        tracing::error!(
-                            ?error,
-                            ?window_scope,
-                            ?publication,
-                            ?execution_phase,
-                            "failed to fence the runtime after Window UI execution panicked"
-                        );
-                    }
-                    Err(secondary) => crate::elements::drop_panic_payload_isolated(secondary),
-                }
-                resume_unwind(primary)
+            if result.is_err() {
+                first_fault.commit_captured_primary();
             }
+            (result, dispatch_error, first_fault)
+        };
+        let inventory_result = {
+            let product = self
+                .publications
+                .get_mut(&publication)
+                .ok_or(AuthoringError::MissingWindowPublication { publication })?;
+            if product.retained_field_inventory() == WindowUiProductInventory::Complete {
+                Ok(())
+            } else {
+                product.retention.mark_incomplete()
+            }
+        };
+        let _first_fault = first_fault;
+        match result {
+            Ok(value) => {
+                inventory_result?;
+                match dispatch_error {
+                    Some(error) => Err(error.into()),
+                    None => Ok(Some(value)),
+                }
+            }
+            Err(primary) => resume_unwind(primary),
         }
     }
 
@@ -1654,6 +1772,23 @@ fn retire_ui_publication(
     unsafe { retention.release_after_cleanup_for_retirement(request) }
 }
 
+fn post_commit_retirement_restart_required(
+    publication: WindowPublicationId,
+    retired: WindowPublicationId,
+    error: &WindowPublicationError,
+) -> AuthoringError {
+    tracing::error!(
+        ?error,
+        ?publication,
+        ?retired,
+        "post-commit Window retirement proof acceptance failed"
+    );
+    AuthoringError::WindowPublicationRetirementRestartRequired {
+        publication,
+        retired,
+    }
+}
+
 fn retire_ui_publication_for_extension(
     publication: WindowUiPublication,
     retired: ExtensionWindowUiRetiredProduct,
@@ -1730,7 +1865,7 @@ mod tests {
         DispatchPriority, Dispatcher, FutureDrain, FutureDrainClaimed, FutureSpawnRejectReason,
         FutureSpawnRejected, FutureSpawner, Runnable, SendDriver, SendDriverPermit,
     };
-    use fret_runtime::handler::{HandlerCategory, HandlerProtocolId};
+    use fret_runtime::handler::{HandlerCategory, HandlerProtocolId, HandlerRoute, HandlerTarget};
     use fret_runtime::owner::OwnerState;
     use fret_runtime::resource::ScopeKey;
     use fret_runtime::restart::{RuntimeEntryError, RuntimeRestartReason, UiWindowExecutionPhase};
@@ -1860,6 +1995,27 @@ mod tests {
             WindowUiProductInventory::Complete
         };
         assert_eq!(product.retained_field_inventory(), expected);
+    }
+
+    #[test]
+    fn debug_enabled_tree_keeps_the_retained_field_inventory_incomplete() {
+        let mut app = Application::new();
+        let window_scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_4f03),
+                "debug product inventory",
+                None,
+            )
+            .unwrap();
+        let mut product =
+            detached_inventory_product(&mut app, window_scope, WindowElementState::default());
+        product.candidate.tree.set_debug_enabled(true);
+        product.candidate.tree.set_debug_enabled(false);
+
+        assert_eq!(
+            product.retained_field_inventory(),
+            WindowUiProductInventory::Incomplete(WindowUiProductInventoryGap::TreeField)
+        );
     }
 
     #[test]
@@ -2153,6 +2309,15 @@ mod tests {
 
     #[derive(Debug)]
     struct PaintPanicMarker;
+
+    struct PhaseCarrierDropProbe(Rc<Cell<u32>>);
+
+    impl Drop for PhaseCarrierDropProbe {
+        fn drop(&mut self) {
+            self.0.set(self.0.get() + 1);
+            panic!("current-head phase carrier cleanup panic");
+        }
+    }
 
     #[derive(Debug)]
     struct PlatformTextInputPanicMarker;
@@ -3020,6 +3185,56 @@ mod tests {
 
     struct PanickingInteractionRoot;
 
+    struct EarlyRootDropPanic {
+        drops: Rc<Cell<usize>>,
+    }
+
+    struct LoweringFrameCarrierComponent {
+        entered: Rc<Cell<bool>>,
+        observed: Rc<Cell<usize>>,
+        emit: bool,
+    }
+
+    struct LoweringFrameCarrierProbe {
+        observed: Rc<Cell<usize>>,
+        emit: bool,
+    }
+
+    impl RenderOnce for LoweringFrameCarrierComponent {
+        fn render_once(self, _cx: &mut ComponentCx<'_>) -> impl IntoElement + use<> {
+            self.entered.set(true);
+            LoweringFrameCarrierProbe {
+                observed: self.observed,
+                emit: self.emit,
+            }
+        }
+    }
+
+    impl IntoElement for LoweringFrameCarrierProbe {
+        type Element = Self;
+
+        fn into_element(self) -> Self::Element {
+            self
+        }
+    }
+
+    impl Element for LoweringFrameCarrierProbe {
+        fn lower(self, cx: &mut ElementLoweringCx<'_, '_, '_>, output: &mut ElementOutput<'_>) {
+            let count = {
+                let app = cx.application_mut_for_test();
+                let origin = app.origin();
+                app.census().count(origin, CodeCarrierKind::FrameLocal)
+            };
+            self.observed.set(count);
+            if self.emit {
+                output.emit(cx.element(
+                    ElementKind::Text(TextProps::new("frame-carrier-probe")),
+                    Vec::new(),
+                ));
+            }
+        }
+    }
+
     impl IntoElement for PanickingInteractionRoot {
         type Element = Self;
 
@@ -3032,6 +3247,115 @@ mod tests {
         fn lower(self, _cx: &mut ElementLoweringCx<'_, '_, '_>, _output: &mut ElementOutput<'_>) {
             panic!("interaction candidate lowering panic");
         }
+    }
+
+    impl Drop for EarlyRootDropPanic {
+        fn drop(&mut self) {
+            self.drops.set(self.drops.get() + 1);
+            panic!("early root drop panic");
+        }
+    }
+
+    impl IntoElement for EarlyRootDropPanic {
+        type Element = Self;
+
+        fn into_element(self) -> Self::Element {
+            self
+        }
+    }
+
+    impl Element for EarlyRootDropPanic {
+        fn lower(self, _cx: &mut ElementLoweringCx<'_, '_, '_>, _output: &mut ElementOutput<'_>) {
+            unreachable!("the early-error root must never reach lowering");
+        }
+    }
+
+    #[test]
+    fn first_window_render_once_and_advanced_lowering_share_one_outer_frame_carrier() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let origin = app.origin();
+        let entered = Rc::new(Cell::new(false));
+        let observed = Rc::new(Cell::new(0));
+
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
+        windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "frame-carrier-root",
+                LoweringFrameCarrierComponent {
+                    entered: Rc::clone(&entered),
+                    observed: Rc::clone(&observed),
+                    emit: true,
+                },
+            )
+            .unwrap();
+
+        assert!(entered.get());
+        assert_eq!(observed.get(), 1);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn failed_first_window_lowering_releases_the_outer_frame_carrier() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let origin = app.origin();
+        let entered = Rc::new(Cell::new(false));
+        let observed = Rc::new(Cell::new(0));
+
+        let error = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "failed-frame-carrier-root",
+                LoweringFrameCarrierComponent {
+                    entered: Rc::clone(&entered),
+                    observed: Rc::clone(&observed),
+                    emit: false,
+                },
+            )
+            .unwrap_err();
+
+        assert!(matches!(error, AuthoringError::MissingElementOutput { .. }));
+        assert!(entered.get());
+        assert_eq!(observed.get(), 1);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 0);
+        assert!(windows.current_snapshot(&app, window).unwrap().is_none());
+        windows.shutdown(&mut app).unwrap();
+    }
+
+    #[test]
+    fn early_root_drop_panic_keeps_the_outer_frame_scope_counted() {
+        let (mut app, window, mut windows, bounds) = interaction_publication_setup();
+        let drops = Rc::new(Cell::new(0));
+        windows.shutdown(&mut app).unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.publish_window(
+                &mut app,
+                window,
+                bounds,
+                "early-root-drop-panic",
+                EarlyRootDropPanic {
+                    drops: Rc::clone(&drops),
+                },
+            );
+        }));
+
+        assert!(panic.is_err());
+        assert_eq!(drops.get(), 1);
+        assert_eq!(
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
     }
 
     #[test]
@@ -3049,6 +3373,7 @@ mod tests {
         focus_current_pressable(&mut windows, &app, window);
         let before_snapshot = windows.current_snapshot(&app, window).unwrap().unwrap();
         let before_focus = current_focus_record(&windows, &app, window);
+        let window_scope = app.window_scope_for_platform_window(window).unwrap();
 
         let panic = catch_unwind(AssertUnwindSafe(|| {
             let _ = windows.publish_window(
@@ -3062,11 +3387,50 @@ mod tests {
 
         assert!(panic.is_err());
         assert_eq!(
-            windows.current_snapshot(&app, window).unwrap(),
-            Some(before_snapshot)
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            1
         );
-        assert_eq!(current_focus_record(&windows, &app, window), before_focus);
-        windows.shutdown(&mut app).unwrap();
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        let publication = before_snapshot.publication_id();
+        assert_eq!(
+            app.window_publication_head(window_scope).unwrap(),
+            Some(publication)
+        );
+        let product = windows
+            .publications
+            .get(&publication)
+            .expect("the old current product remains installed after candidate panic");
+        let children = product.candidate.tree.children(product.root);
+        let after_snapshot = super::WindowUiSnapshot {
+            publication: product.id,
+            root: product.root,
+            child_elements: children
+                .iter()
+                .map(|node| product.candidate.tree.debug_node_element(*node))
+                .collect(),
+            children,
+        };
+        let after_focus = product
+            .candidate
+            .tree
+            .focus()
+            .and_then(|node| product.candidate.tree.node_element_record(node));
+        assert_eq!(after_snapshot, before_snapshot);
+        assert_eq!(after_focus, before_focus);
+        drop(windows);
+        assert_eq!(
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
     }
 
     #[test]
@@ -3469,6 +3833,159 @@ mod tests {
         assert!(is_paint_restart_pending(
             windows.close_window(&mut app, window).unwrap_err()
         ));
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+
+    #[test]
+    fn current_head_primary_panic_wins_over_frame_carrier_cleanup_panic() {
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5022),
+                "current-head first-fault reservation",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "current-head-first-fault-root",
+                TextProps::new("current"),
+            )
+            .unwrap();
+        let origin = app.origin();
+        let drops = Rc::new(Cell::new(0));
+        let carrier = app
+            .bind_frame_carrier(
+                origin,
+                "current-head first-fault cleanup carrier",
+                PhaseCarrierDropProbe(Rc::clone(&drops)),
+            )
+            .unwrap();
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.with_current_product_phase(
+                &mut app,
+                window,
+                UiWindowExecutionPhase::Paint,
+                move |_tree, _app, _phase| -> () {
+                    let _carrier = carrier;
+                    panic_any(PaintPanicMarker);
+                },
+            );
+        }))
+        .expect_err("the current-head primary panic must escape");
+
+        assert!(panic.is::<PaintPanicMarker>());
+        assert_eq!(drops.get(), 1);
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 1);
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiWindowExecutionPanicked {
+                window: scope,
+                publication,
+                phase: UiWindowExecutionPhase::Paint,
+            })
+        );
+
+        let status = windows.shutdown(&mut app).unwrap();
+        assert_eq!(status.closed_windows(), 1);
+        assert_eq!(status.retired_publications(), 1);
+    }
+
+    #[test]
+    fn current_head_handler_primary_commits_before_captured_value_cleanup() {
+        struct HandlerCallbackPanic;
+        struct HandlerCaptureDropPanic;
+
+        impl Drop for HandlerCaptureDropPanic {
+            fn drop(&mut self) {
+                panic!("current-head handler capture drop panic");
+            }
+        }
+
+        const PROTOCOL: HandlerProtocolId =
+            HandlerProtocolId::from_u128(0x3444_5023_0000_0000_0000_0000_0000_0001);
+
+        let mut app = Application::new();
+        let window = AppWindowId::default();
+        let scope = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5023),
+                "current-head handler captured cleanup",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(window, scope).unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut windows = WindowUiRuntime::attach(&mut app).unwrap();
+        let publication = windows
+            .publish_window(
+                &mut app,
+                window,
+                bounds,
+                "current-head-handler-cleanup-root",
+                TextProps::new("current"),
+            )
+            .unwrap();
+
+        let entity = app.new_entity(()).unwrap();
+        let origin = app.entity_origin(entity.id()).unwrap();
+        let retained = Rc::new(RefCell::new(Some(entity.clone())));
+        let retained_in_handler = Rc::clone(&retained);
+        let route = HandlerRoute::new(HandlerCategory::Action, HandlerTarget::Application)
+            .with_protocol(PROTOCOL);
+        let capture = HandlerCaptureDropPanic;
+        let handler = app
+            .register_typed_handler::<(), ()>(origin, route, move |_, ()| {
+                let _capture = &capture;
+                drop(retained_in_handler.borrow_mut().take());
+                panic_any(HandlerCallbackPanic);
+            })
+            .unwrap();
+        drop(entity);
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _ = windows.with_current_product_phase(
+                &mut app,
+                window,
+                UiWindowExecutionPhase::Dispatch,
+                |_tree, app, _phase| {
+                    let _ = app.invoke_typed_handler::<(), ()>(handler, route, ());
+                },
+            );
+        }))
+        .expect_err("the handler callback panic must escape the current-head boundary");
+
+        assert!(panic.is::<HandlerCallbackPanic>());
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiWindowExecutionPanicked {
+                window: scope,
+                publication,
+                phase: UiWindowExecutionPhase::Dispatch,
+            })
+        );
+        assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 1);
+        assert_eq!(
+            app.census().count(origin, CodeCarrierKind::ActiveExecution),
+            0
+        );
 
         let status = windows.shutdown(&mut app).unwrap();
         assert_eq!(status.closed_windows(), 1);
@@ -4039,6 +4556,144 @@ mod tests {
     }
 
     #[test]
+    fn isolated_candidate_cleanup_panic_keeps_outer_attempt_counted() {
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let activations = Rc::new(Cell::new(0));
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let platform_window = AppWindowId::default();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5020),
+                "isolated candidate cleanup panic",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(platform_window, window).unwrap();
+        let entity = app
+            .new_entity(InactiveSiblingProbeView {
+                activations: Rc::clone(&activations),
+                drops: Rc::clone(&drops),
+            })
+            .unwrap();
+        let mut frame_scope = app.begin_frame_code_scope(
+            "isolated candidate cleanup outer attempt",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let publication = draft.id();
+        let cleanup_guard = draft
+            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .unwrap();
+        let bounds = Rect::new(
+            Point::new(Px(0.0), Px(0.0)),
+            Size::new(Px(320.0), Px(180.0)),
+        );
+        let mut build = super::build_detached_window_ui(
+            &mut app,
+            &draft,
+            platform_window,
+            window,
+            bounds,
+            "isolated-candidate-cleanup-root",
+            cleanup_guard,
+            entity.clone(),
+            &HashMap::new(),
+        )
+        .unwrap();
+        let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        build.product_mut().element_state.with_state_mut(
+            GlobalElementId(0x3444_5020),
+            state_kind,
+            || FieldDropProbe {
+                label: "isolated-ui",
+                drops: Rc::clone(&drops),
+                panics: true,
+            },
+            |_| {},
+        );
+
+        drop(build);
+        drop(draft);
+        let error = frame_scope
+            .finish()
+            .expect_err("isolated sibling cleanup failure must fence the outer attempt");
+
+        assert!(matches!(
+            error,
+            RuntimeEntryError::RestartPending {
+                reason: RuntimeRestartReason::UiPublicationRetirementFailed {
+                    window: failed_window,
+                    publication: failed_publication,
+                },
+            } if failed_window == window && failed_publication == publication
+        ));
+        assert_eq!(
+            app.census()
+                .count(app.origin(), CodeCarrierKind::FrameLocal),
+            1
+        );
+        assert!(drops.borrow().contains(&"isolated-ui"));
+        assert_eq!(activations.get(), 0);
+        drop(entity);
+    }
+
+    #[test]
+    fn primary_candidate_unwind_wins_over_isolated_cleanup_panic() {
+        struct PrimaryCandidateUnwind;
+
+        let drops = Rc::new(RefCell::new(Vec::new()));
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let platform_window = AppWindowId::default();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5021),
+                "primary candidate unwind",
+                None,
+            )
+            .unwrap();
+        app.bind_platform_window(platform_window, window).unwrap();
+        let origin = app.origin();
+        let mut frame_scope = app.begin_frame_code_scope(
+            "primary candidate unwind outer attempt",
+            RuntimeRestartReason::UiPlacementWorkFailed,
+        );
+        let draft = app.begin_window_publication(&authority, window).unwrap();
+        let cleanup_guard = draft
+            .sibling_cleanup_guard_from_frame_scope(&mut frame_scope)
+            .unwrap();
+        let mut build = DetachedWindowUiBuild::new(cleanup_guard, app.frame_id());
+        let state_kind = app.legacy_element_state_kind_id::<FieldDropProbe>();
+        build.element_state_mut().with_state_mut(
+            GlobalElementId(0x3444_5021),
+            state_kind,
+            || FieldDropProbe {
+                label: "secondary-cleanup",
+                drops: Rc::clone(&drops),
+                panics: true,
+            },
+            |_| {},
+        );
+
+        let panic = catch_unwind(AssertUnwindSafe(|| {
+            let _build = build;
+            panic_any(PrimaryCandidateUnwind);
+        }))
+        .expect_err("the primary candidate marker must unwind");
+        frame_scope.fail_closed();
+
+        assert!(panic.is::<PrimaryCandidateUnwind>());
+        assert!(drops.borrow().contains(&"secondary-cleanup"));
+        assert_eq!(
+            app.restart_reason(),
+            Some(RuntimeRestartReason::UiPlacementWorkFailed)
+        );
+        assert_eq!(app.census().count(origin, CodeCarrierKind::FrameLocal), 1);
+        drop(draft);
+    }
+
+    #[test]
     fn handler_seal_failure_destroys_sibling_ui_before_runtime_candidate() {
         let drops = Rc::new(RefCell::new(Vec::new()));
         let mut app = Application::new();
@@ -4169,6 +4824,7 @@ mod tests {
             window,
             bounds,
             "prepare-failure-sibling-root",
+            draft.sibling_cleanup_guard().unwrap(),
             entity.clone(),
             &HashMap::new(),
         )
@@ -4278,6 +4934,7 @@ mod tests {
             window,
             bounds,
             "registration-rejection-sibling-root",
+            draft.sibling_cleanup_guard().unwrap(),
             entity.clone(),
             &HashMap::new(),
         )
@@ -4716,6 +5373,40 @@ mod tests {
                 && blocker.label().contains(&format!("{window_scope:?}"))
                 && blocker.label().contains(&format!("{retired:?}"))
         }));
+    }
+
+    #[test]
+    fn post_commit_retirement_error_names_the_committed_and_retired_publications() {
+        let mut app = Application::new();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_5024),
+                "post-commit retirement error coordinates",
+                None,
+            )
+            .unwrap();
+        let first = app.begin_window_publication(&authority, window).unwrap();
+        let retired = first.id();
+        drop(first);
+        let second = app.begin_window_publication(&authority, window).unwrap();
+        let committed = second.id();
+        drop(second);
+        assert_ne!(committed, retired);
+        let error = WindowPublicationError::PublicationRetirementProofMismatch {
+            publication: retired,
+        };
+
+        assert!(matches!(
+            super::post_commit_retirement_restart_required(committed, retired, &error),
+            AuthoringError::WindowPublicationRetirementRestartRequired {
+                publication,
+                retired: failed_retired,
+            } if publication == committed && failed_retired == retired
+        ));
+
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
     }
 
     #[derive(Default)]

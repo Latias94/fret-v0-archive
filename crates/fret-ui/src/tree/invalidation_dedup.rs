@@ -6,10 +6,32 @@ struct InvalidationDedupEntry {
     mask: u8,
 }
 
+impl InvalidationDedupEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            mask: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct InvalidationDedupTable {
     generation: u32,
     entries: SecondaryMap<NodeId, InvalidationDedupEntry>,
+}
+
+impl InvalidationDedupTable {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            entries,
+        } = self;
+        entries
+            .values()
+            .all(InvalidationDedupEntry::retained_product_is_code_free)
+    }
 }
 
 impl InvalidationDedupTable {

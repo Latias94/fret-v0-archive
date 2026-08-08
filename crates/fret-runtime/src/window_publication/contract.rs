@@ -216,6 +216,9 @@ pub enum WindowPublicationError {
     #[error("publication {publication:?} retained a value from a different cleanup lifetime")]
     #[doc(hidden)]
     PublicationCleanupBarrierMismatch { publication: WindowPublicationId },
+    #[error("publication {publication:?} cannot consume this frame-code cleanup scope")]
+    #[doc(hidden)]
+    PublicationFrameCodeScopeMismatch { publication: WindowPublicationId },
     #[error("publication {publication:?} no longer accepts frame-local declarations")]
     #[doc(hidden)]
     PublicationDeclarationsClosed { publication: WindowPublicationId },

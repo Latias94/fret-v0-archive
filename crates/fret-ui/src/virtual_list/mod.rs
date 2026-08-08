@@ -70,6 +70,19 @@ pub struct VirtualItem {
     pub size: Px,
 }
 
+impl VirtualItem {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key: _,
+            index: _,
+            start: _,
+            end: _,
+            size: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VirtualRange {
     pub start_index: usize,
@@ -326,6 +339,19 @@ impl Default for VirtualListMetrics {
 }
 
 impl VirtualListMetrics {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            estimate: _,
+            gap: _,
+            scroll_margin: _,
+            mode: _,
+            inner,
+            measured_cross_extent_units: _,
+            fixed,
+        } = self;
+        inner.retained_product_is_code_free() && fixed.retained_product_is_code_free()
+    }
+
     pub fn ensure_with_mode(
         &mut self,
         mode: VirtualListMeasureMode,
@@ -888,6 +914,18 @@ impl VirtualListMetrics {
                 .into_iter()
                 .map(|height| Some(px_to_units_u32(height))),
         );
+    }
+}
+
+impl FixedMetrics {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            count: _,
+            estimate_units: _,
+            gap_units: _,
+            padding_start_units: _,
+        } = self;
+        true
     }
 }
 

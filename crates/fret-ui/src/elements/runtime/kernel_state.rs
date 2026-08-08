@@ -18,6 +18,11 @@ impl<T> Default for TwoFrameKernelStateStore<T> {
 }
 
 impl<T> TwoFrameKernelStateStore<T> {
+    pub(super) fn retained_product_is_code_free(&self, mut audit: impl FnMut(&T) -> bool) -> bool {
+        let Self { rendered, next } = self;
+        rendered.values().chain(next.values()).all(&mut audit)
+    }
+
     pub(super) fn prepare_for_frame(&mut self) {
         std::mem::swap(&mut self.rendered, &mut self.next);
         self.next.clear();
@@ -88,6 +93,16 @@ pub(super) enum KernelStateMembership {
 }
 
 impl KernelStateMembership {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::SelectableText(_)
+            | Self::VirtualList(_)
+            | Self::RetainedVirtualListHost(_)
+            | Self::Scroll(_)
+            | Self::Scrollbar(_) => true,
+        }
+    }
+
     pub(super) fn element(self) -> GlobalElementId {
         match self {
             Self::SelectableText(element) => element,

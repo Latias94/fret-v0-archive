@@ -1,11 +1,3 @@
-#![cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "U9a migration batch substrate is wired by the next transaction slice"
-    )
-)]
-
 use std::any::{Any, TypeId};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -124,6 +116,13 @@ pub(crate) struct TypedResourceMigrationCodec<T> {
 }
 
 impl<T: 'static> TypedResourceMigrationCodec<T> {
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "U8a still owns the production third-party migration-codec builder"
+        )
+    )]
     pub(crate) fn new(
         accepted_sources: impl IntoIterator<Item = ResourceSchema>,
         encode: impl Fn(&T) -> Result<Vec<u8>, ResourceCodecError> + 'static,
@@ -224,6 +223,7 @@ impl OwnedResourceMigrationCodecDescriptor {
         &self.target_schema
     }
 
+    #[cfg(test)]
     pub(crate) fn accepted_sources(&self) -> &[ResourceSchemaSnapshot] {
         &self.accepted_sources
     }
@@ -461,6 +461,7 @@ impl ResourceMigrationCodecRegistry {
             .map(|registration| &registration.descriptor)
     }
 
+    #[cfg(test)]
     pub(crate) fn registration_origin(
         &self,
         target: ResourceMigrationTarget,
@@ -470,6 +471,7 @@ impl ResourceMigrationCodecRegistry {
             .map(|registration| registration.id.origin)
     }
 
+    #[cfg(test)]
     pub(crate) fn registration_type(&self, target: ResourceMigrationTarget) -> Option<TypeId> {
         self.registrations
             .get(&target)
@@ -682,14 +684,23 @@ impl ResourceMigrationCodecRegistry {
 
 pub(crate) struct ResourceMigrationCodecInsertFailure {
     error: ResourceMigrationCodecRegistryError,
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the rejected carrier must remain owned until the failure is dropped"
+        )
+    )]
     carrier: TransferableCodeCarrier<ErasedResourceMigrationCodec>,
 }
 
 impl ResourceMigrationCodecInsertFailure {
+    #[cfg(test)]
     pub(crate) fn error(&self) -> &ResourceMigrationCodecRegistryError {
         &self.error
     }
 
+    #[cfg(test)]
     pub(crate) fn into_carrier(self) -> TransferableCodeCarrier<ErasedResourceMigrationCodec> {
         self.carrier
     }
@@ -953,6 +964,13 @@ impl SealedResourceMigrationBatch {
 }
 
 /// One token removed from a sealed batch and handed to exactly one new-generation decoder.
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "exact source metadata remains bound to the move-only migration input for U10b diagnostics"
+    )
+)]
 pub(crate) struct ResourceMigrationInput {
     binding: ResourceMigrationBatchBinding,
     target: ResourceMigrationTarget,
@@ -965,6 +983,13 @@ pub(crate) struct ResourceMigrationInput {
 }
 
 impl ResourceMigrationInput {
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U10b decoder will inspect the exact migration-batch binding"
+        )
+    )]
     pub(crate) fn binding(&self) -> ResourceMigrationBatchBinding {
         self.binding
     }
@@ -973,14 +998,35 @@ impl ResourceMigrationInput {
         self.target
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U10b decoder will diagnose the exact source Resource slot"
+        )
+    )]
     pub(crate) fn source_slot(&self) -> ResourceSlotId {
         self.source_slot
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U10b decoder will diagnose the exact source code origin"
+        )
+    )]
     pub(crate) fn source_origin(&self) -> CodeOrigin {
         self.source_origin
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U10b decoder will diagnose the exact source Resource revision"
+        )
+    )]
     pub(crate) fn source_revision(&self) -> u64 {
         self.source_revision
     }
@@ -989,6 +1035,13 @@ impl ResourceMigrationInput {
         &self.source_schema
     }
 
+    #[cfg_attr(
+        not(test),
+        allow(
+            dead_code,
+            reason = "the U10b decoder will diagnose the exact source Resource scope"
+        )
+    )]
     pub(crate) fn source_scope(&self) -> ResourceSnapshotScope {
         self.source_scope
     }

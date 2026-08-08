@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use fret_runtime::application::Application;
 use fret_runtime::census::CodeCarrierKind;
+use fret_runtime::owner::OwnerState;
 use fret_runtime::resource::{
     RejectedResource, Resource, ResourceError, ResourceId, ResourceRetention, ResourceSchema,
     ResourceScopes, ResourceSlot,
@@ -715,12 +716,22 @@ fn resource_callback_panic_remains_primary_when_final_owner_reap_panics() {
     .expect_err("the Resource callback must unwind");
 
     assert!(panic.is::<ResourceCallbackPanic>());
-    assert_eq!(reaper_drops.get(), 1);
+    assert_eq!(reaper_drops.get(), 0);
     assert_eq!(
         app.census()
             .count(resource_origin, CodeCarrierKind::ActiveExecution),
         0
     );
+    assert_eq!(
+        app.owner_state(pending_origin.owner()),
+        Ok(OwnerState::Closing)
+    );
+    assert_eq!(app.restart_reason(), None);
+
+    let reaper_panic = catch_unwind(AssertUnwindSafe(|| app.poll_async_work()))
+        .expect_err("the deferred owner-reap panic must surface at the later safe boundary");
+    assert!(reaper_panic.is::<ResourceOwnerReapPanic>());
+    assert_eq!(reaper_drops.get(), 1);
     assert_eq!(
         app.restart_reason(),
         Some(RuntimeRestartReason::AsyncWorkAccounting {

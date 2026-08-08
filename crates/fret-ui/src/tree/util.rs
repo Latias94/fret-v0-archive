@@ -10,6 +10,23 @@ pub(super) struct TouchPointerDownOutsideCandidate {
     pub(super) moved: bool,
 }
 
+impl TouchPointerDownOutsideCandidate {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            layer_id: _,
+            root: _,
+            consume: _,
+            down_event,
+            start_pos: _,
+            moved: _,
+        } = self;
+        // Event is a fret-core-owned, fully owned ingress DTO. Platform handles and executable
+        // callbacks never enter it; privileged payloads remain runner-owned behind tokens.
+        let _: &Event = down_event;
+        true
+    }
+}
+
 pub(super) fn pointer_position(pe: &PointerEvent) -> Point {
     match pe {
         PointerEvent::Move { position, .. }

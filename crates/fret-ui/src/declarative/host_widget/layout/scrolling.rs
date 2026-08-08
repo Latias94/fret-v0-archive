@@ -385,12 +385,10 @@ fn scroll_trusted_shrink_has_axis_evidence(trusted: Px, loose: Px, content: Px) 
             || loose.0 > trusted.0 + SCROLL_OVERFLOW_NONLEAF_OVERSHOOT_TOLERANCE)
 }
 
-fn maybe_schedule_extent_probe_after_observation_budget_hit(
+fn maybe_mark_extent_probe_after_observation_budget_hit(
     phase: &mut WindowUiPhase<'_>,
     app: &mut Application,
-    tree: &mut UiTree,
     window: AppWindowId,
-    node: NodeId,
     element: GlobalElementId,
     observation: UiDebugScrollOverflowObservationTelemetry,
 ) -> bool {
@@ -411,12 +409,6 @@ fn maybe_schedule_extent_probe_after_observation_budget_hit(
     if !first_set {
         return false;
     }
-
-    tree.schedule_barrier_relayout_with_source_and_detail(
-        node,
-        UiDebugInvalidationSource::Other,
-        UiDebugInvalidationDetail::ScrollExtentsObservationBudgetHit,
-    );
     true
 }
 
@@ -2984,16 +2976,19 @@ impl ElementKernelState {
                     || (props.axis.scroll_y()
                         && max_child.height.0 + 0.5 < previous_content.height.0));
             if (!probe_unbounded_for_measure || budget_hit_needs_follow_up_probe)
-                && maybe_schedule_extent_probe_after_observation_budget_hit(
+                && maybe_mark_extent_probe_after_observation_budget_hit(
                     &mut cx.phase,
                     &mut *cx.app,
-                    cx.tree,
                     window,
-                    cx.node,
                     self.record.element(),
                     observation,
                 )
             {
+                cx.tree.schedule_barrier_relayout_with_source_and_detail(
+                    cx.node,
+                    UiDebugInvalidationSource::Other,
+                    UiDebugInvalidationDetail::ScrollExtentsObservationBudgetHit,
+                );
                 cx.request_redraw();
             }
             if observed_growth_gated_by_post_layout_policy {
@@ -3729,28 +3724,34 @@ mod budget_probe_tests {
         ui.set_children(root, vec![node_peel, node_deep]);
 
         assert!(
-            maybe_schedule_extent_probe_after_observation_budget_hit(
+            maybe_mark_extent_probe_after_observation_budget_hit(
                 &mut phase,
                 &mut app,
-                &mut ui,
                 window,
-                node_peel,
                 element_peel,
                 make_observation(true, false, false),
             ),
             "expected wrapper-peel budget hit to schedule a probe"
         );
+        ui.schedule_barrier_relayout_with_source_and_detail(
+            node_peel,
+            UiDebugInvalidationSource::Other,
+            UiDebugInvalidationDetail::ScrollExtentsObservationBudgetHit,
+        );
         assert!(
-            maybe_schedule_extent_probe_after_observation_budget_hit(
+            maybe_mark_extent_probe_after_observation_budget_hit(
                 &mut phase,
                 &mut app,
-                &mut ui,
                 window,
-                node_deep,
                 element_deep,
                 make_observation(false, true, true),
             ),
             "expected deep-scan budget hit to schedule a probe"
+        );
+        ui.schedule_barrier_relayout_with_source_and_detail(
+            node_deep,
+            UiDebugInvalidationSource::Other,
+            UiDebugInvalidationDetail::ScrollExtentsObservationBudgetHit,
         );
 
         let pending = ui.take_pending_barrier_relayouts();
@@ -3773,12 +3774,10 @@ mod budget_probe_tests {
         );
 
         assert!(
-            !maybe_schedule_extent_probe_after_observation_budget_hit(
+            !maybe_mark_extent_probe_after_observation_budget_hit(
                 &mut phase,
                 &mut app,
-                &mut ui,
                 window,
-                node_peel,
                 element_peel,
                 make_observation(true, false, false),
             ),
@@ -3806,12 +3805,10 @@ mod budget_probe_tests {
         ui.set_children(root, vec![node]);
 
         assert!(
-            !maybe_schedule_extent_probe_after_observation_budget_hit(
+            !maybe_mark_extent_probe_after_observation_budget_hit(
                 &mut phase,
                 &mut app,
-                &mut ui,
                 window,
-                node,
                 element,
                 make_observation(true, true, false),
             ),
@@ -3847,15 +3844,18 @@ mod budget_probe_tests {
         let node = ui.create_node_for_element(element, TestWidget);
         ui.set_children(root, vec![node]);
 
-        assert!(maybe_schedule_extent_probe_after_observation_budget_hit(
+        assert!(maybe_mark_extent_probe_after_observation_budget_hit(
             &mut phase,
             &mut app,
-            &mut ui,
             window,
-            node,
             element,
             make_observation(false, true, true),
         ));
+        ui.schedule_barrier_relayout_with_source_and_detail(
+            node,
+            UiDebugInvalidationSource::Other,
+            UiDebugInvalidationDetail::ScrollExtentsObservationBudgetHit,
+        );
 
         let pending = ui.take_pending_barrier_relayouts();
         assert!(

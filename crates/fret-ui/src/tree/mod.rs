@@ -231,16 +231,61 @@ pub(crate) struct WindowCommandActionAvailabilitySnapshotSignature {
     pub(crate) menu_bar_present: bool,
 }
 
+impl WindowCommandActionAvailabilitySnapshotSignature {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            window: _,
+            base_root: _,
+            active_focus_layers: _,
+            barrier_root: _,
+            focus: _,
+            pending,
+            commands,
+            command_availability_revision: _,
+            input_ctx,
+            key_contexts,
+            command_registry_revision: _,
+            menu_bar_present: _,
+        } = self;
+        let _: &[Arc<str>] = key_contexts;
+        pending.retained_product_is_code_free()
+            && commands.retained_product_is_code_free()
+            && input_ctx.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct WindowRuntimeSnapshotPendingSignature {
     pub(crate) declarative_roots: Vec<NodeId>,
     pub(crate) post_layout_refine_frame: Option<FrameId>,
 }
 
+impl WindowRuntimeSnapshotPendingSignature {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            declarative_roots: _,
+            post_layout_refine_frame: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WindowCommandActionAvailabilityCommandSetSignature {
     AllRegisteredWidgetCommands,
     FilteredWidgetCommands(Vec<CommandId>),
+}
+
+impl WindowCommandActionAvailabilityCommandSetSignature {
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::AllRegisteredWidgetCommands => true,
+            Self::FilteredWidgetCommands(commands) => {
+                let _: &[CommandId] = commands;
+                true
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -254,6 +299,24 @@ pub(crate) struct WindowCommandActionAvailabilityInputSignature {
     pub(crate) edit_can_redo: bool,
     pub(crate) router_can_back: bool,
     pub(crate) router_can_forward: bool,
+}
+
+impl WindowCommandActionAvailabilityInputSignature {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            platform: _,
+            caps,
+            ui_has_modal: _,
+            focus_is_text_input: _,
+            text_boundary_mode: _,
+            edit_can_undo: _,
+            edit_can_redo: _,
+            router_can_back: _,
+            router_can_forward: _,
+        } = self;
+        let _: &PlatformCapabilities = caps;
+        true
+    }
 }
 
 impl From<&InputContext> for WindowCommandActionAvailabilityInputSignature {
@@ -287,11 +350,46 @@ pub(crate) struct WindowFocusTraversalAvailabilityCacheKey {
     pub(crate) inspection_active: bool,
 }
 
+impl WindowFocusTraversalAvailabilityCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            frame_id: _,
+            dispatch_snapshot_generation: _,
+            dispatch_snapshot_topology_epoch: _,
+            window: _,
+            active_layer_roots: _,
+            barrier_root: _,
+            scope_root: _,
+            resolved_scope_root: _,
+            command_availability_revision: _,
+            layout_ready: _,
+            inspection_active: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct WindowFocusTraversalAvailabilityCacheEntry {
     pub(crate) key: WindowFocusTraversalAvailabilityCacheKey,
     pub(crate) availability: CommandAvailability,
     pub(crate) needs_layout_refine: bool,
+}
+
+impl WindowFocusTraversalAvailabilityCacheEntry {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key,
+            availability,
+            needs_layout_refine: _,
+        } = self;
+        let availability_is_code_free = match availability {
+            CommandAvailability::NotHandled
+            | CommandAvailability::Available
+            | CommandAvailability::Blocked => true,
+        };
+        key.retained_product_is_code_free() && availability_is_code_free
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -301,10 +399,31 @@ pub(in crate::tree) struct WindowCommandAvailabilityInterestCacheKey {
     pub(in crate::tree) window: Option<AppWindowId>,
 }
 
+impl WindowCommandAvailabilityInterestCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            frame_id: _,
+            command_availability_revision: _,
+            window: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(in crate::tree) struct WindowCommandAvailabilityInterestCache {
     pub(in crate::tree) key: WindowCommandAvailabilityInterestCacheKey,
     pub(in crate::tree) by_node: HashMap<NodeId, commands::DeclarativeCommandAvailabilityInterest>,
+}
+
+impl WindowCommandAvailabilityInterestCache {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { key, by_node } = self;
+        key.retained_product_is_code_free()
+            && by_node.values().all(
+                commands::DeclarativeCommandAvailabilityInterest::retained_product_is_code_free,
+            )
+    }
 }
 
 #[derive(Debug, Default)]
@@ -316,6 +435,23 @@ pub(in crate::tree) struct CommandRoutingSnapshotState {
 }
 
 impl CommandRoutingSnapshotState {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            command_availability_revision: _,
+            action_availability_signature,
+            focus_traversal_availability,
+            command_availability_interest,
+        } = self;
+        action_availability_signature.as_ref().is_none_or(
+            WindowCommandActionAvailabilitySnapshotSignature::retained_product_is_code_free,
+        ) && focus_traversal_availability
+            .as_ref()
+            .is_none_or(WindowFocusTraversalAvailabilityCacheEntry::retained_product_is_code_free)
+            && command_availability_interest
+                .as_ref()
+                .is_none_or(WindowCommandAvailabilityInterestCache::retained_product_is_code_free)
+    }
+
     pub(in crate::tree) fn command_availability_revision(&self) -> u64 {
         self.command_availability_revision
     }
@@ -462,6 +598,7 @@ pub struct UiTree {
     debug_last_declarative_render_root_frame_id: Option<FrameId>,
 
     debug_enabled: bool,
+    debug_retained_state_ever_used: bool,
     debug_stats: UiDebugFrameStats,
     debug_view_cache_roots: Vec<DebugViewCacheRootRecord>,
     debug_view_cache_contained_relayout_roots: Vec<NodeId>,
@@ -563,38 +700,38 @@ impl UiTree {
     pub(crate) fn retained_product_is_code_free(&self) -> bool {
         let Self {
             nodes,
-            element_node_index: _,
-            activation_handlers: _,
-            live_topology: _,
-            layers: _,
+            element_node_index,
+            activation_handlers,
+            live_topology,
+            layers,
             layer_order: _,
             root_to_layer: _,
             base_layer: _,
             focus: _,
             pending_focus_target: _,
             captured: _,
-            pointer_gestures: _,
+            pointer_gestures,
             active_touch_drag_target: _,
             last_pointer_move_hit: _,
-            touch_pointer_down_outside_candidates: _,
-            hit_test_path_cache: _,
-            hit_test_bounds_trees: _,
+            touch_pointer_down_outside_candidates,
+            hit_test_path_cache,
+            hit_test_bounds_trees,
             last_internal_drag_target: _,
             window: _,
             ime_allowed: _,
             ime_composing: _,
             suppress_text_input_until_key_up: _,
-            pending_shortcut: _,
+            pending_shortcut,
             replaying_pending_shortcut: _,
             alt_menu_bar_arm_key: _,
             alt_menu_bar_canceled: _,
-            observed_in_layout: _,
-            observed_in_paint: _,
-            observed_globals_in_layout: _,
-            observed_globals_in_paint: _,
-            measure_stack: _,
-            measure_cache_this_frame: _,
-            frame_arena: _,
+            observed_in_layout,
+            observed_in_paint,
+            observed_globals_in_layout,
+            observed_globals_in_paint,
+            measure_stack,
+            measure_cache_this_frame,
+            frame_arena,
             paint_pass: _,
             scratch_pending_invalidations: _,
             scratch_node_stack: _,
@@ -605,8 +742,8 @@ impl UiTree {
             scratch_element_root_bounds_records: _,
             scratch_prev_element_root_bounds_records: _,
             scratch_visual_bounds_records: _,
-            measure_reentrancy_diagnostics: _,
-            layout_engine: _,
+            measure_reentrancy_diagnostics,
+            layout_engine,
             layout_call_depth: _,
             layout_performed_nodes: _,
             layout_invalidations_count: _,
@@ -625,11 +762,12 @@ impl UiTree {
             pending_barrier_relayouts: _,
             pending_declarative_window_snapshot_roots: _,
             pending_post_layout_window_runtime_snapshot_refine: _,
-            dispatch_snapshot_products: _,
-            command_routing_snapshots: _,
+            dispatch_snapshot_products,
+            command_routing_snapshots,
             #[cfg(debug_assertions)]
                 debug_last_declarative_render_root_frame_id: _,
-            debug_enabled: _,
+            debug_enabled,
+            debug_retained_state_ever_used,
             debug_stats: _,
             debug_view_cache_roots: _,
             debug_view_cache_contained_relayout_roots: _,
@@ -688,30 +826,30 @@ impl UiTree {
             #[cfg(feature = "diagnostics")]
                 debug_text_constraints_prepared: _,
             view_cache_enabled: _,
-            paint_cache_policy: _,
+            paint_cache_policy,
             inspection_active: _,
-            window_paint_replay: _,
-            interaction_cache: _,
-            view_boundaries: _,
-            retained_paint_cache_entries: _,
-            dirty_view_frontier: _,
+            window_paint_replay,
+            interaction_cache,
+            view_boundaries,
+            retained_paint_cache_entries,
+            dirty_view_frontier,
             last_redraw_request_tick: _,
             propagation_depth_generation: _,
-            propagation_depth_cache: _,
+            propagation_depth_cache,
             propagation_chain: _,
             propagation_entries: _,
-            invalidation_dedup: _,
+            invalidation_dedup,
             invalidated_layout_nodes: _,
             invalidated_paint_nodes: _,
             invalidated_hit_test_nodes: _,
-            semantics: _,
-            accessibility: _,
+            semantics,
+            accessibility,
             semantics_dirty: _,
             semantics_dirty_all: _,
             semantics_requested: _,
-            layout_node_profile: _,
-            measure_node_profile: _,
-            scroll_layout_kind_profile_stack: _,
+            layout_node_profile,
+            measure_node_profile,
+            scroll_layout_kind_profile_stack,
             deferred_cleanup,
         } = self;
 
@@ -721,6 +859,66 @@ impl UiTree {
         let diagnostics_are_code_free = true;
 
         diagnostics_are_code_free
+            && !debug_enabled
+            && !debug_retained_state_ever_used
+            && element_node_index.retained_product_is_code_free()
+            && activation_handlers
+                .values()
+                .all(crate::authoring::UiHandlerBinding::retained_product_is_code_free)
+            && live_topology.retained_product_is_code_free()
+            && layers
+                .values()
+                .all(crate::tree::layers::UiLayer::retained_product_is_code_free)
+            && pointer_gestures.retained_product_is_code_free()
+            && touch_pointer_down_outside_candidates
+                .values()
+                .all(TouchPointerDownOutsideCandidate::retained_product_is_code_free)
+            && hit_test_path_cache.retained_product_is_code_free()
+            && hit_test_bounds_trees.retained_product_is_code_free()
+            && observed_in_layout.retained_product_is_code_free()
+            && observed_in_paint.retained_product_is_code_free()
+            && observed_globals_in_layout.retained_product_is_code_free()
+            && observed_globals_in_paint.retained_product_is_code_free()
+            && pending_shortcut.retained_product_is_code_free()
+            && measure_stack
+                .iter()
+                .all(MeasureStackKey::retained_product_is_code_free)
+            && measure_cache_this_frame
+                .keys()
+                .all(MeasureStackKey::retained_product_is_code_free)
+            && frame_arena.retained_product_is_code_free()
+            && measure_reentrancy_diagnostics.retained_product_is_code_free()
+            && layout_engine.retained_product_is_code_free()
+            && dispatch_snapshot_products.retained_product_is_code_free()
+            && command_routing_snapshots.retained_product_is_code_free()
+            && paint_cache_policy.retained_product_is_code_free()
+            && window_paint_replay.retained_product_is_code_free()
+            && interaction_cache.retained_product_is_code_free()
+            && view_boundaries.retained_product_is_code_free()
+            && retained_paint_cache_entries
+                .values()
+                .all(PaintCacheEntryState::retained_product_is_code_free)
+            && dirty_view_frontier.retained_product_is_code_free()
+            && propagation_depth_cache
+                .values()
+                .all(PropagationDepthCacheEntry::retained_product_is_code_free)
+            && invalidation_dedup.retained_product_is_code_free()
+            && semantics.as_ref().is_none_or(|snapshot| {
+                // SemanticsSnapshot is the sealed fret-core accessibility DTO. The runtime-owned
+                // tree retains no platform callback or decoded provider value through this leaf.
+                let _: &SemanticsSnapshot = snapshot;
+                true
+            })
+            && accessibility.retained_product_is_code_free()
+            && layout_node_profile
+                .as_ref()
+                .is_none_or(LayoutNodeProfileState::retained_product_is_code_free)
+            && measure_node_profile
+                .as_ref()
+                .is_none_or(MeasureNodeProfileState::retained_product_is_code_free)
+            && scroll_layout_kind_profile_stack
+                .iter()
+                .all(ScrollLayoutKindProfileScope::retained_product_is_code_free)
             && nodes.values().all(Node::retained_product_is_code_free)
             && deferred_cleanup
                 .iter()

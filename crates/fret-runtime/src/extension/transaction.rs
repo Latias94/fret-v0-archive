@@ -4750,6 +4750,126 @@ mod tests {
     }
 
     #[test]
+    fn replacement_with_multi_extension_window_ui_is_restart_only_before_close() {
+        const OTHER: ExtensionId = ExtensionId::from_u128(0xfef4);
+
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let _ = app
+            .install_extension(extension_for(
+                OTHER,
+                "other-multi-attribution-extension",
+                ExtensionVersion::new(1, 0, 0),
+            ))
+            .unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let extension_owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let other_owner = app.runtime().extensions.borrow().owner(OTHER).unwrap();
+        let attribution = complete_extension_attribution(&app, [OTHER, EXTENSION]);
+        let (authority, window, retention) =
+            retain_external_window_ui_product_with_attribution(&mut app, 0x3444_7140, attribution);
+        let head = app.window_publication_head(window).unwrap();
+        let reason = ExtensionRestartReason::WindowUiReconstructionUnavailable {
+            departing: vec![EXTENSION],
+            product_count: 1,
+        };
+
+        let rejected = app.begin_replace_extension(extension(1)).unwrap_err();
+
+        assert_eq!(
+            rejected.reason(),
+            &ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(rejected.into_extensions().len(), 1);
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(
+            app.owner_state(extension_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(
+            app.owner_state(other_owner),
+            Ok(crate::owner::OwnerState::Open)
+        );
+        assert_eq!(app.window_publication_head(window).unwrap(), head);
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 1);
+        release_external_window_ui_product(&mut app, authority, window, retention);
+    }
+
+    #[test]
+    fn uninstall_with_one_extension_across_two_windows_is_restart_only_before_close() {
+        let mut app = Application::new();
+        let _ = app.install_extension(extension(0)).unwrap();
+        let before = app.extension_graph_fingerprint();
+        let revision = app.extension_graph_revision();
+        let owner = app.runtime().extensions.borrow().owner(EXTENSION).unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let first_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (first_window, first_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_7141,
+            first_attribution,
+        );
+        let second_attribution = complete_extension_attribution(&app, [EXTENSION]);
+        let (second_window, second_retention) = retain_external_window_ui_product_under_authority(
+            &mut app,
+            &authority,
+            0x3444_7142,
+            second_attribution,
+        );
+        let first_head = app.window_publication_head(first_window).unwrap();
+        let second_head = app.window_publication_head(second_window).unwrap();
+        let reason = ExtensionRestartReason::WindowUiReconstructionUnavailable {
+            departing: vec![EXTENSION],
+            product_count: 2,
+        };
+
+        let rejected = app.begin_uninstall_extension(EXTENSION).unwrap_err();
+
+        assert_eq!(
+            rejected,
+            ExtensionError::RestartRequired {
+                reason: reason.clone(),
+            }
+        );
+        assert_eq!(app.extension_restart_reason(), Some(reason));
+        assert_eq!(app.extension_graph_fingerprint(), before);
+        assert_eq!(app.extension_graph_revision(), revision);
+        assert_eq!(transaction_count(&app), 0);
+        assert_eq!(app.owner_state(owner), Ok(crate::owner::OwnerState::Open));
+        assert_eq!(
+            app.window_publication_head(first_window).unwrap(),
+            first_head
+        );
+        assert_eq!(
+            app.window_publication_head(second_window).unwrap(),
+            second_head
+        );
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 2);
+
+        app.shutdown_ui_managed_window_scopes(&authority, &[first_window, second_window])
+            .unwrap();
+        assert_eq!(
+            // SAFETY: this unit test registered no external UI product fields.
+            unsafe { first_retention.release_after_cleanup() },
+            WindowUiRetentionFinish::Released
+        );
+        assert_eq!(
+            // SAFETY: this unit test registered no external UI product fields.
+            unsafe { second_retention.release_after_cleanup() },
+            WindowUiRetentionFinish::Released
+        );
+        assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
+        drop(authority);
+    }
+
+    #[test]
     fn cascade_with_exact_retained_window_ui_is_restart_only_before_close() {
         const DEPENDENT: ExtensionId = ExtensionId::from_u128(0xfef1);
 

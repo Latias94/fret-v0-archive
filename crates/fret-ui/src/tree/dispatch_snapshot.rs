@@ -11,16 +11,48 @@ pub(crate) struct UiDispatchSnapshotCacheKey {
     barrier_root: Option<NodeId>,
 }
 
+impl UiDispatchSnapshotCacheKey {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            topology_epoch: _,
+            window: _,
+            active_layer_roots: _,
+            barrier_root: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone)]
 struct UiDispatchSnapshotCacheEntry {
     key: UiDispatchSnapshotCacheKey,
     snapshot: UiDispatchSnapshot,
 }
 
+impl UiDispatchSnapshotCacheEntry {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { key, snapshot } = self;
+        key.retained_product_is_code_free() && snapshot.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub(in crate::tree) struct DispatchSnapshotFrameProductState {
     generation: u64,
     cache: Vec<UiDispatchSnapshotCacheEntry>,
+}
+
+impl DispatchSnapshotFrameProductState {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            generation: _,
+            cache,
+        } = self;
+        cache
+            .iter()
+            .all(UiDispatchSnapshotCacheEntry::retained_product_is_code_free)
+    }
 }
 
 impl DispatchSnapshotFrameProductState {
@@ -96,6 +128,23 @@ pub(crate) struct UiDispatchSnapshot {
     /// These are only populated for nodes that are present in the snapshot forest.
     pub(crate) pre: Arc<SecondaryMap<NodeId, u32>>,
     pub(crate) post: Arc<SecondaryMap<NodeId, u32>>,
+}
+
+impl UiDispatchSnapshot {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            frame_id: _,
+            topology_epoch: _,
+            window: _,
+            active_layer_roots: _,
+            barrier_root: _,
+            nodes: _,
+            parent: _,
+            pre: _,
+            post: _,
+        } = self;
+        true
+    }
 }
 
 #[allow(dead_code)]
@@ -261,5 +310,38 @@ impl UiTree {
     #[cfg(test)]
     pub(crate) fn test_dispatch_snapshot_frame_product_cached_entries(&self) -> usize {
         self.dispatch_snapshot_products.cached_entry_count()
+    }
+}
+
+#[cfg(test)]
+mod retained_product_tests {
+    use super::*;
+
+    #[test]
+    fn populated_dispatch_snapshot_cache_is_code_free() {
+        let node = NodeId::default();
+        let topology_epoch = LiveTopologyEpoch::default();
+        let snapshot = UiDispatchSnapshot {
+            frame_id: FrameId(1),
+            topology_epoch,
+            window: None,
+            active_layer_roots: vec![node],
+            barrier_root: Some(node),
+            nodes: Arc::new(vec![node]),
+            parent: Arc::new(SecondaryMap::default()),
+            pre: Arc::new(SecondaryMap::default()),
+            post: Arc::new(SecondaryMap::default()),
+        };
+        let key = UiDispatchSnapshotCacheKey {
+            generation: 1,
+            topology_epoch,
+            window: None,
+            active_layer_roots: vec![node],
+            barrier_root: Some(node),
+        };
+        let mut state = DispatchSnapshotFrameProductState::default();
+        state.insert(key, snapshot);
+
+        assert!(state.retained_product_is_code_free());
     }
 }

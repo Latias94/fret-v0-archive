@@ -11,10 +11,33 @@ pub(super) struct LayoutNodeProfileEntry {
     pub(super) elapsed_self: Duration,
 }
 
+impl LayoutNodeProfileEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node: _,
+            pass_kind: _,
+            bounds: _,
+            elapsed_total: _,
+            elapsed_self: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct LayoutNodeProfileConfig {
     top_n: usize,
     min_elapsed: Duration,
+}
+
+impl LayoutNodeProfileConfig {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            top_n: _,
+            min_elapsed: _,
+        } = self;
+        true
+    }
 }
 
 impl LayoutNodeProfileConfig {
@@ -35,6 +58,26 @@ pub(super) struct LayoutNodeProfileState {
     stack: Vec<LayoutNodeProfileStackEntry>,
     pub(super) total_self_time: Duration,
     pub(super) nodes_profiled: u64,
+}
+
+impl LayoutNodeProfileState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            config,
+            frame_id: _,
+            entries,
+            stack,
+            total_self_time: _,
+            nodes_profiled: _,
+        } = self;
+        config.retained_product_is_code_free()
+            && entries
+                .iter()
+                .all(LayoutNodeProfileEntry::retained_product_is_code_free)
+            && stack
+                .iter()
+                .all(LayoutNodeProfileStackEntry::retained_product_is_code_free)
+    }
 }
 
 impl LayoutNodeProfileState {
@@ -124,6 +167,19 @@ struct LayoutNodeProfileStackEntry {
     child_time: Duration,
 }
 
+impl LayoutNodeProfileStackEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node: _,
+            pass_kind: _,
+            bounds: _,
+            started: _,
+            child_time: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct MeasureNodeProfileEntry {
     pub(super) node: NodeId,
@@ -132,10 +188,32 @@ pub(super) struct MeasureNodeProfileEntry {
     pub(super) elapsed_self: Duration,
 }
 
+impl MeasureNodeProfileEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node: _,
+            constraints: _,
+            elapsed_total: _,
+            elapsed_self: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(super) struct MeasureNodeProfileConfig {
     top_n: usize,
     min_elapsed: Duration,
+}
+
+impl MeasureNodeProfileConfig {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            top_n: _,
+            min_elapsed: _,
+        } = self;
+        true
+    }
 }
 
 impl MeasureNodeProfileConfig {
@@ -156,6 +234,26 @@ pub(super) struct MeasureNodeProfileState {
     stack: Vec<MeasureNodeProfileStackEntry>,
     pub(super) total_self_time: Duration,
     pub(super) nodes_profiled: u64,
+}
+
+impl MeasureNodeProfileState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            config,
+            frame_id: _,
+            entries,
+            stack,
+            total_self_time: _,
+            nodes_profiled: _,
+        } = self;
+        config.retained_product_is_code_free()
+            && entries
+                .iter()
+                .all(MeasureNodeProfileEntry::retained_product_is_code_free)
+            && stack
+                .iter()
+                .all(MeasureNodeProfileStackEntry::retained_product_is_code_free)
+    }
 }
 
 impl MeasureNodeProfileState {
@@ -239,9 +337,30 @@ struct MeasureNodeProfileStackEntry {
     child_time: Duration,
 }
 
+impl MeasureNodeProfileStackEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node: _,
+            constraints: _,
+            started: _,
+            child_time: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct ScrollLayoutKindProfileScope {
     entries: Vec<ScrollLayoutKindProfileEntry>,
+}
+
+impl ScrollLayoutKindProfileScope {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self { entries } = self;
+        entries
+            .iter()
+            .all(ScrollLayoutKindProfileEntry::retained_product_is_code_free)
+    }
 }
 
 impl ScrollLayoutKindProfileScope {
@@ -330,4 +449,18 @@ struct ScrollLayoutKindProfileEntry {
     total_us: u64,
     max_self_us: u64,
     max_total_us: u64,
+}
+
+impl ScrollLayoutKindProfileEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            kind: _,
+            nodes: _,
+            self_us: _,
+            total_us: _,
+            max_self_us: _,
+            max_total_us: _,
+        } = self;
+        true
+    }
 }

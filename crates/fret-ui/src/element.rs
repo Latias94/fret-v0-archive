@@ -1998,12 +1998,32 @@ pub struct SelectableTextInteractiveSpan {
     pub tag: std::sync::Arc<str>,
 }
 
+impl SelectableTextInteractiveSpan {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { range: _, tag } = self;
+        let _: &std::sync::Arc<str> = tag;
+        true
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct SelectableTextInteractiveSpanBounds {
     pub range: std::ops::Range<usize>,
     pub tag: std::sync::Arc<str>,
     /// Span bounds in local widget coordinates (relative to the widget's bounds origin).
     pub bounds_local: fret_core::Rect,
+}
+
+impl SelectableTextInteractiveSpanBounds {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            range: _,
+            tag,
+            bounds_local: _,
+        } = self;
+        let _: &std::sync::Arc<str> = tag;
+        true
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -2034,6 +2054,29 @@ impl Default for SelectableTextState {
             pending_span_click_count: 0,
             interactive_span_bounds: Vec::new(),
         }
+    }
+}
+
+impl SelectableTextState {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            selection_anchor: _,
+            caret: _,
+            affinity: _,
+            preferred_x: _,
+            dragging: _,
+            last_pointer_pos: _,
+            pointer_down_pos: _,
+            pending_span_activation,
+            pending_span_click_count: _,
+            interactive_span_bounds,
+        } = self;
+        pending_span_activation
+            .as_ref()
+            .is_none_or(crate::action::SelectableTextSpanActivation::retained_product_is_code_free)
+            && interactive_span_bounds
+                .iter()
+                .all(SelectableTextInteractiveSpanBounds::retained_product_is_code_free)
     }
 }
 
@@ -3222,6 +3265,901 @@ pub(crate) struct ScrollbarState {
     pub(crate) drag_baseline_content: Option<Px>,
     pub(crate) hovered: bool,
 }
+
+impl ScrollbarState {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            dragging_thumb: _,
+            drag_start_pointer: _,
+            drag_start_offset: _,
+            drag_baseline_viewport: _,
+            drag_baseline_content: _,
+            hovered: _,
+        } = self;
+        true
+    }
+}
+
+// Keep the detached-frame retained-product inventory compiler-exhaustive without exposing another
+// public classification surface. Every field is named deliberately: adding a retained field must
+// fail compilation until its code-retention provenance is classified here.
+macro_rules! impl_retained_product_field_audit {
+    ($type:ident { $($field:ident),* $(,)? } => $is_code_free:literal) => {
+        impl $type {
+            pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+                let Self {
+                    $($field: _,)*
+                } = self;
+                $is_code_free
+            }
+        }
+    };
+    ($type:ident { $($field:ident),* $(,)? } => |$value:ident| $body:block) => {
+        impl $type {
+            pub(crate) fn retained_product_is_code_free(&self) -> bool {
+                let Self {
+                    $($field: _,)*
+                } = self;
+                let $value = self;
+                $body
+            }
+        }
+    };
+}
+
+macro_rules! impl_code_free_retained_enum {
+    ($type:ident { $($variant:pat_param),+ $(,)? }) => {
+        impl $type {
+            pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+                match self {
+                    $($variant => true,)+
+                }
+            }
+        }
+    };
+}
+
+impl_code_free_retained_enum!(MarginEdge {
+    MarginEdge::Px(_),
+    MarginEdge::Fill,
+    MarginEdge::Fraction(_),
+    MarginEdge::Auto,
+});
+
+impl_code_free_retained_enum!(Overflow {
+    Overflow::Visible,
+    Overflow::Clip,
+});
+
+impl_code_free_retained_enum!(PositionStyle {
+    PositionStyle::Static,
+    PositionStyle::Relative,
+    PositionStyle::Absolute,
+});
+
+impl_code_free_retained_enum!(InsetEdge {
+    InsetEdge::Px(_),
+    InsetEdge::Fill,
+    InsetEdge::Fraction(_),
+    InsetEdge::Auto,
+});
+
+impl_code_free_retained_enum!(Length {
+    Length::Auto,
+    Length::Px(_),
+    Length::Fraction(_),
+    Length::Fill,
+});
+
+impl_code_free_retained_enum!(SpacingLength {
+    SpacingLength::Px(_),
+    SpacingLength::Fraction(_),
+    SpacingLength::Fill,
+});
+
+impl_code_free_retained_enum!(PressableKeyActivation {
+    PressableKeyActivation::EnterAndSpace,
+    PressableKeyActivation::EnterOnly,
+    PressableKeyActivation::None,
+});
+
+impl_code_free_retained_enum!(RingPlacement {
+    RingPlacement::Inset,
+    RingPlacement::Outset,
+});
+
+impl_code_free_retained_enum!(MainAlign {
+    MainAlign::Start,
+    MainAlign::Center,
+    MainAlign::End,
+    MainAlign::SpaceBetween,
+    MainAlign::SpaceAround,
+    MainAlign::SpaceEvenly,
+});
+
+impl_code_free_retained_enum!(CrossAlign {
+    CrossAlign::Start,
+    CrossAlign::Center,
+    CrossAlign::End,
+    CrossAlign::Stretch,
+});
+
+impl_code_free_retained_enum!(TextInkOverflow {
+    TextInkOverflow::None,
+    TextInkOverflow::AutoPad,
+});
+
+impl_code_free_retained_enum!(GridTrackSizing {
+    GridTrackSizing::Auto,
+    GridTrackSizing::MinContent,
+    GridTrackSizing::MaxContent,
+    GridTrackSizing::Px(_),
+    GridTrackSizing::Fr(_),
+    GridTrackSizing::Flex(_),
+});
+
+impl_code_free_retained_enum!(VirtualListMeasureMode {
+    VirtualListMeasureMode::Measured,
+    VirtualListMeasureMode::Fixed,
+    VirtualListMeasureMode::Known,
+});
+
+impl_code_free_retained_enum!(VirtualListKeyCacheMode {
+    VirtualListKeyCacheMode::AllKeys,
+    VirtualListKeyCacheMode::VisibleOnly,
+});
+
+impl_code_free_retained_enum!(ScrollIntrinsicMeasureMode {
+    ScrollIntrinsicMeasureMode::Content,
+    ScrollIntrinsicMeasureMode::Viewport,
+});
+
+impl_code_free_retained_enum!(ScrollAxis {
+    ScrollAxis::X,
+    ScrollAxis::Y,
+    ScrollAxis::Both,
+});
+
+impl_code_free_retained_enum!(ScrollbarAxis {
+    ScrollbarAxis::Vertical,
+    ScrollbarAxis::Horizontal,
+});
+
+impl_retained_product_field_audit!(MarginEdges {
+    top,
+    right,
+    bottom,
+    left,
+} => |value| {
+    value.top.retained_product_is_code_free()
+        && value.right.retained_product_is_code_free()
+        && value.bottom.retained_product_is_code_free()
+        && value.left.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(InsetStyle {
+    top,
+    right,
+    bottom,
+    left,
+} => |value| {
+    value.top.retained_product_is_code_free()
+        && value.right.retained_product_is_code_free()
+        && value.bottom.retained_product_is_code_free()
+        && value.left.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(GridLine { start, span } => true);
+
+impl_retained_product_field_audit!(GridItemStyle {
+    column,
+    row,
+    align_self,
+    justify_self,
+} => |value| {
+    value.column.retained_product_is_code_free()
+        && value.row.retained_product_is_code_free()
+        && match &value.align_self {
+            Some(align) => align.retained_product_is_code_free(),
+            None => true,
+        }
+        && match &value.justify_self {
+            Some(align) => align.retained_product_is_code_free(),
+            None => true,
+        }
+});
+
+impl_retained_product_field_audit!(SizeStyle {
+    width,
+    height,
+    min_width,
+    min_height,
+    max_width,
+    max_height,
+} => |value| {
+    value.width.retained_product_is_code_free()
+        && value.height.retained_product_is_code_free()
+        && match &value.min_width {
+            Some(length) => length.retained_product_is_code_free(),
+            None => true,
+        }
+        && match &value.min_height {
+            Some(length) => length.retained_product_is_code_free(),
+            None => true,
+        }
+        && match &value.max_width {
+            Some(length) => length.retained_product_is_code_free(),
+            None => true,
+        }
+        && match &value.max_height {
+            Some(length) => length.retained_product_is_code_free(),
+            None => true,
+        }
+});
+
+impl_retained_product_field_audit!(FlexItemStyle {
+    order,
+    grow,
+    shrink,
+    basis,
+    align_self,
+} => |value| {
+    value.basis.retained_product_is_code_free()
+        && match &value.align_self {
+            Some(align) => align.retained_product_is_code_free(),
+            None => true,
+        }
+});
+
+impl_retained_product_field_audit!(LayoutStyle {
+    size,
+    flex,
+    overflow,
+    margin,
+    position,
+    inset,
+    aspect_ratio,
+    grid,
+} => |value| {
+    value.size.retained_product_is_code_free()
+        && value.flex.retained_product_is_code_free()
+        && value.overflow.retained_product_is_code_free()
+        && value.margin.retained_product_is_code_free()
+        && value.position.retained_product_is_code_free()
+        && value.inset.retained_product_is_code_free()
+        && value.grid.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(SpacingEdges {
+    top,
+    right,
+    bottom,
+    left,
+} => |value| {
+    value.top.retained_product_is_code_free()
+        && value.right.retained_product_is_code_free()
+        && value.bottom.retained_product_is_code_free()
+        && value.left.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ViewBoundaryHints {
+    contain_layout_when_bounds_known,
+} => true);
+
+impl_retained_product_field_audit!(ShadowLayerStyle {
+    color,
+    offset_x,
+    offset_y,
+    blur,
+    spread,
+} => true);
+
+impl_retained_product_field_audit!(ShadowStyle {
+    primary,
+    secondary,
+    corner_radii,
+} => |value| {
+    value.primary.retained_product_is_code_free()
+        && match &value.secondary {
+            Some(layer) => layer.retained_product_is_code_free(),
+            None => true,
+        }
+});
+
+impl_retained_product_field_audit!(RingStyle {
+    placement,
+    width,
+    offset,
+    color,
+    offset_color,
+    corner_radii,
+} => |value| { value.placement.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(RovingFocusProps {
+    enabled,
+    wrap,
+    disabled,
+} => true);
+
+impl_retained_product_field_audit!(PressableA11y {
+    role,
+    label,
+    value,
+    state_description,
+    level,
+    test_id,
+    hidden,
+    visited,
+    multiselectable,
+    required,
+    invalid,
+    selected,
+    expanded,
+    checked,
+    checked_state,
+    pressed_state,
+    active_descendant,
+    labelled_by_element,
+    described_by_element,
+    controls_element,
+    pos_in_set,
+    set_size,
+} => true);
+
+impl_retained_product_field_audit!(CanvasCacheTuning {
+    keep_frames,
+    max_entries,
+} => true);
+
+impl_retained_product_field_audit!(CanvasCachePolicy {
+    text,
+    shared_text,
+    path,
+    svg,
+} => |value| {
+    value.text.retained_product_is_code_free()
+        && value.shared_text.retained_product_is_code_free()
+        && value.path.retained_product_is_code_free()
+        && value.svg.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ScrollbarStyle {
+    thumb,
+    thumb_hover,
+    thumb_idle_alpha,
+    track_padding,
+} => true);
+
+impl_retained_product_field_audit!(ContainerProps {
+    layout,
+    padding,
+    background,
+    background_paint,
+    shadow,
+    border,
+    border_color,
+    border_paint,
+    border_dash,
+    focus_ring,
+    focus_ring_always_paint,
+    focus_border_color,
+    focus_within,
+    corner_radii,
+    snap_to_device_pixels,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.padding.retained_product_is_code_free()
+        && match &value.shadow {
+            Some(shadow) => shadow.retained_product_is_code_free(),
+            None => true,
+        }
+        && match &value.focus_ring {
+            Some(ring) => ring.retained_product_is_code_free(),
+            None => true,
+        }
+});
+
+impl_retained_product_field_audit!(SemanticsProps {
+    layout,
+    role,
+    label,
+    test_id,
+    value,
+    placeholder,
+    url,
+    level,
+    orientation,
+    numeric_value,
+    min_numeric_value,
+    max_numeric_value,
+    numeric_value_step,
+    numeric_value_jump,
+    scroll_x,
+    scroll_x_min,
+    scroll_x_max,
+    scroll_y,
+    scroll_y_min,
+    scroll_y_max,
+    pos_in_set,
+    set_size,
+    focusable,
+    value_editable,
+    increment_supported,
+    decrement_supported,
+    disabled,
+    read_only,
+    required,
+    invalid,
+    hidden,
+    visited,
+    multiselectable,
+    busy,
+    live,
+    live_atomic,
+    selected,
+    expanded,
+    checked,
+    active_descendant,
+    labelled_by_element,
+    described_by_element,
+    controls_element,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(SemanticFlexProps { role, flex } => |value| {
+    value.flex.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(FocusScopeProps { layout, trap_focus } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(LayoutQueryRegionProps { layout, name } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(InteractivityGateProps {
+    layout,
+    present,
+    interactive,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(HitTestGateProps { layout, hit_test } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(FocusTraversalGateProps { layout, traverse } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ForegroundScopeProps { layout, foreground } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(OpacityProps { layout, opacity } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(EffectLayerProps {
+    layout,
+    mode,
+    chain,
+    quality,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(BackdropSourceGroupProps {
+    layout,
+    pyramid,
+    quality,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(MaskLayerProps { layout, mask } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(CompositeGroupProps {
+    layout,
+    mode,
+    quality,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(ViewCacheProps {
+    layout,
+    boundary_hints,
+    cache_key,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.boundary_hints.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(VisualTransformProps { layout, transform } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(RenderTransformProps { layout, transform } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(FractionalRenderTransformProps {
+    layout,
+    translate_x_fraction,
+    translate_y_fraction,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(AnchoredProps {
+    layout,
+    outer_margin,
+    anchor,
+    anchor_element,
+    side,
+    align,
+    side_offset,
+    options,
+    layout_out,
+} => |value| {
+    value.layout.retained_product_is_code_free() && value.layout_out.is_none()
+});
+
+impl_retained_product_field_audit!(PressableProps {
+    layout,
+    enabled,
+    focusable,
+    focus_ring,
+    focus_ring_always_paint,
+    focus_ring_bounds,
+    key_activation,
+    a11y,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && match &value.focus_ring {
+            Some(ring) => ring.retained_product_is_code_free(),
+            None => true,
+        }
+        && value.key_activation.retained_product_is_code_free()
+        && value.a11y.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(PointerRegionProps {
+    layout,
+    enabled,
+    capture_phase_pointer_moves,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(TextInputRegionProps {
+    layout,
+    enabled,
+    text_boundary_mode_override,
+    ime_cursor_area,
+    a11y_label,
+    a11y_value,
+    a11y_required,
+    a11y_invalid,
+    a11y_text_selection,
+    a11y_text_composition,
+    ime_surrounding_text,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(InternalDragRegionProps {
+    layout,
+    enabled,
+    route_kind,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(ExternalDragRegionProps { layout, enabled } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(RovingFlexProps { flex, roving } => |value| {
+    value.flex.retained_product_is_code_free()
+        && value.roving.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(StackProps { layout } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(SpacerProps { layout, min } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(TextProps {
+    layout,
+    text,
+    style,
+    color,
+    wrap,
+    overflow,
+    align,
+    ink_overflow,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.ink_overflow.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(StyledTextProps {
+    layout,
+    rich,
+    style,
+    color,
+    wrap,
+    overflow,
+    align,
+    ink_overflow,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.ink_overflow.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(SelectableTextProps {
+    layout,
+    rich,
+    style,
+    color,
+    wrap,
+    overflow,
+    align,
+    ink_overflow,
+    interactive_spans,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.ink_overflow.retained_product_is_code_free()
+        && value
+            .interactive_spans
+            .iter()
+            .all(SelectableTextInteractiveSpan::retained_product_is_code_free)
+});
+
+impl_retained_product_field_audit!(TextInputProps {
+    layout,
+    enabled,
+    focusable,
+    model,
+    a11y_label,
+    a11y_state_description,
+    a11y_role,
+    test_id,
+    placeholder,
+    read_only,
+    obscure_text,
+    insert_filter,
+    a11y_required,
+    a11y_invalid,
+    active_descendant,
+    labelled_by_element,
+    described_by_element,
+    active_descendant_element,
+    controls_element,
+    expanded,
+    chrome,
+    focus_ring_always_paint,
+    text_style,
+    submit_command,
+    cancel_command,
+} => false);
+
+impl_retained_product_field_audit!(TextAreaProps {
+    layout,
+    enabled,
+    focusable,
+    model,
+    placeholder,
+    read_only,
+    allow_tab_input,
+    a11y_required,
+    a11y_invalid,
+    a11y_label,
+    a11y_state_description,
+    labelled_by_element,
+    described_by_element,
+    test_id,
+    chrome,
+    focus_ring_always_paint,
+    text_style,
+    min_height,
+    max_height,
+} => false);
+
+impl_retained_product_field_audit!(ResizablePanelGroupProps {
+    layout,
+    axis,
+    model,
+    min_px,
+    enabled,
+    chrome,
+} => false);
+
+impl_retained_product_field_audit!(VirtualListProps {
+    layout,
+    axis,
+    len,
+    items_revision,
+    estimate_row_height,
+    measure_mode,
+    key_cache,
+    overscan,
+    effective_overscan,
+    keep_alive,
+    scroll_margin,
+    gap,
+    scroll_handle,
+    visible_items,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.measure_mode.retained_product_is_code_free()
+        && value.key_cache.retained_product_is_code_free()
+        && value.scroll_handle.retained_product_is_code_free()
+        && value
+            .visible_items
+            .iter()
+            .all(crate::virtual_list::VirtualItem::retained_product_is_code_free)
+});
+
+impl_retained_product_field_audit!(FlexProps {
+    layout,
+    direction,
+    gap,
+    padding,
+    justify,
+    align,
+    wrap,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.gap.retained_product_is_code_free()
+        && value.padding.retained_product_is_code_free()
+        && value.justify.retained_product_is_code_free()
+        && value.align.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(GridProps {
+    layout,
+    cols,
+    rows,
+    template_columns,
+    template_rows,
+    gap,
+    column_gap,
+    row_gap,
+    padding,
+    justify,
+    align,
+    justify_items,
+} => |value| {
+    let _: fn(&GridTrackSizing) -> bool = GridTrackSizing::retained_product_is_code_free;
+    value.layout.retained_product_is_code_free()
+        && value.gap.retained_product_is_code_free()
+        && match &value.column_gap {
+            Some(gap) => gap.retained_product_is_code_free(),
+            None => true,
+        }
+        && match &value.row_gap {
+            Some(gap) => gap.retained_product_is_code_free(),
+            None => true,
+        }
+        && value.padding.retained_product_is_code_free()
+        && value.justify.retained_product_is_code_free()
+        && value.align.retained_product_is_code_free()
+        && match &value.justify_items {
+            Some(align) => align.retained_product_is_code_free(),
+            None => true,
+        }
+});
+
+impl_retained_product_field_audit!(ImageProps {
+    layout,
+    image,
+    fit,
+    sampling,
+    opacity,
+    uv,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(CanvasProps {
+    layout,
+    cache_policy,
+    prepaint,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.cache_policy.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ManagedSurfaceProps { layout, prepaint } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ViewportSurfaceProps {
+    layout,
+    target,
+    target_px_size,
+    fit,
+    opacity,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(SvgIconProps {
+    layout,
+    svg,
+    fit,
+    color,
+    inherit_color,
+    opacity,
+} => |value| {
+    // Static SVG pointers are rejected by the sibling provenance audit; the source field remains
+    // named here so any additional retained source field still requires an explicit decision.
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(SvgImageProps {
+    layout,
+    svg,
+    fit,
+    opacity,
+} => |value| {
+    // Static SVG pointers are rejected by the sibling provenance audit.
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(SpinnerProps {
+    layout,
+    color,
+    dot_count,
+    speed,
+} => |value| { value.layout.retained_product_is_code_free() });
+
+impl_retained_product_field_audit!(HoverRegionProps { layout } => |value| {
+    value.layout.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(WheelRegionProps {
+    layout,
+    axis,
+    scroll_target,
+    scroll_handle,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.axis.retained_product_is_code_free()
+        && value.scroll_handle.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ScrollContentTransformProps {
+    layout,
+    axis,
+    scroll_handle,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.axis.retained_product_is_code_free()
+        && value.scroll_handle.retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ScrollProps {
+    layout,
+    axis,
+    scroll_handle,
+    known_content_size,
+    intrinsic_measure_mode,
+    windowed_paint,
+    probe_unbounded,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.axis.retained_product_is_code_free()
+        && value
+            .scroll_handle
+            .as_ref()
+            .is_none_or(crate::scroll::ScrollHandle::retained_product_is_code_free)
+        && value
+            .intrinsic_measure_mode
+            .retained_product_is_code_free()
+});
+
+impl_retained_product_field_audit!(ScrollbarProps {
+    layout,
+    axis,
+    scroll_target,
+    scroll_handle,
+    style,
+} => |value| {
+    value.layout.retained_product_is_code_free()
+        && value.axis.retained_product_is_code_free()
+        && value.scroll_handle.retained_product_is_code_free()
+        && value.style.retained_product_is_code_free()
+});
 
 /// A small owned collection wrapper for element lists.
 ///

@@ -284,7 +284,7 @@ impl Application {
                 .expect("a fully preflighted Window scope shutdown must begin");
         }
         for target in &planned {
-            self.begin_owner_close_internal(target.scope_owner)
+            self.begin_owner_recovery_close_internal(target.scope_owner)
                 .expect("a fully preflighted Window scope owner shutdown must begin");
         }
         let retirements = self

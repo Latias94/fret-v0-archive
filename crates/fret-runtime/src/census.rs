@@ -1,5 +1,5 @@
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
@@ -7,9 +7,13 @@ use std::sync::Arc;
 
 use slotmap::SlotMap;
 
-use crate::application::{CarrierTeardownOutcome, OwnerReapPolicy, RuntimeInner};
+use crate::application::{
+    CarrierDropFaultPolicy, CarrierTeardownOutcome, OwnedOwnerReapDeferralGuard, OwnerReapPolicy,
+    RuntimeInner, UnwindFirstFaultReservation,
+};
 use crate::code_epoch::CodeEpoch;
 use crate::owner::{CodeOrigin, OwnerId};
+use crate::restart::{RuntimeEntryError, RuntimeRestartReason};
 use crate::task::dispose_panic_payload;
 
 slotmap::new_key_type! {
@@ -275,6 +279,11 @@ pub enum EpochCensusError {
         legacy_model_count: usize,
         active_drag_payload_count: usize,
     },
+    #[error(
+        "code epoch {epoch:?} cannot be certified empty because process-global legacy host code was registered"
+    )]
+    #[doc(hidden)]
+    LegacyProcessHostCodeLive { epoch: CodeEpoch },
 }
 
 impl EpochCensusError {
@@ -307,24 +316,33 @@ impl EpochCensusError {
         }
     }
 
+    pub(crate) const fn legacy_process_host_code_live(epoch: CodeEpoch) -> Self {
+        Self::LegacyProcessHostCodeLive { epoch }
+    }
+
     pub fn epoch(&self) -> CodeEpoch {
         match self {
             Self::NotEmpty { epoch, .. }
             | Self::LedgerPoisoned { epoch, .. }
-            | Self::UiEpochBlockersLive { epoch, .. } => *epoch,
+            | Self::UiEpochBlockersLive { epoch, .. }
+            | Self::LegacyProcessHostCodeLive { epoch } => *epoch,
         }
     }
 
     pub fn blockers(&self) -> &[CensusBlocker] {
         match self {
             Self::NotEmpty { blockers, .. } => blockers,
-            Self::LedgerPoisoned { .. } | Self::UiEpochBlockersLive { .. } => &[],
+            Self::LedgerPoisoned { .. }
+            | Self::UiEpochBlockersLive { .. }
+            | Self::LegacyProcessHostCodeLive { .. } => &[],
         }
     }
 
     pub fn poison_reason(&self) -> Option<&str> {
         match self {
-            Self::NotEmpty { .. } | Self::UiEpochBlockersLive { .. } => None,
+            Self::NotEmpty { .. }
+            | Self::UiEpochBlockersLive { .. }
+            | Self::LegacyProcessHostCodeLive { .. } => None,
             Self::LedgerPoisoned { reason, .. } => Some(reason),
         }
     }
@@ -362,6 +380,33 @@ impl CodeLease {
         self.ledger.borrow_mut().unregister(carrier)
     }
 
+    /// Leaves this carrier registered until the complete runtime ledger is destroyed.
+    ///
+    /// Frozen process-hosted code can escape the lifetime of the Rust object that installed it.
+    /// Discarding unregister authority is therefore the conservative proof: the legacy runtime can
+    /// never authenticate old-epoch zero, while dropping the runtime still releases the ledger.
+    pub(crate) fn retain_until_runtime_drop(mut self) {
+        self.carrier
+            .take()
+            .expect("a live code lease owns one registered carrier");
+    }
+
+    fn retain_for_restart(mut self, reason: RuntimeRestartReason) {
+        self.carrier
+            .take()
+            .expect("a live code lease owns one registered carrier");
+        let Some(runtime) = self.runtime.upgrade() else {
+            return;
+        };
+        let owner = self.origin.owner();
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| runtime.poison_owner(owner))) {
+            let _ = dispose_panic_payload(panic);
+        }
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| runtime.request_restart(reason))) {
+            let _ = dispose_panic_payload(panic);
+        }
+    }
+
     pub(crate) fn origin(&self) -> CodeOrigin {
         self.origin
     }
@@ -383,7 +428,35 @@ impl CodeLease {
         (self.origin, carrier)
     }
 
-    fn finish_frame_value<T>(mut self, value: T) -> FrameCarrierFinish {
+    fn finish_frame_value<T>(self, value: T) -> FrameCarrierFinish {
+        let (reap, fault_policy) = if std::thread::panicking() {
+            (
+                OwnerReapPolicy::Deferred,
+                CarrierDropFaultPolicy::DeferToBoundary,
+            )
+        } else {
+            (
+                OwnerReapPolicy::AfterSuccessfulRelease,
+                CarrierDropFaultPolicy::RequestRestart,
+            )
+        };
+        self.finish_frame_value_with_policy(value, reap, fault_policy)
+    }
+
+    fn finish_frame_value_without_reap<T>(self, value: T) -> FrameCarrierFinish {
+        self.finish_frame_value_with_policy(
+            value,
+            OwnerReapPolicy::Deferred,
+            CarrierDropFaultPolicy::DeferToBoundary,
+        )
+    }
+
+    fn finish_frame_value_with_policy<T>(
+        mut self,
+        value: T,
+        reap: OwnerReapPolicy,
+        fault_policy: CarrierDropFaultPolicy,
+    ) -> FrameCarrierFinish {
         let carrier = self
             .carrier
             .take()
@@ -408,7 +481,7 @@ impl CodeLease {
                 }
             };
         };
-        runtime.finish_frame_carrier_value(self.origin, carrier, value)
+        runtime.finish_frame_carrier_value(self.origin, carrier, value, reap, fault_policy)
     }
 
     #[cfg(test)]
@@ -655,6 +728,223 @@ impl<T> Drop for TransferableCodeCarrier<T> {
     }
 }
 
+/// A lexical frame-code scope that fails closed when its protected operation unwinds.
+///
+/// Unlike `FrameCodeCarrier<T>`, this scope does not claim to own a particular value. Its caller
+/// must keep it outside one `catch_unwind` boundary that consumes every protected input and destroys
+/// every temporary before returning. Normal completion unregisters the carrier; a panic discards
+/// unregister authority, poisons the owner, and leaves the named blocker until runtime teardown.
+#[doc(hidden)]
+#[must_use = "a frame code scope must cover the complete protected execution interval"]
+pub struct FrameCodeScope {
+    lease: Option<CodeLease>,
+    owner_reap_deferral: Option<OwnedOwnerReapDeferralGuard>,
+    cleanup_transfer_state: Rc<Cell<FrameCodeScopeCleanupTransferState>>,
+    _first_fault: UnwindFirstFaultReservation,
+    panic_reason: RuntimeRestartReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FrameCodeScopeCleanupTransferState {
+    Owned,
+    Transferred,
+    Released,
+    Failed,
+}
+
+/// Completion token paired with a transferred frame-scope cleanup deferral.
+///
+/// The token is intentionally non-cloneable. Forgetting it leaves the shared state in
+/// `Transferred`, so the originating frame scope can only fail closed rather than report false
+/// epoch zero.
+pub(crate) struct FrameCodeScopeCleanupTransfer {
+    state: Rc<Cell<FrameCodeScopeCleanupTransferState>>,
+}
+
+/// Cloneable fault signal paired with one transferred frame cleanup lifetime.
+///
+/// The sibling cleanup reporter retains this signal without owning unregister authority. A cleanup
+/// failure therefore reaches the originating frame scope even after the transfer token itself has
+/// been released, while a clean transfer can still return the frame carrier to zero.
+#[derive(Clone)]
+pub(crate) struct FrameCodeScopeCleanupFaultReporter {
+    state: Rc<Cell<FrameCodeScopeCleanupTransferState>>,
+}
+
+impl FrameCodeScopeCleanupTransfer {
+    pub(crate) fn fault_reporter(&self) -> FrameCodeScopeCleanupFaultReporter {
+        FrameCodeScopeCleanupFaultReporter {
+            state: Rc::clone(&self.state),
+        }
+    }
+}
+
+impl FrameCodeScopeCleanupFaultReporter {
+    pub(crate) fn mark_failed(&self) {
+        self.state.set(FrameCodeScopeCleanupTransferState::Failed);
+    }
+}
+
+impl Drop for FrameCodeScopeCleanupTransfer {
+    fn drop(&mut self) {
+        if self.state.get() == FrameCodeScopeCleanupTransferState::Transferred {
+            self.state.set(FrameCodeScopeCleanupTransferState::Released);
+        }
+    }
+}
+
+impl FrameCodeScope {
+    pub(crate) fn new(
+        lease: CodeLease,
+        owner_reap_deferral: OwnedOwnerReapDeferralGuard,
+        first_fault: UnwindFirstFaultReservation,
+        panic_reason: RuntimeRestartReason,
+    ) -> Self {
+        Self {
+            lease: Some(lease),
+            owner_reap_deferral: Some(owner_reap_deferral),
+            cleanup_transfer_state: Rc::new(Cell::new(FrameCodeScopeCleanupTransferState::Owned)),
+            _first_fault: first_fault,
+            panic_reason,
+        }
+    }
+
+    pub(crate) fn transfer_owner_reap_deferral_to(
+        &mut self,
+        runtime: &RuntimeInner,
+    ) -> Option<(OwnedOwnerReapDeferralGuard, FrameCodeScopeCleanupTransfer)> {
+        if self.cleanup_transfer_state.get() != FrameCodeScopeCleanupTransferState::Owned
+            || self.owner_reap_deferral.is_none()
+            || !self
+                .lease
+                .as_ref()
+                .is_some_and(|lease| lease.belongs_to(runtime))
+        {
+            return None;
+        }
+
+        self.cleanup_transfer_state
+            .set(FrameCodeScopeCleanupTransferState::Transferred);
+        let deferral = self
+            .owner_reap_deferral
+            .take()
+            .expect("a validated frame code scope owns one owner-reap deferral");
+        let transfer = FrameCodeScopeCleanupTransfer {
+            state: Rc::clone(&self.cleanup_transfer_state),
+        };
+        Some((deferral, transfer))
+    }
+
+    /// Releases the scope after every protected value and temporary has been destroyed.
+    #[doc(hidden)]
+    pub fn finish(mut self) -> Result<(), RuntimeEntryError> {
+        self.finish_inner()
+    }
+
+    fn finish_inner(&mut self) -> Result<(), RuntimeEntryError> {
+        let lease = self
+            .lease
+            .take()
+            .expect("a live frame code scope owns one lease");
+        let runtime = lease.runtime();
+        if matches!(
+            self.cleanup_transfer_state.get(),
+            FrameCodeScopeCleanupTransferState::Transferred
+                | FrameCodeScopeCleanupTransferState::Failed
+        ) {
+            lease.retain_for_restart(self.panic_reason.clone());
+            return Err(runtime
+                .as_ref()
+                .and_then(|runtime| runtime.require_user_dispatch_open().err())
+                .unwrap_or_else(|| RuntimeEntryError::RestartPending {
+                    reason: self.panic_reason.clone(),
+                }));
+        }
+        if let Some(runtime) = runtime.as_ref()
+            && let Err(error) = runtime.require_user_dispatch_open()
+        {
+            let outcome = lease.finish_frame_value_without_reap(());
+            if let Some(deferral) = self.owner_reap_deferral.take() {
+                deferral.release_without_flush();
+            }
+            return match outcome {
+                FrameCarrierFinish::Dropped => Ok(()),
+                FrameCarrierFinish::DropPanicked | FrameCarrierFinish::AccountingFault => {
+                    Err(error)
+                }
+            };
+        }
+        if let Some(deferral) = self.owner_reap_deferral.as_ref()
+            && !deferral.flush()
+        {
+            lease.retain_for_restart(self.panic_reason.clone());
+            self.owner_reap_deferral
+                .take()
+                .expect("a live frame code scope retains its owner-reap deferral")
+                .release_without_flush();
+            let error = runtime
+                .as_ref()
+                .and_then(|runtime| runtime.require_user_dispatch_open().err())
+                .unwrap_or_else(|| RuntimeEntryError::RestartPending {
+                    reason: self.panic_reason.clone(),
+                });
+            return Err(error);
+        }
+        let outcome = lease.finish_frame_value(());
+        if let Some(deferral) = self.owner_reap_deferral.take() {
+            deferral.release_without_flush();
+        }
+        match outcome {
+            FrameCarrierFinish::Dropped => Ok(()),
+            FrameCarrierFinish::DropPanicked | FrameCarrierFinish::AccountingFault => {
+                if let Some(runtime) = runtime {
+                    runtime.require_user_dispatch_open()?;
+                    runtime.request_restart(self.panic_reason.clone());
+                    return match runtime.require_user_dispatch_open() {
+                        Err(error) => Err(error),
+                        Ok(()) => Err(RuntimeEntryError::RestartPending {
+                            reason: self.panic_reason.clone(),
+                        }),
+                    };
+                }
+                Err(RuntimeEntryError::RestartPending {
+                    reason: RuntimeRestartReason::UiRuntimeAbandoned,
+                })
+            }
+        }
+    }
+
+    /// Preserves the carrier after a caught panic and records the configured recovery reason.
+    #[doc(hidden)]
+    pub fn fail_closed(mut self) {
+        self.fail_closed_inner();
+    }
+
+    fn fail_closed_inner(&mut self) {
+        let lease = self
+            .lease
+            .take()
+            .expect("a live frame code scope owns one lease");
+        lease.retain_for_restart(self.panic_reason.clone());
+        if let Some(deferral) = self.owner_reap_deferral.take() {
+            deferral.release_without_flush();
+        }
+    }
+}
+
+impl Drop for FrameCodeScope {
+    fn drop(&mut self) {
+        if self.lease.is_none() {
+            return;
+        }
+        if std::thread::panicking() {
+            self.fail_closed_inner();
+        } else {
+            let _ = self.finish_inner();
+        }
+    }
+}
+
 /// A frame-local value paired atomically with the runtime carrier that accounts for it.
 ///
 /// The carrier deliberately keeps only the lease's weak runtime identity. Strongly retaining the
@@ -689,6 +979,18 @@ impl<T> FrameCodeCarrier<T> {
     /// carrier with an unrelated payload or unregister it through another runtime.
     pub(crate) fn finish(mut self) -> FrameCarrierFinish {
         self.finish_inner()
+    }
+
+    pub(crate) fn finish_without_reap(mut self) -> FrameCarrierFinish {
+        let lease = self
+            .lease
+            .take()
+            .expect("a live frame code carrier owns one lease");
+        let value = self
+            .value
+            .take()
+            .expect("a live frame code carrier owns one value");
+        lease.finish_frame_value_without_reap(value)
     }
 
     fn finish_inner(&mut self) -> FrameCarrierFinish {

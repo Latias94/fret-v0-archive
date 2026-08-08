@@ -522,9 +522,11 @@ authority. Production code-free products can prove disjointness without enabling
 
 This contract applies only when ADR 0337's shared coordinator is enabled. It is not required to
 close U9a's mandatory publication safety floor, U8a's public authoring contract, the public
-Application lifecycle, first Window, or mandatory mode-neutral recovery. Private typestate names and current
-implementation progress are non-public evidence recorded in the active workstream; their existence
-does not enable an intersecting Extension departure or code-epoch rebuild.
+Application lifecycle, first Window, or mandatory mode-neutral recovery. Conditional typestate names
+and implementation progress are evidence recorded in the active workstream; the current cross-crate
+regression route is an explicit `#[doc(hidden)] unsafe` runtime-bound owner-crate seam, not an
+ordinary author/host capability. Its existence does not enable an intersecting Extension departure or
+code-epoch rebuild through the supported safe V1 path.
 
 Before any destructive boundary, one runtime-issued capability enumerates every managed Window in a
 deterministic order and classifies it as affected, preserved, or absent. The participant validates

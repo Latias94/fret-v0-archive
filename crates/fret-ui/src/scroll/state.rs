@@ -19,6 +19,25 @@ pub(crate) struct ScrollState {
 }
 
 impl ScrollState {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            scroll_handle,
+            intrinsic_measure_cache,
+            pending_extent_probe: _,
+            measure_probe_cache,
+            layout_probe_cache,
+            last_layout_probe: _,
+            probe_deferral,
+        } = self;
+        scroll_handle.retained_product_is_code_free()
+            && intrinsic_measure_cache
+                .as_ref()
+                .is_none_or(ScrollIntrinsicMeasureCache::retained_product_is_code_free)
+            && measure_probe_cache.retained_product_is_code_free()
+            && layout_probe_cache.retained_product_is_code_free()
+            && probe_deferral.retained_product_is_code_free()
+    }
+
     pub(crate) fn measure_probe(
         &mut self,
         frame: FrameId,
@@ -82,6 +101,14 @@ pub(crate) struct ScrollProbeCacheKey {
 }
 
 impl ScrollProbeCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            avail_w: _,
+            avail_h: _,
+        } = self;
+        true
+    }
+
     pub(crate) fn from_available(available: LayoutSize<AvailableSpace>) -> Self {
         Self {
             avail_w: encode_available_space(available.width),
@@ -105,6 +132,13 @@ struct ScrollFrameProbeCache {
 }
 
 impl ScrollFrameProbeCache {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { frame: _, entries } = self;
+        entries
+            .iter()
+            .all(|(key, _)| key.retained_product_is_code_free())
+    }
+
     fn prepare_for_frame(&mut self, frame: FrameId) {
         if self.frame != frame {
             self.frame = frame;
@@ -144,11 +178,30 @@ pub(crate) enum ScrollProbeDeferralKind {
     Resize,
 }
 
+impl ScrollProbeDeferralKind {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::None | Self::Invalidation | Self::Resize => true,
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct ScrollProbeDeferral {
     pub(crate) kind: ScrollProbeDeferralKind,
     pub(crate) stable_frames: u8,
     pub(crate) pending_invalidation_probe: bool,
+}
+
+impl ScrollProbeDeferral {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            kind,
+            stable_frames: _,
+            pending_invalidation_probe: _,
+        } = self;
+        kind.retained_product_is_code_free()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,6 +214,17 @@ pub(crate) struct ScrollIntrinsicMeasureCacheKey {
 }
 
 impl ScrollIntrinsicMeasureCacheKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            avail_w: _,
+            avail_h: _,
+            axis: _,
+            probe_unbounded: _,
+            scale_bits: _,
+        } = self;
+        true
+    }
+
     pub(crate) fn from_layout(
         axis: ScrollAxis,
         constraints: LayoutConstraints,
@@ -186,6 +250,13 @@ impl ScrollIntrinsicMeasureCacheKey {
 pub(crate) struct ScrollIntrinsicMeasureCache {
     pub(crate) key: ScrollIntrinsicMeasureCacheKey,
     pub(crate) max_child: Size,
+}
+
+impl ScrollIntrinsicMeasureCache {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self { key, max_child: _ } = self;
+        key.retained_product_is_code_free()
+    }
 }
 
 #[cfg(test)]

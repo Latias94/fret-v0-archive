@@ -54,3 +54,76 @@ pub(in crate::tree) struct UiLayer {
     pub(in crate::tree) wants_pointer_move_events: bool,
     pub(in crate::tree) wants_timer_events: bool,
 }
+
+impl UiLayer {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            root,
+            visible,
+            blocks_underlay_input,
+            blocks_underlay_focus,
+            hit_testable,
+            pointer_occlusion,
+            wants_pointer_down_outside_events,
+            consume_pointer_down_outside_events,
+            pointer_down_outside_branches,
+            scroll_observer_elements,
+            wants_pointer_move_events,
+            wants_timer_events,
+        } = self;
+        let _: &NodeId = root;
+        let _: &bool = visible;
+        let _: &bool = blocks_underlay_input;
+        let _: &bool = blocks_underlay_focus;
+        let _: &bool = hit_testable;
+        let _: &bool = wants_pointer_down_outside_events;
+        let _: &bool = consume_pointer_down_outside_events;
+        let _: &bool = wants_pointer_move_events;
+        let _: &bool = wants_timer_events;
+
+        let pointer_occlusion_is_code_free = match pointer_occlusion {
+            PointerOcclusion::None
+            | PointerOcclusion::BlockMouse
+            | PointerOcclusion::BlockMouseExceptScroll => true,
+        };
+        pointer_occlusion_is_code_free
+            && pointer_down_outside_branches.iter().all(|node| {
+                let _: &NodeId = node;
+                true
+            })
+            && scroll_observer_elements.iter().all(|element| {
+                let _: &crate::GlobalElementId = element;
+                true
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slotmap::KeyData;
+
+    fn node(raw: u64) -> NodeId {
+        NodeId::from(KeyData::from_ffi(raw))
+    }
+
+    #[test]
+    fn populated_ui_layer_retained_inventory_is_code_free() {
+        let layer = UiLayer {
+            root: node(1),
+            visible: true,
+            blocks_underlay_input: true,
+            blocks_underlay_focus: true,
+            hit_testable: true,
+            pointer_occlusion: PointerOcclusion::BlockMouseExceptScroll,
+            wants_pointer_down_outside_events: true,
+            consume_pointer_down_outside_events: true,
+            pointer_down_outside_branches: vec![node(2), node(3)],
+            scroll_observer_elements: vec![crate::GlobalElementId(0x1e_01)],
+            wants_pointer_move_events: true,
+            wants_timer_events: true,
+        };
+
+        assert!(layer.retained_product_is_code_free());
+    }
+}

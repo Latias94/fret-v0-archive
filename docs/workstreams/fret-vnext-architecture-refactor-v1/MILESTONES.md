@@ -27,7 +27,7 @@ enforced.
 
 Units: U7, U8, U9a, U8a, U9c.
 
-U7 and U8 are complete. U9a is partial. Exit when Fret has one production authoring/lowering path;
+U7, U8, and U9a are complete. Exit when Fret has one production authoring/lowering path;
 the vNext publication path retains only code-free products or counted/transferable carriers; exact
 current-head execution, ordinary publication, lifetime anchoring, required-missing retry, and
 Extension attribution fail closed; every remaining legacy retained path blocks false old-epoch
@@ -56,11 +56,14 @@ identity. The transaction timeout is independently finite even when owner quiesc
 and official native/web event loops consume it directly. Forgotten, never-polled, late-polled,
 sticky-restart, and runtime-shutdown paths converge without retaining the runtime, leaving a Busy
 slot, or pinning `ExtensionClosing`. Production Extension sessions/subscriptions, complete
-attribution, and a private all-Window retirement/reconstruction/finalization substrate now exist.
-That substrate is retained as conditional U10b evidence; complete cross-epoch interaction transfer,
-renderer/surface presentation, and final epoch coordination no longer block U9a or U8a. U9a still
-needs the explicit ordinary-V1 disposition branch, a dedicated mandatory-floor exit audit, and the
-recovery-before-`Closing` reachability gate.
+attribution, and an all-Window retirement/reconstruction/finalization substrate behind the explicit
+unsupported unsafe regression seam now exist. That substrate is retained as conditional U10b
+evidence; complete cross-epoch interaction transfer,
+renderer/surface presentation, and final epoch coordination no longer block U9a or U8a. The
+ordinary-V1 retained-UI disposition and recovery-before-`Closing` reachability gate are implemented;
+the recursive retained-product inventory, exact current-head phase matrix, ordinary publication,
+lifetime/attribution, and final evidence gates close the U9a mandatory safety floor without enabling
+conditional reconstruction.
 Legacy callback generation remains quarantined U9b debt. Target-host renderer submission and
 presentation belong to M3 for ordinary frames and U10b only for conditional structural
 reconstruction. Production in-process patching remains disabled until U9b, U10b, U11b, and U24b

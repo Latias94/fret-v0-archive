@@ -221,11 +221,21 @@ fn entity_callback_panic_remains_primary_when_final_owner_reap_panics() {
     .expect_err("the Entity callback must unwind");
 
     assert!(panic.is::<EntityCallbackPanic>());
-    assert_eq!(reaper_drops.get(), 1);
+    assert_eq!(reaper_drops.get(), 0);
     assert_eq!(
         app.census().count(origin, CodeCarrierKind::ActiveExecution),
         0
     );
+    assert_eq!(
+        app.owner_state(pending_origin.owner()),
+        Ok(OwnerState::Closing)
+    );
+    assert_eq!(app.restart_reason(), None);
+
+    let reaper_panic = catch_unwind(AssertUnwindSafe(|| app.poll_async_work()))
+        .expect_err("the deferred owner-reap panic must surface at the later safe boundary");
+    assert!(reaper_panic.is::<EntityOwnerReapPanic>());
+    assert_eq!(reaper_drops.get(), 1);
     assert_eq!(
         app.restart_reason(),
         Some(RuntimeRestartReason::AsyncWorkAccounting {

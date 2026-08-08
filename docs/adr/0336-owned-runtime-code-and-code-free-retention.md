@@ -140,10 +140,13 @@ Products containing behavior trait objects, unclassified typed state, applicatio
 or model-backed bindings, static code pointers, or author callsite pointers remain explicitly
 incomplete and block every Extension departure.
 
-ADR 0337's conditional structural coordinator may consume one private, move-only pre-close
+ADR 0337's conditional structural coordinator may consume one move-only, runtime-bound pre-close
 authority for an exact retained-UI intersection. That authority is bound to the runtime, transaction,
 graph revision, departing owner generations, and complete affected/preserved/absent Window set. It
-cannot be cloned, reconstructed from IDs, or produced by author or host code. The V1 ordinary path
+cannot be cloned, reconstructed from IDs, or produced by ordinary author or host code. The current
+cross-crate regression route is an explicit `#[doc(hidden)] unsafe` owner-crate test seam. It remains
+compiled, but is unsupported and excluded from the ordinary facade, teaching surface, supported safe
+V1 contract, and release-enablement evidence; it is not a general capability boundary. The V1 ordinary path
 does not issue it and instead returns runtime `RestartRequired` before `Closing`.
 
 When enabled, the coordinator must keep every old head coherent through reversible preflight, then
@@ -156,8 +159,9 @@ no post-`Closing` edge resumes old user code or claims rollback.
 
 The participant, receipts, pins, cleanup barriers, and any sibling UI attestation remain sealed
 owner-crate integration types. Their concrete states and implementation progress belong in the active
-workstream. They do not widen the public authoring vocabulary, substitute for old-epoch-zero, or make
-the conditional capability production-reachable.
+workstream. The doc-hidden unsafe seam used by cross-crate regression tests does not widen the public
+authoring vocabulary, substitute for old-epoch-zero, or make the conditional capability available to
+ordinary safe production code.
 
 ### Owner, placement owner, epoch, and origin
 

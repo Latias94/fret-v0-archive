@@ -274,6 +274,72 @@ impl Default for TaffyLayoutEngine {
 }
 
 impl TaffyLayoutEngine {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            tree,
+            node_to_layout,
+            layout_to_node,
+            styles,
+            children,
+            parent,
+            flex_wrap_nodes,
+            seen_generation: _,
+            seen_stamp,
+            seen_count: _,
+            child_nodes_scratch,
+            child_unique_scratch,
+            child_dedupe_set_scratch,
+            mark_seen_stack_scratch,
+            mark_solved_stack_scratch,
+            clear_solved_stack_scratch,
+            solve_generation: _,
+            node_solved_stamp,
+            root_solve_stamp,
+            measure_cache_scratch,
+            batch_root_scratch: _,
+            batch_root_children_scratch,
+            batch_root_style_size_bits: _,
+            solve_scale_factor: _,
+            frame_id: _,
+            last_solve_time: _,
+            last_solve_root: _,
+            last_solve_elapsed: _,
+            last_solve_measure_calls: _,
+            last_solve_measure_cache_hits: _,
+            measure_profiling_enabled: _,
+            last_solve_measure_time: _,
+            last_solve_measure_hotspots,
+            last_solve_profile,
+            debug_last_root_solve_key,
+        } = self;
+
+        // Taffy and the sibling indexes retain only layout DTOs and generational node IDs. The
+        // solve profile is deliberately excluded because it retains diagnostic `&'static str`
+        // provenance; once profiling has populated it, the enclosing Window product stays
+        // incomplete until a fresh non-debug tree is built.
+        let _: &TaffyTree<NodeContext> = tree;
+        let _: &SecondaryMap<NodeId, LayoutId> = node_to_layout;
+        let _: &FxHashMap<LayoutId, NodeId> = layout_to_node;
+        let _: &SecondaryMap<NodeId, taffy::Style> = styles;
+        let _: &SecondaryMap<NodeId, Vec<NodeId>> = children;
+        let _: &SecondaryMap<NodeId, NodeId> = parent;
+        let _: &FxHashSet<NodeId> = flex_wrap_nodes;
+        let _: &SecondaryMap<NodeId, u32> = seen_stamp;
+        let _: &[TaffyNodeId] = child_nodes_scratch;
+        let _: &[NodeId] = child_unique_scratch;
+        let _: &HashSet<NodeId> = child_dedupe_set_scratch;
+        let _: &[NodeId] = mark_seen_stack_scratch;
+        let _: &[NodeId] = mark_solved_stack_scratch;
+        let _: &[NodeId] = clear_solved_stack_scratch;
+        let _: &SecondaryMap<NodeId, SolvedStamp> = node_solved_stamp;
+        let _: &SecondaryMap<NodeId, RootSolveStamp> = root_solve_stamp;
+        let _: &FxHashMap<LayoutMeasureKey, taffy::geometry::Size<f32>> = measure_cache_scratch;
+        let _: &[TaffyNodeId] = batch_root_children_scratch;
+        let _: &[LayoutEngineMeasureHotspot] = last_solve_measure_hotspots;
+        let _: &SecondaryMap<NodeId, RootSolveDebugStamp> = debug_last_root_solve_key;
+        last_solve_profile.is_none()
+    }
+
     fn warn_taffy_error_once(op: &'static str, err: taffy::TaffyError) {
         static SEEN: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
 
@@ -2267,6 +2333,35 @@ mod tests {
     fn fresh_node_ids(count: usize) -> Vec<NodeId> {
         let mut map: SlotMap<NodeId, ()> = SlotMap::with_key();
         (0..count).map(|_| map.insert(())).collect()
+    }
+
+    #[test]
+    fn diagnostic_solve_profile_keeps_retained_layout_inventory_incomplete() {
+        let mut engine = TaffyLayoutEngine::default();
+        assert!(engine.retained_product_is_code_free());
+
+        engine.last_solve_profile = Some(LayoutEngineSolveProfile {
+            reason: "test",
+            available_w_kind: "definite",
+            available_h_kind: "definite",
+            available_w: Some(100.0),
+            available_h: Some(40.0),
+            previous_available_w_kind: None,
+            previous_available_h_kind: None,
+            previous_available_w: None,
+            previous_available_h: None,
+            available_w_delta: None,
+            available_h_delta: None,
+            scale_factor: 1.0,
+            previous_scale_factor: None,
+            scale_factor_delta: None,
+            previous_frame_delta: None,
+            batch_roots: 1,
+            subtree_nodes: 1,
+            flex_wrap_patch: LayoutEngineFlexWrapPatchProfile::default(),
+        });
+
+        assert!(!engine.retained_product_is_code_free());
     }
 
     #[test]

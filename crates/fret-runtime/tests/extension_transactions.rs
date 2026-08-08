@@ -13,9 +13,9 @@ use fret_runtime::window_publication::{WindowPublicationError, WindowUiAuthority
 use fret_runtime::{
     Application, CommandId, CommandMeta, ContributionId, ContributionMode, Extension,
     ExtensionError, ExtensionId, ExtensionManifest, ExtensionPoint, ExtensionPointCardinality,
-    ExtensionPointId, ExtensionRegistrar, ExtensionRestartReason, ExtensionScopeTarget,
-    ExtensionStageError, ExtensionVersion, ExtensionVersionReq, KeyChord, Resource, ResourceId,
-    ResourceRetention, ResourceSchema, ResourceScopes,
+    ExtensionPointId, ExtensionRegistrar, ExtensionReplacementPolicy, ExtensionRestartReason,
+    ExtensionScopeTarget, ExtensionStageError, ExtensionVersion, ExtensionVersionReq, KeyChord,
+    Resource, ResourceId, ResourceRetention, ResourceSchema, ResourceScopes,
 };
 use serde::{Deserialize, Serialize};
 use support::PublishCodeFreeForTest;
@@ -274,6 +274,266 @@ fn required_missing_retry_waits_for_extension_resource_commit() {
     assert_eq!(invalidated[0].window_scope(), window);
     assert_eq!(invalidated[0].placement_id(), placement);
     assert_eq!(invalidated[0].publication_id(), publication);
+}
+
+#[test]
+fn extension_resource_replace_and_remove_retry_only_the_exact_current_placement() {
+    let mut app = Application::new();
+    let base = finish(
+        manifest(EXTENSION_A, "resource-provider", 0)
+            .replacement_policy(ExtensionReplacementPolicy::Reset),
+        |_| {},
+    );
+    let _ = app.install_extension(base).unwrap();
+    let authority = app.acquire_window_ui_authority().unwrap();
+    let window = app
+        .create_window_scope(
+            ScopeKey::from_u128(0x232),
+            "Extension Resource replacement retry window",
+            None,
+        )
+        .unwrap();
+    let entity = app.new_entity(0_u64).unwrap();
+    let control_entity = app.new_entity(1_u64).unwrap();
+    let initial = app.begin_window_publication(&authority, window).unwrap();
+    let initial_publication = initial.id();
+    let placement = app.create_view_placement(&initial, entity.id()).unwrap();
+    let control_placement = app
+        .create_view_placement(&initial, control_entity.id())
+        .unwrap();
+    let initial_attempt = app.begin_view_render(&initial, placement).unwrap();
+    let initial_control_attempt = app.begin_view_render(&initial, control_placement).unwrap();
+    let prepared = app
+        .prepare_window_publication(
+            &authority,
+            initial,
+            vec![initial_attempt.seal(), initial_control_attempt.seal()],
+        )
+        .unwrap();
+    drop(unsafe { prepared.publish_code_free_for_test() });
+
+    let missing = app.begin_window_publication(&authority, window).unwrap();
+    let mut missing_attempt = app.begin_view_render(&missing, placement).unwrap();
+    assert!(matches!(
+        missing_attempt.read_resource(COUNTER, |counter| counter.0),
+        Err(WindowPublicationError::Resource(ResourceError::Missing {
+            resource,
+            scope,
+        })) if resource == COUNTER.id() && scope == window
+    ));
+    let missing_control_attempt = app.begin_view_render(&missing, control_placement).unwrap();
+    drop(missing_attempt);
+    drop(missing_control_attempt);
+    drop(missing);
+
+    let provider = finish(
+        manifest(EXTENSION_A, "resource-provider", 1)
+            .replacement_policy(ExtensionReplacementPolicy::Reset),
+        |registrar| {
+            registrar
+                .provide_resource(
+                    RESOURCE_CONTRIBUTION,
+                    ExtensionScopeTarget::App,
+                    COUNTER,
+                    Counter(7),
+                )
+                .unwrap();
+        },
+    );
+    let install = support::replace(&mut app, provider).unwrap();
+    assert_eq!(install.replaced(), &[EXTENSION_A]);
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].window_scope(), window);
+    assert_eq!(invalidated[0].placement_id(), placement);
+    assert_eq!(invalidated[0].publication_id(), initial_publication);
+    assert!(
+        invalidated
+            .iter()
+            .all(|entry| entry.placement_id() != control_placement)
+    );
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(initial_publication)
+    );
+
+    let abandoned_retry = app.begin_window_publication(&authority, window).unwrap();
+    let mut abandoned_attempt = app.begin_view_render(&abandoned_retry, placement).unwrap();
+    assert_eq!(
+        abandoned_attempt
+            .read_resource(COUNTER, |counter| counter.0)
+            .unwrap(),
+        7
+    );
+    let abandoned_control_attempt = app
+        .begin_view_render(&abandoned_retry, control_placement)
+        .unwrap();
+    let abandoned_retry = app
+        .prepare_window_publication(
+            &authority,
+            abandoned_retry,
+            vec![abandoned_attempt.seal(), abandoned_control_attempt.seal()],
+        )
+        .unwrap();
+    drop(abandoned_retry);
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(initial_publication)
+    );
+
+    let retry = app.begin_window_publication(&authority, window).unwrap();
+    let retry_publication = retry.id();
+    let mut retry_attempt = app.begin_view_render(&retry, placement).unwrap();
+    assert_eq!(
+        retry_attempt
+            .read_resource(COUNTER, |counter| counter.0)
+            .unwrap(),
+        7
+    );
+    let retry_control_attempt = app.begin_view_render(&retry, control_placement).unwrap();
+    let retry = app
+        .prepare_window_publication(
+            &authority,
+            retry,
+            vec![retry_attempt.seal(), retry_control_attempt.seal()],
+        )
+        .unwrap();
+    drop(unsafe { retry.publish_code_free_for_test() });
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(retry_publication)
+    );
+
+    let replacement = finish(
+        manifest(EXTENSION_A, "resource-provider", 2)
+            .replacement_policy(ExtensionReplacementPolicy::Reset),
+        |registrar| {
+            registrar
+                .provide_resource(
+                    RESOURCE_CONTRIBUTION,
+                    ExtensionScopeTarget::App,
+                    COUNTER,
+                    Counter(8),
+                )
+                .unwrap();
+        },
+    );
+    let replace = support::replace(&mut app, replacement).unwrap();
+    assert_eq!(replace.replaced(), &[EXTENSION_A]);
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].window_scope(), window);
+    assert_eq!(invalidated[0].placement_id(), placement);
+    assert_eq!(invalidated[0].publication_id(), retry_publication);
+    assert!(
+        invalidated
+            .iter()
+            .all(|entry| entry.placement_id() != control_placement)
+    );
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(retry_publication)
+    );
+
+    let abandoned_replacement = app.begin_window_publication(&authority, window).unwrap();
+    let mut abandoned_replacement_attempt = app
+        .begin_view_render(&abandoned_replacement, placement)
+        .unwrap();
+    assert_eq!(
+        abandoned_replacement_attempt
+            .read_resource(COUNTER, |counter| counter.0)
+            .unwrap(),
+        8
+    );
+    let abandoned_replacement_control_attempt = app
+        .begin_view_render(&abandoned_replacement, control_placement)
+        .unwrap();
+    let abandoned_replacement = app
+        .prepare_window_publication(
+            &authority,
+            abandoned_replacement,
+            vec![
+                abandoned_replacement_attempt.seal(),
+                abandoned_replacement_control_attempt.seal(),
+            ],
+        )
+        .unwrap();
+    drop(abandoned_replacement);
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(retry_publication)
+    );
+
+    let replacement_retry = app.begin_window_publication(&authority, window).unwrap();
+    let replacement_publication = replacement_retry.id();
+    let mut replacement_attempt = app
+        .begin_view_render(&replacement_retry, placement)
+        .unwrap();
+    assert_eq!(
+        replacement_attempt
+            .read_resource(COUNTER, |counter| counter.0)
+            .unwrap(),
+        8
+    );
+    let replacement_control_attempt = app
+        .begin_view_render(&replacement_retry, control_placement)
+        .unwrap();
+    let replacement_retry = app
+        .prepare_window_publication(
+            &authority,
+            replacement_retry,
+            vec![
+                replacement_attempt.seal(),
+                replacement_control_attempt.seal(),
+            ],
+        )
+        .unwrap();
+    drop(unsafe { replacement_retry.publish_code_free_for_test() });
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(replacement_publication)
+    );
+
+    let uninstall = support::uninstall(&mut app, EXTENSION_A).unwrap();
+    assert_eq!(uninstall.removed(), &[EXTENSION_A]);
+    let invalidated = app.take_invalidated_view_placements();
+    assert_eq!(invalidated.len(), 1);
+    assert_eq!(invalidated[0].window_scope(), window);
+    assert_eq!(invalidated[0].placement_id(), placement);
+    assert_eq!(invalidated[0].publication_id(), replacement_publication);
+    assert!(
+        invalidated
+            .iter()
+            .all(|entry| entry.placement_id() != control_placement)
+    );
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(replacement_publication)
+    );
+
+    let failed_retry = app.begin_window_publication(&authority, window).unwrap();
+    let mut failed_attempt = app.begin_view_render(&failed_retry, placement).unwrap();
+    assert!(matches!(
+        failed_attempt.read_resource(COUNTER, |counter| counter.0),
+        Err(WindowPublicationError::Resource(ResourceError::Missing {
+            resource,
+            scope,
+        })) if resource == COUNTER.id() && scope == window
+    ));
+    let failed_control_attempt = app
+        .begin_view_render(&failed_retry, control_placement)
+        .unwrap();
+    drop(failed_attempt);
+    drop(failed_control_attempt);
+    drop(failed_retry);
+    assert_eq!(
+        app.window_publication_head(window).unwrap(),
+        Some(replacement_publication)
+    );
+
+    app.shutdown_ui_managed_window_scopes(&authority, &[window])
+        .unwrap();
+    drop(authority);
 }
 
 #[test]

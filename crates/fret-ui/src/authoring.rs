@@ -75,10 +75,30 @@ pub enum AuthoringError {
     },
 }
 
+impl AuthoringError {
+    pub(crate) const fn preserves_committed_restart_outcome(&self) -> bool {
+        matches!(
+            self,
+            Self::WindowSubscriptionActivationRestartRequired { .. }
+                | Self::WindowPublicationRetirementRestartRequired { .. }
+        )
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ViewPlacementBinding {
     pub(crate) entity: EntityId,
     pub(crate) placement: ViewPlacementId,
+}
+
+impl ViewPlacementBinding {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            entity: _,
+            placement: _,
+        } = self;
+        true
+    }
 }
 
 pub(crate) struct WindowLoweringProduct {
@@ -254,6 +274,11 @@ impl<'cx, 'app, 'draft> ElementLoweringCx<'cx, 'app, 'draft> {
 
     pub fn current_id(&self) -> GlobalElementId {
         self.elements.root_id()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn application_mut_for_test(&mut self) -> &mut fret_runtime::Application {
+        self.elements.application_mut()
     }
 
     pub fn element(&mut self, kind: ElementKind, children: Vec<AnyElement>) -> AnyElement {

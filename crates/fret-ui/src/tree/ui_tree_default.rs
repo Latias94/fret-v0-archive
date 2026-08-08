@@ -71,6 +71,7 @@ impl Default for UiTree {
             #[cfg(debug_assertions)]
             debug_last_declarative_render_root_frame_id: None,
             debug_enabled: false,
+            debug_retained_state_ever_used: false,
             debug_stats: UiDebugFrameStats::default(),
             debug_view_cache_roots: Vec::new(),
             debug_view_cache_contained_relayout_roots: Vec::new(),

@@ -265,6 +265,33 @@ impl OwnerArena {
         Ok(order)
     }
 
+    /// Begins cleanup-only close for a preflighted subtree while an ancestor is poisoned.
+    ///
+    /// Runtime recovery may still need to retire an independently owned Window subtree after the
+    /// root owner has retained a fail-closed blocker. This transition validates every owner inside
+    /// the target subtree but deliberately does not re-admit the poisoned ancestor for user work.
+    pub(crate) fn begin_recovery_close_subtree(
+        &mut self,
+        owner: OwnerId,
+    ) -> Result<Vec<OwnerId>, OwnerError> {
+        if owner == self.root {
+            return Err(OwnerError::RootOwner);
+        }
+        let order = self.subtree_postorder(owner)?;
+        for candidate in &order {
+            match self.record(*candidate)?.state {
+                OwnerState::Open | OwnerState::Closing => {}
+                OwnerState::Poisoned => return Err(OwnerError::Poisoned { owner: *candidate }),
+            }
+        }
+        for candidate in &order {
+            if self.record(*candidate)?.state == OwnerState::Open {
+                self.record_mut(*candidate)?.state = OwnerState::Closing;
+            }
+        }
+        Ok(order)
+    }
+
     pub(crate) fn finish_close_order(&mut self, order: &[OwnerId]) -> Result<(), OwnerError> {
         for candidate in order {
             self.finish_close_one(*candidate)?;
@@ -548,6 +575,25 @@ mod tests {
         for owner in [grandchild, child, parent] {
             assert_eq!(owners.state(owner).unwrap(), OwnerState::Closing);
         }
+    }
+
+    #[test]
+    fn recovery_close_can_retire_a_clean_child_below_a_poisoned_root() {
+        let epoch = CodeEpoch::initial();
+        let mut owners = OwnerArena::new(RuntimeId::allocate(), epoch);
+        let child = owners
+            .create(OwnerKind::ResourceScope, None, epoch)
+            .unwrap();
+        let root = owners.root();
+        owners.poison(root);
+
+        assert_eq!(
+            owners.begin_close_subtree(child),
+            Err(OwnerError::Poisoned { owner: root })
+        );
+        assert_eq!(owners.begin_recovery_close_subtree(child), Ok(vec![child]));
+        assert_eq!(owners.state(root), Ok(OwnerState::Poisoned));
+        assert_eq!(owners.state(child), Ok(OwnerState::Closing));
     }
 
     #[test]

@@ -27,6 +27,22 @@ pub struct BoundarySceneFragmentEntry {
 }
 
 impl BoundarySceneFragmentEntry {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            id: _,
+            chunk,
+            local_bounds: _,
+            scene_origin: _,
+        } = self;
+
+        // SceneChunk is a renderer-neutral, data-only product owned by fret-core. Keep the type
+        // explicit at this owner boundary so a future executable replacement cannot be implicit.
+        let _: &fret_core::scene::SceneChunk = chunk;
+        true
+    }
+}
+
+impl BoundarySceneFragmentEntry {
     pub fn new(
         id: BoundarySceneFragmentId,
         chunk: fret_core::SceneChunk,
@@ -92,6 +108,17 @@ pub enum BoundarySceneFragmentRejectReason {
 }
 
 impl BoundarySceneFragmentRejectReason {
+    const fn retained_product_is_code_free(self) -> bool {
+        match self {
+            Self::SourceUnavailable
+            | Self::SourceMismatch
+            | Self::LocalBoundsMismatch
+            | Self::SceneOriginMismatch => true,
+        }
+    }
+}
+
+impl BoundarySceneFragmentRejectReason {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::SourceUnavailable => "source_unavailable",
@@ -128,6 +155,20 @@ pub struct BoundarySceneFragmentProduct {
     planned_entry_count: usize,
     entries: Vec<BoundarySceneFragmentEntry>,
     by_id: HashMap<BoundarySceneFragmentId, usize>,
+}
+
+impl BoundarySceneFragmentProduct {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            planned_entry_count: _,
+            entries,
+            by_id,
+        } = self;
+        let _: &HashMap<BoundarySceneFragmentId, usize> = by_id;
+        entries
+            .iter()
+            .all(BoundarySceneFragmentEntry::retained_product_is_code_free)
+    }
 }
 
 impl BoundarySceneFragmentProduct {
@@ -208,9 +249,25 @@ pub(super) enum ViewBoundaryKey {
     RuntimeNode(NodeId),
 }
 
+impl ViewBoundaryKey {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Element(_) | Self::RuntimeNode(_) => true,
+        }
+    }
+}
+
 #[derive(Debug, Default, Clone)]
 pub(super) struct DirtyViewFrontier {
     views: HashSet<ViewId>,
+}
+
+impl DirtyViewFrontier {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self { views } = self;
+        let _: &HashSet<ViewId> = views;
+        true
+    }
 }
 
 impl DirtyViewFrontier {
@@ -246,10 +303,26 @@ pub(super) enum ViewBoundaryKind {
     ViewCacheRoot,
 }
 
+impl ViewBoundaryKind {
+    pub(super) const fn retained_product_is_code_free(self) -> bool {
+        match self {
+            Self::Node | Self::ViewCacheRoot => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum BoundaryParentLayoutDependency {
     ParentDependent,
     ContainedWhenBoundsKnown,
+}
+
+impl BoundaryParentLayoutDependency {
+    pub(super) const fn retained_product_is_code_free(self) -> bool {
+        match self {
+            Self::ParentDependent | Self::ContainedWhenBoundsKnown => true,
+        }
+    }
 }
 
 impl BoundaryParentLayoutDependency {
@@ -265,6 +338,16 @@ impl BoundaryParentLayoutDependency {
 pub(super) struct BoundaryLayoutDependencies {
     pub(super) parent: BoundaryParentLayoutDependency,
     pub(super) layout_definite: bool,
+}
+
+impl BoundaryLayoutDependencies {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            parent,
+            layout_definite: _,
+        } = self;
+        parent.retained_product_is_code_free()
+    }
 }
 
 impl BoundaryLayoutDependencies {
@@ -297,6 +380,25 @@ pub(super) struct ViewBoundaryState {
     pub(super) frame_products: BoundaryFrameProducts,
 }
 
+impl ViewBoundaryState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            id: _,
+            key,
+            view: _,
+            live_node: _,
+            parent: _,
+            kind,
+            layout_dependencies,
+            frame_products,
+        } = self;
+        key.retained_product_is_code_free()
+            && kind.retained_product_is_code_free()
+            && layout_dependencies.retained_product_is_code_free()
+            && frame_products.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::tree) struct DirtyBoundaryLayoutCandidate {
     boundary: BoundaryId,
@@ -319,6 +421,24 @@ pub(super) struct ViewBoundaryStore {
     by_key: HashMap<ViewBoundaryKey, BoundaryId>,
     by_view: HashMap<ViewId, BoundaryId>,
     next_view_ordinal: u64,
+}
+
+impl ViewBoundaryStore {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            entries,
+            by_live_node,
+            by_key,
+            by_view,
+            next_view_ordinal: _,
+        } = self;
+        let _: &slotmap::SecondaryMap<NodeId, BoundaryId> = by_live_node;
+        let _: &HashMap<ViewBoundaryKey, BoundaryId> = by_key;
+        let _: &HashMap<ViewId, BoundaryId> = by_view;
+        entries
+            .values()
+            .all(ViewBoundaryState::retained_product_is_code_free)
+    }
 }
 
 impl Default for ViewBoundaryStore {
@@ -527,6 +647,29 @@ pub(super) struct BoundaryFrameProducts {
 }
 
 impl BoundaryFrameProducts {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            topology_epoch: _,
+            dirty,
+            prepaint,
+            hit_test_bounds,
+            semantics,
+            interaction_cache,
+            scene_fragment,
+            paint_cache,
+        } = self;
+
+        dirty.retained_product_is_code_free()
+            && prepaint.retained_product_is_code_free()
+            && hit_test_bounds.retained_product_is_code_free()
+            && semantics.retained_product_is_code_free()
+            && interaction_cache.retained_product_is_code_free()
+            && scene_fragment.retained_product_is_code_free()
+            && paint_cache.retained_product_is_code_free()
+    }
+}
+
+impl BoundaryFrameProducts {
     fn clear_topology_dependent_products(&mut self) {
         self.prepaint.clear();
         self.hit_test_bounds.clear();
@@ -599,9 +742,29 @@ pub(in crate::tree) struct BoundaryPaintCacheState {
     entry: Option<PaintCacheEntry>,
 }
 
+impl BoundaryPaintCacheState {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self { entry } = self;
+        match entry {
+            Some(entry) => entry.retained_product_is_code_free(),
+            None => true,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::tree) struct BoundaryInteractionCacheState {
     entry: Option<prepaint::InteractionCacheEntry>,
+}
+
+impl BoundaryInteractionCacheState {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self { entry } = self;
+        match entry {
+            Some(entry) => entry.retained_product_is_code_free(),
+            None => true,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -610,9 +773,29 @@ pub(in crate::tree) struct BoundarySemanticsState {
     range: Option<(usize, usize)>,
 }
 
+impl BoundarySemanticsState {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self { snapshot, range: _ } = self;
+        // SemanticsSnapshot is a fret-core data product; executable semantics hooks are kept in
+        // the transient tree state and never enter this retained boundary cache.
+        let _: &Option<Arc<SemanticsSnapshot>> = snapshot;
+        true
+    }
+}
+
 #[derive(Default)]
 pub(in crate::tree) struct PaintCacheEntryState {
     entry: Option<PaintCacheEntry>,
+}
+
+impl PaintCacheEntryState {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self { entry } = self;
+        match entry {
+            Some(entry) => entry.retained_product_is_code_free(),
+            None => true,
+        }
+    }
 }
 
 impl BoundaryInteractionCacheState {
@@ -754,6 +937,13 @@ pub(super) struct BoundaryDirtyState {
 }
 
 impl BoundaryDirtyState {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        let Self { reason: _ } = self;
+        true
+    }
+}
+
+impl BoundaryDirtyState {
     pub(super) fn mark(
         &mut self,
         source: UiDebugInvalidationSource,
@@ -779,6 +969,25 @@ impl BoundaryDirtyState {
 pub(super) struct BoundaryPrepaintState {
     key: Option<crate::tree::paint_cache::PaintCacheKey>,
     virtual_list_window: Option<crate::tree::prepaint::VirtualListPrepaintWindowOutput>,
+}
+
+impl BoundaryPrepaintState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key,
+            virtual_list_window,
+        } = self;
+        match key {
+            Some(key) => {
+                key.retained_product_is_code_free()
+                    && match virtual_list_window {
+                        Some(window) => window.retained_product_is_code_free(),
+                        None => true,
+                    }
+            }
+            None => true,
+        }
+    }
 }
 
 impl BoundaryPrepaintState {
@@ -817,6 +1026,28 @@ pub(super) struct BoundarySceneFragmentState {
     used_entries: usize,
     rejected_entries: usize,
     last_reject_reason: Option<BoundarySceneFragmentRejectReason>,
+}
+
+impl BoundarySceneFragmentState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key,
+            product,
+            used_entries: _,
+            rejected_entries: _,
+            last_reject_reason,
+        } = self;
+        match key {
+            Some(key) if !key.retained_product_is_code_free() => false,
+            _ => match product {
+                Some(product) if !product.retained_product_is_code_free() => false,
+                _ => match last_reject_reason {
+                    Some(reason) => reason.retained_product_is_code_free(),
+                    None => true,
+                },
+            },
+        }
+    }
 }
 
 impl BoundarySceneFragmentState {
@@ -1707,5 +1938,6 @@ mod boundary_frame_products_tests {
             text_blob_end: 0,
         });
         assert!(state.frame_products.paint_cache.has_entry());
+        assert!(state.frame_products.retained_product_is_code_free());
     }
 }

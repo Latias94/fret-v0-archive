@@ -49,6 +49,14 @@ pub struct SelectableTextSpanActivation {
     pub range: std::ops::Range<usize>,
 }
 
+impl SelectableTextSpanActivation {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self { tag, range: _ } = self;
+        let _: &Arc<str> = tag;
+        true
+    }
+}
+
 pub type OnSelectableTextActivateSpan =
     Arc<dyn for<'a> Fn(&mut ActionCx<'a>, ActivateReason, SelectableTextSpanActivation) + 'static>;
 

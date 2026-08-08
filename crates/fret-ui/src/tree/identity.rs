@@ -7,6 +7,16 @@ pub(crate) struct StableNodeHandle {
 }
 
 impl StableNodeHandle {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node,
+            binding_generation,
+        } = self;
+        let _: &NodeId = node;
+        let _: &u64 = binding_generation;
+        true
+    }
+
     pub(crate) fn new(node: NodeId, binding_generation: u64) -> Self {
         Self {
             node,
@@ -37,6 +47,12 @@ pub(crate) enum ElementNodeIndexLiveLookup {
 pub(crate) struct LiveTopologyEpoch(u64);
 
 impl LiveTopologyEpoch {
+    pub(super) const fn retained_product_is_code_free(&self) -> bool {
+        let Self(value) = self;
+        let _: &u64 = value;
+        true
+    }
+
     fn next(self) -> Self {
         Self(self.0.wrapping_add(1))
     }
@@ -54,6 +70,23 @@ pub(crate) struct LiveTopologyIndex {
 }
 
 impl LiveTopologyIndex {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            live_layer_nodes,
+            child_parent,
+            epoch,
+        } = self;
+
+        live_layer_nodes.iter().all(|node| {
+            let _: &NodeId = node;
+            true
+        }) && child_parent.iter().all(|(child, parent)| {
+            let _: &NodeId = child;
+            let _: &NodeId = parent;
+            true
+        }) && epoch.retained_product_is_code_free()
+    }
+
     pub(crate) fn epoch(&self) -> LiveTopologyEpoch {
         self.epoch
     }
@@ -151,6 +184,16 @@ pub(crate) struct ElementNodeIndex {
 }
 
 impl ElementNodeIndex {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self { by_element } = self;
+        by_element.iter().all(|(element, handles)| {
+            let _: &GlobalElementId = element;
+            handles
+                .iter()
+                .all(StableNodeHandle::retained_product_is_code_free)
+        })
+    }
+
     pub(crate) fn clear(&mut self) {
         self.by_element.clear();
     }
@@ -433,5 +476,33 @@ impl UiTree {
             }
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slotmap::KeyData;
+
+    fn node(raw: u64) -> NodeId {
+        NodeId::from(KeyData::from_ffi(raw))
+    }
+
+    #[test]
+    fn populated_identity_indexes_retained_inventory_is_code_free() {
+        let parent = node(1);
+        let child = node(2);
+        let element = GlobalElementId(0x1d_01);
+        let handle = StableNodeHandle::new(child, 4);
+
+        let mut element_index = ElementNodeIndex::default();
+        element_index.bind(element, handle);
+        assert!(element_index.retained_product_is_code_free());
+
+        let mut topology = LiveTopologyIndex::default();
+        topology.insert_live_node(parent);
+        topology.insert_live_node(child);
+        topology.set_child_parent_edge(child, parent);
+        assert!(topology.retained_product_is_code_free());
     }
 }

@@ -334,7 +334,7 @@ fn poisoned_placement_cancels_async_work_and_platform_close_resumes_after_restar
 }
 
 #[test]
-fn window_execution_restart_preserves_the_first_phase_and_allows_authority_shutdown() {
+fn current_head_execution_reservation_rejects_a_detached_or_missing_head() {
     let mut app = test_application();
     let authority = app.acquire_window_ui_authority().unwrap();
     let window = window(&mut app);
@@ -342,44 +342,17 @@ fn window_execution_restart_preserves_the_first_phase_and_allows_authority_shutd
     let publication = draft.id();
     drop(draft);
 
-    authority
-        .request_execution_restart(
+    assert!(matches!(
+        authority.begin_current_head_execution_first_fault(
             &app,
             window,
             publication,
             crate::restart::UiWindowExecutionPhase::Layout,
-        )
-        .unwrap();
-    authority
-        .request_execution_restart(
-            &app,
-            window,
-            publication,
-            crate::restart::UiWindowExecutionPhase::Dispatch,
-        )
-        .unwrap();
-
-    assert_eq!(
-        app.restart_reason(),
-        Some(
-            crate::restart::RuntimeRestartReason::UiWindowExecutionPanicked {
-                window,
-                publication,
-                phase: crate::restart::UiWindowExecutionPhase::Layout,
-            }
-        )
-    );
-    assert!(matches!(
-        app.begin_window_publication(&authority, window),
-        Err(WindowPublicationError::Runtime(
-            crate::restart::RuntimeEntryError::RestartPending {
-                reason: crate::restart::RuntimeRestartReason::UiWindowExecutionPanicked {
-                    phase: crate::restart::UiWindowExecutionPhase::Layout,
-                    ..
-                },
-            },
-        ))
+        ),
+        Err(WindowPublicationError::StalePublication { publication: stale })
+            if stale == publication
     ));
+    assert_eq!(app.restart_reason(), None);
 
     app.shutdown_ui_managed_window_scopes(&authority, &[window])
         .unwrap();

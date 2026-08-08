@@ -13,6 +13,18 @@ pub(in crate::tree) struct DeclarativeCommandAvailabilityInterest {
 }
 
 impl DeclarativeCommandAvailabilityInterest {
+    pub(in crate::tree) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            all: _,
+            text_edit: _,
+            selectable_text_edit: _,
+            focus_traversal: _,
+            commands,
+        } = self;
+        let _: &[CommandId] = commands;
+        true
+    }
+
     fn none() -> Self {
         Self {
             all: false,

@@ -27,6 +27,24 @@ pub(crate) struct FrameElementRecordStore {
 }
 
 impl FrameElementRecordStore {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            by_node,
+            by_element,
+        } = self;
+
+        by_node.iter().all(|(node, record)| {
+            let _ = node;
+            record.retained_product_is_code_free()
+        }) && by_element.iter().all(|(element, candidates)| {
+            let _ = element;
+            candidates.iter().all(|node| {
+                let _ = node;
+                true
+            })
+        })
+    }
+
     #[cfg(feature = "diagnostics")]
     pub(crate) fn len(&self) -> usize {
         self.by_node.len()

@@ -414,7 +414,7 @@ fn typed_handler_is_restored_after_callback_panic() {
 }
 
 #[test]
-fn typed_handler_callback_panic_reaps_an_entity_released_by_the_callback() {
+fn typed_handler_callback_panic_defers_entity_reaping_to_the_next_safe_boundary() {
     struct CallbackPanic;
 
     let mut app = Application::new();
@@ -443,13 +443,19 @@ fn typed_handler_callback_panic_reaps_an_entity_released_by_the_callback() {
 
     assert!(panic.is::<CallbackPanic>());
     assert!(weak.upgrade().is_none());
-    assert_eq!(entity_drops.get(), 1);
-    assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 0);
+    assert_eq!(entity_drops.get(), 0);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 1);
     assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
     assert_eq!(
         app.census().count(origin, CodeCarrierKind::ActiveExecution),
         0
     );
+    assert_eq!(app.owner_state(owner), Ok(OwnerState::Closing));
+
+    let _ = app.poll_async_work();
+    assert_eq!(entity_drops.get(), 1);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::TypedState), 0);
+    assert_eq!(app.census().count(origin, CodeCarrierKind::CodeRegistry), 0);
     assert!(matches!(
         app.owner_state(owner),
         Err(OwnerError::Stale { .. })

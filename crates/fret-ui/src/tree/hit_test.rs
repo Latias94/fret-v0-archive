@@ -17,6 +17,16 @@ struct HitTestPathCache {
 }
 
 impl HitTestPathRoutingCacheState {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            entry,
+            suspension_depth: _,
+        } = self;
+        entry
+            .as_ref()
+            .is_none_or(HitTestPathCache::retained_product_is_code_free)
+    }
+
     fn clear(&mut self) {
         self.entry = None;
     }
@@ -75,6 +85,16 @@ impl HitTestPathRoutingCacheState {
         self.entry
             .as_ref()
             .is_some_and(|entry| entry.layer_root == layer_root)
+    }
+}
+
+impl HitTestPathCache {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            layer_root: _,
+            path: _,
+        } = self;
+        true
     }
 }
 

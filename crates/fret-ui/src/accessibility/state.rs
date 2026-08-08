@@ -22,6 +22,19 @@ pub(crate) enum AccessibilityActionKind {
 }
 
 impl AccessibilityActionKind {
+    pub(crate) const fn retained_product_is_code_free(self) -> bool {
+        match self {
+            Self::Focus
+            | Self::Invoke
+            | Self::SetValue
+            | Self::Decrement
+            | Self::Increment
+            | Self::ScrollBy
+            | Self::SetTextSelection
+            | Self::ReplaceSelectedText => true,
+        }
+    }
+
     pub(crate) fn of(action: &SemanticsAction) -> Option<Self> {
         match action {
             SemanticsAction::Focus => Some(Self::Focus),
@@ -50,10 +63,36 @@ pub(crate) enum AccessibilityActionOperation {
     WidgetReplaceSelectedText,
 }
 
+impl AccessibilityActionOperation {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Focus
+            | Self::WidgetInvoke
+            | Self::WidgetDecrement
+            | Self::WidgetIncrement
+            | Self::WidgetScrollBy
+            | Self::WidgetSetTextSelection
+            | Self::WidgetReplaceSelectedText => true,
+            Self::TypedActivate(binding) => binding.retained_product_is_code_free(),
+            Self::WidgetSetValue(kind) => match kind {
+                AccessibilityValueKind::Text | AccessibilityValueKind::Numeric => true,
+            },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct AccessibilityBindingKey {
     pub(crate) target: fret_core::NodeId,
     pub(crate) action: AccessibilityActionKind,
+}
+
+impl AccessibilityBindingKey {
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self { target, action } = self;
+        let _: &NodeId = target;
+        action.retained_product_is_code_free()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -62,11 +101,32 @@ pub(crate) struct AccessibilityBinding {
     pub(crate) operation: AccessibilityActionOperation,
 }
 
+impl AccessibilityBinding {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self { owner, operation } = self;
+        owner.retained_product_is_code_free() && operation.retained_product_is_code_free()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DirtyActionAdmission {
     tick: TickId,
     tree: SemanticsTreeId,
     revision: SemanticsRevision,
+}
+
+impl DirtyActionAdmission {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            tick,
+            tree,
+            revision,
+        } = self;
+        let _: &TickId = tick;
+        let _: &SemanticsTreeId = tree;
+        let _: &SemanticsRevision = revision;
+        true
+    }
 }
 
 #[derive(Debug)]
@@ -91,6 +151,30 @@ impl Default for AccessibilityState {
 }
 
 impl AccessibilityState {
+    pub(crate) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            tree,
+            publication,
+            node_indices,
+            bindings,
+            dirty_action_admission,
+        } = self;
+        let _: &SemanticsTreeId = tree;
+
+        publication.as_ref().is_none_or(|publication| {
+            let _: &PublishedSemanticsSnapshot = publication;
+            true
+        }) && node_indices.iter().all(|(target, index)| {
+            let _: &NodeId = target;
+            let _: &usize = index;
+            true
+        }) && bindings.iter().all(|(key, binding)| {
+            key.retained_product_is_code_free() && binding.retained_product_is_code_free()
+        }) && dirty_action_admission
+            .as_ref()
+            .is_none_or(DirtyActionAdmission::retained_product_is_code_free)
+    }
+
     pub(crate) fn tree(&self) -> SemanticsTreeId {
         self.tree
     }
@@ -263,5 +347,32 @@ mod tests {
 
         state.clear_publication();
         assert!(state.published_node(first).is_none());
+    }
+
+    #[test]
+    fn populated_accessibility_state_retained_inventory_is_code_free() {
+        let target = node(3);
+        let mut state = AccessibilityState::default();
+        let key = AccessibilityBindingKey {
+            target,
+            action: AccessibilityActionKind::SetValue,
+        };
+        state.node_indices.insert(target, 0);
+        state.bindings.insert(
+            key,
+            AccessibilityBinding {
+                owner: StableNodeHandle::new(target, 7),
+                operation: AccessibilityActionOperation::WidgetSetValue(
+                    AccessibilityValueKind::Numeric,
+                ),
+            },
+        );
+        state.dirty_action_admission = Some(DirtyActionAdmission {
+            tick: TickId(1),
+            tree: state.tree,
+            revision: SemanticsRevision::initial(),
+        });
+
+        assert!(state.retained_product_is_code_free());
     }
 }

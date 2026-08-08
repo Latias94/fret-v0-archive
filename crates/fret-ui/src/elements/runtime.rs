@@ -35,6 +35,14 @@ pub(crate) enum TimerTarget {
     Node(NodeId),
 }
 
+impl TimerTarget {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::Element(_) | Self::Node(_) => true,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum EnvironmentQueryKey {
     ViewportSize,
@@ -49,6 +57,25 @@ pub(crate) enum EnvironmentQueryKey {
     PrimaryPointerType,
     SafeAreaInsets,
     OcclusionInsets,
+}
+
+impl EnvironmentQueryKey {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::ViewportSize
+            | Self::ScaleFactor
+            | Self::ColorScheme
+            | Self::PrefersReducedMotion
+            | Self::TextScaleFactor
+            | Self::PrefersReducedTransparency
+            | Self::AccentColor
+            | Self::PrefersContrast
+            | Self::ForcedColorsMode
+            | Self::PrimaryPointerType
+            | Self::SafeAreaInsets
+            | Self::OcclusionInsets => true,
+        }
+    }
 }
 
 #[cfg(feature = "diagnostics")]
@@ -271,6 +298,14 @@ impl ElementStateKey {
     const fn new(element: GlobalElementId, kind: LegacyGlobalId) -> Self {
         Self { element, kind }
     }
+
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            element: _,
+            kind: _,
+        } = self;
+        true
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -286,7 +321,51 @@ enum ElementStateAccessKind {
     OwnerScopedSlot,
 }
 
+impl ElementStateAccessKind {
+    const fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::ElementIdentity | Self::OwnerScopedSlot => true,
+        }
+    }
+}
+
+impl ElementStateAccess {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            key,
+            owner: _,
+            kind,
+        } = self;
+        key.retained_product_is_code_free() && kind.retained_product_is_code_free()
+    }
+}
+
 impl ViewCacheBuildBoundaryFrame {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            cache_key: _,
+            state_accesses,
+            kernel_state_memberships,
+            layout_query_regions: _,
+            authoring_identities: _,
+            identity_edges,
+            elements: _,
+        } = self;
+        state_accesses.as_ref().is_none_or(|accesses| {
+            accesses
+                .iter()
+                .all(ElementStateAccess::retained_product_is_code_free)
+        }) && kernel_state_memberships.as_ref().is_none_or(|memberships| {
+            memberships
+                .iter()
+                .all(KernelStateMembership::retained_product_is_code_free)
+        }) && identity_edges.as_ref().is_none_or(|edges| {
+            edges
+                .iter()
+                .all(AuthoringIdentityEdge::retained_product_is_code_free)
+        })
+    }
+
     fn is_empty(&self) -> bool {
         self.cache_key.is_none()
             && self.state_accesses.is_none()
@@ -324,6 +403,16 @@ struct AuthoringIdentityEdge {
     parent: GlobalElementId,
 }
 
+impl AuthoringIdentityEdge {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            identity: _,
+            parent: _,
+        } = self;
+        true
+    }
+}
+
 fn close_accepted_authoring_identities(
     mut accepted: HashSet<GlobalElementId>,
     identity_edges: &[AuthoringIdentityEdge],
@@ -350,6 +439,25 @@ fn close_accepted_authoring_identities(
 }
 
 impl RetainedSubtreeProductFrame {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            state_accesses,
+            kernel_state_memberships,
+            layout_query_regions: _,
+            identity_edges,
+            elements: _,
+        } = self;
+        state_accesses
+            .iter()
+            .all(ElementStateAccess::retained_product_is_code_free)
+            && kernel_state_memberships
+                .iter()
+                .all(KernelStateMembership::retained_product_is_code_free)
+            && identity_edges
+                .iter()
+                .all(AuthoringIdentityEdge::retained_product_is_code_free)
+    }
+
     fn retain_products_for_elements(
         &mut self,
         boundary: GlobalElementId,
@@ -397,6 +505,21 @@ struct RetainedSubtreeBoundaryStore {
 }
 
 impl RetainedSubtreeBoundaryStore {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            declared: _,
+            rendered_bindings: _,
+            next_bindings: _,
+            rendered_products,
+            next_products,
+            stack: _,
+        } = self;
+        rendered_products
+            .values()
+            .chain(next_products.values())
+            .all(RetainedSubtreeProductFrame::retained_product_is_code_free)
+    }
+
     fn prepare_for_frame(&mut self) {
         for boundary in self.declared.values() {
             self.next_products.remove(boundary);
@@ -618,6 +741,15 @@ impl From<ActionRouteFallbackRootId> for GlobalElementId {
 }
 
 impl ActionRouteFallbackRootStore {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            declared: _,
+            rendered: _,
+            next: _,
+        } = self;
+        true
+    }
+
     fn prepare_for_frame(&mut self) {
         std::mem::swap(&mut self.rendered, &mut self.next);
         self.next.clear();
@@ -661,6 +793,28 @@ impl ActionRouteFallbackRootStore {
 }
 
 impl ViewCacheBuildBoundaryStore {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            rendered,
+            next,
+            rendered_element_roots: _,
+            next_element_roots: _,
+            current_frame_state_accesses,
+            resolved_roots: _,
+            key_mismatch_roots: _,
+            reuse_roots: _,
+            stack: _,
+        } = self;
+        rendered
+            .values()
+            .chain(next.values())
+            .all(ViewCacheBuildBoundaryFrame::retained_product_is_code_free)
+            && current_frame_state_accesses
+                .values()
+                .flatten()
+                .all(ElementStateAccess::retained_product_is_code_free)
+    }
+
     fn prepare_for_frame(&mut self) {
         self.key_mismatch_roots.clear();
         std::mem::swap(&mut self.rendered, &mut self.next);
@@ -1483,6 +1637,12 @@ impl Default for WindowCommandActionAvailabilityDemand {
 }
 
 impl WindowCommandActionAvailabilityDemand {
+    fn retained_product_is_code_free(&self) -> bool {
+        match self {
+            Self::AllRegisteredWidgetCommands | Self::FilteredWidgetCommands(_) => true,
+        }
+    }
+
     fn request_commands(&mut self, commands: impl IntoIterator<Item = CommandId>) {
         let Self::FilteredWidgetCommands(existing) = self else {
             return;
@@ -1688,6 +1848,17 @@ pub(crate) struct ActiveTextSelection {
     pub node: NodeId,
 }
 
+impl ActiveTextSelection {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            root: _,
+            element: _,
+            node: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct NodeEntry {
     pub node: NodeId,
@@ -1695,11 +1866,33 @@ pub(crate) struct NodeEntry {
     pub root: GlobalElementId,
 }
 
+impl NodeEntry {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            node: _,
+            last_seen_frame: _,
+            root: _,
+        } = self;
+        true
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ElementRootBounds {
     pub root: NodeId,
     pub owner: NodeId,
     pub bounds: Rect,
+}
+
+impl ElementRootBounds {
+    const fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            root: _,
+            owner: _,
+            bounds: _,
+        } = self;
+        true
+    }
 }
 
 #[cfg(feature = "diagnostics")]
@@ -1773,6 +1966,14 @@ struct LayoutQueryRegionRecord {
     revision: u64,
 }
 
+impl LayoutQueryRegionRecord {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self { name, revision: _ } = self;
+        let _: &Option<Arc<str>> = name;
+        true
+    }
+}
+
 /// Concrete cross-frame state for layout-query regions.
 ///
 /// A record survives only when authoring registers it in consecutive frames or a view-cache hit
@@ -1786,6 +1987,18 @@ struct LayoutQueryRegionStore {
 }
 
 impl LayoutQueryRegionStore {
+    fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            rendered,
+            next,
+            changed_this_frame: _,
+        } = self;
+        rendered
+            .values()
+            .chain(next.values())
+            .all(LayoutQueryRegionRecord::retained_product_is_code_free)
+    }
+
     fn prepare_for_frame(&mut self) {
         std::mem::swap(&mut self.rendered, &mut self.next);
         self.next.clear();
@@ -1881,21 +2094,21 @@ impl WindowElementState {
         let Self {
             rendered_state,
             next_state,
-            selectable_text_state: _,
-            virtual_list_state: _,
-            retained_virtual_list_host_state: _,
-            scroll_state: _,
-            scrollbar_state: _,
-            view_cache_build_boundaries: _,
-            action_route_fallback_roots: _,
-            retained_subtree_boundaries: _,
+            selectable_text_state,
+            virtual_list_state,
+            retained_virtual_list_host_state,
+            scroll_state,
+            scrollbar_state,
+            view_cache_build_boundaries,
+            action_route_fallback_roots,
+            retained_subtree_boundaries,
             raf_notify_roots: _,
             #[cfg(feature = "diagnostics")]
                 raf_notify_roots_debug: _,
             pending_retained_virtual_list_reconciles: _,
             #[cfg(test)]
                 retained_virtual_list_dual_seed_fault: _,
-            command_action_availability_demand: _,
+            command_action_availability_demand,
             retained_virtual_list_keep_alive_roots: _,
             prepared_frame: _,
             #[cfg(any(test, feature = "diagnostics"))]
@@ -1912,18 +2125,18 @@ impl WindowElementState {
             observed_layout_queries_next: _,
             observed_environment_rendered: _,
             observed_environment_next: _,
-            layout_query_regions: _,
-            environment_revisions: _,
-            environment_changed_this_frame: _,
-            timer_targets: _,
+            layout_query_regions,
+            environment_revisions,
+            environment_changed_this_frame,
+            timer_targets,
             scratch_view_cache_keep_alive_elements: _,
             scratch_view_cache_keep_alive_visited_roots: _,
             scratch_view_cache_keep_alive_stack: _,
             transient_events: _,
             authoring_identities_current_frame: _,
-            nodes: _,
+            nodes,
             root_bounds: _,
-            element_root_bounds: _,
+            element_root_bounds,
             prev_bounds: _,
             cur_bounds: _,
             prev_visual_bounds: _,
@@ -1943,7 +2156,7 @@ impl WindowElementState {
             committed_safe_area_insets: _,
             committed_occlusion_insets: _,
             focused_element: _,
-            active_text_selection: _,
+            active_text_selection,
             hovered_pressable: _,
             hovered_pressable_node: _,
             hovered_pressable_raw: _,
@@ -1969,10 +2182,50 @@ impl WindowElementState {
 
         rendered_state.is_empty()
             && next_state.is_empty()
+            && selectable_text_state.retained_product_is_code_free(
+                crate::element::SelectableTextState::retained_product_is_code_free,
+            )
+            && virtual_list_state.retained_product_is_code_free(
+                crate::virtual_list::VirtualListState::retained_product_is_code_free,
+            )
+            && retained_virtual_list_host_state.retained_product_is_code_free(
+                crate::windowed_surface_host::RetainedVirtualListHostState::retained_product_is_code_free,
+            )
+            && scroll_state.retained_product_is_code_free(
+                crate::scroll::ScrollState::retained_product_is_code_free,
+            )
+            && scrollbar_state.retained_product_is_code_free(
+                crate::element::ScrollbarState::retained_product_is_code_free,
+            )
+            && view_cache_build_boundaries.retained_product_is_code_free()
+            && action_route_fallback_roots.retained_product_is_code_free()
+            && retained_subtree_boundaries.retained_product_is_code_free()
+            && command_action_availability_demand.as_ref().is_none_or(
+                WindowCommandActionAvailabilityDemand::retained_product_is_code_free,
+            )
             && observed_models_rendered.is_empty()
             && observed_models_next.is_empty()
             && observed_globals_rendered.is_empty()
             && observed_globals_next.is_empty()
+            && layout_query_regions.retained_product_is_code_free()
+            && environment_revisions
+                .keys()
+                .all(EnvironmentQueryKey::retained_product_is_code_free)
+            && environment_changed_this_frame
+                .iter()
+                .all(EnvironmentQueryKey::retained_product_is_code_free)
+            && timer_targets
+                .values()
+                .all(TimerTarget::retained_product_is_code_free)
+            && nodes
+                .values()
+                .all(NodeEntry::retained_product_is_code_free)
+            && element_root_bounds
+                .values()
+                .all(ElementRootBounds::retained_product_is_code_free)
+            && active_text_selection
+                .as_ref()
+                .is_none_or(ActiveTextSelection::retained_product_is_code_free)
     }
 
     pub(crate) fn prepare_detached_for_frame(

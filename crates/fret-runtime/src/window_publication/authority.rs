@@ -1505,6 +1505,21 @@ impl WindowUiProductIndex {
         true
     }
 
+    pub(crate) fn mark_incomplete(
+        &mut self,
+        window: ScopeId,
+        publication: WindowPublicationId,
+    ) -> bool {
+        let Some(record) = self.products.get_mut(&publication) else {
+            return false;
+        };
+        if record.window != window {
+            return false;
+        }
+        record.complete = false;
+        true
+    }
+
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn len(&self) -> usize {
         self.products.len()
@@ -1771,6 +1786,34 @@ impl WindowUiAuthority {
             .managed_window_scopes())
     }
 
+    /// Issues the exact first-fault reservation for one managed current Window publication.
+    ///
+    /// The caller cannot construct or relabel the reservation after this validation. Holding the
+    /// returned value across the complete execution boundary keeps nested cleanup attributed to
+    /// this exact Window, publication, and phase.
+    #[doc(hidden)]
+    pub fn begin_current_head_execution_first_fault(
+        &self,
+        app: &Application,
+        window: ScopeId,
+        publication: WindowPublicationId,
+        phase: crate::restart::UiWindowExecutionPhase,
+    ) -> Result<crate::application::UnwindFirstFaultReservation, WindowPublicationError> {
+        self.validate(app)?;
+        let store = app.runtime().window_publications.borrow();
+        if !store.is_ui_managed(window) || store.head(window) != Some(publication) {
+            return Err(WindowPublicationError::StalePublication { publication });
+        }
+        drop(store);
+        Ok(app.begin_unwind_first_fault_reservation(
+            crate::restart::RuntimeRestartReason::UiWindowExecutionPanicked {
+                window,
+                publication,
+                phase,
+            },
+        ))
+    }
+
     /// Validates one managed Window coordinate while ordinary dispatch remains closed for
     /// Extension reconstruction.
     #[doc(hidden)]
@@ -1880,26 +1923,6 @@ impl WindowUiAuthority {
             request.fail_participant_preparation();
         }
         result
-    }
-
-    /// Fence ordinary runtime work after current-head UI execution panics.
-    #[doc(hidden)]
-    pub fn request_execution_restart(
-        &self,
-        app: &Application,
-        window: ScopeId,
-        publication: WindowPublicationId,
-        phase: crate::restart::UiWindowExecutionPhase,
-    ) -> Result<(), WindowPublicationError> {
-        self.validate(app)?;
-        app.runtime().request_restart(
-            crate::restart::RuntimeRestartReason::UiWindowExecutionPanicked {
-                window,
-                publication,
-                phase,
-            },
-        );
-        Ok(())
     }
 
     pub fn abandon(&mut self) {
@@ -2083,6 +2106,35 @@ impl WindowUiRetentionRegistration {
         Err(WindowPublicationError::PublicationRetentionFailed {
             publication: self.publication,
         })
+    }
+
+    fn mark_incomplete(&self) -> Result<(), WindowPublicationError> {
+        if !matches!(
+            self.state.get(),
+            WindowUiRetentionState::Registered | WindowUiRetentionState::Published
+        ) {
+            self.fail_isolated();
+            return Err(WindowPublicationError::PublicationRetentionFailed {
+                publication: self.publication,
+            });
+        }
+        let Some(runtime) = self.runtime.upgrade() else {
+            return Ok(());
+        };
+        match catch_unwind(AssertUnwindSafe(|| {
+            runtime
+                .window_ui_products
+                .borrow_mut()
+                .mark_incomplete(self.window, self.publication)
+        })) {
+            Ok(true) => Ok(()),
+            Ok(false) | Err(_) => {
+                self.fail_isolated();
+                Err(WindowPublicationError::PublicationRetentionFailed {
+                    publication: self.publication,
+                })
+            }
+        }
     }
 
     pub(super) fn can_mark_published(&self) -> bool {
@@ -2282,6 +2334,19 @@ impl WindowUiRetentionRegistration {
 }
 
 impl WindowUiRetention {
+    /// Conservatively downgrades this exact product when a later phase retains an unclassified
+    /// field.
+    ///
+    /// This transition is monotonic and idempotent. It cannot promote a product or widen its
+    /// Extension attribution, and a coordinate mismatch fails closed.
+    #[doc(hidden)]
+    pub fn mark_incomplete(&self) -> Result<(), WindowPublicationError> {
+        self.registration
+            .as_ref()
+            .expect("a live Window UI retention receipt owns one registration")
+            .mark_incomplete()
+    }
+
     /// Releases the receipt after every field in the external UI product was destroyed.
     ///
     /// # Safety
@@ -2675,6 +2740,57 @@ mod tests {
         app.check_epoch_empty(epoch).unwrap();
         assert_eq!(app.runtime().outstanding_window_ui_product_count(), 0);
         assert_eq!(app.restart_reason(), None);
+    }
+
+    #[test]
+    fn published_complete_retention_can_only_downgrade_to_incomplete() {
+        let mut app = Application::new();
+        let window = app
+            .create_window_scope(
+                ScopeKey::from_u128(0x3444_6006),
+                "publication retention downgrade",
+                None,
+            )
+            .unwrap();
+        let authority = app.acquire_window_ui_authority().unwrap();
+        let publication = app
+            .begin_window_publication(&authority, window)
+            .unwrap()
+            .id();
+        // SAFETY: this synthetic product retains no sibling fields.
+        let attribution = unsafe { WindowUiProductAttribution::code_free() };
+        // SAFETY: this exact registration consumes the synthetic attribution once.
+        let (registration, retention) = unsafe {
+            WindowUiRetentionRegistration::register(app.runtime(), window, publication, attribution)
+        }
+        .unwrap();
+        registration.mark_published().unwrap();
+
+        assert!(
+            app.runtime()
+                .window_ui_products
+                .borrow()
+                .departure_plan(&HashSet::new())
+                .is_none()
+        );
+        retention.mark_incomplete().unwrap();
+        retention.mark_incomplete().unwrap();
+        assert_eq!(
+            app.runtime()
+                .window_ui_products
+                .borrow()
+                .departure_plan(&HashSet::new()),
+            Some(WindowUiProductDeparture::Incomplete { product_count: 1 })
+        );
+
+        assert_eq!(
+            // SAFETY: this synthetic product retained no sibling fields.
+            unsafe { retention.release_after_cleanup() },
+            WindowUiRetentionFinish::Released
+        );
+        app.shutdown_ui_managed_window_scopes(&authority, &[window])
+            .unwrap();
+        drop(authority);
     }
 
     #[test]

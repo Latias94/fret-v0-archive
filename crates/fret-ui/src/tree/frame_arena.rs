@@ -18,6 +18,24 @@ pub(super) struct FrameArenaScratch {
 }
 
 impl FrameArenaScratch {
+    pub(super) fn retained_product_is_code_free(&self) -> bool {
+        let Self {
+            gc_reachable_from_layers: _,
+            gc_reachable_from_view_cache_roots: _,
+            gc_stack: _,
+            semantics_visited: _,
+            semantics_stack: _,
+            semantics_children: _,
+            gc_reachable_from_layers_cap_on_take: _,
+            gc_reachable_from_view_cache_roots_cap_on_take: _,
+            gc_stack_cap_on_take: _,
+            semantics_visited_cap_on_take: _,
+            semantics_stack_cap_on_take: _,
+            semantics_children_cap_on_take: _,
+        } = self;
+        true
+    }
+
     pub(super) fn capacity_estimate_bytes(&self) -> u64 {
         let mut bytes: u128 = 0;
         bytes = bytes.saturating_add(

@@ -162,6 +162,11 @@ impl ManagedSurfaceHitTestMask {
     pub(crate) fn hit_test(&self, position: Point) -> bool {
         self.rects.iter().any(|rect| rect.contains(position))
     }
+
+    pub(crate) const fn retained_product_is_code_free(&self) -> bool {
+        let Self { rects: _ } = self;
+        true
+    }
 }
 
 pub struct ManagedSurfacePrepaintCx<'a, 'b> {

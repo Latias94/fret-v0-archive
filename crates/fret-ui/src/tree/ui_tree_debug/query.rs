@@ -252,7 +252,45 @@ impl UiTree {
         out
     }
 
+    fn clear_pointer_bearing_debug_telemetry(&mut self) {
+        self.debug_stats.clear_non_owned_static_fields();
+
+        // These collections retain `&'static str` directly or through nested debug DTOs. Clear
+        // the records at the owner boundary so disabling debug cannot leave stale provenance
+        // reachable if debug is enabled again before the next frame.
+        self.debug_view_cache_roots.clear();
+        self.debug_layout_request_build_roots.clear();
+        self.debug_layout_root_applies.clear();
+        self.debug_layout_engine_solves.clear();
+        self.debug_clean_geometry_solve_skip_rejections.clear();
+        self.debug_layout_hotspots.clear();
+        self.debug_layout_inclusive_hotspots.clear();
+        self.debug_widget_measure_hotspots.clear();
+        self.debug_paint_widget_hotspots.clear();
+        self.debug_paint_text_prepare_hotspots.clear();
+        self.debug_model_change_hotspots.clear();
+        self.debug_model_change_unobserved.clear();
+        self.debug_command_availability_hotspots.clear();
+        self.debug_scroll_nodes.clear();
+
+        #[cfg(feature = "diagnostics")]
+        {
+            self.debug_notify_requests.clear();
+            self.debug_set_children_writes.clear();
+            self.debug_parent_sever_writes.clear();
+            self.debug_layer_visible_writes.clear();
+            self.debug_overlay_policy_decisions.clear();
+            self.debug_removed_subtrees.clear();
+        }
+    }
+
     pub fn set_debug_enabled(&mut self, enabled: bool) {
+        if !enabled {
+            self.clear_pointer_bearing_debug_telemetry();
+        }
+        if enabled {
+            self.debug_retained_state_ever_used = true;
+        }
         self.debug_enabled = enabled;
     }
 
@@ -1004,5 +1042,92 @@ impl UiTree {
             extra_in_snapshot_total,
             extra_in_snapshot_sample,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fret_runtime::ModelChangedDebugInfo;
+    use slotmap::KeyData;
+
+    fn node(raw: u64) -> NodeId {
+        NodeId::from(KeyData::from_ffi(raw))
+    }
+
+    #[test]
+    fn disabling_debug_drops_pointer_bearing_telemetry() {
+        let mut tree = UiTree::default();
+        let root = node(1);
+
+        tree.set_debug_enabled(true);
+        tree.debug_stats.model_change_models = 7;
+        tree.debug_stats
+            .layout_clean_geometry_apply_fallback_layouts_top_kind = Some("test::widget");
+        tree.debug_stats
+            .layout_clean_geometry_solve_skip_first_rejection = Some("test::rejection");
+        tree.debug_stats
+            .layout_clean_geometry_solve_skip_first_detail = Some("test::detail");
+        tree.debug_stats
+            .layout_clean_geometry_solve_skip_first_element_kind = Some("test::element");
+        tree.debug_layout_hotspots.push(UiDebugLayoutHotspot {
+            node: root,
+            element: Some(GlobalElementId(1)),
+            element_kind: Some("test::element"),
+            element_path: None,
+            widget_type: "test::widget",
+            inclusive_time: Duration::from_micros(1),
+            exclusive_time: Duration::from_micros(1),
+        });
+        tree.debug_command_availability_hotspots
+            .push(UiDebugCommandAvailabilityHotspot {
+                command: CommandId::new("test.command"),
+                route: "test::route",
+                start_node: root,
+                resolved_node: None,
+                outcome: CommandAvailability::NotHandled,
+                elapsed: Duration::from_micros(1),
+                start_element: None,
+                resolved_element: None,
+            });
+        tree.debug_model_change_hotspots
+            .push(UiDebugModelChangeHotspot {
+                model: ModelId::from(KeyData::from_ffi(2)),
+                observation_edges: 1,
+                changed: Some(ModelChangedDebugInfo {
+                    type_name: "test::model",
+                    file: "test.rs",
+                    line: 1,
+                    column: 1,
+                }),
+            });
+
+        tree.set_debug_enabled(false);
+
+        assert!(tree.debug_layout_hotspots.is_empty());
+        assert!(tree.debug_command_availability_hotspots.is_empty());
+        assert!(tree.debug_model_change_hotspots.is_empty());
+        assert_eq!(tree.debug_stats.model_change_models, 7);
+        assert!(!tree.retained_product_is_code_free());
+        assert_eq!(
+            tree.debug_stats
+                .layout_clean_geometry_apply_fallback_layouts_top_kind,
+            None
+        );
+        assert_eq!(
+            tree.debug_stats
+                .layout_clean_geometry_solve_skip_first_rejection,
+            None
+        );
+        assert_eq!(
+            tree.debug_stats
+                .layout_clean_geometry_solve_skip_first_detail,
+            None
+        );
+        assert_eq!(
+            tree.debug_stats
+                .layout_clean_geometry_solve_skip_first_element_kind,
+            None
+        );
     }
 }
